@@ -76,6 +76,27 @@ class TrainingEvidenceTests(unittest.TestCase):
         self.second.write_text(self.row())
         self.refused("duplicate trial", self.first, self.second)
 
+    def test_git_ignored_cases_cannot_define_the_training_split(self):
+        (self.fixtures / ".gitignore").write_text("extra/\n")
+        commit(self.fixtures)
+        extra = write_suite(self.fixtures, "extra", "extra", [("other", "train", [1])])
+        config = extra / "pack_config.json"
+        pack = json.loads(config.read_text())
+        pack["eval_definitions"][0]["comparability_version"] = 2
+        config.write_text(json.dumps(pack))
+        self.first.write_text(self.row(definition_id="extra-def", case_id="other"))
+        self.refused("not committed", self.first)
+
+    def test_symlinked_case_cannot_change_split_outside_the_suites_revision(self):
+        case = self.fixtures / "one/cases/check.json"
+        other = self.fixtures.parent / "other.json"
+        case.rename(other)
+        case.symlink_to(other)
+        commit(self.fixtures)
+        other.write_text(other.read_text().replace("validation", "train"))
+        self.first.write_text(self.row(case_id="check"))
+        self.refused("not committed", self.first)
+
     def test_dirty_suites_checkout_is_refused(self):
         self.first.write_text(self.row())
         (self.fixtures / "untracked").touch()

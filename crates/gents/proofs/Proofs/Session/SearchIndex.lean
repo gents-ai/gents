@@ -232,4 +232,107 @@ def recutImport (cut : CutCheck) (coversIndexed : Bool) : Bool :=
 theorem partial_import_preserves_chunks (cut : CutCheck) :
     recutImport cut false = false := by cases cut <;> rfl
 
+/-- What asks the sweep scheduler to consider a full sweep of every saved
+    session: an event that invalidates the incremental change feed, or the
+    idle tick. -/
+inductive SweepCause where
+  /-- Runtime startup, before any session was swept. -/
+  | startup
+  /-- The change feed overflowed: row changes were dropped outright. -/
+  | overflow
+  /-- The change feed closed: no further row changes arrive. -/
+  | feedClosed
+  /-- Access changed: rows the last sweep never saw may now be visible. -/
+  | accessChanged
+  /-- Node settings changed: chunks already written may be stale. -/
+  | settingsChanged
+  /-- An idle scheduler tick with no change event. -/
+  | tick
+  deriving DecidableEq, Repr
+
+/-- Whether an event owes a full sweep that has not run yet. -/
+inductive SweepOwed where
+  /-- Nothing owes a full sweep. -/
+  | settled
+  /-- An access change owed a full sweep; it waits out the quiet window. -/
+  | accessOwed
+  /-- A full sweep failed; it retries on the next tick. -/
+  | retryOwed
+  deriving DecidableEq, Repr
+
+/-- How long since the last full sweep finished, coarsely: under 5 minutes,
+    from 5 minutes, from 1 hour. -/
+inductive SweepAge where
+  | fresh
+  | pastQuiet
+  | pastSafety
+  deriving DecidableEq, Repr
+
+/-- Whether the scheduler runs a full sweep of every saved session now. -/
+inductive SweepDecision where
+  | runFull
+  | wait
+  deriving DecidableEq, Repr
+
+/-- Pure decision for whether a change event or idle tick runs a full sweep
+    of every saved session.
+
+    - Startup, a feed overflow and a closed feed run one immediately: the
+      incremental feed no longer names what changed.
+    - Changed Node settings run one immediately: they can make the chunks of
+      any session stale.
+    - An access change only owes a full sweep; it never runs one itself, so
+      any number of them before the window passes costs one sweep.
+    - A tick runs an owed access sweep once 5 minutes passed since the last
+      full sweep finished, retries a failed sweep at once, and runs the 1 hour
+      safety sweep even with nothing owed. -/
+def decideSweep (cause : SweepCause) (owed : SweepOwed) (age : SweepAge) :
+    SweepDecision :=
+  match cause with
+  | .startup | .overflow | .feedClosed | .settingsChanged => .runFull
+  | .accessChanged => .wait
+  | .tick =>
+      match owed with
+      | .retryOwed => .runFull
+      | .accessOwed =>
+          match age with
+          | .fresh => .wait
+          | .pastQuiet => .runFull
+          | .pastSafety => .runFull
+      | .settled =>
+          match age with
+          | .fresh => .wait
+          | .pastQuiet => .wait
+          | .pastSafety => .runFull
+
+/-- A feed that dropped or stopped delivering row changes runs a full sweep at
+    once, whatever else is owed or how recently one finished. -/
+theorem lost_updates_run_full_now (owed : SweepOwed) (age : SweepAge) :
+    decideSweep .overflow owed age = .runFull ∧
+      decideSweep .feedClosed owed age = .runFull :=
+  ⟨rfl, rfl⟩
+
+/-- A settings change recuts stale chunks without waiting for a tick. -/
+theorem settings_change_runs_full_now (owed : SweepOwed) (age : SweepAge) :
+    decideSweep .settingsChanged owed age = .runFull :=
+  rfl
+
+/-- An owed access sweep waits only inside the quiet window: every tick from
+    5 minutes after the last full sweep runs it. -/
+theorem owed_access_sweep_runs_once_past_the_window (age : SweepAge) :
+    decideSweep .tick .accessOwed age = .wait ↔ age = .fresh := by
+  cases age <;> simp [decideSweep]
+
+/-- An idle tick with nothing owed normally waits, and runs the safety sweep
+    only once an hour has passed. -/
+theorem idle_tick_runs_only_past_an_hour (age : SweepAge) :
+    decideSweep .tick .settled age = .wait ↔ age ≠ .pastSafety := by
+  cases age <;> simp [decideSweep]
+
+/-- A failed full sweep retries on the next tick, without waiting out the
+    quiet window again. -/
+theorem failed_sweep_retries_on_the_next_tick (age : SweepAge) :
+    decideSweep .tick .retryOwed age = .runFull := by
+  cases age <;> rfl
+
 end SessionSearchIndex

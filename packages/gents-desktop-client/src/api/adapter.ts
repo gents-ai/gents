@@ -101,6 +101,11 @@ export function createDesktopApiAdapter(
         window: request.window,
         limit: request.limit ?? null,
       }),
+    fetchSessionOutline: (request) =>
+      invokeDesktop("desktop_session_outline", {
+        sessionId: request.sessionId,
+        nodeDid: request.nodeDid ?? null,
+      }),
     fetchToolFileChanges: (request) =>
       invokeDesktop("desktop_tool_file_changes", {
         nodeDid: request.nodeDid,

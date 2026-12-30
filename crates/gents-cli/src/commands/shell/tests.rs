@@ -6643,3 +6643,29 @@ async fn d_shows_the_diff_of_the_waiting_edit() {
         })
     );
 }
+
+/// `/voice off` with no conversation running says so rather than starting one.
+#[nuclei::test]
+async fn voice_off_with_voice_off_says_it_is_already_off() {
+    let node = ChatNode::with_agents(&["a"], &["a"]).await;
+    let shell = open_shell(node.work());
+    shell.intend(Intent::Voice {
+        tab: 0,
+        session: None,
+        agent: did("a"),
+        on: false,
+    });
+    let read = shell
+        .until(|update| matches!(update, Update::Notice(notice) if notice.contains("voice")))
+        .await;
+    assert!(
+        matches!(read.last(), Some(Update::Notice(notice)) if notice == "voice is already off"),
+        "{read:?}"
+    );
+    assert!(
+        !read
+            .iter()
+            .any(|update| matches!(update, Update::Voice(Some(_)))),
+        "{read:?}"
+    );
+}

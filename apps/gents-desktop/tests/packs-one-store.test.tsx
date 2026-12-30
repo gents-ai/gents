@@ -16,7 +16,7 @@ import {
 } from "@/ui/screens/packs/model";
 import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
 import { deferred } from "./deferred";
-import { renderIn, testApp } from "./app-fixture";
+import { answer, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 vi.mock("sonner", () => ({
@@ -110,7 +110,6 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("one copy of what the pack screens read", () => {
   it("shows an install and a removal everywhere installed packs are shown", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const { card, settings, page } = show();
     expect(await card.findByText(/None installed/)).toBeInTheDocument();
@@ -125,6 +124,7 @@ describe("one copy of what the pack screens read", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
 
     await user.click(await settings.findByRole("button", { name: "Remove" }));
+    await answer("Remove game?", "Remove game");
     expect(await card.findByText(/None installed/)).toBeInTheDocument();
     expect(settings.getByText("No packs installed")).toBeInTheDocument();
     expect(page.queryByRole("list", { name: "Installed packs" })).toBeNull();

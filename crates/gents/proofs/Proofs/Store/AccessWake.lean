@@ -1,4 +1,5 @@
 import Proofs.Store.DocumentAcpChoice
+import Proofs.Store.Identity.Household
 
 /-! What wakes a runtime's change watchers (gents#3831). A watcher waits on
 its change subscription and then reads its scope as the actor it serves. On a
@@ -47,6 +48,33 @@ def listens : Provider → Bool
 def delivery : Event → Delivery
   | .rowsChanged => .changedDocuments
   | .accessChanged => .wholeScope
+
+/-- Who an access change on the node's own store wakes. -/
+inductive Reach where
+  /-- Every watcher that listens for access changes. -/
+  | everyWatcher
+  /-- The watchers of the changed document's own collection. -/
+  | collectionWatchers
+  deriving DecidableEq, Repr
+
+/-- Whether another document's access can follow from a document of
+`resource`: some relation in the policy takes that resource as its subject. -/
+def inherited (resource : String) : Bool :=
+  Identity.Household.policy.any fun definition =>
+    definition.relations.any fun relation =>
+      relation.types.any fun subject => (subject.splitOn "->").head? == some resource
+
+/-- Decision: a relationship on a document nothing inherits from changes who
+reads that document alone, so only watchers of its collection read again. They
+must still be woken: one that read before the link committed holds the document
+unreadable until `auth_rev` moves (`tla/ChildLinkWake.tla`). -/
+def reach (inherited : Bool) : Reach :=
+  if inherited then .everyWatcher else .collectionWatchers
+
+theorem nothing_inherits_from_a_session_child : inherited "children" = false := by native_decide
+
+theorem sessions_agents_and_nodes_are_inherited :
+    ["sessions", "agents", "nodes", "tenants"].all inherited = true := by native_decide
 
 theorem a_home_on_the_node_store_is_woken_when_access_changes : listens .nodeStore = true := rfl
 

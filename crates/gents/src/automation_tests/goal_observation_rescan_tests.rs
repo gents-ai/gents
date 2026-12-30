@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::test_support::runtime::ObservedTicks;
+use crate::test_support::runtime::ObservedTickChanges;
 use futures::FutureExt;
 use gents_observe::goal::operator_resume::support::{Fixture, SESSION};
 use gents_observe::goal::*;
@@ -27,10 +27,13 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             let identity: Arc<dyn NodeIdentity> = f.identity.clone();
             let access = f.agent_access();
             let cancel = CancellationToken::new();
+            let feed = ObservedTickChanges::new();
             let (changes_tx, changes) = futures::channel::mpsc::unbounded();
+            let changes = feed.changes(changes);
             let changes_tx = (!closed_feed).then_some(changes_tx);
             let (ticks_tx, ticks) = futures::channel::mpsc::unbounded();
-            let waiting = Arc::new(nuclei::sync::Notify::new());
+            let ticks = feed.ticks(ticks);
+            let waiting = feed.waiting();
             let unavailable = gents_automation::triggers::runtime_snapshot::UnavailableAgent::new(
                 gents_protocol::node_readiness::AgentReadinessUnavailableReason::BackendNotConfigured,
                 "fixture",
@@ -68,10 +71,7 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     identity,
                     cancel.clone(),
                     changes,
-                    ObservedTicks {
-                        waiting: waiting.clone(),
-                        ticks,
-                    },
+                    ticks,
                     Some(snapshot_rx),
                 );
             let mut run = std::pin::pin!(run);
@@ -144,7 +144,16 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                 "lost notification must leave the previous projection until the sweep"
             );
             let _ = waiting.notified().now_or_never();
-            ticks_tx.unbounded_send(()).unwrap();
+            match &changes_tx {
+                Some(tx) => tx
+                    .unbounded_send(events::DocumentChangeBatch {
+                        changes: Vec::new(),
+                        resync_required: true,
+                        updates: 1,
+                    })
+                    .unwrap(),
+                None => ticks_tx.unbounded_send(()).unwrap(),
+            }
             nuclei::time::timeout(std::time::Duration::from_secs(10), async {
                 nuclei::select! {
                     result = &mut run => panic!("reconciler stopped during durable refresh: {result:?}"),
@@ -163,8 +172,11 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(refreshed.goal.as_ref().map(|goal| &goal.revision), canonical.as_ref(),
-                "periodic durable observation must select the canonical Goal without a notification");
+            assert_eq!(
+                refreshed.goal.as_ref().map(|goal| &goal.revision),
+                canonical.as_ref(),
+                "the durable observation must select the canonical Goal without a notification"
+            );
             let reference =
                 |goal: &gents_protocol::goal_control::ObservedGoal| wire::GoalReference {
                     node: if goal.snapshot.node_did == f.identity.did() {

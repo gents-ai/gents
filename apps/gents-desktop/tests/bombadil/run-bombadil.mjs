@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
-import { delimiter, dirname, resolve } from "node:path";
+import { basename, delimiter, dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chooseLoopbackPort } from "../loopback-port.mjs";
@@ -14,11 +14,11 @@ const args = process.argv.slice(2);
 if (hasOption(args, "--seed")) {
   console.error(
     [
-      "[bombadil] Bombadil (0.6.x) has no PRNG seed; exploration randomness lives in the",
+      "[bombadil] Bombadil has no PRNG seed; exploration randomness lives in the",
       "[bombadil] host binary and cannot be replayed from a number. Exact replay uses the",
       "[bombadil] recorded trace instead — every run writes one and prints it when it exits:",
       "[bombadil]",
-      "[bombadil]   npm run test:ui:fuzz -- --reproduce <output-directory>",
+      "[bombadil]   npm run test:ui:fuzz -- --reproduce <trace-file>",
       "[bombadil]",
       "[bombadil] CI uploads every run's trace as the 'desktop-ui-bombadil-trace' artifact",
       "[bombadil] (on success too, so failures can be bisected against a known-good trace).",
@@ -35,9 +35,11 @@ const port = await chooseLoopbackPort(
 );
 const origin = `http://127.0.0.1:${port}`;
 const harnessUrl = `${origin}/tests/ui-harness/harness.html`;
-const defaultOutputPath = process.env.BOMBADIL_OUTPUT_PATH
-  ? resolve(process.env.BOMBADIL_OUTPUT_PATH)
-  : resolve(rootDir, "test-results", "bombadil", String(Date.now()));
+const defaultOutputPath = normalizeTraceOutputPath(
+  process.env.BOMBADIL_OUTPUT_PATH
+    ? resolve(process.env.BOMBADIL_OUTPUT_PATH)
+    : resolve(rootDir, "test-results", "bombadil", String(Date.now())),
+);
 let bombadilProcess = null;
 let lastAttemptOutputPath = null;
 
@@ -87,8 +89,11 @@ try {
   }
   bombadilArgs.push(...args);
 
-  const outputPath = outputPathFromArgs(bombadilArgs);
-  const chromeEnv = await chromePathEnvironment(outputPath);
+  const outputPath = normalizeTraceOutputPath(outputPathFromArgs(bombadilArgs));
+  if (outputPath !== "(bombadil default)") {
+    setOutputPath(bombadilArgs, outputPath);
+  }
+  const chromeEnv = await chromePathEnvironment(runDirectoryForOutput(outputPath));
   const useProcessGroup = process.platform !== "win32";
   const runnerTimeoutMs = runnerTimeoutMillis(bombadilArgs);
   const result = await runWithWatchdogRetry({
@@ -96,8 +101,8 @@ try {
     maxWatchdogRetries: 1,
     startAttempt: async (attempt) => {
       const attemptArgs = bombadilArgs.slice();
-      if (attempt > 1) {
-        setOutputPath(attemptArgs, `${outputPath}-watchdog-retry-${attempt - 1}`);
+      if (attempt > 1 && outputPath !== "(bombadil default)") {
+        setOutputPath(attemptArgs, retryOutputPath(outputPath, attempt - 1));
       }
       const attemptOutputPath = outputPathFromArgs(attemptArgs);
       lastAttemptOutputPath = attemptOutputPath;
@@ -150,24 +155,25 @@ function printReproductionHandle(outputPath, exitCode) {
   if (!outputPath || outputPath === "(bombadil default)" || replayRequested) {
     return;
   }
+  const traceFile = resolve(rootDir, outputPath);
   const verdict = exitCode === 0 ? "PASSED" : `FAILED (exit ${exitCode})`;
   const lines = [
     "",
     "============== BOMBADIL REPRODUCTION HANDLE ==============",
     `Result: ${verdict}`,
-    `Trace:  ${resolve(rootDir, outputPath, "trace.jsonl")}`,
+    `Trace:  ${traceFile}`,
     "",
     "Replay this exact run (Bombadil has no --seed; the trace is the seed):",
     "",
-    `  npm run test:ui:fuzz -- --reproduce ${shellQuote(resolve(rootDir, outputPath))}`,
+    `  npm run test:ui:fuzz -- --reproduce ${shellQuote(traceFile)}`,
     "",
   ];
   if (process.env.CI) {
     lines.push(
-      "This directory is uploaded as a CI artifact — 'desktop-ui-bombadil-trace'",
+      "This trace is uploaded as a CI artifact — 'desktop-ui-bombadil-trace'",
       "in the desktop-ui job, inside 'desktop-ui-qa-artifacts' in the QA sweep —",
       "kept on success too, so a failure can be bisected against a known-good",
-      "trace. Download it, then point --reproduce at the extracted directory.",
+      "trace. Download it, then point --reproduce at the extracted trace.bin.",
       "",
     );
   }
@@ -276,14 +282,38 @@ function setOutputPath(values, outputPath) {
   values.push("--output-path", outputPath);
 }
 
+function normalizeTraceOutputPath(outputPath) {
+  if (!outputPath || outputPath === "(bombadil default)") {
+    return outputPath;
+  }
+  const resolved = resolve(rootDir, outputPath);
+  return extname(resolved) ? resolved : resolve(resolved, "trace.bin");
+}
+
+function runDirectoryForOutput(outputPath) {
+  if (!outputPath || outputPath === "(bombadil default)") {
+    return resolve(rootDir, "test-results", "bombadil", String(Date.now()));
+  }
+  return dirname(resolve(rootDir, outputPath));
+}
+
+function retryOutputPath(outputPath, retryNumber) {
+  const resolved = resolve(rootDir, outputPath);
+  return resolve(
+    `${dirname(resolved)}-watchdog-retry-${retryNumber}`,
+    basename(resolved),
+  );
+}
+
 async function writeRunReadme(outputPath, harnessUrl, bombadilArgs) {
   if (outputPath === "(bombadil default)") {
     return;
   }
-  const outputDir = resolve(rootDir, outputPath);
+  const traceFile = resolve(rootDir, outputPath);
+  const outputDir = dirname(traceFile);
   await mkdir(outputDir, { recursive: true });
-  const inspectCommand = `npx bombadil browser inspect ${shellQuote(outputDir)}`;
-  const reproduceCommand = `npm run test:ui:fuzz -- --reproduce ${shellQuote(outputDir)}`;
+  const inspectCommand = `npx bombadil browser inspect ${shellQuote(traceFile)}`;
+  const reproduceCommand = `npm run test:ui:fuzz -- --reproduce ${shellQuote(traceFile)}`;
   const directCommand = `npx bombadil ${bombadilArgs.map(shellQuote).join(" ")}`;
   await writeFile(
     resolve(outputDir, "README.md"),
@@ -316,7 +346,7 @@ async function writeRunReadme(outputPath, harnessUrl, bombadilArgs) {
       "- The npm wrapper starts Vite on a fresh local port before replaying.",
       "- A watchdog retry writes to the adjacent `-watchdog-retry-1` directory so both attempts remain inspectable.",
       "- Use this directory path in GitHub bug issues as the artifact reference.",
-      "- Bombadil has no --seed; `trace.jsonl` here IS the reproduction handle.",
+      "- Bombadil has no --seed; `trace.bin` here IS the reproduction handle.",
       "- CI uploads this directory as the `desktop-ui-bombadil-trace` artifact on every run (success included), so failures can be bisected against a known-good trace.",
       "",
     ].join("\n"),

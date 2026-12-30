@@ -23,6 +23,7 @@ import {
 } from "./hooks/desktopApp";
 import { useClientRuntime } from "./hooks/useClientRuntime";
 import { useManagedServerTrayControls } from "./hooks/useManagedServerTrayControls";
+import { keepAwakeWhileWorking } from "./ui/hooks/keepAwake";
 import { markMenuBar } from "./hooks/menuBarMark";
 import { useMobileBackSwipe } from "./hooks/useMobileBackSwipe";
 import { useSystemBack } from "./hooks/useSystemBack";
@@ -174,12 +175,12 @@ function PluginWindowReactions({
 }) {
   useClientRuntime(app, bridge.listenToUpdates);
   usePlatformSetup();
-  useUxHost(app, bridge.listenToUpdates, start.pluginId);
+  const question = useUxHost(app, bridge.listenToUpdates, start.pluginId);
   const { selectNode } = app.actions;
   useEffect(() => {
     if (start.nodeDid) selectNode(start.nodeDid);
   }, [selectNode, start.nodeDid]);
-  return null;
+  return question;
 }
 
 /* only the page: no Sidebar, Panel, composer or setup */
@@ -217,11 +218,18 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   usePlatformSetup();
   useManagedServerTrayControls(app);
   useEffect(() => markMenuBar(app.stores), [app]);
-  /* the UX plugin host and its doors: reads the stores, re-renders nothing */
-  useUxHost(app, bridge.listenToUpdates);
+  useEffect(() => keepAwakeWhileWorking(app.stores), [app]);
+  /* the UX plugin host and its doors: it draws only the question a page's
+     message is confirmed in, over whatever screen is open */
+  const question = useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();
   useOpenedPlaces(app.actions.selectNode);
-  return <NodeNavigationGuard />;
+  return (
+    <>
+      <NodeNavigationGuard />
+      {question}
+    </>
+  );
 }
 
 export function AppBody() {

@@ -413,6 +413,25 @@ describe("the search palette", () => {
     expect(await screen.findByText("Nothing matches “is:running”")).toBeTruthy();
   });
 
+  it("points at a filter whose name has a space by an id without one", async () => {
+    const app = testApp({
+      deployments: [
+        node({
+          node: { ...node().node, displayName: "My laptop" },
+          sessions: [session("release")],
+        }),
+      ],
+    });
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch());
+    const box = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(box, { target: { value: "node:" } });
+    const offer = await screen.findByRole("option", { name: 'node:"My laptop"' });
+    fireEvent.mouseMove(offer);
+    expect(offer.id).not.toMatch(/[\s"]/);
+    expect(box).toHaveAttribute("aria-activedescendant", offer.id);
+  });
+
   it("goes to the experimental features settings", async () => {
     const view = open();
     const box = screen.getByRole("combobox", { name: "Search" });
@@ -485,7 +504,7 @@ describe("the search palette", () => {
     const juno = screen
       .getAllByRole("option")
       .find((o) => o.textContent?.includes("Juno"));
-    expect(juno?.querySelector(`img[src="${avatarSrc("12")}"]`)).not.toBeNull();
+    expect(juno!.querySelector(`img[src="${avatarSrc("12")}"]`)).not.toBeNull();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search" }), {
       key: "Escape",
     });

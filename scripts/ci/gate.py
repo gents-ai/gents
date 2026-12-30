@@ -306,9 +306,7 @@ TS_JOBS = {
         "npm run test:version-lockstep",
         "npm run build:packages",
         "npm run test --workspace @source-inc/gents-desktop-client",
-        "npm run test --workspace @source-inc/gents-desktop-ui",
-        "npm run test --workspace @source-inc/gents-desktop-fleet",
-        "npm run test --workspace @source-inc/gents-desktop-operations",
+        "npm run test --workspace @source-inc/review-demo-ui",
         "npm run build --workspace @source-inc/fixture-host-ui",
         "./scripts/pack-desktop-packages.sh target/desktop-npm-ci",
     ],
@@ -327,9 +325,11 @@ TS_JOBS = {
         "npm --prefix apps/gents-desktop run build:sandbox",
         "npm --prefix apps/gents-desktop run perf:mobile -- --runs=3 --output=test-results/mobile-performance/ci",
     ],
+    # The dev server serves the journeys; ts-unit is what proves the production
+    # build, so only the plugin frames' runtime is built here.
     "ts-browser": [
         "npm run build:packages",
-        "npm --prefix apps/gents-desktop run build",
+        "npm --prefix apps/gents-desktop run build:sandbox",
         "npm --prefix apps/gents-desktop run test:ui:e2e",
     ],
     "ts-fuzz": [

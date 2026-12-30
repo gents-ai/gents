@@ -8,7 +8,10 @@ import {
   sessionFolder,
   withFolder,
 } from "@/hooks/chatFolders";
-import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
+import type {
+  DesktopApiAdapter,
+  SessionForkBeforeRequest,
+} from "@source-inc/gents-desktop-client";
 import { createChatActions } from "@/hooks/chatActions";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
@@ -107,9 +110,9 @@ describe("branching with a chat folder", () => {
     stores.chat.setState({ folders: { worked: "" } });
     const actions = createChatActions({
       api: {
-        forkSessionBeforeMessage: vi.fn(async () => ({
+        forkSessionBeforeMessage: vi.fn(async (request: SessionForkBeforeRequest) => ({
           nodeDid: "node",
-          sessionId: "child",
+          sessionId: request.childSessionId,
         })),
       } as unknown as DesktopApiAdapter,
       stores,
@@ -119,8 +122,11 @@ describe("branching with a chat folder", () => {
       reportFailure: vi.fn(),
       sendAttachments: memorySendAttachments(),
     });
-    await actions.forkBeforeMessage("worked", "prefix-message");
-    expect(stores.chat.getState().folders).toEqual({ worked: "", child: "" });
+    const result = await actions.forkBeforeMessage("worked", "prefix-message");
+    expect(stores.chat.getState().folders).toEqual({
+      worked: "",
+      [result.sessionId]: "",
+    });
   });
 });
 

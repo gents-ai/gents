@@ -679,8 +679,7 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
-                self.changed_relationships
-                    .store(true, std::sync::atomic::Ordering::Release);
+                self.record_access_change(links.iter().map(|link| link.collection));
                 Ok(())
             }
             TxnBackend::Http {
@@ -1069,8 +1068,7 @@ impl ConfigApplyTxn<'_> {
                     )
                     .await?
                     .map_err(native_relationship_error)?;
-                    self.changed_relationships
-                        .store(true, std::sync::atomic::Ordering::Release);
+                    self.record_access_change([collection]);
                     if delete {
                         self.record_staged_revocation(
                             crate::config_client::relationship_fence::StagedRevocation {
@@ -2344,7 +2342,7 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
 }
 
 #[cfg(feature = "embedded-node")]
-fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
+pub(super) fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     if retry::is_native_conflict(&error) {
         return retry::transaction_conflict(ConflictSource::TypedError);
     }

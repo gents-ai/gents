@@ -139,7 +139,7 @@ async fn resolve_changed_for_agent(
                             .join(", ");
                         let response = txn
                             .execute(&format!(
-                                r#"{{ {collection}(filter: {{ _docID: {{ _in: [{ids}] }}, node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }}) {{ _docID session_id }} }}"#
+                                r#"{{ {collection}(docID: [{ids}], filter: {{ node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }}) {{ _docID session_id }} }}"#
                             ))
                             .await?;
                         let rows = response["data"][*collection]
@@ -352,13 +352,20 @@ async fn plan_scoped_agent_sessions_in_txn(
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReconciledGoalSessions {
+    pub unresolved_sessions: Vec<String>,
+}
+
+#[cfg(feature = "embedded-node")]
 pub async fn reconcile_goal_observations_with_identities(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
     agent_identities: &[Arc<dyn NodeIdentity>],
     full: bool,
     changed: &[(&'static str, String)],
-) -> Result<()> {
+    retry_sessions: &[String],
+) -> Result<ReconciledGoalSessions> {
     anyhow::ensure!(
         node.node_identity_did() == Some(identity.did()),
         "goal observation runtime identity differs from node"
@@ -382,6 +389,11 @@ pub async fn reconcile_goal_observations_with_identities(
     let mut agent_sessions: Vec<BTreeSet<String>> = (0..agent_identities.len())
         .map(|_| BTreeSet::new())
         .collect();
+    if !full {
+        for sessions in &mut agent_sessions {
+            sessions.extend(retry_sessions.iter().cloned());
+        }
+    }
 
     if !full && !changed.is_empty() {
         let mut unresolved: RapidHashSet<(&'static str, String)> =
@@ -393,7 +405,7 @@ pub async fn reconcile_goal_observations_with_identities(
             let (sessions, needs_full) =
                 resolve_changed_for_agent(access, identity.did(), agent.did(), &mut unresolved)
                     .await?;
-            agent_sessions[idx] = sessions;
+            agent_sessions[idx].extend(sessions);
             if needs_full {
                 agent_full[idx] = true;
             }
@@ -409,7 +421,7 @@ pub async fn reconcile_goal_observations_with_identities(
         }
     }
 
-    let mut failed = false;
+    let mut unresolved_sessions: BTreeSet<String> = BTreeSet::new();
     for (idx, (agent, access)) in agent_identities.iter().zip(&accesses).enumerate() {
         let run_full = agent_full[idx];
         let sessions = &agent_sessions[idx];
@@ -439,16 +451,14 @@ pub async fn reconcile_goal_observations_with_identities(
             if let Err(error) =
                 project_session_goal(node, identity, agent, &session, requester.as_deref()).await
             {
-                failed = true;
+                unresolved_sessions.insert(session.clone());
                 tracing::warn!(session_id = session, agent_did = agent.did(), %error, "session goal observation could not be projected");
             }
         }
     }
-    anyhow::ensure!(
-        !failed,
-        "one or more session goal observations remain unresolved"
-    );
-    Ok(())
+    Ok(ReconciledGoalSessions {
+        unresolved_sessions: unresolved_sessions.into_iter().collect(),
+    })
 }
 
 #[derive(Deserialize)]

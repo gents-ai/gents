@@ -147,15 +147,17 @@ async fn invalid_session_does_not_starve_other_goal_observations() {
         )
         .await
         .unwrap();
-    assert!(reconcile_goal_observations_with_identities(
+    let first = reconcile_goal_observations_with_identities(
         &f.node,
         &identity,
         std::slice::from_ref(&f.agent),
         true,
-        &[]
+        &[],
+        &[],
     )
     .await
-    .is_ok());
+    .unwrap();
+    assert!(first.unresolved_sessions.is_empty());
     assert!(load_session_goal_observation(
         &access,
         identity.as_ref(),
@@ -169,15 +171,17 @@ async fn invalid_session_does_not_starve_other_goal_observations() {
     .goal
     .is_some());
     let settled = durable_rows(&f).await;
-    assert!(reconcile_goal_observations_with_identities(
+    let repeated = reconcile_goal_observations_with_identities(
         &f.node,
         &identity,
         std::slice::from_ref(&f.agent),
         true,
-        &[]
+        &[],
+        &[],
     )
     .await
-    .is_ok());
+    .unwrap();
+    assert!(repeated.unresolved_sessions.is_empty());
     assert_eq!(durable_rows(&f).await, settled);
     f.node.shutdown().await.expect("node shutdown");
 }
@@ -736,13 +740,13 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
         .unwrap();
 
     let agents = vec![other_agent.clone(), f.agent.clone()];
-    reconcile_goal_observations_with_identities(&f.node, &identity, &agents, true, &[])
+    reconcile_goal_observations_with_identities(&f.node, &identity, &agents, true, &[], &[])
         .await
         .unwrap();
 
     // Full sweep over already-settled sessions opens zero write transactions.
     let (res, full_counts) = gents_store::config_client::count_statements(
-        reconcile_goal_observations_with_identities(&f.node, &identity, &agents, true, &[]),
+        reconcile_goal_observations_with_identities(&f.node, &identity, &agents, true, &[], &[]),
     )
     .await;
     res.unwrap();
@@ -765,10 +769,16 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
         .await
         .unwrap();
     let changed = vec![("Goal", f.goal.doc_id.clone())];
-    let (res, scoped_counts) = gents_store::config_client::count_statements(
-        reconcile_goal_observations_with_identities(&f.node, &identity, &agents, false, &changed),
-    )
-    .await;
+    let (res, scoped_counts) =
+        gents_store::config_client::count_statements(reconcile_goal_observations_with_identities(
+            &f.node,
+            &identity,
+            &agents,
+            false,
+            &changed,
+            &[],
+        ))
+        .await;
     res.unwrap();
     assert_eq!(
         scoped_counts.transactions("goal.project_observation"),
@@ -781,6 +791,13 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
         }),
         "non-owning agent must not run a session sweep for another agent's Goal change"
     );
+    assert!(
+        scoped_counts
+            .statements()
+            .filter(|(op, _)| *op == Some("goal.observation_sources"))
+            .all(|(_, doc)| doc.contains("docID: [") && !doc.contains("_docID: {")),
+        "a changed document is looked up by its id, not by a filter over the collection"
+    );
 
     // An AgentSession change on other_agent whose observation is already current opens zero writes.
     let session_changed = vec![("AgentSession", other_session_doc)];
@@ -791,11 +808,38 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
             &agents,
             false,
             &session_changed,
+            &[],
         ))
         .await;
     res.unwrap();
     assert_eq!(session_counts.transactions("goal.project_observation"), 0);
     assert_eq!(session_counts.mutations(), 0);
+
+    // A retried session is still projected when another agent's document changed.
+    f.agent_access()
+        .write(
+            "test.goal_obs.bump_goal",
+            &format!(
+                r#"mutation {{ update_Goal(docID: "{}", input: {{ objective: "retried objective" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&f.goal.doc_id)
+            ),
+        )
+        .await
+        .unwrap();
+    let agents = vec![f.agent.clone(), other_agent];
+    let retried = vec![session(&f).await.session.session_id];
+    let (res, retry_counts) =
+        gents_store::config_client::count_statements(reconcile_goal_observations_with_identities(
+            &f.node,
+            &identity,
+            &agents,
+            false,
+            &session_changed,
+            &retried,
+        ))
+        .await;
+    res.unwrap();
+    assert_eq!(retry_counts.transactions("goal.project_observation"), 1);
 
     f.node.shutdown().await.expect("node shutdown");
 }

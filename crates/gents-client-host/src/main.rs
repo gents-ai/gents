@@ -73,7 +73,6 @@ fn main() -> Result<()> {
             std::io::stdout().lock(),
         );
     }
-    let attachment_process = !args.serve && !args.describe;
     let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
         "gents-client-host",
         gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
@@ -85,14 +84,7 @@ fn main() -> Result<()> {
         reason = "client-host entry point owns the process EdgeRuntime"
     )]
     let result = edge.block_on(client_main(args, edge.clone()))?;
-    if attachment_process {
-        // Stdin reads cannot be cancelled while editor stdin is open. The
-        // server owns request execution and database cleanup; this attachment
-        // exits without joining its remaining input read.
-        std::mem::forget(runtime);
-    } else {
-        let _ = runtime.shutdown();
-    }
+    let _ = runtime.shutdown();
     result
 }
 

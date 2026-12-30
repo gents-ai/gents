@@ -281,6 +281,22 @@ class ReleaseEvidenceTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
 
+    def test_usage_is_scoped_to_selected_grades_and_preserves_partial_coverage(self):
+        case = ("first", "case-a", "train")
+        report = self.report((*case, 3, 2), ("first", "case-b", "validation", 3, 3))
+        trials = report["cases"]["first/case-a"]["trials"]
+        for trial in trials:
+            trial.update(tokens={"input": 10, "output": 0}, tool_calls=2, model_turns=3)
+        trials[1]["tokens"]["input"] = None
+        result = check({"first": {case}, "second": self.expected["second"]}, [report],
+                       self.configuration, 3, Decimal("0.5"))
+        self.assertEqual(result["suites"]["first"]["graded_usage"],
+                         {"input_tokens": None, "output_tokens": 0, "tool_calls": 6, "model_turns": 9})
+        self.assertIsNone(result["suites"]["second"]["graded_usage"])
+        failure = result["failed_cases"][0]["trials"][0]
+        self.assertEqual(failure["tokens"], {"input": 10, "output": 0})
+        self.assertEqual(failure["tool_calls"], 2)
+
     def test_failure_evidence_includes_losing_trials_in_a_passing_case(self):
         case = ("first", "case-a", "train")
         embedded = self.report((*case, 3, 2))

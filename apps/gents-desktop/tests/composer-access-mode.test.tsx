@@ -26,15 +26,7 @@ import {
   createAccessModeHarness,
 } from "./ui-harness/accessModeHarness";
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 /* every call the chip makes of the node, so a test waits on the answers
    themselves and not on a clock */

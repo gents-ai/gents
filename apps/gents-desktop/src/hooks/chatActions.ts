@@ -132,7 +132,6 @@ export function createChatActions({
 }: ChatActionParams) {
   const store = stores.selection;
   let submissionInFlight = false;
-  const forkDestinations = new Map<string, string>();
   const goalDelivery = createGoalDelivery(api, stores);
   const chatDelivery = createChatDelivery(api, stores, sendAttachments);
 
@@ -753,14 +752,17 @@ export function createChatActions({
       heldFor(readSession(stores.session), sessionId, null)?.nodeDid ??
       store.getState().nodeDid;
     const clientDid = stores.client.getState().snapshot?.client?.clientDid;
-    const retained = JSON.stringify([nodeDid, sessionId, messageKey]);
     try {
       if (!nodeDid) throw new Error("no node holds this session");
       if (!clientDid) throw new Error("the desktop client is not running");
-      // A failed reply may still have committed the branch; asking again for
-      // the same destination recovers it instead of copying the prefix twice.
-      const childSessionId = forkDestinations.get(retained) ?? crypto.randomUUID();
-      forkDestinations.set(retained, childSessionId);
+      const key =
+        "gents.chat.editFork:" +
+        JSON.stringify([clientDid, nodeDid, sessionId, messageKey]);
+      const saved = localStorage.getItem(key);
+      const childSessionId = saved ?? crypto.randomUUID();
+      if (saved === null) localStorage.setItem(key, childSessionId);
+      if (!childSessionId.trim() || localStorage.getItem(key) !== childSessionId)
+        throw new Error("The branch destination could not be saved.");
       const result = await api.forkSessionBeforeMessage({
         nodeDid,
         sessionId,
@@ -768,7 +770,8 @@ export function createChatActions({
         clientDid,
         childSessionId,
       });
-      forkDestinations.delete(retained);
+      if (result.nodeDid !== nodeDid || result.sessionId !== childSessionId)
+        throw new Error("The branch reply does not match the saved destination.");
       const folder = folderFor(nodeDid, sessionId);
       if (
         folder !== null ||
@@ -778,6 +781,7 @@ export function createChatActions({
           withFolder(folders, result.sessionId, folder),
         );
       await refreshSnapshot();
+      if (localStorage.getItem(key) === childSessionId) localStorage.removeItem(key);
       return result;
     } catch (err) {
       reportFailure(...plainFailure("start a branch", err));

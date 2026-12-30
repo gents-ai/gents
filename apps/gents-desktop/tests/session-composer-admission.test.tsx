@@ -59,6 +59,7 @@ import { composerText, typeInComposer, typeText } from "./composer-field";
 import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
 import { loadChatDrafts } from "@/hooks/chatDrafts";
 import { goalControl, observedGoal } from "./goal-state-fixture";
+import { liveAssistant, pendingUserTurn } from "./timeline-fixture";
 
 const navigate = vi.hoisted(() => vi.fn());
 const markdownRender = vi.hoisted(() => vi.fn());
@@ -74,15 +75,7 @@ vi.mock("@/ui/lib/router", async (importOriginal) => ({
   navigate,
 }));
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
@@ -389,10 +382,22 @@ describe("SessionScreen canonical composer admission", () => {
     expect(sendChatMessage).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a new session", null],
+    ["an open session", heldSession()],
+  ])("asks the system not to correct or predict text in %s", (_, session) => {
+    renderScreen(screenApp({ session }).app);
+    const field = screen.getByRole("textbox", { name: "Message" });
+    expect(field).toHaveAttribute("autocorrect", "off");
+    expect(field).toHaveAttribute("autocapitalize", "off");
+    expect(field).toHaveAttribute("writingsuggestions", "false");
+  });
+
   it("steers a follow-up by default, and queues one sent with the modified Enter", async () => {
-    for (const [metaKey, delivery] of [
-      [false, "steer"],
-      [true, "queue"],
+    for (const [modifier, delivery] of [
+      [{}, "steer"],
+      [{ metaKey: true }, "queue"],
+      [{ ctrlKey: true }, "queue"],
     ] as const) {
       let release!: () => void;
       const pending = new Promise<void>((resolve) => (release = resolve));
@@ -408,7 +413,7 @@ describe("SessionScreen canonical composer admission", () => {
       const message = screen.getByLabelText("Message");
       typeInComposer(message, "and this");
       await act(async () => {
-        fireEvent.keyDown(message, { key: "Enter", metaKey });
+        fireEvent.keyDown(message, { key: "Enter", ...modifier });
       });
       await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(1));
       expect(JSON.parse(loadChatDrafts().chatDrafts[0]!.requestJson)).toMatchObject({
@@ -1131,6 +1136,32 @@ describe("SessionScreen messages queued behind a running turn", () => {
       expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
     },
   );
+
+  it("says once that a turn waits for the node, until the node claims it", () => {
+    const live = liveAssistant({ itemKey: "live", content: "A reply" });
+    const pending = pendingUserTurn({
+      itemKey: "sent",
+      requestId: "request",
+      content: "again",
+    });
+    const waiting = heldSession({
+      turnState: "waitingForClaim",
+      timelineItems: [pending, live],
+    });
+    const { app } = screenApp({ session: waiting });
+    renderScreen(app);
+    const status = () => screen.getByTestId("activity-status");
+    expect(screen.getAllByText("Waiting for the node…")).toHaveLength(1);
+    expect(status()).toHaveTextContent("Waiting for the node…");
+    hold(app, {
+      ...waiting,
+      turnState: "running",
+      timelineItems: [userEntry("sent", 1, "again", "request"), live],
+    });
+    expect(status()).toHaveTextContent("Generating response…");
+    expect(status()).not.toHaveTextContent("Thinking");
+    expect(screen.queryByText("Waiting for the node…")).toBeNull();
+  });
 
   it("offers queued Steer only from claim until Stop starts", async () => {
     const session = heldSession({

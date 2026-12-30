@@ -2495,24 +2495,9 @@ async fn node_update_reloads_only_nodes_and_node_delete_refuses() {
 
 #[nuclei::test]
 async fn trigger_update_reloads_only_triggers_without_full_resync() {
-    let fixture = ObservedRuntime::start().await;
-    let store = ObservedStores::new();
-    let handle = spawn_observer(
-        store.clone(),
-        fixture.peers.clone(),
-        Arc::new(
-            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
-                fixture.client.client_signing_capability().unwrap(),
-            ),
-        ),
-    );
-    wait_for_connection(
-        &store,
-        &fixture.runtime_did,
-        RuntimeConnectionStatus::Connected,
-    )
-    .await;
+    use gents_store::test_support::STALL_CEILING;
 
+    let fixture = ObservedRuntime::start().await;
     let trigger_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
         "node_did": fixture.runtime_did,
         "trigger_id": "trg-1",
@@ -2544,21 +2529,35 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
     )
     .await
     .unwrap();
-    let mut updates = store.subscribe();
-    nuclei::time::timeout(Duration::from_secs(15), async {
-        while store
+
+    let store = ObservedStores::new();
+    let handle = spawn_observer(
+        store.clone(),
+        fixture.peers.clone(),
+        Arc::new(
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                fixture.client.client_signing_capability().unwrap(),
+            ),
+        ),
+    );
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+    assert!(
+        store
             .snapshot(&fixture.runtime_did)
             .trigger_observations
             .iter()
-            .all(|obs| obs.fire_count != Some(1))
-        {
-            updates.changed().await.unwrap();
-        }
-    })
-    .await
-    .expect("trigger creation reaches store");
+            .any(|obs| obs.fire_count == Some(1)),
+        "seeded trigger reaches initial snapshot"
+    );
     let before = handle.metrics_snapshot();
+    assert_eq!(before.scope_reloads, 1);
 
+    let mut updates = store.subscribe();
     let update_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
         "fire_count": 7,
         "last_status": "succeeded",
@@ -2575,7 +2574,7 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
         )
         .await
         .unwrap();
-    nuclei::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(STALL_CEILING, async {
         while store
             .snapshot(&fixture.runtime_did)
             .trigger_observations
@@ -2611,24 +2610,9 @@ async fn trigger_update_reloads_only_triggers_without_full_resync() {
 
 #[nuclei::test]
 async fn triggered_request_updates_patch_narrowly_without_full_resync() {
-    let fixture = ObservedRuntime::start().await;
-    let store = ObservedStores::new();
-    let handle = spawn_observer(
-        store.clone(),
-        fixture.peers.clone(),
-        Arc::new(
-            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
-                fixture.client.client_signing_capability().unwrap(),
-            ),
-        ),
-    );
-    wait_for_connection(
-        &store,
-        &fixture.runtime_did,
-        RuntimeConnectionStatus::Connected,
-    )
-    .await;
+    use gents_store::test_support::STALL_CEILING;
 
+    let fixture = ObservedRuntime::start().await;
     let trigger_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
         "node_did": fixture.runtime_did,
         "trigger_id": "trg-narrow",
@@ -2693,20 +2677,34 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
         .add_actor_relationship("AgentRequest", &req_doc, "reader", &reader)
         .await
         .unwrap();
-    let mut updates = store.subscribe();
-    nuclei::time::timeout(Duration::from_secs(15), async {
-        while store
+
+    let store = ObservedStores::new();
+    let handle = spawn_observer(
+        store.clone(),
+        fixture.peers.clone(),
+        Arc::new(
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                fixture.client.client_signing_capability().unwrap(),
+            ),
+        ),
+    );
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+    assert!(
+        store
             .snapshot(&fixture.runtime_did)
             .request_row("req-trg-1")
-            .is_none()
-        {
-            updates.changed().await.unwrap();
-        }
-    })
-    .await
-    .expect("triggered request reaches store");
+            .is_some(),
+        "seeded triggered request reaches initial snapshot"
+    );
     let before = handle.metrics_snapshot();
+    assert_eq!(before.scope_reloads, 1);
 
+    let mut updates = store.subscribe();
     for update in [
         serde_json::json!({"execution_lease_expires_at": "2026-11-28T09:05:00Z"}),
         serde_json::json!({"lifecycle_state": "completed"}),
@@ -2723,7 +2721,7 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
             .await
             .unwrap();
     }
-    nuclei::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(STALL_CEILING, async {
         while !store
             .snapshot(&fixture.runtime_did)
             .request_row("req-trg-1")

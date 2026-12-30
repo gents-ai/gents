@@ -295,6 +295,32 @@ fn rewrite_phase1_field(
                 }
             }
         }
+        (Collection::NetworkEnrollmentGrant, "tuples" | "requested") => {
+            let requires_live_target = all_fields.get("withdrawn_at").is_none_or(Value::is_null)
+                || all_fields
+                    .get("withdrawal_owed_at")
+                    .is_some_and(|v| !v.is_null())
+                || all_fields
+                    .get("restoration_owed_at")
+                    .is_some_and(|v| !v.is_null());
+            if let Some(items) = val.as_array_mut() {
+                for item in items {
+                    if let Some(old_agent) = item
+                        .as_str()
+                        .and_then(|s| s.strip_prefix("agent-invoker:"))
+                        .filter(|s| !s.is_empty())
+                    {
+                        match remap.lookup_typed(old_agent, Collection::Agent, col_name, name) {
+                            Ok(new_agent) => {
+                                *item = Value::String(format!("agent-invoker:{new_agent}"));
+                            }
+                            Err(err) if requires_live_target => return Err(err),
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
     Ok(())

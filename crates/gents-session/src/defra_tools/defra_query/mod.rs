@@ -224,6 +224,7 @@ impl DefraQueryTool {
                     datastore.as_ref(),
                     args.collection.as_slice(),
                     effective_writable,
+                    self.holds_tools,
                 ),
             })).into());
         }

@@ -338,7 +338,10 @@ pub(super) fn insert_turn_targets(
     for target in targets {
         let Some(sequence) = messages
             .iter()
-            .filter(|message| message.request_id.as_deref() == Some(target.request_id.as_str()))
+            .filter(|message| {
+                message.anchors_turn_target
+                    && message.request_id.as_deref() == Some(target.request_id.as_str())
+            })
             .filter_map(|message| message.sequence)
             .max()
         else {
@@ -371,6 +374,7 @@ mod tests {
 
     fn user_message(key: &str, sequence: i64, content: &str) -> MessageView {
         MessageView {
+            anchors_turn_target: false,
             started_goal_id: None,
             request_turn: None,
             message_key: key.to_string(),
@@ -479,6 +483,7 @@ mod tests {
             node_did: Some("did:test:row-owner".into()),
             request_turn: Some(crate::types::RequestTurnView {
                 request_doc_id: "physical-parent".into(),
+                executed_inference: None,
                 request_id: "parent-1".into(),
                 settled: Some(false),
             }),
@@ -702,6 +707,7 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
     #[test]
     fn turn_targets_follow_their_turns_messages() {
         let mut reply = user_message("reply", 2, "answer");
+        reply.anchors_turn_target = true;
         reply.role = Some("assistant".into());
         reply.display_role = Some("assistant".into());
         let messages = [user_message("asked", 1, "question"), reply];
@@ -723,6 +729,17 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
                     .into(),
             ),
         }];
+        let mut split = Vec::new();
+        for page in messages.chunks(1) {
+            let mut items = build_rendered_timeline(page, &[], &[]);
+            insert_turn_targets(&mut items, page, &targets);
+            split.extend(items);
+        }
+        assert_eq!(split.len(), 3);
+        assert!(matches!(
+            &split[2],
+            RenderedTimelineItem::TurnTarget { sequence: 2, .. }
+        ));
         let mut timeline = build_rendered_timeline(&messages, &[], &[]);
         insert_turn_targets(&mut timeline, &messages, &targets);
         assert_eq!(timeline.len(), 3);

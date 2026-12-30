@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "system-clock"
+description = "Allow a view to read whether the system writes times with a 24-hour clock."
+commands.allow = ["desktop_24_hour_clock"]

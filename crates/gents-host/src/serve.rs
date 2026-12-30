@@ -1116,6 +1116,7 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             }
         }
+        wait_for_p2p_transport_bind(node.as_ref(), p2p_transport).await;
         client_access_ready.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-fixtures")]
         stall_after_client_access(args.stall_after_client_access.as_deref()).await?;
@@ -2517,7 +2518,10 @@ async fn load_local_server_p2p_status(
                 .local_peer_id()
                 .await
                 .context("loading local P2P peer id from the embedded node")?;
-            let listen_addresses = wait_for_p2p_listen_addresses(p2p.as_ref()).await?;
+            let listen_addresses = p2p
+                .listen_addresses()
+                .await
+                .context("loading local P2P listen addresses from the embedded node")?;
             let connected_peers = p2p
                 .connected_peers()
                 .await
@@ -2534,22 +2538,75 @@ async fn load_local_server_p2p_status(
     }
 }
 
-async fn wait_for_p2p_listen_addresses(
-    p2p: &dyn defra_p2p_adapter::P2POperations,
-) -> Result<Vec<String>> {
-    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
+const P2P_BIND_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+const P2P_BIND_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Waits for the embedded PINC transport to publish listen addresses before
+/// external HTTP routes open, so callers that poll `/status` until HTTP 200
+/// and immediately query `p2p status` do not observe a transient unbound state.
+async fn wait_for_p2p_transport_bind(node: &EmbeddedNode, transport: P2pTransportArg) {
+    if transport != P2pTransportArg::Pinc {
+        return;
+    }
+    let Some(p2p) = gents_store::node_access::operations(node) else {
+        tracing::warn!(
+            "PINC P2P transport was requested but operations are unavailable on the embedded node"
+        );
+        return;
+    };
+    let _ = wait_for_p2p_listen_addresses_within(
+        || async {
+            p2p.listen_addresses()
+                .await
+                .context("loading local P2P listen addresses from the embedded node")
+        },
+        P2P_BIND_WAIT_TIMEOUT,
+        P2P_BIND_POLL_INTERVAL,
+    )
+    .await;
+}
+
+async fn wait_for_p2p_listen_addresses_within<F, Fut>(
+    mut fetch_listen_addresses: F,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Vec<String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<String>>>,
+{
+    let deadline = nuclei::time::Instant::now() + timeout;
+    let mut last_error: Option<String> = None;
     loop {
-        let listen_addresses = p2p
-            .listen_addresses()
-            .await
-            .context("loading local P2P listen addresses from the embedded node")?;
-        if !listen_addresses.is_empty() {
-            return Ok(listen_addresses);
+        match nuclei::time::timeout_at(deadline, fetch_listen_addresses()).await {
+            Ok(Ok(listen_addresses)) if !listen_addresses.is_empty() => {
+                return listen_addresses;
+            }
+            Ok(Ok(_)) => {
+                last_error = None;
+            }
+            Ok(Err(error)) => {
+                last_error = Some(format!("{error:#}"));
+            }
+            Err(_) => {
+                tracing::warn!(
+                    timeout_ms = timeout.as_millis() as u64,
+                    last_error = last_error.as_deref(),
+                    "PINC P2P transport did not publish listen addresses before deadline"
+                );
+                return Vec::new();
+            }
         }
-        if nuclei::time::Instant::now() >= deadline {
-            return Ok(listen_addresses);
+        let now = nuclei::time::Instant::now();
+        if now >= deadline {
+            tracing::warn!(
+                timeout_ms = timeout.as_millis() as u64,
+                last_error = last_error.as_deref(),
+                "PINC P2P transport did not publish listen addresses before deadline"
+            );
+            return Vec::new();
         }
-        nuclei::time::sleep(Duration::from_millis(100)).await;
+        nuclei::time::sleep(poll_interval.min(deadline.saturating_duration_since(now))).await;
     }
 }
 
@@ -3118,6 +3175,61 @@ mod shim_host_tests {
             clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
             gents_documents::BashMode::Unrestricted
         );
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_retries_empty_and_transient_errors() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let addresses = wait_for_p2p_listen_addresses_within(
+            || {
+                let attempt = polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    match attempt {
+                        0 => Ok(Vec::new()),
+                        1 => Err(anyhow::anyhow!("transient probe error")),
+                        _ => Ok(vec!["127.0.0.1:9171".to_string()]),
+                    }
+                }
+            },
+            Duration::from_secs(2),
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert_eq!(addresses, vec!["127.0.0.1:9171".to_string()]);
+        assert_eq!(polls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_returns_on_deadline_when_empty() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let addresses = wait_for_p2p_listen_addresses_within(
+            || {
+                polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(Vec::new()) }
+            },
+            Duration::from_millis(100),
+            Duration::from_millis(1),
+        )
+        .await;
+
+        assert!(addresses.is_empty());
+        assert!(
+            polls.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+            "expected multiple polls before deadline expiration"
+        );
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_bounds_stalled_probe_at_deadline() {
+        let addresses = wait_for_p2p_listen_addresses_within(
+            std::future::pending::<Result<Vec<String>>>,
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert!(addresses.is_empty());
     }
 
     #[nuclei::test]

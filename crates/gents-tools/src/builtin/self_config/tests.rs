@@ -1709,7 +1709,7 @@ async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_dupli
     .await
     .unwrap_err()
     .to_string();
-    assert!(refused.contains("allow-drop"), "{refused}");
+    assert!(refused.contains("allow_drop"), "{refused}");
 
     call(json!({
         "argv": ["tools", "update"],

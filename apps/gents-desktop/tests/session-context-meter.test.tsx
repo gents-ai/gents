@@ -755,6 +755,7 @@ describe("session context meter (#1618)", () => {
     });
     expect(screen.queryByText("999")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close context details" }));
+    await waitFor(() => expect(screen.queryByTestId("context-details")).toBeNull());
     fireEvent.click(screen.getByTestId("context-meter"));
     await waitFor(() =>
       expect(

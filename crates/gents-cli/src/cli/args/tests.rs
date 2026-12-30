@@ -676,6 +676,65 @@ fn root_max_turns_requires_print_and_rejects_zero() {
 }
 
 #[test]
+fn p2p_network_register_uses_network_id_flag_and_rejects_blank() {
+    let register_network_id = |extra: &[&str]| {
+        let mut argv = vec!["gents", "runtime", "p2p", "network", "register"];
+        argv.extend_from_slice(extra);
+        let cli = Cli::try_parse_from(argv).expect("p2p network register should parse");
+        match cli.command {
+            Some(Command::Runtime {
+                command:
+                    RuntimeCommand::P2p {
+                        command:
+                            P2pCommand::Network {
+                                command: P2pNetworkCommand::Register(args),
+                            },
+                    },
+            }) => args.network_id,
+            _ => panic!("expected `runtime p2p network register`"),
+        }
+    };
+
+    assert_eq!(register_network_id(&[]), None);
+    assert_eq!(
+        register_network_id(&["--network-id", " lab "]).as_deref(),
+        Some("lab")
+    );
+
+    let legacy = Cli::try_parse_from([
+        "gents",
+        "runtime",
+        "p2p",
+        "network",
+        "register",
+        "--network",
+        "lab",
+    ])
+    .err()
+    .expect("legacy --network flag must be rejected");
+    assert_eq!(legacy.kind(), ErrorKind::UnknownArgument);
+
+    for blank in ["", "   "] {
+        let err = Cli::try_parse_from([
+            "gents",
+            "runtime",
+            "p2p",
+            "network",
+            "register",
+            "--network-id",
+            blank,
+        ])
+        .err()
+        .expect("blank network id must be rejected");
+        assert_eq!(err.kind(), ErrorKind::ValueValidation, "{blank:?}");
+        assert!(
+            err.to_string().contains("network id cannot be blank"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn root_version_flags_display_package_version() {
     for flag in ["--version", "-V"] {
         let error = Cli::try_parse_from(["gents", flag])
@@ -846,4 +905,33 @@ fn runtime_client_access_commands_parse() {
     ] {
         Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
     }
+}
+
+#[test]
+fn a_run_folder_is_absolute_exists_and_needs_a_printed_message() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    let folder = root.path().join("work");
+    std::fs::create_dir(&folder).expect("create the run folder");
+    let file = root.path().join("file");
+    std::fs::write(&file, "").expect("create a file");
+    let parse = |args: &[&std::ffi::OsStr]| Cli::try_parse_from(args).map(|cli| cli.cwd);
+    let print = |cwd: &std::path::Path| {
+        parse(&[
+            "gents".as_ref(),
+            "-p".as_ref(),
+            "hi".as_ref(),
+            "--cwd".as_ref(),
+            cwd.as_ref(),
+        ])
+    };
+
+    let expected = std::fs::canonicalize(&folder).expect("canonical run folder");
+    assert_eq!(
+        print(&folder.join("../work")).expect("--cwd parses"),
+        expected.to_str().map(str::to_owned)
+    );
+    assert!(print(&root.path().join("missing")).is_err());
+    assert!(print(&file).is_err());
+    assert!(parse(&["gents".as_ref(), "--cwd".as_ref(), folder.as_ref()]).is_err());
+    assert_eq!(parse(&["gents".as_ref()]).expect("no options parse"), None);
 }

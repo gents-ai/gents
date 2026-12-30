@@ -977,6 +977,71 @@ async fn codex_input_extends_verbatim_until_compaction_and_from_the_new_checkpoi
     assert_extension(compacted, follow_up);
 }
 
+/// Lean `Runtime.TurnProgress.Streak.reduce`: a run that repeats its calls after
+/// a context reduction took their results is not stopped for no progress.
+#[nuclei::test]
+async fn calls_repeated_after_a_context_reduction_are_progress() {
+    use crate::backend_provider::BackendProviderKind;
+    use crate::loop_stream::{TurnCompactionOutcome, TurnReductionCommit};
+    use crate::openai_wire::OpenAiWireApi;
+    use crate::provider_input::ProviderInputCounter;
+
+    let small = ["a", "b", "c", "d", "e", "f"].map(str::to_owned);
+    let large = "large result ".repeat(1_000);
+    let calls = small.iter().chain([&large]).chain(&small);
+    let mut turns = calls
+        .enumerate()
+        .map(|(index, text)| {
+            vec![
+                scripted_echo_call(&format!("call_{index}"), text),
+                RawStreamingChoice::FinalResponse(Default::default()),
+            ]
+        })
+        .collect::<Vec<_>>();
+    turns.push(vec![
+        RawStreamingChoice::Message("done".into()),
+        RawStreamingChoice::FinalResponse(Default::default()),
+    ]);
+    let reductions = Arc::new(Mutex::new(0));
+    let mut config = test_loop_config();
+    config.no_progress_stop = true;
+    config.max_turns = 20;
+    config.provider_input_counter = Arc::new(ProviderInputCounter::new(
+        BackendProviderKind::ChatGptCodex,
+        OpenAiWireApi::Responses,
+        "test-model",
+    ));
+    config.context_window = 2_048;
+    config.max_tokens = Some(128);
+    let counted = reductions.clone();
+    config.turn_compactor = Some(Arc::new(move |_| {
+        *counted.lock().unwrap() += 1;
+        Box::pin(async {
+            Ok(TurnCompactionOutcome::Reduced {
+                messages: vec![TaggedMessage::unassociated(Message::user("checkpoint"))],
+                reduction_key: "reduction".into(),
+                adopted_reduction_keys: Vec::new(),
+                commit: TurnReductionCommit::new(|| async { Ok(()) }),
+            })
+        })
+    }));
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let text = run_loop_to_text(
+        scripted(turns),
+        Message::user("work"),
+        Vec::new(),
+        Arc::new(tools),
+        config,
+    )
+    .await
+    .expect("calls whose results a reduction took may be made again");
+    assert_eq!(text, "done");
+    assert_eq!(*reductions.lock().unwrap(), 1);
+}
+
 /// Lean `Runtime.TurnProgress`: a call `admit_tool` refuses still records its
 /// print so distinct refused calls count as progress while identical refused
 /// turns trip `no_progress`.

@@ -307,7 +307,7 @@ describe("a home this version cannot open", () => {
         managedStatus({ state: "failed", errorCode: "incompatibleLocalStore" }),
       ),
     });
-    await screen.findByTestId("incompatible-home");
+    expect(await screen.findByTestId("incompatible-home")).toBeVisible();
   });
 
   it("offers the panel when the desktop client store is the one refused", async () => {

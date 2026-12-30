@@ -231,6 +231,20 @@ fn collect_embedded_phase1_refs(
                 }
             }
         }
+        Collection::NetworkEnrollmentGrant => {
+            for key in ["tuples", "requested"] {
+                if let Some(items) = fields.get(key).and_then(Value::as_array) {
+                    for entry in items.iter().filter_map(Value::as_str) {
+                        if let Some(agent_id) = entry
+                            .strip_prefix("agent-invoker:")
+                            .filter(|s| !s.is_empty())
+                        {
+                            refs.push(agent_id.to_owned());
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }

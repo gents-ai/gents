@@ -108,6 +108,17 @@ def agentSteerTarget : Family AgentSteerTargetInput Bool where
     { plannedHead, activeHead }
   model := fun i => QueuedSteering.agentSteerTargets i.plannedHead i.activeHead
 
+structure SteerFolderInput where
+  headFolder : Option Nat
+  steerFolder : Option Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def steerFolder : Family SteerFolderInput Bool where
+  inputs := QueuedSteering.steerFolderCases.map fun (headFolder, steerFolder) =>
+    { headFolder, steerFolder }
+  model := fun i => QueuedSteering.steerFolderFits i.headFolder i.steerFolder
+
 structure AgentSteerEntry where
   id : Nat
   kind : SessionQueue.BoundaryInputKind

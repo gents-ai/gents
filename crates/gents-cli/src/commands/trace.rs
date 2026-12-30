@@ -1,4 +1,4 @@
-use rapidhash::{HashMapExt, RapidHashMap};
+use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use std::collections::BTreeSet;
 use std::fs;
 
@@ -25,7 +25,7 @@ use gents_observe::observe::trace_export::{
     AmyToolCallTraceRecord, TraceToolSelection,
 };
 use gents_protocol::adapter_projection_kind::AdapterProjectionKind;
-use gents_protocol::document_query::Rendered;
+use gents_protocol::document_query::{fields::agent_tool_call, Query, Rendered};
 use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
@@ -457,6 +457,7 @@ async fn export_records(
     // Resolve only the request header before selecting `AgentToolCall` rows, so
     // each canonical timeline is loaded strictly after selection
     // (`tla/TraceExportReadOrder.tla`).
+    let mut session_id = args.session_id.clone();
     let requested = if let Some(request_id) = args.request_id.as_deref() {
         let request =
             load_timeline_request_by_id(access, request_id, args.session_id.as_deref()).await?;
@@ -466,22 +467,16 @@ async fn export_records(
                 "--session-id does not match the selected request"
             );
         }
+        session_id = request.session_id;
         let physical = request
             .doc_id
-            .clone()
             .context("selected request has no physical document ID")?;
         Some(physical)
     } else {
         None
     };
-    let rendered = trace_tool_selection_query(
-        requested.as_deref(),
-        args.session_id.as_deref(),
-        args.limit as u64,
-    );
-    let mut calls: Vec<FiledToolSelection> =
-        load_strict_filed_rows(access, "AgentToolCall", &rendered).await?;
-    retain_calls_of_their_request(access, &mut calls).await?;
+    let query = trace_tool_selection_query(requested.as_deref(), session_id.as_deref());
+    let calls = select_filed_calls(access, query, args.limit).await?;
     let mut records = Vec::with_capacity(calls.len());
     for call in calls {
         if !timelines.contains_key(&call.selection.request_doc_id) {
@@ -629,14 +624,47 @@ fn build_record(
     })
 }
 
-async fn load_strict_filed_rows<T>(
+async fn select_filed_calls(
+    access: &ConfigAccess,
+    query: Query<agent_tool_call::Doc>,
+    limit: usize,
+) -> Result<Vec<FiledToolSelection>> {
+    const PAGE_SIZE: usize = 500;
+    let page_size = limit.min(PAGE_SIZE);
+    let mut offset = 0;
+    let mut seen = RapidHashSet::default();
+    let mut calls = Vec::new();
+    while calls.len() < limit {
+        let rendered = query
+            .clone()
+            .limit(page_size as u64)
+            .offset(offset)
+            .render();
+        let mut rows = load_strict_rows(access, "AgentToolCall", &rendered).await?;
+        let exhausted = rows.len() < page_size;
+        offset += rows.len() as u64;
+        rows.retain(filed_under_named_session);
+        let mut page: Vec<FiledToolSelection> = rows
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .context("decoding AgentToolCall rows")?;
+        page.retain(|call| seen.insert(call.selection.doc_id.clone()));
+        retain_calls_of_their_request(access, &mut page).await?;
+        calls.extend(page);
+        if exhausted {
+            break;
+        }
+    }
+    calls.truncate(limit);
+    Ok(calls)
+}
+
+async fn load_strict_rows(
     access: &ConfigAccess,
     collection: &str,
     rendered: &Rendered,
-) -> Result<Vec<T>>
-where
-    T: DeserializeOwned,
-{
+) -> Result<Vec<Value>> {
     let response = match access.read(rendered).await {
         Ok(response) => response,
         Err(error) => {
@@ -647,12 +675,7 @@ where
             return Err(error);
         }
     };
-    let mut rows: Vec<Value> = decode_strict_rows(&response, collection)?;
-    rows.retain(filed_under_named_session);
-    rows.into_iter()
-        .map(serde_json::from_value)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .with_context(|| format!("decoding {collection} rows"))
+    decode_strict_rows(&response, collection)
 }
 
 fn decode_strict_rows<T>(response: &Value, collection: &str) -> Result<Vec<T>>

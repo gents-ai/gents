@@ -12,6 +12,7 @@ use crate::node_scope::ContextCalls as _;
 const IDENTITY_DID_FIELDS: &[&str] = &[
     "requester_did",
     "admin_did",
+    "member_did",
     "subject_did",
     "actor_did",
     "peer_did",

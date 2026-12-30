@@ -175,6 +175,7 @@ describe("telling the person about requests to join", () => {
   it("says nothing while Sharing is open, or with the feature off", async () => {
     const { api } = show({ name: "agent", nodeDid: OWN, section: "sharing" });
     await vi.waitFor(() => expect(api.listJoinRequests).toHaveBeenCalled());
+    await act(async () => {});
     expect(screen.queryByRole("status", { name: /asks to join/ })).toBeNull();
     cleanup();
     const off = show({ name: "sessions" }, false);

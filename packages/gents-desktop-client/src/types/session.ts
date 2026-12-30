@@ -2,6 +2,8 @@ export type { ChatSendResult } from "../generated/ChatSendResult.js";
 export type { CommandDenialView } from "../generated/CommandDenialView.js";
 export type { DesktopSessionSnapshot } from "../generated/DesktopSessionSnapshot.js";
 export type { SessionLiveDeltaView } from "../generated/SessionLiveDeltaView.js";
+export type { SessionOutlineMessage } from "../generated/SessionOutlineMessage.js";
+export type { SessionOutlineView } from "../generated/SessionOutlineView.js";
 export type { SessionRowsView } from "../generated/SessionRowsView.js";
 export type { SessionRowsWindow } from "../generated/SessionRowsWindow.js";
 export type { SessionLiveTextPatchView } from "../generated/SessionLiveTextPatchView.js";

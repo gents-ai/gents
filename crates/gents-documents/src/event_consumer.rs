@@ -262,10 +262,14 @@ pub(crate) async fn load_or_seed_for_source_with_node_binding(
     collection: &str,
     node_binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<CursorRecord> {
-    if let Some(record) =
-        event_source_cursor::load_for_source(txn, owner, consumer, collection).await?
-    {
-        return Ok(record);
+    match event_source_cursor::inspect_for_source(txn, owner, consumer, collection).await? {
+        event_source_cursor::CursorLoad::Found(record) => return Ok(record),
+        event_source_cursor::CursorLoad::UndecodableContained { doc_id } => {
+            anyhow::bail!(
+                "admitted arrival cursor {doc_id} cannot be decoded; refusing to duplicate cursor_key"
+            );
+        }
+        event_source_cursor::CursorLoad::Absent => {}
     }
     let writer = consumer_agent(txn, owner, consumer).await?;
     match event_source_cursor::seed_for_source(
@@ -299,10 +303,10 @@ async fn seed_once(
     if !seeded.insert(consumer.cursor_key(owner, collection)) {
         return Ok(());
     }
-    if event_source_cursor::load_for_source(txn, owner, consumer, collection)
-        .await?
-        .is_some()
-    {
+    if !matches!(
+        event_source_cursor::inspect_for_source(txn, owner, consumer, collection).await?,
+        event_source_cursor::CursorLoad::Absent
+    ) {
         return Ok(());
     }
     let _ = event_source_cursor::seed_for_source(

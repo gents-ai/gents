@@ -147,7 +147,7 @@ Examples:
   gents runtime p2p diagnose
 
   # Authenticated enrollment operator decisions and observation:
-  gents runtime p2p enrollment approve <request-id>
+  gents runtime p2p enrollment approve <request-id> --level operator
   gents runtime p2p enrollment deny <request-id>
   gents runtime p2p pairings list
 
@@ -398,6 +398,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     print: cli.print,
                     max_turns: cli.max_turns,
                     write_within: cli.write_within,
+                    cwd: cli.cwd,
                     steer: cli.steer,
                     detach: cli.detach,
                     prompt: cli.prompt,

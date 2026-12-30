@@ -218,6 +218,8 @@ class Cluster:
         for survivor in self.children:
             if self.client(survivor, "tx", "receipt", transaction) is not None:
                 raise RuntimeError(f"Validator {survivor} returned a receipt for {transaction} without quorum")
+            if self.client(survivor, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
+                raise RuntimeError(f"Validator {survivor} allowed access before the grant was certified")
         report("write_unconfirmed_without_quorum", validator=index, checked=list(self.children), transaction=transaction,
                elapsed_ms=round((monotonic() - start) * 1000, 3), diagnostic=receipt_timeout[0])
         return transaction
@@ -296,6 +298,8 @@ def qualify(cluster, check_outage_write):
                 or receipt.get("success") is not True):
             raise RuntimeError(f"Outage write did not succeed after quorum returned: {receipt}")
         receipt_height = int(receipt["blockNumber"], 16)
+        if receipt_height <= checkpoint:
+            raise RuntimeError(f"Outage write was included at {receipt_height} before recovery beyond {checkpoint}")
         height = max(height, receipt_height)
         cluster.receipts[outage_write] = receipt
         readers[offline_reader] = True

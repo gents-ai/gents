@@ -227,6 +227,8 @@ pub async fn agent_apply_access(
             })
             .await
     } else {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_signed_conflict_rebuild("self_config.agent", |txn| {
                 Box::pin(agent_apply_in_txn(txn, request))

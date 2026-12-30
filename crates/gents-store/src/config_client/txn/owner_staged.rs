@@ -652,13 +652,26 @@ impl ConfigApplyTxn<'_> {
                 doc_id: cursor_key,
             });
         };
+        let existing_query = {
+            use gents_protocol::document_query::{
+                fields::event_source_cursor as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::doc_id()
+                    .field(fields::CURSOR_KEY)
+                    .field(fields::OWNER_DID)
+                    .field(fields::CONSUMER)
+                    .field(fields::SOURCE_COLLECTION)
+                    .field(fields::AFTER),
+            )
+            .filter(Filter::eq(fields::CURSOR_KEY, &cursor_key))
+            .limit(2)
+            .render()
+        };
         let existing = self
             .execute_local_response_with_actor(
-                &format!(
-                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID after }} }}"#,
-                    escape_graphql_string(&cursor_key),
-                ),
-                None,
+                &existing_query.document,
+                Some(existing_query.variables),
                 Some(runtime.clone()),
                 None,
             )
@@ -675,15 +688,25 @@ impl ConfigApplyTxn<'_> {
         match existing_rows {
             [] => {}
             [row] => {
-                if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
-                    let after = row["after"]
-                        .as_str()
-                        .unwrap_or(seed.after.as_str())
-                        .to_owned();
-                    return Ok(EventCursorSeedOutcome::Staged {
-                        doc_id: doc_id.to_owned(),
-                        after,
+                let matches_seed =
+                    gents_protocol::event_delivery::EventConsumer::verified_cursor_scope(
+                        &seed.owner_did,
+                        row,
+                    )
+                    .is_some_and(|(consumer, source_collection)| {
+                        consumer == seed.consumer && source_collection == seed.source_collection
                     });
+                if matches_seed {
+                    if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
+                        let after = row["after"]
+                            .as_str()
+                            .unwrap_or(seed.after.as_str())
+                            .to_owned();
+                        return Ok(EventCursorSeedOutcome::Staged {
+                            doc_id: doc_id.to_owned(),
+                            after,
+                        });
+                    }
                 }
             }
             _ => {
@@ -736,8 +759,7 @@ impl ConfigApplyTxn<'_> {
             .await?
             .map_err(native_relationship_error)?;
         }
-        self.changed_relationships
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.record_access_change(["EventSourceCursor"]);
         Ok(EventCursorSeedOutcome::Staged {
             doc_id,
             after: seed.after.clone(),
