@@ -327,6 +327,7 @@ mod tool_writes {
     async fn run_config_tool_call(name: &str, home: &tempfile::TempDir, args: Value) -> Finished {
         let admission = published_admission(PublishedAdmissionOptions {
             name: name.to_owned(),
+            real_identity: true,
             ..Default::default()
         })
         .await
@@ -336,28 +337,64 @@ mod tool_writes {
             .await
             .unwrap();
         let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
-        let node_did = node.node_identity_did().unwrap();
+        let node_did = admission.node_did;
         let agent_did = call.actor().as_str().to_owned();
+        let agent_query = {
+            use gents_protocol::document_query::{
+                fields::agent as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::new()
+                    .field(fields::AGENT_DID)
+                    .field(fields::CREATION_NONCE),
+            )
+            .filter(Filter::eq(fields::AGENT_DID, &agent_did))
+            .limit(2)
+            .render()
+        };
+        let agent_rows = admission.client.read(&agent_query).await.unwrap();
+        let [agent_row] = agent_rows["data"]["Agent"].as_array().unwrap().as_slice() else {
+            panic!("expected one held Agent binding");
+        };
+        let agent_identity = gents_store::identity::resolve_agent_identity(
+            admission.runtime.as_ref(),
+            &gents_protocol::agent_identity::AgentIdentityBinding {
+                agent_did: agent_row["agent_did"].as_str().unwrap().to_owned(),
+                creation_nonce: agent_row["creation_nonce"].as_str().unwrap().to_owned(),
+            },
+        )
+        .unwrap();
+        admission
+            .client
+            .transact_write("test.grant_selected_self_config", |txn| {
+                let owner = node_did.clone();
+                let agent = agent_did.clone();
+                Box::pin(async move {
+                    gents_documents::grant_selected_self_configuration(txn, &owner, &agent).await
+                })
+            })
+            .await
+            .unwrap();
         let config = gents_tools::surface::SelfConfigToolConfig {
             enabled: true,
             agent_did,
-            categories: std::collections::BTreeSet::from(["tools".to_owned()]),
+            categories: std::collections::BTreeSet::from([
+                "tools".to_owned(),
+                "profile".to_owned(),
+            ]),
             ..Default::default()
         };
-        let tool = gents_tools::builtin::self_config::build_self_config_tools_with_runtime(
-            gents_tools::builtin::self_config::SelfConfigRuntime {
-                usage_cache: Arc::default(),
-                node: node.clone(),
-                node_did: node_did.to_owned(),
-                identity: None,
-                runtime_identity: None,
-                plugins: executor,
-                tasks: Arc::new(gents_session::task_run::NoTaskRunService),
-                skill_pointers: Arc::default(),
-            },
+        let tool = gents_tools::builtin::self_config::build_runtime_self_config_tools(
+            Arc::default(),
+            node.clone(),
+            agent_identity,
+            admission.runtime,
             &config,
-            None,
+            executor,
+            Arc::new(gents_session::task_run::NoTaskRunService),
         )
+        .await
+        .unwrap()
         .into_iter()
         .find(|tool| tool.name() == gents_protocol::tool_names::CONFIG_TOOL_NAME)
         .unwrap();
@@ -557,7 +594,10 @@ mod tool_writes {
                 "argv": ["batch"],
                 "options": {
                     "operations": [
-                        {"argv": ["plugin", "list"]},
+                        {
+                            "argv": ["sampling", "create", "should-not-exist"],
+                            "set": {"temperature": 1}
+                        },
                         {
                             "argv": ["plugin", "run", coordinate],
                             "options": {"input": {"writes": [insert("Plain", "should-not-run")]}}
@@ -570,6 +610,27 @@ mod tool_writes {
         assert_eq!(mixed.tool_row["lifecycle_state"], "failed");
         assert!(mixed.tool_row["plugin_execution_receipt"].is_null());
         assert!(mixed.bodies("Plain").await.is_empty());
+        let sampling_query = {
+            use gents_protocol::document_query::{
+                fields::inference_sampling as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::new().field(fields::SAMPLING_ID))
+                .filter(Filter::eq(fields::SAMPLING_ID, "should-not-exist"))
+                .limit(2)
+                .render()
+        };
+        let sampling_rows = ConfigAccess::local(mixed.node.clone())
+            .read(&sampling_query)
+            .await
+            .unwrap();
+        assert_eq!(
+            sampling_rows["data"]["InferenceSampling"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0,
+            "{sampling_rows}"
+        );
         let mixed_err: Value = serde_json::from_str(mixed.result.as_ref().unwrap_err()).unwrap();
         let mixed_message = mixed_err["error"].as_str().unwrap();
         assert!(
@@ -583,6 +644,47 @@ mod tool_writes {
             "{mixed_err}"
         );
         mixed.finish().await;
+
+        let control = run_config_tool_call(
+            "config-batch-control-sampling-create",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {
+                            "argv": ["sampling", "create", "admitted-item"],
+                            "set": {"temperature": 1}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(control.tool_row["lifecycle_state"], "completed");
+        assert!(control.result.is_ok(), "{:?}", control.result);
+        let control_query = {
+            use gents_protocol::document_query::{
+                fields::inference_sampling as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::new().field(fields::SAMPLING_ID))
+                .filter(Filter::eq(fields::SAMPLING_ID, "admitted-item"))
+                .limit(2)
+                .render()
+        };
+        let control_rows = ConfigAccess::local(control.node.clone())
+            .read(&control_query)
+            .await
+            .unwrap();
+        assert_eq!(
+            control_rows["data"]["InferenceSampling"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "{control_rows}"
+        );
+        control.finish().await;
 
         let pair = run_config_tool_call(
             "config-batch-rejects-plugin-run-pair",
