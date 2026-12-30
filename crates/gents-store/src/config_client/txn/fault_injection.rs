@@ -136,6 +136,7 @@ struct LossBeforeCommit {
     authorization_expired: bool,
     every_time: bool,
     count: AtomicUsize,
+    lost: std::sync::Mutex<Vec<Option<&'static str>>>,
 }
 
 nuclei::task_local! {
@@ -148,6 +149,10 @@ pub(super) async fn after_successful_mutation_for_test(
     if let Ok(loss) = LOSS_BEFORE_COMMIT.try_with(Arc::clone) {
         let reached = loss.count.fetch_add(1, Ordering::Relaxed) + 1;
         if reached == loss.after || (loss.every_time && reached > loss.after) {
+            loss.lost
+                .lock()
+                .expect("lost mutation lock is never poisoned")
+                .push(operation);
             return Err(if loss.authorization_expired {
                 ConfigClientError::RelationshipStatus {
                     status: net::http::StatusCode::FORBIDDEN,
@@ -379,18 +384,21 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
-        Self::with_loss_before_commit_after(after, false, false, future).await
+        let (output, lost) = Self::with_loss_before_commit_after(after, false, false, future).await;
+        (output, !lost.is_empty())
     }
 
     /// Resets the signing connection of every successful mutation of
-    /// `future` from the `after`-th on: a peer that never stays up.
-    pub async fn with_signing_connection_reset_from<F>(after: usize, future: F) -> F::Output
+    /// `future` from the `after`-th on: a peer that never stays up. Also
+    /// reports the operation of each mutation it lost.
+    pub async fn with_signing_connection_reset_from<F>(
+        after: usize,
+        future: F,
+    ) -> (F::Output, Vec<Option<&'static str>>)
     where
         F: Future,
     {
-        Self::with_loss_before_commit_after(after, false, true, future)
-            .await
-            .0
+        Self::with_loss_before_commit_after(after, false, true, future).await
     }
 
     /// Answers the `after`-th successful mutation of `future`, once, with the
@@ -400,7 +408,8 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
-        Self::with_loss_before_commit_after(after, true, false, future).await
+        let (output, lost) = Self::with_loss_before_commit_after(after, true, false, future).await;
+        (output, !lost.is_empty())
     }
 
     async fn with_loss_before_commit_after<F>(
@@ -408,7 +417,7 @@ impl ConfigApplyTxn<'_> {
         authorization_expired: bool,
         every_time: bool,
         future: F,
-    ) -> (F::Output, bool)
+    ) -> (F::Output, Vec<Option<&'static str>>)
     where
         F: Future,
     {
@@ -418,9 +427,15 @@ impl ConfigApplyTxn<'_> {
             authorization_expired,
             every_time,
             count: AtomicUsize::new(0),
+            lost: std::sync::Mutex::default(),
         });
         let output = LOSS_BEFORE_COMMIT.scope(Arc::clone(&loss), future).await;
-        (output, loss.count.load(Ordering::Relaxed) >= after)
+        let lost = loss
+            .lost
+            .lock()
+            .expect("lost mutation lock is never poisoned")
+            .clone();
+        (output, lost)
     }
 
     pub async fn with_embedded_before_commit_pause<F>(

@@ -34,7 +34,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::chunking::{
     build_session_chunks, embed_chunks, load_active_chunk_state, supersede_chunk_docs,
-    turns_to_append, write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
+    write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
 use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
 use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
@@ -328,17 +328,19 @@ pub(crate) async fn apply_one_session(
         let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
         match action {
             SyncAction::AppendIncremental => {
-                let unindexed_turns =
-                    turns_to_append(&session.turns, chunk_state.max_turn_end, cut);
+                let plan = chunk_state.plan_append(&session.turns, cut);
+                // Retired before the turn is written again: a loss between
+                // the two leaves the turn unindexed, which a rerun reads.
+                supersede_chunk_docs(ctx.access, &plan.superseded, &now).await?;
                 let built = build_session_chunks(
                     session,
                     &target_session_id,
                     next_chunk_index,
-                    &unindexed_turns,
+                    &plan.turns,
                     !chunk_state.has_overview,
                     cut,
                 );
-                chunk_state.without_stored_pieces(built, next_chunk_index)
+                plan.without_stored_pieces(built, next_chunk_index)
             }
             _ => {
                 let expected =
@@ -353,7 +355,7 @@ pub(crate) async fn apply_one_session(
                     chunk_state.max_turn_end <= source_end,
                 );
                 if recut {
-                    previous_chunk_doc_ids.extend(chunk_state.stale_doc_ids(cut));
+                    previous_chunk_doc_ids.extend(chunk_state.replaced_doc_ids(&expected, cut));
                 }
                 chunk_state.chunks_to_write(expected, recut, cut, &mut next_chunk_index)
             }
@@ -1978,22 +1980,40 @@ mod tests {
     }
 
     #[test]
-    fn an_append_resume_reindexes_the_oversized_turn_an_attempt_left_half_written() {
+    fn an_append_reads_the_highest_turn_again_only_when_its_chunks_are_pieces_of_it() {
         let cut = gents_documents::memory_chunking::MemoryCuts::resolve(None)
             .expect("default cuts")
             .session;
         let mut turns: Vec<DiscoveredTurn> = (0..8).map(|seq| turn(seq, 100)).collect();
         turns[5] = turn(5, cut.chars() * 3);
-        let sequences = |highest| -> Vec<u32> {
-            turns_to_append(&turns, highest, cut)
-                .iter()
-                .map(|turn| turn.sequence)
-                .collect()
+        let plan = |highest: i64, chunk_cut: &str| {
+            let state = ActiveChunkState {
+                max_turn_end: Some(highest),
+                cut_chunks: vec![CutChunk {
+                    doc_id: "doc".to_owned(),
+                    cut: chunk_cut.to_owned(),
+                    hash: "piece".to_owned(),
+                    turn_end: highest,
+                }],
+                ..Default::default()
+            };
+            let plan = state.plan_append(&turns, cut);
+            let sequences: Vec<u32> = plan.turns.iter().map(|turn| turn.sequence).collect();
+            (sequences, plan.superseded)
         };
-        assert_eq!(sequences(None), (0..8).collect::<Vec<u32>>());
-        assert_eq!(sequences(Some(5)), vec![5, 6, 7]);
-        assert_eq!(sequences(Some(4)), vec![5, 6, 7]);
-        assert_eq!(sequences(Some(6)), vec![7]);
+        assert_eq!(plan(5, &cut.recorded()), (vec![5, 6, 7], vec![]));
+        assert_eq!(plan(5, "1000/100"), (vec![5, 6, 7], vec!["doc".to_owned()]));
+        assert_eq!(
+            plan(5, "16000/300"),
+            (vec![6, 7], vec![]),
+            "the turn is stored whole at a larger cut"
+        );
+        assert_eq!(plan(4, &cut.recorded()), (vec![5, 6, 7], vec![]));
+        assert_eq!(
+            plan(6, "200/100"),
+            (vec![7], vec![]),
+            "a turn within its cut"
+        );
     }
 
     #[test]
@@ -2013,26 +2033,30 @@ mod tests {
             doc_id: doc_id.to_owned(),
             cut,
             hash: hash.to_owned(),
+            turn_end: 1,
         };
         let state = ActiveChunkState {
-            existing_hashes: ["old", "kept"].map(str::to_owned).into_iter().collect(),
+            existing_hashes: ["old", "kept", "appended"]
+                .map(str::to_owned)
+                .into_iter()
+                .collect(),
             cut_chunks: vec![
                 stored("old-doc", "1000/100".to_owned(), "old"),
                 stored("kept-doc", cut.recorded(), "kept"),
+                stored("appended-doc", cut.recorded(), "appended"),
             ],
             cuts: ["1000/100".to_owned(), cut.recorded()]
                 .into_iter()
                 .collect(),
             ..Default::default()
         };
-        assert_eq!(state.stale_doc_ids(cut), vec!["old-doc".to_owned()]);
-        let mut next = 10;
-        let written = state.chunks_to_write(
-            vec![chunk("old"), chunk("kept"), chunk("new")],
-            true,
-            cut,
-            &mut next,
+        let expected = vec![chunk("old"), chunk("kept"), chunk("new")];
+        assert_eq!(
+            state.replaced_doc_ids(&expected, cut),
+            vec!["appended-doc".to_owned(), "old-doc".to_owned()]
         );
+        let mut next = 10;
+        let written = state.chunks_to_write(expected, true, cut, &mut next);
         assert_eq!(
             written
                 .iter()
