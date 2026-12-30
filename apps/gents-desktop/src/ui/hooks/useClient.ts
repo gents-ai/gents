@@ -26,7 +26,9 @@ import { canPickDirectory } from "@/lib/nativeShell";
 import { useApp, useView } from "@/ui/app/AppContext";
 import { configIsRead, isLocalNode } from "@/ui/lib/firstRun";
 import { connectionLine } from "@/ui/lib/nodeConnection";
+import { ceilingFromInit } from "@/ui/lib/managedRuntimeAuthority";
 import { isWorkingNode, workingNode } from "@/ui/lib/nodes";
+import { isWithin } from "@/ui/lib/paths";
 import {
   defaultScope,
   fleetNodes,
@@ -185,6 +187,15 @@ export function useFolderOffered() {
   const homeDid = useHomeDid();
   const taken = useFleet((fleet) => takesFolder(fleet, homeDid, nodeDid));
   return taken && canPickDirectory();
+}
+
+/** The folder this computer's node keeps its agents in, when `folder` is
+    outside it: the node refuses to work there. One without file access holds
+    them to none. */
+export function useFolderLimit(folder: string | null): string | null {
+  const { root, ceiling } = useToolAuthority();
+  if (!folder || !root || ceilingFromInit(ceiling) === "meta-only") return null;
+  return isWithin(folder, root) ? null : root;
 }
 
 export function useRecentFolders() {

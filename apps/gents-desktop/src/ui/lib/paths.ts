@@ -44,6 +44,28 @@ const join = ({ sep, root, segments }: Parsed) => {
   return segments.length ? `${root}${sep}${segments.join(sep)}` : root;
 };
 
+/* A path the node resolved can name the same place another way: macOS keeps
+   some folders under /private, and Windows writes \\?\C:\ and \\?\UNC\. */
+const PRIVATE = ["var", "tmp", "etc"];
+const placeOf = (path: string) => {
+  const segments = segmentsOf(path);
+  const [first, second] = segments;
+  if (first === "private" && second && PRIVATE.includes(second))
+    return segments.slice(1);
+  if (first === "?") return segments.slice(second === "UNC" ? 2 : 1);
+  return segments;
+};
+
+/** Whether `path` is `folder` or in it, by their names alone: a link on the
+    way can still lead elsewhere. */
+export function isWithin(path: string, folder: string): boolean {
+  const sep = separator(folder);
+  const inside = placeOf(path);
+  return placeOf(folder).every(
+    (part, i) => inside[i] !== undefined && sameRoot(sep, part, inside[i]!),
+  );
+}
+
 export const pathName = (path: string): string => segmentsOf(path).pop() ?? path;
 
 /** Display-only shortening; `home` must belong to this computer. */

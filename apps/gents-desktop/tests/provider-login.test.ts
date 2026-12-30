@@ -4,7 +4,7 @@ import {
   tauriTransport,
 } from "@source-inc/gents-desktop-client";
 import { providerSignInState } from "@/ui/screens/setup/inferenceSetupForm";
-import { ceilingFromInit } from "@/ui/screens/setup/OnboardingWizard";
+import { ceilingFromInit } from "@/ui/lib/managedRuntimeAuthority";
 
 const { invoke, listen } = vi.hoisted(() => ({
   invoke: vi.fn(),
