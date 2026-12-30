@@ -3,6 +3,8 @@ import io
 import json
 import os
 import platform
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -265,6 +267,45 @@ class Downstream(unittest.TestCase):
         self.assertNotEqual(tla_check.result_key(self.cfg, self.tla, (earlier, self.library)), changed)
         self.assertNotEqual(tla_check.result_key(self.cfg, self.tla), changed)
 
+    def test_the_trace_key_follows_the_run_the_sample_the_spec_and_the_trace_scripts(self):
+        def key(sample=None):
+            return tla_check.trace_key("Downstream", self.cfg, sample, self.tla)
+        keys = [key(), key((23, 20, 2, 0)), key((23, 20, 2, 2)), key((24, 20, 2, 0))]
+        (self.tla / "MCDownstream.tla").write_text("---- MODULE MCDownstream ----\nEXTENDS Downstream\nx == 1\n====\n")
+        keys.append(key())
+        self.cfg.write_text(self.cfg.read_text() + "CHECK_DEADLOCK FALSE\n")
+        keys.append(key())
+        (self.tla / "Downstream.tla").write_text(SPEC.replace("====\n", "\\* trace actors: Next => state\n====\n"))
+        keys.append(key())
+        self.assertEqual(key(), keys[-1])
+        read = Path.read_bytes
+        for script in ("tlc_trace.py", "tlc_simulation.py"):
+            with mock.patch.object(Path, "read_bytes",
+                                   lambda path, script=script: read(path) + (b"#" if path.name == script else b"")):
+                keys.append(key())
+        self.assertEqual(len(set(keys)), 9)
+
+    def test_a_trace_record_is_read_only_as_a_whole_digest_of_each_expected_file(self):
+        names = ["MCDownstream.sample-1.json", "MCDownstream.sample-2.json"]
+        whole = {name: str(index) * 64 for index, name in enumerate(names)}
+        self.assertIsNone(tla_check.recall_traces("absent", names, self.results))
+        tla_check.write_record("key", {"traces": whole}, self.results)
+        self.assertEqual(tla_check.recall_traces("key", names, self.results), whole)
+        self.assertIsNone(tla_check.recall("key", self.results))
+        tla_check.record("outcome", tla_check.Outcome("holds", 2), self.results)
+        self.assertIsNone(tla_check.recall_traces("outcome", names, self.results))
+        for expected in (names[:1], [*names, "MCDownstream.sample-3.json"], ["MCDownstream.json", names[1]], []):
+            self.assertIsNone(tla_check.recall_traces("key", expected, self.results), expected)
+        for damaged in ({}, [], None, dict.fromkeys(names, 1), dict.fromkeys(names, ""), dict.fromkeys(names, "0" * 63),
+                        dict.fromkeys(names, "0" * 65), dict.fromkeys(names, "A" * 64), dict.fromkeys(names, "g" * 64),
+                        {names[0]: whole[names[0]]}, {**whole, "MCExtra.json": "0" * 64}):
+            tla_check.write_record("key", {"traces": damaged}, self.results)
+            self.assertIsNone(tla_check.recall_traces("key", names, self.results), damaged)
+        self.assertIsNone(tla_check.recall_traces("key", [], self.results))
+        for torn in ("{", "[]", '{"traces"'):
+            (self.results / "key.json").write_text(torn)
+            self.assertIsNone(tla_check.recall_traces("key", names, self.results), torn)
+
     def test_selection_reads_the_downstream_repository(self):
         files = self.tla.parent / "changed"
         files.write_text("proofs/tla/generated/LeanDecision_Packs_Install.tla\n")
@@ -319,6 +360,150 @@ class Downstream(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("tla: MCDownstream: violates TypeOK", output)
         self.assertIn("(1 checked by TLC, 0 recorded)", output)
+
+
+class CheckedTraces(unittest.TestCase):
+    """`traces --check` over this repository's specs, with TLC replaced by the checked-in traces."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.results = Path(scratch.name)
+        self.directory = tla_check.GENERATED / "traces"
+        self.runs = []
+
+    def witness(self, tlc, spec, cfg):
+        self.runs.append(cfg.stem)
+        return (self.directory / f"{cfg.stem}.json").read_bytes()
+
+    def samples(self, tlc, spec, cfg, seed, depth, count, offset=0):
+        self.runs.append((cfg.stem, seed))
+        import tlc_simulation
+
+        return {name: (self.directory / name).read_bytes()
+                for name in tlc_simulation.sample_names(cfg, count, offset)}
+
+    def check(self, fresh=False, samples=None, **patched):
+        import tlc_simulation
+
+        output = io.StringIO()
+        self.runs.clear()
+        replaced = {"install": lambda: ("java", "jar"), "results_dir": lambda: self.results,
+                    "trace_bytes": self.witness, **patched}
+        with mock.patch.multiple(tla_check, **replaced), \
+                mock.patch.object(tlc_simulation, "generate", samples or self.samples), \
+                contextlib.redirect_stdout(output):
+            tla_check.traces(True, fresh)
+        return output.getvalue()
+
+    def records(self):
+        return {path: json.loads(path.read_text())["traces"] for path in self.results.glob("*.json")}
+
+    def record_of(self, name):
+        return next(path for path, traces in self.records().items() if name in traces)
+
+    def test_a_configuration_runs_once_and_its_record_still_catches_a_changed_trace(self):
+        checked = sorted(path.name for path in self.directory.glob("*.json"))
+        first = self.check()
+        jobs = len(self.runs)
+        self.assertGreater(jobs, 0)
+        self.assertEqual(first, f"tla: {len(checked)} traces checked ({jobs} of {jobs} configurations run by TLC, "
+                                "0 recorded)\n")
+        self.assertEqual(self.check(), f"tla: {len(checked)} traces checked (0 of {jobs} configurations run by TLC, "
+                                       f"{jobs} recorded)\n")
+        self.assertEqual(self.runs, [])
+
+        edited = self.directory / checked[0]
+        digest = tla_check.sha256
+
+        with self.assertRaises(SystemExit) as stale:
+            self.check(sha256=lambda path: "0" * 64 if path == edited else digest(path))
+        self.assertEqual(str(stale.exception), f"stale TLC traces: {[edited.name]}; run make tla-traces")
+        self.assertEqual(len(self.runs), 1)
+
+        glob = Path.glob
+        extra = self.directory / "MCExtra.json"
+        with mock.patch.object(Path, "glob", lambda path, pattern: [*glob(path, pattern), extra]
+                               if path == self.directory else glob(path, pattern)), \
+                self.assertRaises(SystemExit) as stale:
+            self.check()
+        self.assertEqual(str(stale.exception), "stale TLC traces: ['MCExtra.json']; run make tla-traces")
+
+        key = tla_check.trace_key
+        changed = next(name for name in checked if ".sample-" not in name).removesuffix(".json")
+        self.check(trace_key=lambda spec, cfg, sample=None: key(spec, cfg, sample) + (
+            "-changed" if cfg.stem == changed and sample is None else ""))
+        self.assertEqual(self.runs, [changed])
+
+    def test_fresh_runs_every_configuration_whatever_is_recorded(self):
+        self.check()
+        jobs = len(self.runs)
+        self.assertIn(f"({jobs} of {jobs} configurations run by TLC, 0 recorded)", self.check(fresh=True))
+        self.assertEqual(len(self.runs), jobs)
+        script = Path(tla_check.__file__)
+        for arguments, status in ((["traces", "--fresh"], 2), (["traces", "--check", "--fresh", "--help"], 0)):
+            done = subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True)
+            self.assertEqual(done.returncode, status, done.stderr)
+
+    def test_a_record_that_is_not_every_trace_of_its_configuration_runs_tlc_again(self):
+        self.check()
+        jobs = len(self.runs)
+        sampled = next(traces for traces in self.records().values() if len(traces) > 1)
+        witness = next(name for traces in self.records().values() for name in traces if ".sample-" not in name)
+        damaged = {
+            self.record_of(witness): {},
+            self.record_of(min(sampled)): {min(sampled): sampled[min(sampled)]},
+        }
+        whole = self.records()
+        for path, traces in damaged.items():
+            path.write_text(json.dumps({"traces": traces}))
+        self.assertIn(f"(2 of {jobs} configurations run by TLC, {jobs - 2} recorded)", self.check())
+        self.assertEqual(self.records(), whole)
+        self.assertEqual(self.check().count("(0 of "), 1)
+
+    def test_a_record_the_files_do_not_match_is_replaced_by_a_run_before_anything_is_stale(self):
+        self.check()
+        jobs = len(self.runs)
+        whole = self.records()
+        witness = next(name for traces in whole.values() for name in traces if ".sample-" not in name)
+        path = self.record_of(witness)
+        path.write_text(json.dumps({"traces": {witness: "0" * 64}}))
+        self.assertIn(f"(1 of {jobs} configurations run by TLC, {jobs - 1} recorded)", self.check())
+        self.assertEqual(self.runs, [witness.removesuffix(".json")])
+        self.assertEqual(self.records(), whole)
+        self.check()
+        self.assertEqual(self.runs, [])
+
+        # A file TLC no longer yields is stale only after TLC said so in this run.
+        def other(tlc, spec, cfg):
+            self.runs.append(cfg.stem)
+            return b"{}\n"
+        path.write_text(json.dumps({"traces": {witness: "0" * 64}}))
+        with self.assertRaises(SystemExit) as stale:
+            self.check(trace_bytes=other)
+        self.assertEqual(str(stale.exception), f"stale TLC traces: {[witness]}; run make tla-traces")
+        self.assertEqual(self.runs, [witness.removesuffix(".json")])
+        self.assertEqual(self.records()[path], {witness: tla_check.hashlib.sha256(b"{}\n").hexdigest()})
+        self.check()
+        self.assertEqual(self.runs, [witness.removesuffix(".json")])
+        self.assertEqual(self.records(), whole)
+
+    def test_a_run_that_yields_other_files_than_its_configurations_is_refused(self):
+        def short(tlc, spec, cfg, seed, depth, count, offset=0):
+            return dict(list(self.samples(tlc, spec, cfg, seed, depth, count, offset).items())[:-1])
+        with self.assertRaisesRegex(ValueError, "TLC produced"):
+            self.check(samples=short)
+        self.assertFalse(any(".sample-" in name for traces in self.records().values() for name in traces))
+
+    def test_a_run_that_fails_records_nothing(self):
+        def fail(tlc, spec, cfg):
+            raise ValueError(f"{cfg.name}: expected a violation")
+        with self.assertRaises(ValueError):
+            self.check(trace_bytes=fail)
+        self.assertFalse(any("MC" in name and ".sample-" not in name for path in self.results.glob("*.json")
+                             for name in json.loads(path.read_text())["traces"]))
+        self.check()
+        self.assertTrue(any(isinstance(run, str) for run in self.runs))
 
 
 if __name__ == "__main__":
