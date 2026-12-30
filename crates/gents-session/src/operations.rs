@@ -4,6 +4,7 @@
 pub mod agent;
 pub mod document;
 pub mod mcp_service;
+pub mod question;
 pub mod request;
 pub mod session;
 pub mod session_access;

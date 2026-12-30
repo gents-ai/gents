@@ -37,6 +37,7 @@ pub(crate) mod pack;
 pub(crate) mod plugin;
 pub(crate) mod provision;
 pub(crate) mod query;
+pub(crate) mod question;
 pub(crate) mod refusal;
 pub(crate) mod request;
 pub(crate) mod reset;

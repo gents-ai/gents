@@ -77,6 +77,7 @@ def validResource : String → Bool
   | "p2p-template"
   | "pack"
   | "profile"
+  | "question"
   | "request"
   | "schedule"
   | "server"
@@ -113,6 +114,7 @@ def validVerbHelpPair : String → String → Bool
   | "profile", "update"
   | "profile", "remove"
   | "profile", "rm"
+  | "question", "answer"
   | "request", "submit"
   | "server", "run"
   | "service", "update-status"
@@ -436,6 +438,26 @@ def installRepairBlockerNextCall (blocker : InstallRepairBlocker) : Option NextC
   | .keepsExiting | .noAnswer | .homeUnreadable | .homeBusy | .oldNodeStillRunning =>
       some (NextCall.runVerb "node" "status")
 
+/-! ## Question operations (`operations/question.rs`) -/
+
+inductive QuestionError where
+  | missing
+  | ambiguous
+  | unrouted
+  | response
+  /-- The reply was sent and did not answer: the claim refused it, or another
+  reply answered first. Show the question to see where it stands. -/
+  | refused
+  | passthrough
+  deriving DecidableEq, Repr
+
+def questionRecovery (error : QuestionError) : NextCall :=
+  match error with
+  | .missing | .ambiguous => NextCall.list "question"
+  | .unrouted | .refused => NextCall.inspect "question"
+  | .response => NextCall.verbHelp "question" "answer"
+  | .passthrough => NextCall.resourceHelp "question"
+
 /-! ## MCP service operations (`operations/mcp_service.rs`) -/
 
 inductive McpServiceError where
@@ -541,7 +563,7 @@ inductive RequestError where
   | noDefaultAgent
   | agentUnavailable
   | sessionAgentMismatch
-  /-- The reply names a question it cannot answer. Look at the session that asked. -/
+  /-- The reply names a question it cannot answer. Show that question to see where it stands. -/
   | questionCause
   | notFound
   | ambiguous
@@ -600,7 +622,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .passthrough => NextCall.verbHelp "request" "submit"
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
-  | .questionCause => NextCall.inspect "session"
+  | .questionCause => NextCall.inspect "question"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut
@@ -916,6 +938,11 @@ theorem install_repair_blocker_recovery_contract (b : InstallRepairBlocker) :
   · cases b <;> decide
   · intro call h
     cases b <;> simp [installRepairBlockerNextCall] at h <;> subst h <;> decide
+
+/-- Every `questionRecovery` output is a well-formed `NextCall`. -/
+theorem question_recovery_well_formed (e : QuestionError) :
+    (questionRecovery e).wellFormed = true := by
+  cases e <;> decide
 
 /-- Every `mcpServiceRecovery` output is a well-formed `NextCall`. -/
 theorem mcp_service_recovery_well_formed (e : McpServiceError) :

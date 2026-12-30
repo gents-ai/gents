@@ -121,6 +121,13 @@ pub enum Intent {
     },
     /// The Workflows or Background view is shown.
     Refresh,
+    /// Answers the core question a prompt shows with what the user typed or ticked.
+    Reply {
+        item: String,
+        text: String,
+        /// The ticked options' 0-based positions; empty when the text alone answers.
+        picks: Vec<usize>,
+    },
     /// Answers the approval a prompt shows.
     Approve {
         item: String,
@@ -262,6 +269,9 @@ impl Intent {
                 ..
             } => (tab, format!("/{skill} {text}"), images),
             Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}"), Vec::new()),
+            Self::Reply { text, .. } => {
+                return Some(Update::Notice(format!("Reply was not sent: {text}")));
+            }
             Self::Open { session, .. } => {
                 let message = "The session could not be opened.".to_string();
                 return Some(Update::OpenFailed { session, message });
@@ -462,12 +472,12 @@ pub enum Update {
         request: String,
         images: Result<Vec<Image>, String>,
     },
-    /// The session's open approvals, oldest first, replaced whole.
+    /// The session's open approvals and questions, oldest first, replaced whole.
     Prompts {
         session: String,
         prompts: Vec<Prompt>,
     },
-    /// Open approvals not claimed by any open session or its tracked subagents, oldest first.
+    /// Open approvals and questions not claimed by any open session or its tracked subagents, oldest first.
     GlobalPrompts(Vec<Prompt>),
     /// The unified diff the approval `item` would make, or why it could not be read.
     ApprovalDiff {
@@ -966,7 +976,8 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A waiting tool approval as it is answered on the panel of the conversation that asked it.
+/// A waiting tool approval or core question as it is answered on the panel of the conversation
+/// that asked it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
@@ -979,6 +990,14 @@ pub struct Prompt {
 /// How the prompt is answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
+    /// By choosing from a question's options, typing an answer, or skipping an optional question.
+    Choose {
+        options: Vec<String>,
+        /// Several options may be ticked.
+        multi_select: bool,
+        free_text: bool,
+        skip: bool,
+    },
     /// By allowing or denying a tool call that waits for it.
     Approve {
         /// The transcript item of the waiting call, where its approval names one.

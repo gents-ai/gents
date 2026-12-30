@@ -1156,3 +1156,77 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
     assert_eq!(replay.request_id, first.request_id);
     fixture.node.shutdown().await.expect("node shutdown");
 }
+
+async fn file_core_question(fixture: &Fixture, status: &str) -> String {
+    let access = gents_store::config_client::ConfigAccess::local_with_optional_agent_signer(
+        fixture.node.clone(),
+        identity::Did::new(fixture.agent.did()).unwrap(),
+        fixture.agent.managed_agent_signer(),
+    )
+    .unwrap();
+    let now = chrono::Utc::now().to_rfc3339();
+    let mutation = {
+        use gents_protocol::document_query::{
+            fields::question as fields, Create, Input, Selection,
+        };
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, "goal-question")
+                .set(fields::NODE_DID, &fixture.parent.node_did)
+                .set(fields::ASKER_DID, fixture.agent.did())
+                .set(fields::ADDRESSEE_DID, fixture.user.did())
+                .set(fields::STATUS, status)
+                .set(fields::TITLE, "Plan")
+                .set(
+                    fields::QUESTION,
+                    json!({"prompt": "Which plan?", "options": [
+                        {"id": "small", "label": "Small"},
+                        {"id": "large", "label": "Large"}
+                    ]})
+                    .to_string(),
+                )
+                .set(fields::SESSION_ID, &fixture.parent.session_id)
+                .set(fields::REQUEST_ID, &fixture.parent.request_id)
+                .set(fields::REPLY_AGENT_DID, &fixture.parent.agent_did)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(Selection::doc_id())
+        .render()
+    };
+    access
+        .transact_write("test.goal.question", |txn| {
+            let mutation = &mutation;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                gents_store::graphql::created_doc_id(&value, gents_protocol::schemas::QUESTION_NAME)
+            })
+        })
+        .await
+        .unwrap()
+}
+
+#[nuclei::test]
+async fn goal_defers_publication_on_an_open_core_question() {
+    let before = claimed_goal_state();
+    for (status, publishes) in [("open", false), ("answered", true)] {
+        let fixture = Fixture::new(&before).await;
+        file_core_question(&fixture, status).await;
+        let observed = fixture.current_goal().await;
+        let published = publish_claimed_continuation(
+            &fixture.node,
+            fixture.agent.as_ref(),
+            &observed,
+            PARENT,
+            "Continue the goal",
+            false,
+        )
+        .await;
+        assert_eq!(
+            publication_outcome(&published, true),
+            if publishes { "created" } else { "deferred" },
+            "{status}"
+        );
+        fixture.node.shutdown().await.expect("node shutdown");
+    }
+}

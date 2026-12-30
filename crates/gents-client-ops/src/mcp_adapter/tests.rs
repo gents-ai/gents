@@ -27,6 +27,8 @@ const LONG: &str = "survey-the-whole-coast";
 const QUEUED: &str = "then-write-the-survey-up";
 const COURSE: &str = "sail-south";
 const CORRECTION: &str = "turn-north-instead";
+const ASKING: &str = "choose-a-mooring";
+const ANSWERED: &str = "north-mooring";
 
 struct Remote {
     runtime: ServedRuntimeHome,
@@ -46,6 +48,13 @@ fn plan(marker: &str, responses: Vec<StreamResponse>) -> StreamPlan {
 }
 
 fn backend() -> ScriptedBackend {
+    let question = json!({
+        "prompt": "Which mooring?",
+        "options": [
+            {"id": "north", "label": ANSWERED},
+            {"id": "south", "label": "south-mooring"},
+        ],
+    });
     ScriptedBackend::start_with_plans(
         MODEL,
         vec![
@@ -55,6 +64,18 @@ fn backend() -> ScriptedBackend {
             plan(QUEUED, vec![StreamResponse::text("Written up.")]),
             plan(COURSE, vec![StreamResponse::text("Sailing south.")]),
             plan(CORRECTION, vec![StreamResponse::text("Turned north.")]),
+            plan(
+                ASKING,
+                vec![
+                    StreamResponse::tool_call(
+                        "ask-1",
+                        "ask",
+                        json!({"title": "Pick a mooring", "question": question}).to_string(),
+                    ),
+                    StreamResponse::text("Waiting for your choice."),
+                ],
+            ),
+            plan(ANSWERED, vec![StreamResponse::text("Moored north.")]),
         ],
     )
     .unwrap()
@@ -322,6 +343,53 @@ async fn a_steered_message_joins_the_running_turn() {
         assert_eq!(ended["request_id"], "course", "{ended}");
         assert_eq!(ended["reply"], "Turned north.", "{ended}");
     }
+    remote.stop().await;
+}
+
+#[nuclei::test]
+async fn a_question_is_answered_once_as_it_was_read() {
+    let backend = backend();
+    let remote = Remote::start(&backend).await;
+    remote.decide(ClientAccessDecision::Approve).await;
+    let opened = remote
+        .call("spawn", json!({"message": ASKING, "request_id": "asking"}))
+        .await;
+    let asked = remote
+        .call(
+            "wait_for_session",
+            json!({"session_id": opened["session_id"]}),
+        )
+        .await;
+    let question = &asked["questions"][0];
+    assert_eq!(question["question"]["prompt"], "Which mooring?", "{asked}");
+    assert_eq!(question["title"], "Pick a mooring", "{asked}");
+    assert_eq!(question["session_id"], opened["session_id"], "{asked}");
+    let listed = remote.call("status", json!({})).await;
+    assert_eq!(listed["questions"], json!([question]), "{listed}");
+
+    let mut answer = json!({
+        "question_id": question["question_id"],
+        "option_ids": ["north"],
+        "request_id": "asking",
+    });
+    for unread in [json!(null), json!("another-hash")] {
+        answer["question_hash"] = unread;
+        let refused = remote.raw("answer", answer.clone()).await;
+        assert_eq!(refused["isError"], true, "{refused}");
+    }
+    answer["question_hash"] = question["question_hash"].clone();
+    let sent = remote.call("answer", answer.clone()).await;
+    assert_eq!(sent["session_id"], opened["session_id"]);
+    assert_ne!(sent["request_id"], opened["request_id"]);
+    let ended = remote
+        .call(
+            "wait_for_session",
+            json!({"session_id": opened["session_id"], "request_id": sent["request_id"]}),
+        )
+        .await;
+    assert_eq!(ended["reply"], "Moored north.");
+    assert_eq!(ended["questions"], json!([]));
+    assert_eq!(remote.call("answer", answer).await, sent);
     remote.stop().await;
 }
 

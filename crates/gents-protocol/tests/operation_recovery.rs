@@ -16,6 +16,7 @@ use gents_protocol::operations::mcp_service::McpServiceOperationError;
 use gents_protocol::operations::p2p::RegistryError;
 use gents_protocol::operations::pack::{PackOperation, PackOperationError};
 use gents_protocol::operations::permission::AgentPermissionError;
+use gents_protocol::operations::question::QuestionOperationError;
 use gents_protocol::operations::request::RequestOperationError;
 use gents_protocol::operations::schema::SchemaInstallDecision;
 use gents_protocol::operations::session::{
@@ -443,6 +444,27 @@ fn install_repair_blocker_next_call_matches_lean() {
             to_family_next_call!(operation_recovery_install_repair_blocker_next_call, call)
         })
     });
+}
+
+lean_map!(LeanQuestionError => QuestionOperationError {
+    Missing => QuestionOperationError::Missing,
+    Ambiguous => QuestionOperationError::Ambiguous,
+    Unrouted => QuestionOperationError::Unrouted,
+    Response => QuestionOperationError::Response(gents_protocol::question::QuestionError::Empty),
+    Refused => QuestionOperationError::Refused("refused".into()),
+    Passthrough => QuestionOperationError::Passthrough(passthrough()),
+});
+
+#[test]
+fn question_operation_recovery_matches_lean() {
+    families::operation_recovery_question_recovery::replay::<NextCallKind, LeanQuestionError>(
+        |input| {
+            to_family_next_call!(
+                operation_recovery_question_recovery,
+                input.error.into_prod().recovery()
+            )
+        },
+    );
 }
 
 lean_doc_delegate_error!(LeanMcpServiceError => McpServiceOperationError {

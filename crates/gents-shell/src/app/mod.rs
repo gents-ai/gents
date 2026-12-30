@@ -1870,11 +1870,22 @@ impl App {
         }
         let images = self.tabs[self.active].input.images();
         let message = matches!(sending, Sending::Text | Sending::Steer);
-        if !images.is_empty() && matches!(sending, Sending::Goal) {
+        let reply = message && self.prompt_reply().is_some();
+        if !images.is_empty() && (matches!(sending, Sending::Goal) || reply) {
             self.notice = Some(IMAGES_ONLY_IN_MESSAGES.to_string());
             return;
         }
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
+        if let Some(reply) = self.prompt_reply().filter(|_| message && typed) {
+            if self.says_lost() {
+                return;
+            }
+            self.clear_picks();
+            let tab = &mut self.tabs[self.active];
+            tab.input.clear();
+            tab.scroll = 0;
+            return self.emit(reply);
+        }
         // A message has no agent to go to, so enter opens what connects one. The box keeps
         // what was typed.
         if let Connection::NoAgent(why) = &self.connection {
