@@ -147,6 +147,14 @@ impl RuntimeHttpState {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+
+    pub fn is_in_recovery_mode(&self) -> bool {
+        self.recovery_status
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|status| status.in_recovery_mode)
+    }
 }
 
 /// Ready only after serve writes `runtime.json` for this process; never

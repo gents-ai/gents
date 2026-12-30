@@ -135,7 +135,7 @@ async fn export_bundle(args: RecoveryExportBundleArgs) -> Result<()> {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("creating output directory {}", parent.display()))?;
             }
-            fs::write(&dest, encoded)
+            gents_service::native_service::atomic_write_with_mode(&dest, &encoded, Some(0o600))
                 .with_context(|| format!("writing recovery bundle to {}", dest.display()))?;
             Ok(())
         })
@@ -559,7 +559,7 @@ fn run_promote(home_dir: &Path) -> Result<Value> {
 fn run_quarantine(home_dir: &Path, kind: QuarantineKind, id: &str, reason: &str) -> Result<Value> {
     let list = add_quarantine(home_dir, kind, id, reason).context("recording quarantine entry")?;
     let message = format!(
-        "Quarantined {}:{} ({}) in {} ({} total entries; recorded locally for recovery bookkeeping/bundles — runtime load-path enforcement lands in RM4).",
+        "Quarantined {}:{} ({}) in {} ({} total entries; recorded locally for recovery bookkeeping and crash evidence bundles).",
         kind.as_str(),
         id,
         reason,
@@ -613,7 +613,7 @@ fn load_or_synthesize_bundle(home_dir: &Path, bundle_ref: Option<&str>) -> Resul
         if bundle_ref.is_none() && bundle.startup_recovery.is_none() {
             bundle.startup_recovery = disk_startup_recovery;
         }
-        return Ok(bundle);
+        return Ok(bundle.scrubbed());
     }
 
     Ok(RecoveryBundle::from_home(

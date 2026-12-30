@@ -574,6 +574,24 @@ fn resolve_host_recovery_fence(
     }
 }
 
+fn should_run_automatic_staged_migration(
+    needs_staged_migration: bool,
+    boot_posture: gents_service::boot_sentinel::BootPosture,
+) -> Result<bool> {
+    if !needs_staged_migration {
+        return Ok(false);
+    }
+    match boot_posture {
+        gents_service::boot_sentinel::BootPosture::Normal
+        | gents_service::boot_sentinel::BootPosture::NormalTrial => Ok(true),
+        gents_service::boot_sentinel::BootPosture::Recovery { .. } => anyhow::bail!(
+            "automatic staged store migration is deferred in Recovery Mode so data/ is not \
+             mutated automatically; inspect the store or run `gents runtime recovery promote` \
+             and restart to run the migration"
+        ),
+    }
+}
+
 async fn serve_foreground(
     mut args: ServeArgs,
     executor: edge::Edge,
@@ -735,39 +753,40 @@ async fn serve_foreground(
         .clone()
         .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
         .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
-    let preloaded_identity = if needs_staged_migration {
-        let server_identity =
-            resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
-        let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
-            store_key: Arc::clone(&backend_store_key),
-            node_identity: Arc::clone(&server_identity.identity),
-            user_custody_held: true,
-            unreachable_owner_policy:
-                gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+    let preloaded_identity =
+        if should_run_automatic_staged_migration(needs_staged_migration, boot_posture)? {
+            let server_identity =
+                resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+            let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
+                store_key: Arc::clone(&backend_store_key),
+                node_identity: Arc::clone(&server_identity.identity),
+                user_custody_held: true,
+                unreachable_owner_policy:
+                    gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+            };
+            if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
+                &data_dir,
+                &store_lock,
+                gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
+                &migration_ctx,
+            )
+            .await?
+            {
+                tracing::info!(
+                    home = %home_dir.display(),
+                    from_lineage = report.from_lineage,
+                    to_lineage = report.to_lineage,
+                    durable_docs = report.durable_docs_migrated,
+                    extracted_attachments = report.extracted_attachments,
+                    phase2_patches = report.phase2_patches_applied,
+                    verify = ?report.verify_outcome,
+                    "completed automatic staged store migration on startup"
+                );
+            }
+            Some(server_identity)
+        } else {
+            None
         };
-        if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
-            &data_dir,
-            &store_lock,
-            gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
-            &migration_ctx,
-        )
-        .await?
-        {
-            tracing::info!(
-                home = %home_dir.display(),
-                from_lineage = report.from_lineage,
-                to_lineage = report.to_lineage,
-                durable_docs = report.durable_docs_migrated,
-                extracted_attachments = report.extracted_attachments,
-                phase2_patches = report.phase2_patches_applied,
-                verify = ?report.verify_outcome,
-                "completed automatic staged store migration on startup"
-            );
-        }
-        Some(server_identity)
-    } else {
-        None
-    };
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
         &data_dir,
         &backend_store_key,
@@ -1171,6 +1190,7 @@ async fn serve_foreground(
         listener.spawn(scrape_state, runtime.shutdown_tx.subscribe())
     });
     let mut database_timing = None;
+    let soak_passed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let serving = async {
         let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
@@ -1815,6 +1835,7 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             };
             serve_lifecycle.mark_ready();
+            soak_passed.store(true, std::sync::atomic::Ordering::Release);
             if args.report_database_time {
                 let timing = gents_store::database_timing::DatabaseTiming::for_node(&node);
                 let before = timing.elapsed();
@@ -1948,8 +1969,13 @@ async fn serve_foreground(
     if runtime_result.is_ok() {
         if let Some(boot_id) = boot_id {
             let sentinel_home = home_dir.clone();
+            let soak_ok = soak_passed.load(std::sync::atomic::Ordering::Acquire);
             if let Err(error) = nuclei::task::spawn_blocking(move || {
-                gents_service::boot_sentinel::record_clean_shutdown(&sentinel_home, &boot_id)
+                gents_service::boot_sentinel::record_clean_shutdown_with_soak(
+                    &sentinel_home,
+                    &boot_id,
+                    soak_ok,
+                )
             })
             .await
             {
@@ -3290,6 +3316,35 @@ mod server_key_tests {
                 "voice_and_media",
             ]
         );
+    }
+
+    #[test]
+    fn automatic_staged_migration_is_deferred_in_recovery_mode() {
+        use gents_service::boot_sentinel::{BootPosture, RecoveryCause};
+
+        assert!(!should_run_automatic_staged_migration(
+            false,
+            BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            },
+        )
+        .expect("no migration needed"));
+        assert!(
+            should_run_automatic_staged_migration(true, BootPosture::Normal)
+                .expect("normal boot allows migration")
+        );
+        assert!(
+            should_run_automatic_staged_migration(true, BootPosture::NormalTrial)
+                .expect("normal trial boot allows migration")
+        );
+        for cause in [RecoveryCause::CrashLoop, RecoveryCause::Manual] {
+            let err = should_run_automatic_staged_migration(true, BootPosture::Recovery { cause })
+                .expect_err("recovery mode must defer automatic staged migration");
+            assert!(
+                err.to_string().contains("deferred in Recovery Mode"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }
 

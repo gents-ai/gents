@@ -513,10 +513,13 @@ async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path
     }
 }
 
-fn collect_recovery_identities<'a, T: Clone + 'a>(
+fn collect_recovery_identities<'a, T>(
     runnable: impl Iterator<Item = &'a T>,
     unavailable: impl Iterator<Item = Option<&'a T>>,
-) -> Vec<T> {
+) -> Vec<T>
+where
+    T: Clone + 'a,
+{
     runnable
         .cloned()
         .chain(unavailable.flatten().cloned())
@@ -587,7 +590,7 @@ async fn run_recovery_mode_owned(
     lifecycle
         .startup_recovered(recovery_report.stuck_or_failed())
         .await?;
-    lifecycle.enter_recovery_mode().await;
+    lifecycle.enter_recovery_mode().await?;
 
     let service_admission = agent.service_admission();
     if !*external_shutdown.borrow() {

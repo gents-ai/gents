@@ -270,6 +270,11 @@ pub async fn launch_handler(
         Ok(action) => action,
         Err(refused) => return *refused,
     };
+    if state.is_in_recovery_mode() {
+        return error_response(EvalOperationError::RuntimeNotReady(
+            "Runtime is in fenced Recovery Mode; eval launches are disabled.".to_owned(),
+        ));
+    }
     let (node_access, node_identity) = match node_local_access(&state, &action.runtime) {
         Ok(pair) => pair,
         Err(error) => return error_response(error),
@@ -303,6 +308,11 @@ pub async fn launch_batch_handler(
             Ok(action) => action,
             Err(refused) => return *refused,
         };
+    if state.is_in_recovery_mode() {
+        return error_response(EvalOperationError::RuntimeNotReady(
+            "Runtime is in fenced Recovery Mode; eval launches are disabled.".to_owned(),
+        ));
+    }
     let (node_access, node_identity) = match node_local_access(&state, &action.runtime) {
         Ok(pair) => pair,
         Err(error) => return error_response(error),

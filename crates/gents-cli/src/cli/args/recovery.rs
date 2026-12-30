@@ -45,7 +45,7 @@ pub(crate) enum RecoveryCommand {
     )]
     Promote(RecoveryPromoteArgs),
     #[command(
-        about = "Record a local quarantine entry under <home>/recovery/quarantine.json for recovery bookkeeping and bundles (runtime load-path enforcement lands in RM4)",
+        about = "Record a local quarantine entry under <home>/recovery/quarantine.json for recovery bookkeeping and crash evidence bundles",
         after_help = RECOVERY_AFTER_HELP
     )]
     Quarantine(RecoveryQuarantineArgs),

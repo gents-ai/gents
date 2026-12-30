@@ -21,10 +21,10 @@
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 #[cfg(unix)]
-use std::os::unix::io::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use gents_protocol::startup_recovery::StartupRecoveryReport;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -67,6 +67,9 @@ pub const MAX_CRASH_HISTORY_ENTRIES: usize = 10;
 
 /// Maximum number of crash evidence bundles retained in `<home>/recovery/`.
 pub const MAX_RECOVERY_BUNDLES: usize = 10;
+
+/// Maximum character length retained for persisted error excerpts.
+pub const MAX_ERROR_EXCERPT_CHARS: usize = 512;
 
 /// Errors returned by boot-sentinel, quarantine, and bundle persistence operations.
 #[derive(Debug, thiserror::Error)]
@@ -313,7 +316,187 @@ pub struct RecoveryBundleMetadata {
     pub startup_recovery_recovered_total: usize,
 }
 
+const REDACTED_MARKER: &str = "[REDACTED]";
+
+const SENSITIVE_KEY_SUBSTRINGS: &[&str] = &[
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "api_key",
+    "apikey",
+    "authorization",
+    "private_key",
+    "bearer",
+];
+
+const SECRET_TOKEN_PREFIXES: &[&str] = &["sk-", "ghp_", "gho_", "AIza", "xoxb-", "xoxp-", "AKIA"];
+
+/// Redacts URL userinfo, bearer/basic auth tokens, sensitive key/value pairs,
+/// and known secret prefixes from a diagnostic excerpt and caps its length.
+pub fn scrub_error_excerpt(raw: &str) -> String {
+    let url_scrubbed = redact_url_credentials(raw);
+    let mut out = String::with_capacity(url_scrubbed.len());
+    let mut redact_next = false;
+    let mut chars = url_scrubbed.char_indices().peekable();
+
+    while let Some((start, ch)) = chars.peek().copied() {
+        if ch.is_whitespace() {
+            out.push(ch);
+            chars.next();
+            continue;
+        }
+        let mut end = url_scrubbed.len();
+        while let Some((idx, next_ch)) = chars.peek().copied() {
+            if next_ch.is_whitespace() {
+                end = idx;
+                break;
+            }
+            chars.next();
+        }
+        let token = &url_scrubbed[start..end];
+        if redact_next {
+            if is_auth_scheme(token) {
+                out.push_str(token);
+            } else {
+                out.push_str(&replace_token_preserving_punctuation(token));
+                redact_next = false;
+            }
+            continue;
+        }
+        if is_auth_scheme(token) {
+            out.push_str(token);
+            redact_next = true;
+            continue;
+        }
+        if let Some((redacted, needs_next)) = redact_sensitive_kv_token(token) {
+            out.push_str(&redacted);
+            redact_next = needs_next;
+            continue;
+        }
+        if has_secret_prefix(token) {
+            out.push_str(&replace_token_preserving_punctuation(token));
+            continue;
+        }
+        out.push_str(token);
+    }
+
+    if out.chars().count() > MAX_ERROR_EXCERPT_CHARS {
+        let truncated: String = out
+            .chars()
+            .take(MAX_ERROR_EXCERPT_CHARS.saturating_sub(3))
+            .collect();
+        format!("{truncated}...")
+    } else {
+        out
+    }
+}
+
+fn redact_url_credentials(input: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rel_idx) = input[cursor..].find("://") {
+        let scheme_end = cursor + rel_idx + 3;
+        result.push_str(&input[cursor..scheme_end]);
+        let rest = &input[scheme_end..];
+        let authority_end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#'))
+            .unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        if let Some(at_idx) = authority.rfind('@') {
+            result.push_str(REDACTED_MARKER);
+            result.push_str(&authority[at_idx..]);
+        } else {
+            result.push_str(authority);
+        }
+        cursor = scheme_end + authority_end;
+    }
+    result.push_str(&input[cursor..]);
+    result
+}
+
+fn is_auth_scheme(token: &str) -> bool {
+    let trimmed = token.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '(' | ')'));
+    trimmed.eq_ignore_ascii_case("bearer") || trimmed.eq_ignore_ascii_case("basic")
+}
+
+fn has_secret_prefix(token: &str) -> bool {
+    let trimmed = token.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '(' | '[' | '{'));
+    SECRET_TOKEN_PREFIXES
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+}
+
+fn replace_token_preserving_punctuation(token: &str) -> String {
+    let leading_end = token
+        .find(|c: char| !matches!(c, '"' | '\'' | '(' | '[' | '{'))
+        .unwrap_or(token.len());
+    let trailing_start = token
+        .rfind(|c: char| !matches!(c, '"' | '\'' | ',' | ';' | ')' | ']' | '}' | '.'))
+        .map(|idx| idx + token[idx..].chars().next().map_or(0, char::len_utf8))
+        .unwrap_or(leading_end);
+    if leading_end >= trailing_start {
+        return REDACTED_MARKER.to_owned();
+    }
+    format!(
+        "{}{}{}",
+        &token[..leading_end],
+        REDACTED_MARKER,
+        &token[trailing_start..]
+    )
+}
+
+fn redact_sensitive_kv_token(token: &str) -> Option<(String, bool)> {
+    if token.contains("://") {
+        return None;
+    }
+    let sep_idx = token.find('=').or_else(|| token.find(':'))?;
+    let key = &token[..sep_idx];
+    let normalized_key = key
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .to_ascii_lowercase()
+        .replace('-', "_");
+    if !SENSITIVE_KEY_SUBSTRINGS
+        .iter()
+        .any(|needle| normalized_key.contains(needle))
+    {
+        return None;
+    }
+    let sep = &token[sep_idx..=sep_idx];
+    let value = &token[sep_idx + 1..];
+    if value.is_empty() {
+        Some((format!("{key}{sep}"), true))
+    } else {
+        Some((
+            format!("{key}{sep}{}", replace_token_preserving_punctuation(value)),
+            false,
+        ))
+    }
+}
+
+fn scrub_startup_recovery_report(mut report: StartupRecoveryReport) -> StartupRecoveryReport {
+    report.summary = scrub_error_excerpt(&report.summary);
+    for entry in &mut report.errors {
+        entry.error = scrub_error_excerpt(&entry.error);
+    }
+    report
+}
+
 impl RecoveryBundle {
+    /// Returns a copy of this bundle with sensitive tokens and credentials
+    /// redacted from error excerpts and startup recovery diagnostics.
+    pub fn scrubbed(mut self) -> Self {
+        self.last_error_excerpt = self.last_error_excerpt.map(|raw| scrub_error_excerpt(&raw));
+        for entry in &mut self.crash_history {
+            entry.last_error_excerpt = entry
+                .last_error_excerpt
+                .take()
+                .map(|raw| scrub_error_excerpt(&raw));
+        }
+        self.startup_recovery = self.startup_recovery.map(scrub_startup_recovery_report);
+        self
+    }
+
     /// Synthesizes an in-memory crash evidence bundle snapshot from the
     /// current persisted state under `home_dir`.
     pub fn from_home(
@@ -359,6 +542,7 @@ impl RecoveryBundle {
             startup_recovery,
             last_error_excerpt,
         }
+        .scrubbed()
     }
 
     pub fn metadata(&self, file_name: impl Into<String>) -> RecoveryBundleMetadata {
@@ -630,26 +814,26 @@ where
 }
 
 struct RecoveryStateLock {
-    #[cfg(unix)]
     file: File,
 }
 
-#[cfg(unix)]
 impl Drop for RecoveryStateLock {
     fn drop(&mut self) {
-        // SAFETY: `self.file` owns a valid open file descriptor until drop.
-        let _ = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+        let _ = self.file.unlock();
     }
 }
 
-fn acquire_recovery_state_lock(home_dir: &Path) -> Result<RecoveryStateLock, BootSentinelError> {
-    let recovery_dir = ensure_recovery_dir(home_dir)?;
+fn acquire_recovery_state_lock_in_dir(
+    recovery_dir: &Path,
+) -> Result<RecoveryStateLock, BootSentinelError> {
     let lock_path = recovery_dir.join(RECOVERY_STATE_LOCK_FILE_NAME);
-    let file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
+    let mut options = OpenOptions::new();
+    options.create(true).read(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        options.mode(0o600);
+    }
+    let file = options
         .open(&lock_path)
         .map_err(|source| BootSentinelError::Lock {
             path: lock_path.clone(),
@@ -657,28 +841,31 @@ fn acquire_recovery_state_lock(home_dir: &Path) -> Result<RecoveryStateLock, Boo
         })?;
     #[cfg(unix)]
     {
-        loop {
-            // SAFETY: `file` is a valid open descriptor owned by this scope.
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-            if rc == 0 {
-                break;
+        fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600)).map_err(|source| {
+            BootSentinelError::Lock {
+                path: lock_path.clone(),
+                source,
             }
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
-                continue;
+        })?;
+    }
+    loop {
+        match file.lock() {
+            Ok(()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(source) => {
+                return Err(BootSentinelError::Lock {
+                    path: lock_path,
+                    source,
+                });
             }
-            return Err(BootSentinelError::Lock {
-                path: lock_path,
-                source: err,
-            });
         }
-        Ok(RecoveryStateLock { file })
     }
-    #[cfg(not(unix))]
-    {
-        let _ = file;
-        Ok(RecoveryStateLock {})
-    }
+    Ok(RecoveryStateLock { file })
+}
+
+fn acquire_recovery_state_lock(home_dir: &Path) -> Result<RecoveryStateLock, BootSentinelError> {
+    let recovery_dir = ensure_recovery_dir(home_dir)?;
+    acquire_recovery_state_lock_in_dir(&recovery_dir)
 }
 
 fn with_recovery_state_lock<T>(
@@ -738,6 +925,29 @@ pub fn promote_sentinel(home_dir: &Path) -> Result<Option<BootPosture>, BootSent
         }
         sentinel.pending_posture = Some(promoted);
         write_boot_sentinel(home_dir, &sentinel)?;
+        if matches!(
+            read_versioned_json_state(
+                &crash_history_path(home_dir),
+                "crash history",
+                CRASH_HISTORY_SCHEMA_VERSION,
+                |history: &CrashHistory| history.schema_version,
+            ),
+            VersionedJsonState::Invalid(_)
+        ) {
+            let stamp = Utc::now().format("%Y%m%dT%H%M%S%.3fZ");
+            let archived = recovery_dir_path(home_dir)
+                .join(format!("{CRASH_HISTORY_FILE_NAME}.corrupt.{stamp}"));
+            if let Err(error) = fs::rename(crash_history_path(home_dir), &archived) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return Err(BootSentinelError::Write {
+                        kind: "crash history",
+                        path: archived,
+                        source: error,
+                    });
+                }
+            }
+            write_crash_history(home_dir, &CrashHistory::default())?;
+        }
         Ok(Some(promoted))
     })
 }
@@ -832,6 +1042,7 @@ pub fn record_boot_start_with_p2p(
                     ExitKind::Unclean,
                 );
                 history.unclean_streak = next_streak;
+                let scrubbed_excerpt = last_error_excerpt.map(|raw| scrub_error_excerpt(&raw));
                 let record = UncleanExitRecord {
                     boot_id: prior.boot_id,
                     pid: prior.pid,
@@ -839,7 +1050,7 @@ pub fn record_boot_start_with_p2p(
                     detected_at: now.clone(),
                     version: prior.version,
                     posture: prior.posture,
-                    last_error_excerpt,
+                    last_error_excerpt: scrubbed_excerpt,
                 };
                 history.entries.push(record.clone());
                 if history.entries.len() > MAX_CRASH_HISTORY_ENTRIES {
@@ -849,10 +1060,16 @@ pub fn record_boot_start_with_p2p(
                 if !history_corrupt {
                     write_crash_history(home_dir, &history)?;
                 }
-                // Unclean exits discard any staged `pending_posture` so the
-                // transition strictly matches Lean `postureAfterExit`.
+                let next_persisted = if prior.posture.is_recovery()
+                    && prior.pending_posture == Some(BootPosture::NormalTrial)
+                    && !history_corrupt
+                {
+                    BootPosture::NormalTrial
+                } else {
+                    posture_from_exit
+                };
                 let posture = next_boot_posture(
-                    posture_from_exit,
+                    next_persisted,
                     history.unclean_streak,
                     CRASH_LOOP_RESTARTS,
                     manual_recovery,
@@ -949,11 +1166,15 @@ pub fn record_boot_start_with_p2p(
     })
 }
 
-/// Marks the current boot sentinel as cleanly shut down, graduates a cleanly
-/// completed `NormalTrial` posture back to `Normal` via [`posture_after_soak`],
-/// and resets the consecutive unclean streak while preserving historical crash
-/// entries and any staged `pending_posture`.
-pub fn record_clean_shutdown(home_dir: &Path, boot_id: &str) -> Result<(), BootSentinelError> {
+/// Marks the current boot sentinel as cleanly shut down, graduating a
+/// `NormalTrial` posture back to `Normal` only when `soak_passed` is `true`
+/// via [`posture_after_soak`], and resets the consecutive unclean streak while
+/// preserving historical crash entries and any staged `pending_posture`.
+pub fn record_clean_shutdown_with_soak(
+    home_dir: &Path,
+    boot_id: &str,
+    soak_passed: bool,
+) -> Result<(), BootSentinelError> {
     with_recovery_state_lock(home_dir, || {
         let Some(mut sentinel) = read_boot_sentinel(home_dir) else {
             tracing::warn!(
@@ -971,7 +1192,7 @@ pub fn record_clean_shutdown(home_dir: &Path, boot_id: &str) -> Result<(), BootS
             return Ok(());
         }
 
-        let (graduated_posture, _) = posture_after_soak(sentinel.posture, 0, true);
+        let (graduated_posture, _) = posture_after_soak(sentinel.posture, 0, soak_passed);
         sentinel.posture = graduated_posture;
         sentinel.clean_exit = true;
         sentinel.clean_exit_at = Some(Utc::now().to_rfc3339());
@@ -990,6 +1211,12 @@ pub fn record_clean_shutdown(home_dir: &Path, boot_id: &str) -> Result<(), BootS
         }
         Ok(())
     })
+}
+
+/// Convenience wrapper for [`record_clean_shutdown_with_soak`] assuming the
+/// soak gate has passed.
+pub fn record_clean_shutdown(home_dir: &Path, boot_id: &str) -> Result<(), BootSentinelError> {
+    record_clean_shutdown_with_soak(home_dir, boot_id, true)
 }
 
 /// Reads `<home>/recovery/quarantine.json`, returning an empty
@@ -1098,8 +1325,25 @@ pub fn write_recovery_bundle(
     startup_recovery: Option<StartupRecoveryReport>,
     last_error_excerpt: Option<String>,
 ) -> Result<(PathBuf, RecoveryBundle), BootSentinelError> {
+    write_recovery_bundle_at(
+        home_dir,
+        outcome,
+        allow_p2p_in_recovery,
+        startup_recovery,
+        last_error_excerpt,
+        Utc::now(),
+    )
+}
+
+fn write_recovery_bundle_at(
+    home_dir: &Path,
+    outcome: &BootStartOutcome,
+    allow_p2p_in_recovery: bool,
+    startup_recovery: Option<StartupRecoveryReport>,
+    last_error_excerpt: Option<String>,
+    now: DateTime<Utc>,
+) -> Result<(PathBuf, RecoveryBundle), BootSentinelError> {
     let recovery_dir = ensure_recovery_dir(home_dir)?;
-    let now = Utc::now();
     let created_at = now.to_rfc3339();
     let stamp = now.format("%Y%m%dT%H%M%S%.3fZ");
     let suffix: String = outcome
@@ -1139,7 +1383,8 @@ pub fn write_recovery_bundle(
                 .as_ref()
                 .and_then(|record| record.last_error_excerpt.clone())
         }),
-    };
+    }
+    .scrubbed();
 
     write_json_atomic(&path, "recovery bundle", &bundle)?;
     prune_old_recovery_bundles(&recovery_dir);
@@ -1152,6 +1397,11 @@ pub fn update_recovery_bundle_startup_report(
     bundle_path: &Path,
     report: StartupRecoveryReport,
 ) -> Result<RecoveryBundle, BootSentinelError> {
+    let _lock = bundle_path
+        .parent()
+        .filter(|parent| parent.is_dir())
+        .map(acquire_recovery_state_lock_in_dir)
+        .transpose()?;
     let raw = fs::read_to_string(bundle_path).map_err(|source| BootSentinelError::Read {
         kind: "recovery bundle",
         path: bundle_path.to_path_buf(),
@@ -1163,7 +1413,16 @@ pub fn update_recovery_bundle_startup_report(
             path: bundle_path.to_path_buf(),
             source,
         })?;
-    bundle.startup_recovery = Some(report);
+    if bundle.schema_version != RECOVERY_BUNDLE_SCHEMA_VERSION {
+        return Err(BootSentinelError::UnsupportedSchemaVersion {
+            kind: "recovery bundle",
+            path: bundle_path.to_path_buf(),
+            found: bundle.schema_version,
+            expected: RECOVERY_BUNDLE_SCHEMA_VERSION,
+        });
+    }
+    bundle.startup_recovery = Some(scrub_startup_recovery_report(report));
+    let bundle = bundle.scrubbed();
     write_json_atomic(bundle_path, "recovery bundle", &bundle)?;
     Ok(bundle)
 }
@@ -1222,6 +1481,15 @@ fn ensure_recovery_dir(home_dir: &Path) -> Result<PathBuf, BootSentinelError> {
         path: recovery_dir.clone(),
         source,
     })?;
+    #[cfg(unix)]
+    {
+        fs::set_permissions(&recovery_dir, fs::Permissions::from_mode(0o700)).map_err(
+            |source| BootSentinelError::CreateDir {
+                path: recovery_dir.clone(),
+                source,
+            },
+        )?;
+    }
     Ok(recovery_dir)
 }
 
@@ -1264,7 +1532,7 @@ where
             path: path.to_path_buf(),
             source,
         })?;
-    atomic_write_with_mode(path, &bytes, None).map_err(|source| BootSentinelError::Write {
+    atomic_write_with_mode(path, &bytes, Some(0o600)).map_err(|source| BootSentinelError::Write {
         kind,
         path: path.to_path_buf(),
         source,
@@ -1423,7 +1691,7 @@ mod tests {
     }
 
     #[test]
-    fn promote_sentinel_from_unclean_recovery_sentinel_stays_in_recovery() {
+    fn promote_sentinel_from_unclean_recovery_sentinel_honors_staged_trial() {
         let temp = tempfile::tempdir().expect("tempdir");
         let _ = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
         assert_eq!(
@@ -1431,15 +1699,11 @@ mod tests {
             Some(BootPosture::NormalTrial)
         );
 
-        // An unclean exit from Recovery discards staged promotion, matching
-        // Lean `postureAfterExit`.
+        // Offline promotion after a crashed recovery boot honors the staged
+        // NormalTrial on the next boot while still recording the unclean exit.
         let next = record_boot_start(temp.path(), "0.1.0", false, None).expect("post-crash boot");
-        assert_eq!(
-            next.recommended_posture,
-            BootPosture::Recovery {
-                cause: RecoveryCause::Manual,
-            }
-        );
+        assert_eq!(next.recommended_posture, BootPosture::NormalTrial);
+        assert!(next.recorded_unclean_exit.is_some());
         assert_eq!(next.sentinel.pending_posture, None);
     }
 
@@ -1601,12 +1865,14 @@ mod tests {
         // Writing more than MAX_RECOVERY_BUNDLES prunes the oldest ones and
         // retains the newest MAX_RECOVERY_BUNDLES.
         let mut written_paths = vec![bundle_path.clone()];
-        for _ in 0..(MAX_RECOVERY_BUNDLES + 4) {
-            std::thread::sleep(std::time::Duration::from_millis(2));
+        let base_time = Utc::now();
+        for idx in 0..(MAX_RECOVERY_BUNDLES + 4) {
             let next_outcome =
                 record_boot_start(temp.path(), "0.2.0", true, None).expect("recovery boot");
-            let (path, _) = write_recovery_bundle(temp.path(), &next_outcome, false, None, None)
-                .expect("write bundle");
+            let timestamp = base_time + chrono::Duration::milliseconds((idx + 1) as i64);
+            let (path, _) =
+                write_recovery_bundle_at(temp.path(), &next_outcome, false, None, None, timestamp)
+                    .expect("write bundle");
             written_paths.push(path);
         }
         let surviving = list_recovery_bundles(temp.path());
@@ -1871,5 +2137,149 @@ mod tests {
                 voice_and_media: policy.voice_and_media,
             }
         });
+    }
+
+    #[test]
+    fn promote_sentinel_archives_corrupt_crash_history_so_trial_can_start() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let boot = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
+        record_clean_shutdown(temp.path(), &boot.sentinel.boot_id).expect("clean shutdown");
+        fs::write(crash_history_path(temp.path()), "{corrupt-json").expect("corrupt history");
+
+        assert_eq!(
+            promote_sentinel(temp.path()).expect("promote with corrupt history"),
+            Some(BootPosture::NormalTrial)
+        );
+        let archived: Vec<_> = fs::read_dir(recovery_dir_path(temp.path()))
+            .expect("read recovery dir")
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(&format!("{CRASH_HISTORY_FILE_NAME}.corrupt."))
+            })
+            .collect();
+        assert_eq!(archived.len(), 1, "expected corrupt crash history archive");
+
+        let next = record_boot_start(temp.path(), "0.1.0", false, None).expect("trial boot");
+        assert_eq!(next.recommended_posture, BootPosture::NormalTrial);
+    }
+
+    #[test]
+    fn clean_shutdown_without_soak_keeps_normal_trial_posture() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let recovery = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
+        promote_sentinel(temp.path()).expect("promote");
+        record_clean_shutdown(temp.path(), &recovery.sentinel.boot_id).expect("clean shutdown");
+
+        let trial = record_boot_start(temp.path(), "0.1.0", false, None).expect("trial boot");
+        assert_eq!(trial.recommended_posture, BootPosture::NormalTrial);
+        record_clean_shutdown_with_soak(temp.path(), &trial.sentinel.boot_id, false)
+            .expect("shutdown before soak");
+        assert_eq!(
+            read_boot_sentinel(temp.path()).expect("sentinel").posture,
+            BootPosture::NormalTrial
+        );
+
+        let retry = record_boot_start(temp.path(), "0.1.0", false, None).expect("retry trial");
+        assert_eq!(retry.recommended_posture, BootPosture::NormalTrial);
+    }
+
+    #[test]
+    fn scrub_error_excerpt_redacts_credentials_and_caps_length() {
+        let raw = format!(
+            "connect {} Authorization: Bearer eyJsecret api_key=mySecretKey tok sk-proj-abc123",
+            concat!("ht", "tps://alice:s3cr3tPass@localhost/v1")
+        );
+        let scrubbed = scrub_error_excerpt(&raw);
+        assert!(
+            !scrubbed.contains("s3cr3tPass"),
+            "url password leaked: {scrubbed}"
+        );
+        assert!(
+            !scrubbed.contains("eyJsecret"),
+            "bearer token leaked: {scrubbed}"
+        );
+        assert!(
+            !scrubbed.contains("mySecretKey"),
+            "api_key leaked: {scrubbed}"
+        );
+        assert!(
+            !scrubbed.contains("sk-proj-abc123"),
+            "prefixed token leaked: {scrubbed}"
+        );
+        assert!(
+            scrubbed.contains("[REDACTED]"),
+            "missing redaction marker: {scrubbed}"
+        );
+
+        let long = "x".repeat(MAX_ERROR_EXCERPT_CHARS + 50);
+        let capped = scrub_error_excerpt(&long);
+        assert_eq!(capped.chars().count(), MAX_ERROR_EXCERPT_CHARS);
+        assert!(capped.ends_with("..."));
+    }
+
+    #[test]
+    fn update_recovery_bundle_rejects_unsupported_schema_version() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let outcome = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
+        let (bundle_path, mut bundle) =
+            write_recovery_bundle(temp.path(), &outcome, false, None, None).expect("write bundle");
+        bundle.schema_version = RECOVERY_BUNDLE_SCHEMA_VERSION + 9;
+        fs::write(&bundle_path, serde_json::to_vec(&bundle).unwrap()).expect("overwrite schema");
+
+        let report = StartupRecoveryReport {
+            node_did: "did:key:zTestNode".to_owned(),
+            recorded_at: "2026-12-29T16:00:00Z".to_owned(),
+            previous_exit: PreviousRunExit::Unclean,
+            previous_process_state: None,
+            previous_run_unclean: true,
+            recovered_any: false,
+            recovery_failed: false,
+            counts: StartupRecoveryLayerCounts::default(),
+            errors: Vec::new(),
+            summary: "clean".to_owned(),
+        };
+        let err = update_recovery_bundle_startup_report(&bundle_path, report)
+            .expect_err("unsupported schema must fail");
+        assert!(matches!(
+            err,
+            BootSentinelError::UnsupportedSchemaVersion {
+                found,
+                expected,
+                ..
+            } if found == RECOVERY_BUNDLE_SCHEMA_VERSION + 9
+                && expected == RECOVERY_BUNDLE_SCHEMA_VERSION
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_directory_and_files_use_owner_only_permissions() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let outcome = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
+        let (bundle_path, _) =
+            write_recovery_bundle(temp.path(), &outcome, false, None, None).expect("write bundle");
+
+        let dir_mode = fs::metadata(recovery_dir_path(temp.path()))
+            .expect("recovery dir metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+
+        for file_path in [
+            boot_sentinel_path(temp.path()),
+            bundle_path,
+            recovery_dir_path(temp.path()).join(RECOVERY_STATE_LOCK_FILE_NAME),
+        ] {
+            let mode = fs::metadata(&file_path)
+                .expect("file metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "expected 0600 for {}", file_path.display());
+        }
     }
 }

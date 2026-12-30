@@ -239,7 +239,12 @@ async fn recovery_mode_keeps_admission_closed_and_shuts_down_cleanly() {
     );
 
     coordinator.startup_recovered(false).await.unwrap();
-    coordinator.enter_recovery_mode().await;
+    coordinator.enter_recovery_mode().await.unwrap();
+    assert_eq!(
+        status.readiness().observation().process_state(),
+        Durable::Recovering,
+        "fenced recovery mode must durably publish Recovering"
+    );
     assert!(
         !gate.is_open().await,
         "fenced recovery mode must close request admission"
@@ -300,7 +305,7 @@ async fn recovery_mode_deduplicates_recovering_and_ignores_closing_state() {
         Some(observer.clone()),
     );
     coordinator.startup_recovered(true).await.unwrap();
-    coordinator.enter_recovery_mode().await;
+    coordinator.enter_recovery_mode().await.unwrap();
     coordinator.finish_run().await.unwrap();
     assert_eq!(
         observer.states(),
@@ -328,7 +333,7 @@ async fn recovery_mode_deduplicates_recovering_and_ignores_closing_state() {
         Some(observer_2.clone()),
     );
     coordinator_2.begin_shutdown().await.unwrap();
-    coordinator_2.enter_recovery_mode().await;
+    coordinator_2.enter_recovery_mode().await.unwrap();
     coordinator_2.finish_shutdown().await.unwrap();
     assert_eq!(
         observer_2.states(),

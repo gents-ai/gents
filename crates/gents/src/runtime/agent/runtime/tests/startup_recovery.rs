@@ -1901,15 +1901,17 @@ async fn run_agent_in_recovery_mode_fences_admission_and_records_startup_recover
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let handle = nuclei::spawn(agent.run(shutdown_rx));
 
-    let deadline = nuclei::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
-    while !observer.contains(crate::runtime::agent::ProcessLifecycleState::Recovering) {
-        assert!(
-            nuclei::time::Instant::now() < deadline,
+    nuclei::time::timeout(
+        STARTUP_DEADLOCK_GUARD,
+        observer.wait_for(crate::runtime::agent::ProcessLifecycleState::Recovering),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
             "recovery mode runtime did not notify Recovering; observed: {:?}",
             observer.states()
-        );
-        nuclei::time::sleep(Duration::from_millis(10)).await;
-    }
+        )
+    });
 
     assert!(
         !observer.contains(crate::runtime::agent::ProcessLifecycleState::Ready),
@@ -1919,8 +1921,14 @@ async fn run_agent_in_recovery_mode_fences_admission_and_records_startup_recover
         agent_probe.last_startup_recovery().is_some(),
         "fenced recovery mode must record the startup recovery report"
     );
+    let readiness = fetch_node_readiness(node.as_ref(), identity.did()).await;
+    assert_eq!(
+        readiness.process_state,
+        NodeReadinessProcessState::Recovering,
+        "fenced recovery mode must durably publish Recovering readiness"
+    );
 
-    nuclei::time::sleep(Duration::from_millis(100)).await;
+    nuclei::task::yield_now().await;
     wait_for_held_request_state(&agent_access, &request_doc_id, "pending").await;
 
     let _ = shutdown_tx.send(true);

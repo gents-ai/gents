@@ -57,19 +57,23 @@ impl RuntimeLifecycleCoordinator {
     }
 
     /// Enters fenced Recovery Mode: latches admission permanently closed for
-    /// this process and notifies observers that startup recovery sweeps have
-    /// completed.
-    pub(super) async fn enter_recovery_mode(&self) {
+    /// this process, durably publishes `Recovering` if not already published,
+    /// and notifies observers that startup recovery sweeps have completed.
+    pub(super) async fn enter_recovery_mode(&self) -> Result<()> {
         let mut lifecycle = self.lifecycle.lock().await;
         if lifecycle.closing {
-            return;
+            return Ok(());
         }
         lifecycle.recovery_fenced = true;
         self.admission_gate.close().await;
         if !lifecycle.recovering_notified {
+            lifecycle.stuck_requests = true;
+            self.apply_tolerating_unwritable_store(&mut lifecycle, ProcessAction::StartupRecover)
+                .await?;
             lifecycle.recovering_notified = true;
             self.notify(ProcessLifecycleState::Recovering);
         }
+        Ok(())
     }
 
     pub(super) async fn become_ready(&self) -> Result<bool> {
