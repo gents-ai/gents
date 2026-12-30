@@ -555,13 +555,30 @@ mod tests {
         std::fs::create_dir_all(caller_workspace.join(".gents-tmp")).unwrap();
         std::fs::write(caller_workspace.join(".gents-tmp/keep.bin"), b"keep").unwrap();
 
-        crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
-            std::slice::from_ref(&home_dir),
-            Some(&workspace),
-        );
+        let executor = crate::runner::embedded::HostDrivenExecutor::child_process(
+            PathBuf::from("gents"),
+            crate::runner::Placement::dedicated_single(),
+            runs.path().to_path_buf(),
+            gents_store::test_support::test_edge(),
+        )
+        .unwrap()
+        .with_trial_workspace(caller_workspace.clone());
+
+        let (override_ws, override_owned) =
+            executor.workspace_dir_for_trial("caller-trial", &trial_dir);
+        assert_eq!(override_ws, caller_workspace);
+        assert!(!override_owned);
         crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
             &[],
-            None,
+            override_owned.then_some(override_ws.as_path()),
+        );
+
+        let (trial_ws, trial_owned) = executor.workspace_dir_for_trial("owned-trial", &trial_dir);
+        assert_eq!(trial_ws, workspace);
+        assert!(trial_owned);
+        crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
+            std::slice::from_ref(&home_dir),
+            trial_owned.then_some(trial_ws.as_path()),
         );
 
         assert!(!home_dir.join("packs").exists());

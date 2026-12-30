@@ -658,7 +658,11 @@ impl HostDrivenExecutor {
         evidence
     }
 
-    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> (PathBuf, bool) {
+    pub(crate) fn workspace_dir_for_trial(
+        &self,
+        trial_id: &str,
+        trial_dir: &Path,
+    ) -> (PathBuf, bool) {
         if let Some(override_dir) = &self.trial_workspace {
             let mut claimed = self
                 .claimed_workspace_override

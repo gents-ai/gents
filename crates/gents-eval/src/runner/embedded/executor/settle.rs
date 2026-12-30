@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use gents_protocol::document_query::{fields, rows, Filter, Query, QuerySet, Selection};
+use anyhow::{anyhow, Context, Result};
+use gents_protocol::document_query::{fields, Filter, Query, QuerySet, Selection};
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::{Deserialize, Serialize};
@@ -168,6 +168,28 @@ pub(super) fn settle_quiet_window(
     }
 }
 
+struct FailedCallbackInvocation {
+    callback_id: String,
+    action_journal: Option<String>,
+    attempts: i64,
+}
+
+struct AsyncSourceClassification {
+    has_fast: bool,
+    has_slow: bool,
+    failed_invocations: Vec<FailedCallbackInvocation>,
+}
+
+fn required_rows<'a>(
+    data: &'a serde_json::Map<String, Value>,
+    collection: &str,
+) -> Result<&'a [Value]> {
+    data.get(collection)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or_else(|| anyhow!("async source observation omitted {collection} rows"))
+}
+
 async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Result<(bool, bool)> {
     let trigger_q = Query::select(
         Selection::doc_id()
@@ -185,12 +207,17 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
         Query::select(Selection::doc_id().field(fields::callback_binding::ENABLED)).filter(
             Filter::eq(fields::callback_binding::NODE_DID, &scope.node_did),
         );
-    let callback_invocation_q =
-        Query::select(Selection::doc_id().field(fields::callback_invocation::LIFECYCLE_STATE))
-            .filter(Filter::eq(
-                fields::callback_invocation::OWNER_NODE_DID,
-                &scope.node_did,
-            ));
+    let callback_invocation_q = Query::select(
+        Selection::doc_id()
+            .field(fields::callback_invocation::CALLBACK_ID)
+            .field(fields::callback_invocation::LIFECYCLE_STATE)
+            .field(fields::callback_invocation::ATTEMPTS)
+            .field(fields::callback_invocation::ACTION_JOURNAL),
+    )
+    .filter(Filter::eq(
+        fields::callback_invocation::OWNER_NODE_DID,
+        &scope.node_did,
+    ));
     let command_task_run_q =
         Query::select(Selection::doc_id().field(fields::command_task_run::STATE)).filter(
             Filter::eq(fields::command_task_run::NODE_DID, &scope.node_did),
@@ -221,15 +248,48 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
         .plain(&goal_q)
         .plain(&bg_tool_q)
         .render();
-    let response = access.read(&read).await?;
-    Ok(classify_async_sources(&response))
+    let response = access.read_for_decision(&read).await?;
+    let mut classified = classify_async_sources(&response)?;
+    if !classified.has_slow {
+        for failed in classified.failed_invocations {
+            let final_state =
+                gents_automation::triggers::callback::invocation_is_final_with_access(
+                    access,
+                    &scope.node_did,
+                    &failed.callback_id,
+                    "failed",
+                    failed.action_journal.as_deref(),
+                    failed.attempts,
+                )
+                .await?;
+            if !final_state {
+                classified.has_slow = true;
+                break;
+            }
+        }
+    }
+    Ok((classified.has_fast, classified.has_slow))
 }
 
-fn classify_async_sources(response: &Value) -> (bool, bool) {
-    let mut has_fast = !rows(response, "EventSource").is_empty();
-    let mut has_slow = !rows(response, "Schedule").is_empty();
+fn classify_async_sources(response: &Value) -> Result<AsyncSourceClassification> {
+    let data = response
+        .get("data")
+        .and_then(Value::as_object)
+        .context("async source observation omitted data")?;
+    let triggers = required_rows(data, "Trigger")?;
+    let event_sources = required_rows(data, "EventSource")?;
+    let schedules = required_rows(data, "Schedule")?;
+    let callback_bindings = required_rows(data, "CallbackBinding")?;
+    let callback_invocations = required_rows(data, "CallbackInvocation")?;
+    let command_task_runs = required_rows(data, "CommandTaskRun")?;
+    let owed_deliveries = required_rows(data, "OwedDelivery")?;
+    let goals = required_rows(data, "Goal")?;
+    let bg_tools = required_rows(data, "AgentToolCall")?;
 
-    for row in rows(response, "Trigger") {
+    let mut has_fast = !event_sources.is_empty();
+    let mut has_slow = !schedules.is_empty();
+
+    for row in triggers {
         if row.get("enabled").and_then(Value::as_bool) == Some(false) {
             continue;
         }
@@ -245,23 +305,38 @@ fn classify_async_sources(response: &Value) -> (bool, bool) {
         }
     }
 
-    if rows(response, "CallbackBinding")
+    if callback_bindings
         .iter()
         .any(|row| row.get("enabled").and_then(Value::as_bool) != Some(false))
     {
         has_slow = true;
     }
 
-    if rows(response, "CallbackInvocation").iter().any(|row| {
-        !matches!(
-            row.get("lifecycle_state").and_then(Value::as_str),
-            Some("succeeded" | "denied")
-        )
-    }) {
-        has_slow = true;
+    let mut failed_invocations = Vec::new();
+    for row in callback_invocations {
+        match row.get("lifecycle_state").and_then(Value::as_str) {
+            Some("succeeded" | "denied") => {}
+            Some("failed") => {
+                failed_invocations.push(FailedCallbackInvocation {
+                    callback_id: row
+                        .get("callback_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    action_journal: row
+                        .get("action_journal")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    attempts: row.get("attempts").and_then(Value::as_i64).unwrap_or(0),
+                });
+            }
+            _ => {
+                has_slow = true;
+            }
+        }
     }
 
-    if rows(response, "CommandTaskRun").iter().any(|row| {
+    if command_task_runs.iter().any(|row| {
         !matches!(
             row.get("state").and_then(Value::as_str),
             Some("succeeded" | "failed" | "timed_out" | "interrupted")
@@ -270,7 +345,7 @@ fn classify_async_sources(response: &Value) -> (bool, bool) {
         has_slow = true;
     }
 
-    if rows(response, "OwedDelivery").iter().any(|row| {
+    if owed_deliveries.iter().any(|row| {
         !matches!(
             row.get("settlement").and_then(Value::as_str),
             Some("delivered" | "dropped")
@@ -279,7 +354,7 @@ fn classify_async_sources(response: &Value) -> (bool, bool) {
         has_slow = true;
     }
 
-    if rows(response, "Goal").iter().any(|row| {
+    if goals.iter().any(|row| {
         !matches!(
             row.get("status")
                 .and_then(Value::as_str)
@@ -290,7 +365,7 @@ fn classify_async_sources(response: &Value) -> (bool, bool) {
         has_slow = true;
     }
 
-    if rows(response, "AgentToolCall").iter().any(|row| {
+    if bg_tools.iter().any(|row| {
         row.get("completion_notification_delivered_at")
             .and_then(Value::as_str)
             .is_none_or(str::is_empty)
@@ -298,7 +373,11 @@ fn classify_async_sources(response: &Value) -> (bool, bool) {
         has_slow = true;
     }
 
-    (has_fast, has_slow)
+    Ok(AsyncSourceClassification {
+        has_fast,
+        has_slow,
+        failed_invocations,
+    })
 }
 
 /// Absent `budget` waits until the trial is quiet.
@@ -308,15 +387,48 @@ pub(super) async fn settle_trial(
     quiet_for: Duration,
     budget: Option<Duration>,
 ) -> Result<bool> {
-    let started = Instant::now();
+    settle_trial_with(
+        quiet_for,
+        budget,
+        Instant::now,
+        nuclei::time::sleep,
+        || {
+            let current = scope.snapshot();
+            async move { request_counts(access, &current).await }
+        },
+        || {
+            let current = scope.snapshot();
+            async move { observe_async_sources(access, &current).await }
+        },
+    )
+    .await
+}
+
+async fn settle_trial_with<Clock, Wait, WaitFut, ReadCounts, CountsFut, ReadSources, SourcesFut>(
+    quiet_for: Duration,
+    budget: Option<Duration>,
+    mut now: Clock,
+    mut wait: Wait,
+    mut read_counts: ReadCounts,
+    mut read_sources: ReadSources,
+) -> Result<bool>
+where
+    Clock: FnMut() -> Instant,
+    Wait: FnMut(Duration) -> WaitFut,
+    WaitFut: std::future::Future<Output = ()>,
+    ReadCounts: FnMut() -> CountsFut,
+    CountsFut: std::future::Future<Output = Result<(usize, usize)>>,
+    ReadSources: FnMut() -> SourcesFut,
+    SourcesFut: std::future::Future<Output = Result<(bool, bool)>>,
+{
+    let started = now();
     let mut quiet = Quiet::default();
     loop {
-        let current = scope.snapshot();
-        let (mut total, mut running) = request_counts(access, &current).await?;
+        let (total, running) = read_counts().await?;
         let effective_quiet = if running > 0 || quiet_for.is_zero() {
             quiet_for
         } else {
-            let window = match observe_async_sources(access, &current).await {
+            let window = match read_sources().await {
                 Ok((has_fast, has_slow)) => settle_quiet_window(true, has_fast, has_slow),
                 Err(error) => {
                     tracing::warn!(
@@ -327,28 +439,27 @@ pub(super) async fn settle_trial(
                 }
             };
             match window {
-                QuiescenceWindow::Immediate => {
-                    let (total_after, running_after) = request_counts(access, &current).await?;
-                    if running_after == 0 && total_after == total {
-                        return Ok(true);
-                    }
-                    total = total_after;
-                    running = running_after;
-                    quiet_for
-                }
+                QuiescenceWindow::Immediate => Duration::ZERO,
                 QuiescenceWindow::FastEvent => quiet_for.min(SETTLE_QUIET_FAST_EVENT),
                 QuiescenceWindow::Full => quiet_for,
             }
         };
-        if quiet.observe((total, running), Instant::now(), effective_quiet) {
-            return Ok(true);
+        if quiet.observe((total, running), now(), effective_quiet) {
+            if quiet_for.is_zero() {
+                return Ok(true);
+            }
+            let (total_after, running_after) = read_counts().await?;
+            if running_after == 0 && total_after == total {
+                return Ok(true);
+            }
+            let _ = quiet.observe((total_after, running_after), now(), quiet_for);
         }
-        let left = remaining_of(budget, started);
+        let left = budget.map(|deadline| deadline.saturating_sub(now().duration_since(started)));
         if left.is_some_and(|left| left.is_zero()) {
             return Ok(false);
         }
         let poll = settle_poll(effective_quiet);
-        nuclei::time::sleep(left.map_or(poll, |left| poll.min(left))).await;
+        wait(left.map_or(poll, |left| poll.min(left))).await;
     }
 }
 
@@ -430,13 +541,35 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        classify_async_sources, settle_quiet_window, settle_trial, QuiescenceWindow, Quiet,
-        SETTLE_QUIET, SETTLE_QUIET_FAST_EVENT,
+        classify_async_sources, observe_async_sources, settle_quiet_window, settle_trial,
+        settle_trial_with, QuiescenceWindow, Quiet, SETTLE_QUIET, SETTLE_QUIET_FAST_EVENT,
     };
     use crate::runner::embedded::executor::install::create_document;
     use crate::runner::embedded::executor::scope::{TrialScope, TrialScopeHandle};
     use crate::runner::embedded::home::EmbeddedHome;
     use gents_store::config_client::ConfigAccess;
+
+    fn empty_snapshot() -> serde_json::Value {
+        json!({
+            "data": {
+                "Trigger": [],
+                "EventSource": [],
+                "Schedule": [],
+                "CallbackBinding": [],
+                "CallbackInvocation": [],
+                "CommandTaskRun": [],
+                "OwedDelivery": [],
+                "Goal": [],
+                "AgentToolCall": []
+            }
+        })
+    }
+
+    fn with_collection(collection: &str, rows: serde_json::Value) -> serde_json::Value {
+        let mut payload = empty_snapshot();
+        payload["data"][collection] = rows;
+        payload
+    }
 
     #[test]
     fn quiet_window_requires_stable_terminal_counts_for_duration() {
@@ -467,23 +600,23 @@ mod tests {
     }
 
     #[test]
-    fn classify_async_sources_separates_fast_slow_and_inactive_records() {
-        let empty = json!({
-            "data": {
-                "Trigger": [],
-                "EventSource": [],
-                "Schedule": [],
-                "CallbackBinding": [],
-                "CallbackInvocation": [],
-                "CommandTaskRun": [],
-                "OwedDelivery": [],
-                "Goal": [],
-                "AgentToolCall": []
-            }
-        });
-        assert_eq!(classify_async_sources(&empty), (false, false));
+    fn classify_async_sources_separates_fast_slow_inactive_and_rejects_incomplete() {
+        let empty = classify_async_sources(&empty_snapshot()).unwrap();
+        assert!(!empty.has_fast && !empty.has_slow && empty.failed_invocations.is_empty());
 
-        let inactive = json!({
+        for incomplete in [
+            json!({}),
+            json!({"data": {}}),
+            with_collection("Trigger", serde_json::Value::Null),
+            with_collection("Goal", json!({"not": "an array"})),
+        ] {
+            assert!(
+                classify_async_sources(&incomplete).is_err(),
+                "incomplete snapshot must fail closed: {incomplete}"
+            );
+        }
+
+        let inactive = classify_async_sources(&json!({
             "data": {
                 "Trigger": [{"_docID": "t1", "enabled": false, "source": {"kind": "event"}}],
                 "EventSource": [],
@@ -512,36 +645,70 @@ mod tests {
                     "completion_notification_delivered_at": "2026-01-01T00:00:00Z"
                 }]
             }
-        });
-        assert_eq!(classify_async_sources(&inactive), (false, false));
+        }))
+        .unwrap();
+        assert!(!inactive.has_fast && !inactive.has_slow && inactive.failed_invocations.is_empty());
 
         for fast_payload in [
-            json!({"data": {"Trigger": [{"_docID": "t1", "enabled": true, "source": {"kind": "event"}}]}}),
-            json!({"data": {"EventSource": [{"_docID": "e1"}]}}),
+            with_collection(
+                "Trigger",
+                json!([{"_docID": "t1", "enabled": true, "source": {"kind": "event"}}]),
+            ),
+            with_collection("EventSource", json!([{"_docID": "e1"}])),
         ] {
-            let (fast, slow) = classify_async_sources(&fast_payload);
+            let classified = classify_async_sources(&fast_payload).unwrap();
             assert_eq!(
-                settle_quiet_window(true, fast, slow),
+                settle_quiet_window(true, classified.has_fast, classified.has_slow),
                 QuiescenceWindow::FastEvent,
                 "{fast_payload}"
             );
         }
 
+        let failed_inv = classify_async_sources(&with_collection(
+            "CallbackInvocation",
+            json!([{"_docID": "ci1", "callback_id": "cb-1", "lifecycle_state": "failed", "attempts": 3}]),
+        ))
+        .unwrap();
+        assert!(!failed_inv.has_slow);
+        assert_eq!(failed_inv.failed_invocations.len(), 1);
+        assert_eq!(failed_inv.failed_invocations[0].callback_id, "cb-1");
+        assert_eq!(failed_inv.failed_invocations[0].attempts, 3);
+
         for slow_payload in [
-            json!({"data": {"Trigger": [{"_docID": "t1", "enabled": true, "source": {"kind": "schedule", "schedule_id": "s1"}}]}}),
-            json!({"data": {"Schedule": [{"_docID": "s1"}]}}),
-            json!({"data": {"CallbackBinding": [{"_docID": "c1", "enabled": true}]}}),
-            json!({"data": {"CallbackInvocation": [{"_docID": "ci1", "lifecycle_state": "running"}]}}),
-            json!({"data": {"CallbackInvocation": [{"_docID": "ci1", "lifecycle_state": "failed"}]}}),
-            json!({"data": {"CommandTaskRun": [{"_docID": "cr1", "state": "pending"}]}}),
-            json!({"data": {"CommandTaskRun": [{"_docID": "cr1", "state": "running"}]}}),
-            json!({"data": {"OwedDelivery": [{"_docID": "od1", "settlement": "pending"}]}}),
-            json!({"data": {"Goal": [{"_docID": "g1", "status": "active"}]}}),
-            json!({"data": {"AgentToolCall": [{"_docID": "tc1", "completion_notification_delivered_at": null}]}}),
+            with_collection(
+                "Trigger",
+                json!([{"_docID": "t1", "enabled": true, "source": {"kind": "schedule", "schedule_id": "s1"}}]),
+            ),
+            with_collection("Schedule", json!([{"_docID": "s1"}])),
+            with_collection(
+                "CallbackBinding",
+                json!([{"_docID": "c1", "enabled": true}]),
+            ),
+            with_collection(
+                "CallbackInvocation",
+                json!([{"_docID": "ci1", "lifecycle_state": "running"}]),
+            ),
+            with_collection(
+                "CommandTaskRun",
+                json!([{"_docID": "cr1", "state": "pending"}]),
+            ),
+            with_collection(
+                "CommandTaskRun",
+                json!([{"_docID": "cr1", "state": "running"}]),
+            ),
+            with_collection(
+                "OwedDelivery",
+                json!([{"_docID": "od1", "settlement": "pending"}]),
+            ),
+            with_collection("Goal", json!([{"_docID": "g1", "status": "active"}])),
+            with_collection(
+                "AgentToolCall",
+                json!([{"_docID": "tc1", "completion_notification_delivered_at": null}]),
+            ),
         ] {
-            let (fast, slow) = classify_async_sources(&slow_payload);
+            let classified = classify_async_sources(&slow_payload).unwrap();
             assert_eq!(
-                settle_quiet_window(true, fast, slow),
+                settle_quiet_window(true, classified.has_fast, classified.has_slow),
                 QuiescenceWindow::Full,
                 "{slow_payload}"
             );
@@ -549,9 +716,61 @@ mod tests {
     }
 
     #[nuclei::test]
+    async fn timed_window_rechecks_request_counts_on_full_to_fast_event_transition() {
+        let base = Instant::now();
+        let clock_secs = std::cell::Cell::new(0u64);
+        let count_reads = std::sync::atomic::AtomicUsize::new(0);
+        let source_reads = std::sync::atomic::AtomicUsize::new(0);
+
+        let settled = settle_trial_with(
+            SETTLE_QUIET,
+            Some(gents_store::test_support::UNREACHED_DEADLINE),
+            || base + Duration::from_secs(clock_secs.get()),
+            |_| {
+                let next = match clock_secs.get() {
+                    0 => 20,
+                    t => t + 15,
+                };
+                clock_secs.set(next);
+                std::future::ready(())
+            },
+            || {
+                let step = count_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    match step {
+                        0 | 1 => Ok((1, 0)),
+                        2 => Ok((2, 1)),
+                        _ => Ok((2, 0)),
+                    }
+                }
+            },
+            || {
+                let step = source_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    match step {
+                        0 => Ok((true, true)),
+                        1 => Ok((true, false)),
+                        _ => Ok((false, false)),
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(settled);
+        assert_eq!(
+            count_reads.load(std::sync::atomic::Ordering::SeqCst),
+            5,
+            "Full -> FastEvent transition at t=20s must recheck counts, observe the wake request (2,1), and only settle after it finishes"
+        );
+    }
+
+    #[nuclei::test]
     async fn settle_trial_returns_immediately_without_async_sources_and_waits_when_present() {
         let home = EmbeddedHome::create_temp("adaptive-settle").await.unwrap();
-        let access = ConfigAccess::local(home.node.clone());
+        let access =
+            ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
         let scope = TrialScopeHandle::new(TrialScope::new(home.did(), "s-1"));
 
         assert!(
@@ -583,6 +802,37 @@ mod tests {
             "disabled trigger must still settle immediately"
         );
 
+        let agent =
+            gents_session::test_support::ensure_fixture_agent(&access, home.did(), "did:key:agent")
+                .await;
+        create_document(
+            &access,
+            "eval.test.exhausted_failed_invocation",
+            "CallbackInvocation",
+            &json!({
+                "_agentID": agent,
+                "invocation_id": "inv-exhausted",
+                "owner_node_did": home.did(),
+                "agent_did": "did:key:agent",
+                "callback_id": "missing-cb",
+                "configuration_generation": "gen-1",
+                "idempotency_key": "idem-exhausted",
+                "lifecycle_state": "failed",
+                "attempts": 1,
+                "action_journal": "[]",
+                "created_at": "2026-01-01T00:00:00Z"
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        let snapshot = scope.snapshot();
+        assert_eq!(
+            observe_async_sources(&access, &snapshot).await.unwrap(),
+            (false, false),
+            "exhausted or orphaned failed CallbackInvocation must not force a 60s window"
+        );
+
         create_document(
             &access,
             "eval.test.enabled_trigger",
@@ -598,11 +848,63 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(
+            observe_async_sources(&access, &snapshot).await.unwrap(),
+            (true, false),
+            "enabled trigger alone must select the fast-event tier"
+        );
         assert!(
             !settle_trial(&access, &scope, SETTLE_QUIET, Some(Duration::ZERO))
                 .await
                 .unwrap(),
             "enabled trigger must observe the quiet window"
+        );
+
+        create_document(
+            &access,
+            "eval.test.retryable_callback",
+            "Callback",
+            &json!({
+                "callback_id": "cb-retryable",
+                "node_did": home.did(),
+                "display_name": "Retryable",
+                "handler": {
+                    "kind": "plugin",
+                    "plugin": "test/cb",
+                    "digest": "sha256:0",
+                    "max_attempts": 3
+                },
+                "enabled": true
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        create_document(
+            &access,
+            "eval.test.retryable_failed_invocation",
+            "CallbackInvocation",
+            &json!({
+                "_agentID": agent,
+                "invocation_id": "inv-retryable",
+                "owner_node_did": home.did(),
+                "agent_did": "did:key:agent",
+                "callback_id": "cb-retryable",
+                "configuration_generation": "gen-1",
+                "idempotency_key": "idem-retryable",
+                "lifecycle_state": "failed",
+                "attempts": 1,
+                "action_journal": "[]",
+                "created_at": "2026-01-01T00:00:00Z"
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            observe_async_sources(&access, &snapshot).await.unwrap(),
+            (true, true),
+            "retryable failed CallbackInvocation must keep the slow-poll window"
         );
 
         home.node.shutdown().await.expect("shutdown node");
