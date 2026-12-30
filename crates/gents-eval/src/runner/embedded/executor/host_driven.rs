@@ -34,7 +34,7 @@ use crate::runner::executor::{
 use crate::runner::harness::server::FixtureServer;
 use crate::runner::EMBEDDED_TRIAL_CEILING;
 
-const INSTALL_CONCURRENCY: usize = 2;
+const INSTALL_CONCURRENCY: usize = 4;
 
 pub type ClusterReadyHook = Arc<dyn Fn(&str, &EvalCluster) + Send + Sync>;
 
@@ -70,6 +70,7 @@ struct ProvisionedCluster {
     nodes: ProvisionedNodes,
     locator: TrialLocator,
     workspace: PathBuf,
+    owned_workspace: bool,
 }
 
 /// Bounded I/O budgets used during cancelled/timed-out trial teardown so
@@ -658,7 +659,11 @@ impl HostDrivenExecutor {
         evidence
     }
 
-    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> PathBuf {
+    pub(crate) fn workspace_dir_for_trial(
+        &self,
+        trial_id: &str,
+        trial_dir: &Path,
+    ) -> (PathBuf, bool) {
         if let Some(override_dir) = &self.trial_workspace {
             let mut claimed = self
                 .claimed_workspace_override
@@ -667,9 +672,9 @@ impl HostDrivenExecutor {
             match claimed.as_deref() {
                 None => {
                     *claimed = Some(trial_id.to_owned());
-                    return override_dir.clone();
+                    return (override_dir.clone(), false);
                 }
-                Some(owner) if owner == trial_id => return override_dir.clone(),
+                Some(owner) if owner == trial_id => return (override_dir.clone(), false),
                 Some(owner) => {
                     tracing::warn!(
                         trial_id,
@@ -679,7 +684,7 @@ impl HostDrivenExecutor {
                 }
             }
         }
-        trial_dir.join("workspace")
+        (trial_dir.join("workspace"), true)
     }
 
     fn node_home_dir(trial_dir: &Path, index: usize) -> PathBuf {
@@ -705,7 +710,8 @@ impl HostDrivenExecutor {
             .evaluator
             .as_ref()
             .context("host-driven eval requires a held evaluator signing identity")?;
-        let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
+        let (workspace, owned_workspace) =
+            self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
         std::fs::create_dir_all(&workspace)
             .with_context(|| format!("creating {}", workspace.display()))?;
         anyhow::ensure!(
@@ -844,6 +850,7 @@ impl HostDrivenExecutor {
                 nodes,
                 locator: locator.clone(),
                 workspace,
+                owned_workspace,
             },
         );
         if let Some(replaced) = replaced {
@@ -874,7 +881,15 @@ impl HostDrivenExecutor {
             nodes,
             locator,
             workspace,
+            owned_workspace,
         } = provisioned;
+        let prunable_homes = match &nodes {
+            ProvisionedNodes::ChildProcess { home_dirs, .. } => home_dirs.clone(),
+            ProvisionedNodes::InProcess { homes, .. } => {
+                homes.iter().map(|home| home.path().to_path_buf()).collect()
+            }
+        };
+        let prunable_workspace = owned_workspace.then(|| workspace.clone());
         let (bound_spec, fixture, primary_installed, peer_agent_dids, cluster) = match nodes {
             ProvisionedNodes::ChildProcess {
                 home_dirs,
@@ -1123,6 +1138,16 @@ impl HostDrivenExecutor {
         };
         let budget = cancel.is_cancelled().then_some(CANCEL_SHUTDOWN_BUDGET);
         super::shutdown_trial(&cluster, spec, &locator, budget).await;
+        let database_ms = cluster
+            .nodes()
+            .iter()
+            .map(|node| node.control().database_ms())
+            .sum();
+        let all_stopped = cluster.nodes().iter().all(|node| !node.is_running());
+        drop(cluster);
+        if all_stopped {
+            prune_retained_trial_scratch(prunable_homes, prunable_workspace).await;
+        }
 
         let (usage, subject_usage) = match rows {
             Some(Ok(rows)) => (
@@ -1142,13 +1167,42 @@ impl HostDrivenExecutor {
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
         evidence.subject_usage = subject_usage;
-        evidence.usage.database_ms = cluster
-            .nodes()
-            .iter()
-            .map(|node| node.control().database_ms())
-            .sum();
+        evidence.usage.database_ms = database_ms;
         evidence.trial_scope = Some(final_scope_record);
         evidence
+    }
+}
+
+pub(crate) fn prune_retained_trial_scratch_sync(
+    home_dirs: &[PathBuf],
+    owned_workspace: Option<&Path>,
+) {
+    for home_dir in home_dirs {
+        remove_dir_if_exists(&home_dir.join(gents_store::local::home::PACKS_DIR_NAME));
+    }
+    if let Some(workspace) = owned_workspace {
+        remove_dir_if_exists(&workspace.join(".gents-tmp"));
+    }
+}
+
+async fn prune_retained_trial_scratch(home_dirs: Vec<PathBuf>, owned_workspace: Option<PathBuf>) {
+    nuclei::task::spawn_blocking(move || {
+        prune_retained_trial_scratch_sync(&home_dirs, owned_workspace.as_deref());
+    })
+    .await;
+}
+
+fn remove_dir_if_exists(path: &Path) {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            tracing::debug!(
+                path = %path.display(),
+                error = %error,
+                "could not prune retained trial scratch directory"
+            );
+        }
     }
 }
 
