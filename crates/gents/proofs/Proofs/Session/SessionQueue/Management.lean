@@ -4,8 +4,8 @@ namespace SessionQueue
 
 /-- The native execution owner supplies the exact active row and generation;
 this operation grants no lease. Intake takes the steers the active turn may
-take, passing readable queued turns without moving them
-(`steeringRun_head_is_boundaryCandidate`). -/
+take, passing readable queued turns and steers that do not fit without moving
+them (`steeringRun_head_is_boundaryCandidate`). -/
 def intakeSteering? (target : AgentSession.Scope) (pre : SessionQueueState)
     (active : QueueEntry) (admitted : List RequestId) (safeBoundary : Bool) :
     Option SessionQueueState :=

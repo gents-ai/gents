@@ -214,7 +214,9 @@ def agentSteerReachabilityCases : List (List (Nat × BoundaryInputKind × Bool) 
   , ([(1, .agentSteer, false)], 1)
   , ([(1, .queued, true), (2, .userSteer, true), (3, .queued, true)], 2)
   , ([(1, .queued, true), (2, .userSteer, false), (3, .userSteer, true)], 3)
-  , ([(1, .queued, true), (2, .userSteer, true), (3, .userSteer, true)], 3) ]
+  , ([(1, .queued, true), (2, .userSteer, true), (3, .userSteer, true)], 3)
+  , ([(1, .passedSteer, false), (2, .agentSteer, true)], 2)
+  , ([(1, .queued, true), (2, .passedSteer, false), (3, .userSteer, true)], 3) ]
 
 def boundaryCases : List (List (Nat × BoundaryInputKind)) :=
   [ [], [(1, .queued)], [(1, .agentSteer)], [(1, .userSteer)]
@@ -227,7 +229,16 @@ def boundaryCases : List (List (Nat × BoundaryInputKind)) :=
   , [(1, .queued), (2, .userSteer), (3, .queued)]
   , [(1, .queued), (2, .userSteer), (3, .userSteer)]
   , [(1, .unreadable), (2, .userSteer)]
-  , [(1, .queued), (2, .unreadable), (3, .agentSteer)] ]
+  , [(1, .queued), (2, .unreadable), (3, .agentSteer)]
+  , [(1, .passedSteer)]
+  , [(1, .passedSteer), (2, .userSteer)]
+  , [(1, .passedSteer), (2, .agentSteer)]
+  , [(1, .queued), (2, .passedSteer), (3, .userSteer)]
+  , [(1, .passedSteer), (2, .blocked), (3, .userSteer)]
+  , [(1, .passedSteer), (2, .userSteer), (3, .queued)] ]
+
+theorem passed_steer_never_hides_a_later_steer (id : Nat) (rest : List (Nat × BoundaryInputKind)) :
+    boundaryCandidate ((id, .passedSteer) :: rest) = boundaryCandidate rest := by rfl
 
 theorem agent_steer_passes_queued_turns :
     boundaryCandidate [(1, .queued), (2, .agentSteer), (3, .queued)] = some 2 := by decide

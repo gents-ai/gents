@@ -536,6 +536,10 @@ is not something production can ask of it; `unsafe_boundary_refuses` and
 `intake_and_management_decisions` keep those cases. -/
 def unaskedIntakeNames : List String := ["unsafe_provider_boundary", "stale_active_observation"]
 
+/-- The native fixture builds no goal assignment, so this pass is covered by the
+selection replay `contracts_steering_boundary_selection`. -/
+def unbuiltIntakeNames : List String := ["other_assignment_is_passed"]
+
 @[conformance_family]
 def managementReplace : Family ManagementInput (Option QueueImageWire) where
   inputs := (SessionQueue.ManagementCases.cases.filter signedReplacement).map ManagementInput.ofCase
@@ -558,7 +562,7 @@ pending, in created order. -/
 def managementIntake : Family ManagementInput (Option QueueImageWire) where
   inputs := (SessionQueue.ManagementCases.cases.filter fun c =>
     isIntake c && !unaskedIntakeNames.contains c.name &&
-      !isAgentMessageIntake c).map ManagementInput.ofCase
+      !unbuiltIntakeNames.contains c.name && !isAgentMessageIntake c).map ManagementInput.ofCase
   model := managementAfter
 
 /-- Intake of an `agent_message` steer at the active turn's boundary. -/

@@ -91,12 +91,15 @@ def cases : List Case :=
       [2,3] 0 2 [replacement 4 2, { replacement 5 3 with delivery := .queue }]
   , ⟨"promote_claimed_selection_rejected", { initial [pending 3 .queue] with active := some 2 },
       .replace (some 1) [2,3] 0 1 [replacement 4 3]⟩
+  , intakeCase "other_context_is_passed" [{ pending 2 with turnContext := 7 }, pending 3] [2,3]
+  , intakeCase "other_assignment_is_passed"
+      [{ pending 2 with goalAssignment := some ("goal", "opening") }, pending 3] [2,3]
   ]
 
 theorem intake_and_management_decisions :
     (cases.map fun c => c.after.isSome) =
       [true,true,true,false,false,true,true,true,true,true,false,false,false,false,false,true,true,true,false,
-       true,true,false,false,false,false] := by
+       true,true,false,false,false,false,true,true] := by
   native_decide
 
 theorem selected_exact_contiguous_prefix :
@@ -165,5 +168,10 @@ theorem promoting_the_last_of_three_retains_the_other_slots_and_active_request :
       (entry.requestId, entry.orderKey, entry.delivery))) =
       some (some 1, [(7,2,.steer), (5,3,.queue), (6,4,.queue)]) := by
   native_decide
+
+theorem passed_steer_is_left_pending_and_next_selected :
+    ([cases[25]!, cases[26]!].map fun c => c.after.map fun s =>
+      (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
+      [some ([3], [2]), some ([3], [2])] := by native_decide
 
 end SessionQueue.ManagementCases

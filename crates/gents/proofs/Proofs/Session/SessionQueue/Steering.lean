@@ -3,8 +3,9 @@ import Proofs.Session.SessionQueue.State
 namespace SessionQueue
 
 /-- A steer passes readable queued turns and steers that do not fit the active
-turn. Both keep their place. An input the runtime cannot read, or a steer whose
-author is not admitted, stops the walk. -/
+turn. Both keep their place. An input the runtime cannot read, a fitting steer
+whose author is not admitted, or an input no user or agent wrote directly stops
+the walk. -/
 inductive BoundaryInputKind where
   | queued | userSteer | agentSteer | blocked | unreadable | passedSteer
   deriving DecidableEq, Repr
