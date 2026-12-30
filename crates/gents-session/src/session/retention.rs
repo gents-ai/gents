@@ -85,7 +85,10 @@ pub fn retention_decision(facts: &Facts) -> Decision {
     let Some(last_activity) = facts.last_activity else {
         return keep(KeepReason::Unknown);
     };
-    if facts.now < last_activity.saturating_add(limit) {
+    if last_activity
+        .checked_add(limit)
+        .is_none_or(|cutoff| facts.now < cutoff)
+    {
         return keep(KeepReason::RecentActivity);
     }
     ERASE

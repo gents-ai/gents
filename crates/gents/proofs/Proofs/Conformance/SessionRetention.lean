@@ -19,6 +19,9 @@ private def clearFacts : Facts :=
     lastActivity := some 100
     now := 200 }
 
+/-- The largest value the runtime's `u64` holds. -/
+private def maxWord : Nat := 2 ^ 64 - 1
+
 @[conformance_family]
 def decision : Family Facts Decision where
   inputs :=
@@ -37,6 +40,19 @@ def decision : Family Facts Decision where
     , { clearFacts with now := 159 }
     , { clearFacts with now := 160 }
     , clearFacts
+    , { clearFacts with limit := none, liveRequest := none }
+    , { clearFacts with liveRequest := none, openWork := some true }
+    , { clearFacts with liveRequest := some true, openWork := none }
+    , { clearFacts with liveRequest := some true, openWork := some true }
+    , { clearFacts with openWork := some true, activeGoal := some true }
+    , { clearFacts with activeGoal := some true, namedBy := some true }
+    , { clearFacts with namedBy := some true, keptParent := some true }
+    , { clearFacts with keptParent := some true, now := 159 }
+    , { clearFacts with keptParent := none, now := 159 }
+    , { clearFacts with now := 99 }
+    , { clearFacts with limit := some 1, lastActivity := some maxWord, now := maxWord }
+    , { clearFacts with limit := some maxWord, lastActivity := some 1, now := maxWord }
+    , { clearFacts with limit := some 0, lastActivity := some maxWord, now := maxWord }
     ]
   model := retentionDecision
 
