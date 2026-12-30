@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use crate::cli::args::{P2pAccessArgs, P2pConnectArgs};
 use crate::print_json;
 use gents_host::http_client::endpoint_send;
+use gents_p2p::p2p::P2P_CONNECT_HTTP_TIMEOUT;
 use gents_protocol::operations::p2p::P2P_CONNECT_SUBPATH;
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
@@ -12,7 +13,6 @@ use super::p2p_probe_get;
 use gents_host::p2p_status::fetch_live_http_p2p_status;
 use gents_host::p2p_status::flatten_p2p_fields;
 use gents_host::p2p_status::load_live_http_p2p_status;
-use gents_host::p2p_status::P2P_CONNECT_HTTP_TIMEOUT;
 
 pub(super) async fn p2p_connect(args: P2pConnectArgs) -> Result<()> {
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;

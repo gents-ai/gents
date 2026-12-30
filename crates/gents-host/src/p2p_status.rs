@@ -536,8 +536,6 @@ pub fn resolve_p2p_peer_id(
         .or_else(|| normalize_optional_string(stored_peer_id))
 }
 
-pub use gents_p2p::p2p::P2P_CONNECT_HTTP_TIMEOUT;
-
 /// P2P administration and probes must eventually report an unavailable runtime
 /// endpoint instead of leaving an interactive command waiting indefinitely.
 pub fn p2p_http_client() -> Result<net::http::Client> {

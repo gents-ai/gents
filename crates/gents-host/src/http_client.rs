@@ -145,7 +145,6 @@ mod tests {
         let client = gents_protocol::graphql::http_client_builder()
             .unwrap()
             .no_proxy()
-            .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
 

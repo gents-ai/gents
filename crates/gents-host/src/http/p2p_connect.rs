@@ -28,6 +28,7 @@ struct ConnectLogGuard {
     path: String,
     started: Instant,
     slow_warn_threshold: Duration,
+    warned_in_flight: bool,
     completed: bool,
 }
 
@@ -41,6 +42,7 @@ impl ConnectLogGuard {
             path,
             started,
             slow_warn_threshold,
+            warned_in_flight: false,
             completed: false,
         }
     }
@@ -49,7 +51,8 @@ impl ConnectLogGuard {
         u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    fn warn_in_flight(&self) {
+    fn warn_in_flight(&mut self) {
+        self.warned_in_flight = true;
         let elapsed_ms = self.elapsed_ms();
         tracing::warn!(
             target: P2P_CONNECT_EVENT_TARGET,
@@ -71,7 +74,7 @@ impl ConnectLogGuard {
                 elapsed_ms,
                 "POST p2p/connect returned non-success status"
             );
-        } else if elapsed >= self.slow_warn_threshold {
+        } else if self.warned_in_flight || elapsed >= self.slow_warn_threshold {
             tracing::warn!(
                 target: P2P_CONNECT_EVENT_TARGET,
                 path = %self.path,
@@ -118,7 +121,7 @@ async fn observe_p2p_connect_with_threshold(
     if request.method() != Method::POST || !is_p2p_connect_path(request.uri().path()) {
         return next.run(request).await;
     }
-    let guard = ConnectLogGuard::new(request.uri().path().to_owned(), slow_warn_threshold);
+    let mut guard = ConnectLogGuard::new(request.uri().path().to_owned(), slow_warn_threshold);
     let mut response_fut = std::pin::pin!(next.run(request));
     let response = match nuclei::time::timeout(slow_warn_threshold, &mut response_fut).await {
         Ok(response) => response,
@@ -148,6 +151,7 @@ mod tests {
     use axum::Router;
     use gents_p2p::p2p::SLOW_DIAL_WARN_THRESHOLD;
     use gents_protocol::operations::p2p::{P2P_CONNECT_PATH, P2P_CONNECT_PATHS};
+    use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
     use tracing::field::{Field, Visit};
     use tracing::{Dispatch, Event, Level, Metadata};
 
@@ -227,7 +231,7 @@ mod tests {
 
         async fn wait_for_events(&self) -> Vec<CapturedEvent> {
             let mut rx = self.counter.subscribe();
-            nuclei::time::timeout(Duration::from_secs(5), async {
+            nuclei::time::timeout(STALL_CEILING, async {
                 loop {
                     let drained = self.drain();
                     if !drained.is_empty() {
@@ -320,6 +324,12 @@ mod tests {
         ))
     }
 
+    fn wrap_with_threshold(router: Router, slow_warn_threshold: Duration) -> Router {
+        router.layer(axum::middleware::from_fn(move |request, next| {
+            observe_p2p_connect_with_threshold(request, next, slow_warn_threshold)
+        }))
+    }
+
     struct DropNotify {
         dropped: Arc<AtomicBool>,
         tx: Option<nuclei::sync::oneshot::Sender<()>>,
@@ -343,19 +353,22 @@ mod tests {
         let valid_body = format!(r#"["{peer_id}@127.0.0.1:19201"]"#);
         let expected_body = valid_body.clone();
         let router = attach_capture(
-            wrap(Router::new().route(
-                P2P_CONNECT_PATH,
-                post(move |body: String| {
-                    let expected = expected_body.clone();
-                    async move {
-                        if body == expected {
-                            (StatusCode::OK, body)
-                        } else {
-                            (StatusCode::BAD_REQUEST, body)
+            wrap_with_threshold(
+                Router::new().route(
+                    P2P_CONNECT_PATH,
+                    post(move |body: String| {
+                        let expected = expected_body.clone();
+                        async move {
+                            if body == expected {
+                                (StatusCode::OK, body)
+                            } else {
+                                (StatusCode::BAD_REQUEST, body)
+                            }
                         }
-                    }
-                }),
-            )),
+                    }),
+                ),
+                UNREACHED_DEADLINE,
+            ),
             &capture,
         );
         let (address, _server) = gents_store::test_support::spawn_test_router(router).await;
@@ -405,7 +418,7 @@ mod tests {
         for path in P2P_CONNECT_PATHS {
             router = router.route(path, post(|| async { StatusCode::OK }));
         }
-        let router = attach_capture(wrap(router), &capture);
+        let router = attach_capture(wrap_with_threshold(router, UNREACHED_DEADLINE), &capture);
         let (address, _server) = gents_store::test_support::spawn_test_router(router).await;
         let client = net::http::Client::new(gents_store::test_support::test_edge());
 
@@ -478,8 +491,8 @@ mod tests {
         let (release_tx, release_rx) = nuclei::sync::oneshot::channel::<()>();
         let release_rx = Arc::new(Mutex::new(Some(release_rx)));
         let router = attach_capture(
-            Router::new()
-                .route(
+            wrap_with_threshold(
+                Router::new().route(
                     P2P_CONNECT_PATH,
                     post(move || {
                         let release_rx = release_rx.clone();
@@ -491,10 +504,9 @@ mod tests {
                             StatusCode::OK
                         }
                     }),
-                )
-                .layer(axum::middleware::from_fn(|req, next| {
-                    observe_p2p_connect_with_threshold(req, next, Duration::from_millis(40))
-                })),
+                ),
+                Duration::from_millis(40),
+            ),
             &capture,
         );
         let (address, _server) = gents_store::test_support::spawn_test_router(router).await;
@@ -534,58 +546,70 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn middleware_logs_cancellation_when_client_times_out_mid_flight() {
+    async fn middleware_logs_cancellation_when_client_disconnects_mid_flight() {
         let capture = EventCapture::new();
+        let (entered_tx, entered_rx) = nuclei::sync::oneshot::channel::<()>();
         let (dropped_tx, dropped_rx) = nuclei::sync::oneshot::channel::<()>();
         let handler_dropped = Arc::new(AtomicBool::new(false));
         let (_hold_tx, hold_rx) = nuclei::sync::oneshot::channel::<()>();
 
+        let entered_tx = Arc::new(Mutex::new(Some(entered_tx)));
         let dropped_tx = Arc::new(Mutex::new(Some(dropped_tx)));
         let hold_rx = Arc::new(Mutex::new(Some(hold_rx)));
         let dropped_flag = handler_dropped.clone();
 
         let router = attach_capture(
-            wrap(Router::new().route(
-                P2P_CONNECT_PATH,
-                post(move || {
-                    let dropped_tx = dropped_tx.clone();
-                    let hold_rx = hold_rx.clone();
-                    let dropped_flag = dropped_flag.clone();
-                    async move {
-                        let _drop_guard = DropNotify {
-                            dropped: dropped_flag,
-                            tx: dropped_tx.lock().unwrap().take(),
-                        };
-                        let rx = hold_rx.lock().unwrap().take();
-                        if let Some(rx) = rx {
-                            let _ = rx.await;
+            wrap_with_threshold(
+                Router::new().route(
+                    P2P_CONNECT_PATH,
+                    post(move || {
+                        let entered_tx = entered_tx.clone();
+                        let dropped_tx = dropped_tx.clone();
+                        let hold_rx = hold_rx.clone();
+                        let dropped_flag = dropped_flag.clone();
+                        async move {
+                            let _drop_guard = DropNotify {
+                                dropped: dropped_flag,
+                                tx: dropped_tx.lock().unwrap().take(),
+                            };
+                            if let Some(tx) = entered_tx.lock().unwrap().take() {
+                                let _ = tx.send(());
+                            }
+                            let rx = hold_rx.lock().unwrap().take();
+                            if let Some(rx) = rx {
+                                let _ = rx.await;
+                            }
+                            StatusCode::OK
                         }
-                        StatusCode::OK
-                    }
-                }),
-            )),
+                    }),
+                ),
+                UNREACHED_DEADLINE,
+            ),
             &capture,
         );
         let (address, _server) = gents_store::test_support::spawn_test_router(router).await;
         let url = format!("http://{address}{P2P_CONNECT_PATH}");
 
-        let client = gents_protocol::graphql::http_client_builder()
-            .unwrap()
-            .no_proxy()
-            .build()
-            .unwrap();
-        let error = client
-            .post(&url)
-            .timeout(Duration::from_millis(100))
-            .body(r#"["peer@127.0.0.1:19201"]"#)
-            .send()
-            .await
-            .expect_err("stalled connect must time out on the client");
-        assert!(error.is_timeout(), "expected client timeout, got: {error}");
+        let client = net::http::Client::new(gents_store::test_support::test_edge());
+        let request_task = nuclei::spawn(async move {
+            let _ = client
+                .post(&url)
+                .body(r#"["peer@127.0.0.1:19201"]"#)
+                .send()
+                .await;
+        });
 
-        nuclei::time::timeout(Duration::from_secs(5), dropped_rx)
+        nuclei::time::timeout(STALL_CEILING, entered_rx)
             .await
-            .expect("server must cancel handler future after client timeout")
+            .expect("server handler must receive request")
+            .expect("handler entry notifier should fire");
+
+        request_task.abort();
+        drop(request_task);
+
+        nuclei::time::timeout(STALL_CEILING, dropped_rx)
+            .await
+            .expect("server must cancel handler future after client disconnects")
             .expect("handler drop notifier should fire");
         assert!(handler_dropped.load(Ordering::SeqCst));
 
@@ -633,5 +657,30 @@ mod tests {
             events[0].elapsed_ms
         );
         assert!(events[0].message.contains("completed slowly"));
+    }
+
+    #[test]
+    fn connect_log_guard_logs_slow_completion_after_in_flight_warning_despite_clock_skew() {
+        let capture = EventCapture::new();
+        let dispatch = capture.dispatch();
+        tracing::dispatcher::with_default(&dispatch, || {
+            let mut guard = ConnectLogGuard::new(P2P_CONNECT_PATH.to_owned(), UNREACHED_DEADLINE);
+            guard.warn_in_flight();
+            guard.finish(StatusCode::OK);
+        });
+
+        let events = capture.drain();
+        assert_eq!(
+            events.len(),
+            2,
+            "expected in-flight warning and slow completion warning: {events:?}"
+        );
+        assert_eq!(events[0].level, Level::WARN);
+        assert!(events[0]
+            .message
+            .contains("still in flight past slow threshold"));
+        assert_eq!(events[1].level, Level::WARN);
+        assert_eq!(events[1].status, Some(200));
+        assert!(events[1].message.contains("completed slowly"));
     }
 }
