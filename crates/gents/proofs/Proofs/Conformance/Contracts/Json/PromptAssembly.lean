@@ -726,50 +726,70 @@ structure CodexItemWire where
 def codexItemWire : PromptAssembly.ResponsesStorage.Item → CodexItemWire
   | .system text => { role := "system", text := some text }
   | .developer text => { role := "developer", text := some text }
+  | .user text => { role := "user", text := some text }
   | .other => { role := "other", text := none }
 
 def codexItemOfWire (item : CodexItemWire) : PromptAssembly.ResponsesStorage.Item :=
   match item.role, item.text with
   | "system", some text => .system text
   | "developer", some text => .developer text
+  | "user", some text => .user text
   | _, _ => .other
+
+structure CodexInputWire where
+  text : Option String
+  items : List CodexItemWire
+  deriving Lean.ToJson
+
+def codexInputWire : PromptAssembly.ResponsesStorage.CodexInput → CodexInputWire
+  | .items entries => { text := none, items := entries.map codexItemWire }
+  | .text content => { text := some content, items := [] }
+
+def codexInputOfWire (wire : CodexInputWire) : PromptAssembly.ResponsesStorage.CodexInput :=
+  match wire.text with
+  | some content => .text content
+  | none => .items (wire.items.map codexItemOfWire)
 
 structure CodexRequestInput where
   name : String
   instructions : Option String
-  input : List CodexItemWire
+  input : CodexInputWire
   params : List String
   deriving Lean.ToJson
 
 structure CodexRequestOutput where
   instructions : String
-  input : List CodexItemWire
+  input : CodexInputWire
   params : List String
   store : Option Bool
   stream : Bool
   encryptedInclude : Bool
   strictTools : Bool
+  repatchedUnchanged : Bool
   deriving Lean.ToJson
 
 /-- The body the ChatGPT Codex transport sends for a Responses body whose
-`input` holds system, developer, and other items: production
+`input` holds array items or string-form input: production
 `patch_instructions_body`. -/
 @[conformance_family]
 def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput where
   inputs := PromptAssembly.ResponsesStorage.codexCases.map fun c =>
     { name := c.name, instructions := c.instructions
-      input := c.input.map codexItemWire, params := c.params }
+      input := codexInputWire c.input, params := c.params }
   model := fun i =>
     let request := PromptAssembly.ResponsesStorage.codexRequest i.instructions
-      (i.input.map codexItemOfWire) i.params
+      (codexInputOfWire i.input) i.params
+    let twice := PromptAssembly.ResponsesStorage.codexRequest
+      (some request.instructions) request.input request.params
     { instructions := request.instructions
-      input := request.input.map codexItemWire
+      input := codexInputWire request.input
       params := request.params
       store := request.storage.store
       stream := request.stream
       encryptedInclude := request.storage.includes.contains
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
-      strictTools := request.strictTools }
+      strictTools := request.strictTools
+      repatchedUnchanged := twice == request }
 
 structure ResponsesEffortInput where
   name : String
