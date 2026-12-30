@@ -24,7 +24,10 @@ use crate::local::store_compat;
 
 mod acp_replay;
 mod cid_rewrite;
+mod custom_deferred;
+mod custom_graph;
 mod custom_replay;
+mod custom_schema_replay;
 mod mutate;
 mod order;
 mod ownership;
@@ -294,6 +297,7 @@ pub async fn stage_and_verify_rebuild(
             ordered_docs,
             custom_collections: &resolved_custom,
             custom_policies: &snapshot.custom_policies,
+            source_collection_names: &snapshot.source_collection_names,
             extracted_attachments: &extracted_attachments,
             tool_file_versions: &snapshot.tool_file_versions,
             derived_agents: Arc::clone(&derived_agents),

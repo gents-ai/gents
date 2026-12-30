@@ -23,7 +23,10 @@ use crate::node_scope::ContextCalls as _;
 mod concurrent;
 mod custom_policy;
 mod custom_schema;
+mod custom_schema_fields;
+mod custom_schema_lookup;
 mod custom_schema_parity;
+mod custom_schema_vector;
 mod ephemeral;
 mod meta;
 mod nac_grants;
@@ -34,6 +37,9 @@ pub(crate) use custom_policy::{
     find_matching_policy_yaml_and_counter, policies_structurally_equal, policy_to_yaml,
 };
 pub(crate) use custom_schema::collection_version_to_sdl;
+pub(crate) use custom_schema_lookup::{
+    partner_relation_field, validate_custom_schemas, SchemaLookup,
+};
 pub(crate) use custom_schema_parity::verify_custom_schema_parity;
 pub use ephemeral::ToolFileVersion;
 pub use meta::DocIndexMeta;
@@ -78,6 +84,7 @@ pub struct SourceSnapshot {
     pub durable_docs: Vec<ExportedDocument>,
     pub custom_collections: Vec<ExportedCustomCollection>,
     pub custom_policies: BTreeMap<String, acp::Policy>,
+    pub source_collection_names: RapidHashMap<String, String>,
     pub tool_file_versions: RapidHashMap<String, Vec<ToolFileVersion>>,
     pub source_doc_counts: RapidHashMap<String, usize>,
     pub dropped_collection_counts: RapidHashMap<String, usize>,
@@ -176,23 +183,60 @@ async fn export_from_node(
         .map_err(|error| StoreMigrationError::Export(error.to_string()))?;
 
     let mut active_by_name: RapidHashMap<String, CollectionVersion> = RapidHashMap::new();
+    let mut source_collection_names: RapidHashMap<String, String> = RapidHashMap::new();
     for cv in collections {
         if cv.is_active {
+            if !cv.collection_id.is_empty() {
+                source_collection_names.insert(cv.collection_id.clone(), cv.name.clone());
+            }
+            if !cv.version_id.is_empty() {
+                source_collection_names.insert(cv.version_id.clone(), cv.name.clone());
+            }
+            source_collection_names.insert(cv.name.clone(), cv.name.clone());
             active_by_name.insert(cv.name.clone(), cv);
         }
     }
+
+    let mut sorted_names: Vec<String> = active_by_name.keys().cloned().collect();
+    sorted_names.sort();
+    let source_lookup = SchemaLookup::from_versions(active_by_name.values());
+
+    let mut custom_policies: BTreeMap<String, acp::Policy> = BTreeMap::new();
+    let mut custom_names: Vec<String> = Vec::new();
+    for name in &sorted_names {
+        if Collection::from_sdl_name(name).is_none() {
+            if let Some(cv) = active_by_name.get(name) {
+                if let Some(policy) = cv.policy.as_ref() {
+                    if !custom_policies.contains_key(&policy.id) {
+                        if let Some(def) = node
+                            .get_dac_policy_as(&owner_ctx, &policy.id)
+                            .await
+                            .map_err(|error| StoreMigrationError::Export(error.to_string()))?
+                        {
+                            custom_policies.insert(policy.id.clone(), def);
+                        }
+                    }
+                }
+                custom_names.push(name.clone());
+            }
+        }
+    }
+
+    let custom_cv_refs: Vec<&CollectionVersion> = custom_names
+        .iter()
+        .filter_map(|name| active_by_name.get(name))
+        .collect();
+    validate_custom_schemas(&custom_cv_refs, &source_lookup, &custom_policies)?;
 
     let mut source_doc_counts: RapidHashMap<String, usize> = RapidHashMap::new();
     let mut observed_actors: BTreeSet<String> = BTreeSet::new();
     let mut spill = SpillWriter::create(spill_path, store_key)?;
     let mut custom_collections = Vec::new();
-    let mut custom_policies: BTreeMap<String, acp::Policy> = BTreeMap::new();
 
-    let mut sorted_names: Vec<String> = active_by_name.keys().cloned().collect();
-    sorted_names.sort();
     let concurrency = migration_worker_count();
     tracing::info!(
         collections = sorted_names.len(),
+        custom_collections = custom_names.len(),
         concurrency,
         "exporting source store collections"
     );
@@ -203,17 +247,6 @@ async fn export_from_node(
             continue;
         };
         let Some(collection) = Collection::from_sdl_name(&name) else {
-            if let Some(policy) = cv.policy.as_ref() {
-                if !custom_policies.contains_key(&policy.id) {
-                    if let Some(def) = node
-                        .get_dac_policy_as(&owner_ctx, &policy.id)
-                        .await
-                        .map_err(|error| StoreMigrationError::Export(error.to_string()))?
-                    {
-                        custom_policies.insert(policy.id.clone(), def);
-                    }
-                }
-            }
             let custom_idx = 0x8000_0000u32 | (custom_collections.len() as u32);
             let docs = export_custom_rows(
                 node,
@@ -273,6 +306,7 @@ async fn export_from_node(
         durable_docs: builtin.durable_docs,
         custom_collections,
         custom_policies,
+        source_collection_names,
         tool_file_versions: builtin.tool_file_versions,
         source_doc_counts,
         dropped_collection_counts: builtin.dropped_collection_counts,

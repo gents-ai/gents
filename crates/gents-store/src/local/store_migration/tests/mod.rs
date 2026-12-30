@@ -23,6 +23,8 @@ mod concurrent_wave_regressions;
 mod conformance;
 mod crash_recovery;
 mod create_gates_conformance;
+mod custom_relation_cycle_e2e;
+mod custom_relation_vector_e2e;
 mod deployment_refusals;
 mod enrollment_grant_e2e;
 mod ephemeral_schema_regressions;

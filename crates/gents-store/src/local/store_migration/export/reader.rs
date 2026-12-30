@@ -18,7 +18,7 @@ pub(crate) fn selectable_field_names(cv: &CollectionVersion) -> Vec<String> {
     names.push("_docID".to_owned());
     seen.insert("_docID".to_owned());
     for field in &cv.fields {
-        if field.name == "_version" || field.name == "_docID" {
+        if field.name == "_version" || field.name == "_docID" || field.is_secondary_relation() {
             continue;
         }
         match field.kind {

@@ -6,7 +6,7 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use schema::{FieldKind, IndexDescription, IndexKind, ScalarArrayKind, VectorIndexDescription};
 use serde_json::json;
 
-use super::super::export::{collection_version_to_sdl, policy_to_yaml};
+use super::super::export::{collection_version_to_sdl, policy_to_yaml, SchemaLookup};
 use super::super::fs_ops::sync_tree;
 use super::super::journal::save_journal;
 use super::super::*;
@@ -283,8 +283,9 @@ fn unsupported_custom_schema_policy_restrictions_and_symlinks_fail_closed() -> T
 
     let mut embedded = schema::CollectionVersion::new("EmbeddedChild", "v1", "c1", vec![]);
     embedded.is_embedded_only = true;
+    let embedded_lookup = SchemaLookup::from_versions([&embedded]);
     assert!(matches!(
-        collection_version_to_sdl(&embedded, &empty, ids, &empty),
+        collection_version_to_sdl(&embedded, &empty, ids, &empty, &embedded_lookup),
         Err(StoreMigrationError::CustomCollection { .. })
     ));
 
@@ -300,8 +301,9 @@ fn unsupported_custom_schema_policy_restrictions_and_symlinks_fail_closed() -> T
         kind: Some(IndexKind::Vector(VectorIndexDescription::default())),
         auto_generated: false,
     });
+    let vec_lookup = SchemaLookup::from_versions([&vec_col]);
     assert!(matches!(
-        collection_version_to_sdl(&vec_col, &empty, ids, &empty),
+        collection_version_to_sdl(&vec_col, &empty, ids, &empty, &vec_lookup),
         Err(StoreMigrationError::CustomCollection { .. })
     ));
 

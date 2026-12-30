@@ -7,7 +7,10 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 
 use super::acp_replay::re_register_relationships_phase1;
-use super::custom_replay::replay_custom_collections;
+use super::custom_replay::replay_custom_documents;
+use super::custom_schema_replay::{
+    build_source_schema_lookup, register_custom_policies_and_schemas,
+};
 use super::phase1_aux::{insert_extracted_attachments, replay_tool_file_content};
 use super::phase1_batch::{PendingBatchItem, Phase1BatchState};
 use super::phase1_prepare::{
@@ -39,6 +42,7 @@ pub(super) struct Phase1Context<'a> {
     pub(super) node_identity: &'a Arc<dyn NodeIdentity>,
     pub(super) source_policy_ids: &'a BTreeMap<String, String>,
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
+    pub(super) source_collection_names: &'a RapidHashMap<String, String>,
     pub(super) derived_agents: &'a Arc<RapidHashMap<String, DerivedAgentEntry>>,
     pub(super) target_schemas: &'a mut RapidHashMap<String, CollectionVersion>,
     pub(super) target_ids: &'a HomePolicyIds,
@@ -114,15 +118,9 @@ pub(super) async fn execute_phase1_replay(
     let admitted_create_gates = Arc::new(Mutex::new(RapidHashSet::new()));
     let household_rels = Arc::new(HouseholdRelationIndex::load());
 
+    let source_lookup = build_source_schema_lookup(ctx.source_collection_names, custom_collections);
     let policy_id_remap = Arc::new(
-        replay_custom_collections(
-            ctx,
-            custom_collections,
-            &household_rels,
-            Arc::get_mut(&mut remap).expect("custom replay precedes wave tasks"),
-            &mut pending_acp,
-        )
-        .await?,
+        register_custom_policies_and_schemas(ctx, custom_collections, &source_lookup).await?,
     );
 
     let shared_target_schemas: RapidHashMap<String, Arc<CollectionVersion>> = ctx
@@ -343,6 +341,17 @@ pub(super) async fn execute_phase1_replay(
         )
         .await?;
     }
+
+    replay_custom_documents(
+        ctx,
+        &shared_target_schemas,
+        custom_collections,
+        &source_lookup,
+        &household_rels,
+        Arc::get_mut(state.remap).expect("phase 1 waves finished before custom document replay"),
+        state.pending_acp,
+    )
+    .await?;
 
     Ok(Phase1Output {
         remap,

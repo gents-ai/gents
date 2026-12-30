@@ -48,6 +48,7 @@ pub(super) struct StageBuildInput<'a> {
     pub(super) ordered_docs: Vec<ResolvedDoc>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
+    pub(super) source_collection_names: &'a RapidHashMap<String, String>,
     pub(super) extracted_attachments: &'a [ExtractedAttachment],
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
     pub(super) derived_agents: Arc<RapidHashMap<String, DerivedAgentEntry>>,
@@ -142,6 +143,7 @@ pub(super) async fn build_and_probe_stage(
     let ordered_docs = input.ordered_docs;
     let custom_collections = input.custom_collections;
     let custom_policies = input.custom_policies;
+    let source_collection_names = input.source_collection_names;
     let extracted_attachments = input.extracted_attachments;
     let tool_file_versions = input.tool_file_versions;
     let derived_agents = input.derived_agents;
@@ -236,6 +238,7 @@ pub(super) async fn build_and_probe_stage(
                     node_identity: &node_identity,
                     source_policy_ids: &source_policy_ids,
                     custom_policies,
+                    source_collection_names,
                     derived_agents: &derived_agents,
                     target_schemas: &mut target_schemas,
                     target_ids,
