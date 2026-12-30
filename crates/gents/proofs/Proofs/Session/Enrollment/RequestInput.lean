@@ -233,6 +233,9 @@ structure RequestInput where
   is reminded, and twice that before it ends. Absence keeps the nudge interval
   and never ends the request. -/
   writeWithin : Option Nat := none
+  /-- Once this request completes, its background results wait for the next turn
+  instead of starting one: nobody reads on after `gents -p` has printed. -/
+  endsWithAnswer : Bool := false
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -443,6 +446,10 @@ def writeWithinFields : Option Nat → List String
   | none => []
   | some calls => ["write-within-v1", toString calls]
 
+/-- Absent (`false`) retains the existing signed request bytes. -/
+def endsWithAnswerFields (endsWithAnswer : Bool) : List String :=
+  if endsWithAnswer then ["ends-with-answer-v1"] else []
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -451,7 +458,8 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     optionFields (fun goal => [toString goal.sequence, toString goal.wrapup]) input.goalContinuation ++
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
     attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun ++
-    maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin
+    maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin ++
+    endsWithAnswerFields input.endsWithAnswer
 
 theorem default_unrestricted_run_has_no_encoding_extension :
     unrestrictedRunFields false = [] := rfl
@@ -468,6 +476,12 @@ theorem absent_write_within_keeps_existing_framing : writeWithinFields none = []
 
 theorem write_within_changes_signed_encoding :
     requestInputFields {} ≠ requestInputFields { writeWithin := some 5 } := by decide
+
+theorem absent_ends_with_answer_keeps_existing_framing :
+    endsWithAnswerFields false = [] := rfl
+
+theorem ends_with_answer_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { endsWithAnswer := true } := by decide
 
 /-- Whether a request carrying `unrestrictedRun` (run-level approval and
 command-sandbox bypass, `gents --yolo`) is admitted.

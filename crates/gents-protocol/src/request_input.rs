@@ -156,6 +156,10 @@ pub struct RequestInput<A = AttachmentReference> {
     /// `Runtime.TurnProgress.Streak.outOfReads`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_within: Option<u32>,
+    /// Once this request completes, its background results wait for the next
+    /// turn instead of starting one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends_with_answer: bool,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -174,6 +178,7 @@ impl<A> Default for RequestInput<A> {
             unrestricted_run: false,
             max_turns: None,
             write_within: None,
+            ends_with_answer: false,
         }
     }
 }

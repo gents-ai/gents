@@ -104,6 +104,8 @@ where
             unrestricted_run,
             max_turns,
             write_within,
+            // Nobody reads what the session does after the answer.
+            ends_with_answer: true,
             cwd,
             ..Default::default()
         },

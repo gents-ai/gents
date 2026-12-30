@@ -72,6 +72,9 @@ where
     fields
         .entry("unrestricted_run")
         .or_insert(Value::Bool(false));
+    fields
+        .entry("ends_with_answer")
+        .or_insert(Value::Bool(false));
     if let Some(Value::Object(queue)) = fields.get_mut("queue") {
         queue.entry("delivery").or_insert_with(|| {
             serde_json::to_value(gents_protocol::request_input::QueueDelivery::default())

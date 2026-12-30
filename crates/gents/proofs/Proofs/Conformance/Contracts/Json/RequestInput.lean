@@ -133,6 +133,8 @@ structure InputWire where
   maxTurns : Option Nat
   /-- The caller's write-within limit, signed for the same reason. -/
   writeWithin : Option Nat
+  /-- Whether the run ends with its answer, signed for the same reason. -/
+  endsWithAnswer : Bool
   deriving ToJson
 
 structure WorkspaceWire where
@@ -169,7 +171,7 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
     goalAssignment := input.goalAssignment.map fun r => ⟨r.goalId, r.rootRequestDocId⟩
     attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
     unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns
-    writeWithin := input.writeWithin }
+    writeWithin := input.writeWithin, endsWithAnswer := input.endsWithAnswer }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
   ⟨workspace.workspaceId, workspace.ownerNodeDid,

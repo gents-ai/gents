@@ -384,6 +384,7 @@ where
                         parent_ctx.session_open,
                         parent_ctx.parent_has_later_active_or_completed_turn,
                         parent_ctx.parent_redrivable,
+                        parent_ctx.parent_ends_with_answer,
                         true,
                     ) {
                         supersede_pending_in_txn(
@@ -590,6 +591,7 @@ where
                         parent_ctx.session_open,
                         parent_ctx.parent_has_later_active_or_completed_turn,
                         parent_ctx.parent_redrivable,
+                        parent_ctx.parent_ends_with_answer,
                         has_unacknowledged,
                     ) {
                         supersede_pending_in_txn(

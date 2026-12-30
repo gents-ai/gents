@@ -900,6 +900,9 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
         push_text(fields, "write-within-v1");
         push_text(fields, &calls.to_string());
     }
+    if input.ends_with_answer {
+        push_text(fields, "ends-with-answer-v1");
+    }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");
         push_text(
