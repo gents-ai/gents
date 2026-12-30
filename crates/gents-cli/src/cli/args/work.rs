@@ -303,3 +303,82 @@ pub(crate) struct GoalPolicyArgs {
     #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
     pub(crate) output: JsonOutputFormat,
 }
+
+#[derive(Subcommand)]
+pub(crate) enum QuestionCommand {
+    #[command(about = "List the open questions Agents asked you")]
+    List(QuestionListArgs),
+    #[command(about = "Show one question")]
+    Show(QuestionItemArgs),
+    #[command(about = "Answer a question in the session that asked it")]
+    Answer(QuestionAnswerArgs),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionAccessArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, help = "GraphQL endpoint for a running runtime")]
+    pub(crate) graphql: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionListArgs {
+    #[command(flatten)]
+    pub(crate) access: QuestionAccessArgs,
+    #[arg(long, help = "Include answered and withdrawn questions")]
+    pub(crate) all: bool,
+    #[arg(
+        long,
+        help = "Node whose questions to list (default: this home's node)"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(
+        long,
+        default_value_t = 100,
+        help = "Most questions to list, newest first"
+    )]
+    pub(crate) limit: u64,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionItemArgs {
+    #[command(flatten)]
+    pub(crate) access: QuestionAccessArgs,
+    #[arg(value_name = "DOC_ID")]
+    pub(crate) doc_id: String,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionAnswerArgs {
+    #[command(flatten)]
+    pub(crate) item: QuestionItemArgs,
+    #[arg(
+        long = "option",
+        value_name = "ID",
+        help = "An option to choose (repeat for a multi-select question)"
+    )]
+    pub(crate) options: Vec<String>,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Free text, where the question allows it"
+    )]
+    pub(crate) text: Option<String>,
+    #[arg(long, help = "Skip an optional question")]
+    pub(crate) skip: bool,
+    #[arg(long, help = "Print the sent reply without waiting for its outcome")]
+    pub(crate) no_wait: bool,
+    #[arg(
+        long,
+        default_value_t = 120,
+        help = "Seconds without progress before giving up on the outcome"
+    )]
+    pub(crate) timeout_secs: u64,
+    #[arg(long, default_value_t = 1)]
+    pub(crate) poll_secs: u64,
+}

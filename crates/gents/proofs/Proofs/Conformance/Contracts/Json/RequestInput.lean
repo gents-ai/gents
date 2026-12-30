@@ -117,6 +117,18 @@ structure AttachmentWire where
   size : Nat
   deriving ToJson
 
+structure QuestionResponseWire where
+  optionIds : List String
+  freeText : Option String
+  skip : Bool
+  deriving ToJson
+
+structure QuestionReplyWire where
+  sourceDocId : String
+  questionHash : String
+  answer : QuestionResponseWire
+  deriving ToJson
+
 structure InputWire where
   selectedSkillIds : List String
   cwd : Option String
@@ -125,6 +137,7 @@ structure InputWire where
   goalContinuation : Option GoalWire
   capturedContext : List CapturedWire
   goalAssignment : Option AssignmentWire
+  questionReply : Option QuestionReplyWire
   attachments : List AttachmentWire
   unrestrictedRun : Bool
   /-- The caller's turn budget, absent when the run inherits the agent's
@@ -133,6 +146,7 @@ structure InputWire where
   maxTurns : Option Nat
   /-- The caller's write-within limit, signed for the same reason. -/
   writeWithin : Option Nat
+  withholdAsk : Bool
   /-- Whether the run ends with its answer, signed for the same reason. -/
   endsWithAnswer : Bool
   deriving ToJson
@@ -169,9 +183,12 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
     goalContinuation := input.goalContinuation.map GoalWire.ofModel
     capturedContext := input.capturedContext.map CapturedWire.ofModel
     goalAssignment := input.goalAssignment.map fun r => ⟨r.goalId, r.rootRequestDocId⟩
+    questionReply := input.questionReply.map fun r =>
+      ⟨r.sourceDocId, r.questionHash, ⟨r.answer.optionIds, r.answer.freeText, r.answer.skip⟩⟩
     attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
     unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns
-    writeWithin := input.writeWithin, endsWithAnswer := input.endsWithAnswer }
+    writeWithin := input.writeWithin, withholdAsk := input.withholdAsk
+    endsWithAnswer := input.endsWithAnswer }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
   ⟨workspace.workspaceId, workspace.ownerNodeDid,

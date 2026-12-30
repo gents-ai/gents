@@ -20,6 +20,7 @@ use gents_protocol::output::{
 };
 use gents_protocol::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
+use gents_protocol::session::AgentSession;
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
@@ -45,9 +46,8 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
     roots
         .map(|entry| {
             let session = entry.session;
+            let name = session_name(session).unwrap_or_else(untitled);
             let observation = session.observation.as_ref();
-            let preview = observation.and_then(|seen| seen.preview.as_deref());
-            let name = session_title(session.title.as_ref().map(|title| &title.text), preview);
             let active = observation.map(|seen| seen.last_activity_at.as_str());
             Session {
                 id: session.session_id.clone(),
@@ -67,15 +67,25 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
         .collect()
 }
 
-/// The session's title, or the first line of `preview`.
-fn session_title(title: Option<&String>, preview: Option<&str>) -> String {
+/// The session's title, or the first line of its preview.
+pub(super) fn session_name(session: &AgentSession) -> Option<String> {
+    let title = session.title.as_ref().map(|title| title.text.as_str());
+    let observation = session.observation.as_ref();
+    named(title, observation.and_then(|seen| seen.preview.as_deref()))
+}
+
+/// `title`, or the first line of `preview`.
+fn named(title: Option<&str>, preview: Option<&str>) -> Option<String> {
     let previewed = preview.and_then(|text| text.lines().next());
-    [title.map(String::as_str), previewed]
+    [title, previewed]
         .into_iter()
         .flatten()
         .map(clean)
         .find(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "untitled".to_string())
+}
+
+fn untitled() -> String {
+    "untitled".to_string()
 }
 
 pub(super) fn day(at: &str, today: NaiveDate) -> Day {
@@ -188,7 +198,7 @@ pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Ag
     };
     Running {
         name,
-        job: session_title(None, child.first.content.as_deref()),
+        job: named(None, child.first.content.as_deref()).unwrap_or_else(untitled),
         status,
         state,
         opens: Opens::Agent(child.scope.session_id.clone()),

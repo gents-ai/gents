@@ -11,11 +11,13 @@ use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
 use gents_protocol::mcp::{CallToolResult, CreateTaskResult, GetTaskResult, TaskStatus};
 use gents_session::mcp::pool::{
-    clamp_poll_interval_ms, classify_poll_failure, decide_mcp_task_poll_step,
-    effective_task_lifetime_ms, poll_failure_to_failure_class, McpCallFailureClass,
-    McpTaskCreationAction, McpTaskPollAction, McpTaskPollObservation,
+    clamp_poll_interval_ms, classify_poll_failure, decide_mcp_task_creation,
+    decide_mcp_task_poll_step, effective_task_lifetime_ms, poll_failure_to_failure_class,
+    McpCallFailureClass, McpTaskCreationAction, McpTaskPollAction, McpTaskPollObservation,
     MAX_CONSECUTIVE_POLL_FAILURES,
 };
+use gents_session::session::question::{self, FileQuestion, Withdrawal};
+use gents_store::config_client::ConfigAccess;
 use nuclei::sync::{oneshot, CancellationToken};
 
 use super::call::{CALL_TOOL_MAX_BYTES, CALL_TOOL_MAX_LINES, CALL_TOOL_NAME};
@@ -70,7 +72,19 @@ pub(super) fn mcp_task_handoff(envelope: &ToolCallEnvelope) -> Option<&McpTaskHa
 }
 
 #[derive(Clone)]
+pub struct McpTaskAttentionContext {
+    pub access: ConfigAccess,
+    pub tool_call_doc_id: String,
+    pub request_doc_id: String,
+    pub request_id: String,
+    pub session_id: String,
+    /// The open core Question this task's input request filed.
+    pub open_question_doc_id: Arc<Mutex<Option<String>>>,
+}
+
+#[derive(Clone)]
 pub struct McpTaskBackgroundBinding {
+    pub attention: McpTaskAttentionContext,
     pub cancel_token: CancellationToken,
     pub active: Arc<AtomicBool>,
     pub terminal_outcome: Arc<Mutex<Option<ToolOutcome>>>,
@@ -288,7 +302,8 @@ pub(super) async fn settle_inline_task(
             )
             .into())
         }
-        McpTaskCreationAction::RunInBackground => {
+        McpTaskCreationAction::RunInBackground
+        | McpTaskCreationAction::RunInBackgroundWithAttention => {
             unreachable!("settle_inline_task only handles terminal creation actions")
         }
     }
@@ -343,12 +358,81 @@ pub async fn cancel_remote_task_best_effort(promotion: &McpTaskPromotion) {
     }
 }
 
+/// The title of the Question an MCP task's input request files.
+pub fn mcp_input_question_title(service_id: &str, tool_name: &str) -> String {
+    format!("{service_id}/{tool_name}: input required")
+}
+
+/// Withdraw the open Question an MCP task's input request filed. When no
+/// document ID is tracked in memory (for example, after a cancel or drop
+/// between `question::file` committing and recording `open_question_doc_id`),
+/// falls back to withdrawing open Questions scoped to this tool call. Returns
+/// false when the withdrawal failed and a Question may still be open.
+pub async fn withdraw_open_mcp_question(ctx: &McpTaskAttentionContext) -> bool {
+    let doc_id = ctx
+        .open_question_doc_id
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match doc_id {
+        Some(doc_id) => match question::withdraw(&ctx.access, &doc_id).await {
+            Ok(Withdrawal::Withdrawn | Withdrawal::Closed) => {
+                *ctx.open_question_doc_id
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(
+                    question_doc_id = %doc_id,
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    %error,
+                    "failed to withdraw the Question of an MCP task that left input_required"
+                );
+                false
+            }
+        },
+        None => match withdraw_recovered_mcp_question(
+            &ctx.access,
+            &ctx.request_id,
+            &ctx.tool_call_doc_id,
+        )
+        .await
+        {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    request_id = %ctx.request_id,
+                    %error,
+                    "failed to sweep open Questions for an MCP task"
+                );
+                false
+            }
+        },
+    }
+}
+
+/// Recovery settles a backgrounded MCP call whose poll loop is gone:
+/// withdraw the open Question the call `tool_call_doc_id` filed in
+/// `request_id`. A Question another call of the same tool filed in that
+/// request stays open.
+pub async fn withdraw_recovered_mcp_question(
+    access: &ConfigAccess,
+    request_id: &str,
+    tool_call_doc_id: &str,
+) -> anyhow::Result<usize> {
+    question::withdraw_open(access, request_id, tool_call_doc_id).await
+}
+
 pub async fn run_mcp_task_poll_loop(
     promotion: Arc<McpTaskPromotion>,
     background_deadline_at: DateTime<Utc>,
     cancellation_token: CancellationToken,
     live_output: Option<LiveToolOutputWriter>,
+    attention: Option<McpTaskAttentionContext>,
 ) -> ToolOutcome {
+    let mut attention_handle = AttentionHandle::new(attention);
     let mut last_streamed: Option<(TaskStatus, Option<String>)> = None;
     let mut poll_interval_ms = clamp_poll_interval_ms(promotion.initial_task.poll_interval_ms);
     let mut deadline_at = effective_task_deadline(
@@ -368,6 +452,32 @@ pub async fn run_mcp_task_poll_loop(
     )
     .await;
 
+    let Some(initial_remaining) = deadline_remaining(Some(deadline_at)) else {
+        unreachable!("effective MCP task deadline is always present")
+    };
+    if cancellation_token.is_cancelled() || initial_remaining.is_zero() {
+        let action = decide_mcp_task_poll_step(
+            cancellation_token.is_cancelled(),
+            initial_remaining.is_zero(),
+            McpTaskPollObservation::Working,
+            attention_handle.is_open(),
+            false,
+        );
+        return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
+    }
+
+    if decide_mcp_task_creation(promotion.initial_task.status)
+        == McpTaskCreationAction::RunInBackgroundWithAttention
+    {
+        attention_handle
+            .open_or_update(
+                &promotion,
+                promotion.initial_task.status_message.as_deref(),
+                promotion.initial_task.input_requests.as_ref(),
+            )
+            .await;
+    }
+
     loop {
         let Some(remaining) = deadline_remaining(Some(deadline_at)) else {
             unreachable!("effective MCP task deadline is always present")
@@ -377,9 +487,10 @@ pub async fn run_mcp_task_poll_loop(
                 cancellation_token.is_cancelled(),
                 remaining.is_zero(),
                 McpTaskPollObservation::Working,
+                attention_handle.is_open(),
                 false,
             );
-            return finish_local_stop(action, &promotion, deadline_at).await;
+            return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
         }
 
         let wait = Duration::from_millis(poll_interval_ms).min(remaining);
@@ -394,9 +505,10 @@ pub async fn run_mcp_task_poll_loop(
                 cancelled_during_wait || cancellation_token.is_cancelled(),
                 remaining_after_wait.is_zero(),
                 McpTaskPollObservation::Working,
+                attention_handle.is_open(),
                 false,
             );
-            return finish_local_stop(action, &promotion, deadline_at).await;
+            return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
         }
 
         let poll_outcome = poll_task_once(
@@ -408,9 +520,15 @@ pub async fn run_mcp_task_poll_loop(
 
         let (observation, polled_task, poll_error) = match poll_outcome {
             PollAttempt::Cancelled => {
-                let action =
-                    decide_mcp_task_poll_step(true, false, McpTaskPollObservation::Working, false);
-                return finish_local_stop(action, &promotion, deadline_at).await;
+                let action = decide_mcp_task_poll_step(
+                    true,
+                    false,
+                    McpTaskPollObservation::Working,
+                    attention_handle.is_open(),
+                    false,
+                );
+                return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at)
+                    .await;
             }
             PollAttempt::Polled(task) => {
                 consecutive_poll_failures = 0;
@@ -453,6 +571,7 @@ pub async fn run_mcp_task_poll_loop(
             cancellation_token.is_cancelled(),
             deadline_exceeded,
             observation,
+            attention_handle.is_open(),
             consecutive_poll_failures >= MAX_CONSECUTIVE_POLL_FAILURES,
         );
 
@@ -463,6 +582,7 @@ pub async fn run_mcp_task_poll_loop(
             poll_error,
             deadline_at,
             live_output.as_ref(),
+            &mut attention_handle,
         )
         .await
         {
@@ -478,13 +598,34 @@ async fn apply_poll_action(
     poll_error: Option<(McpCallFailureClass, String)>,
     deadline_at: DateTime<Utc>,
     live_output: Option<&LiveToolOutputWriter>,
+    attention_handle: &mut AttentionHandle,
 ) -> std::ops::ControlFlow<ToolOutcome, ()> {
     match action {
         McpTaskPollAction::ContinuePolling => std::ops::ControlFlow::Continue(()),
-        McpTaskPollAction::SettleCompleted => std::ops::ControlFlow::Break(
-            settle_completed_poll(promotion, polled_task, live_output).await,
-        ),
+        McpTaskPollAction::OpenOrUpdateAttentionAndPoll => {
+            let message = polled_task
+                .as_ref()
+                .and_then(|task| task.status_message.as_deref());
+            let input_requests = polled_task
+                .as_ref()
+                .and_then(|task| task.input_requests.as_ref());
+            attention_handle
+                .open_or_update(promotion, message, input_requests)
+                .await;
+            std::ops::ControlFlow::Continue(())
+        }
+        McpTaskPollAction::CloseAttentionAndPoll => {
+            attention_handle.close().await;
+            std::ops::ControlFlow::Continue(())
+        }
+        McpTaskPollAction::SettleCompleted => {
+            attention_handle.close_terminal().await;
+            std::ops::ControlFlow::Break(
+                settle_completed_poll(promotion, polled_task, live_output).await,
+            )
+        }
         McpTaskPollAction::SettleFailed => {
+            attention_handle.close_terminal().await;
             let detail = match polled_task.as_ref() {
                 Some(task) => format_task_failure_detail(
                     &task.task_id,
@@ -509,6 +650,7 @@ async fn apply_poll_action(
             })
         }
         McpTaskPollAction::CancelRemoteAndSettleFailed => {
+            attention_handle.close_terminal().await;
             cancel_remote_task_best_effort(promotion).await;
             let (class, message) = poll_error.unwrap_or((
                 McpCallFailureClass::ProtocolOrToolError,
@@ -526,11 +668,14 @@ async fn apply_poll_action(
                 ),
             })
         }
-        McpTaskPollAction::SettleCancelled => std::ops::ControlFlow::Break(ToolOutcome::Cancelled),
-        McpTaskPollAction::CancelRemoteAndSettleCancelled
-        | McpTaskPollAction::CancelRemoteAndSettleTimedOut => {
-            std::ops::ControlFlow::Break(finish_local_stop(action, promotion, deadline_at).await)
+        McpTaskPollAction::SettleCancelled => {
+            attention_handle.close_terminal().await;
+            std::ops::ControlFlow::Break(ToolOutcome::Cancelled)
         }
+        McpTaskPollAction::CancelRemoteAndSettleCancelled
+        | McpTaskPollAction::CancelRemoteAndSettleTimedOut => std::ops::ControlFlow::Break(
+            finish_local_stop(action, promotion, attention_handle, deadline_at).await,
+        ),
     }
 }
 
@@ -598,6 +743,9 @@ pub(super) async fn run_inline_mcp_task(
         })
         .unwrap_or_default();
     let live_output = runtime.and_then(|scope| scope.live_output);
+    let attention = background_binding
+        .as_ref()
+        .map(|binding| binding.attention.clone());
     let terminal_outcome_slot = background_binding
         .as_ref()
         .map(|binding| Arc::clone(&binding.terminal_outcome));
@@ -607,6 +755,7 @@ pub(super) async fn run_inline_mcp_task(
         background_deadline_at,
         cancellation_token,
         live_output,
+        attention,
     )
     .await;
     if let Some(slot) = terminal_outcome_slot {
@@ -635,8 +784,12 @@ impl Drop for ActiveFlagGuard {
 async fn finish_local_stop(
     action: McpTaskPollAction,
     promotion: &McpTaskPromotion,
+    attention_handle: &mut AttentionHandle,
     deadline_at: DateTime<Utc>,
 ) -> ToolOutcome {
+    // Withdraw the Question before waiting on remote tasks/cancel so a slow
+    // remote cancel or process cleanup grace window cannot leave it open.
+    attention_handle.close_terminal().await;
     cancel_remote_task_best_effort(promotion).await;
     match action {
         McpTaskPollAction::CancelRemoteAndSettleTimedOut => ToolOutcome::TimedOut {
@@ -751,6 +904,176 @@ fn format_task_failure_detail(
     }
 }
 
+/// The longest summary an MCP input Question carries, in bytes: a service
+/// controls the status message and the input keys, and the prompt is stored
+/// and shown whole.
+const MCP_INPUT_SUMMARY_MAX_BYTES: usize = 4_000;
+
+/// The prompt of the Question an MCP task in `input_required` files: the
+/// service's status message, or the requested input keys, shortened to
+/// [`MCP_INPUT_SUMMARY_MAX_BYTES`], then where the answer goes.
+fn mcp_input_question_prompt(
+    service_id: &str,
+    status_message: Option<&str>,
+    input_requests: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> String {
+    let summary = status_message
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| match input_requests.filter(|map| !map.is_empty()) {
+            Some(map) => {
+                let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+                keys.sort_unstable();
+                format!("MCP task requires input ({})", keys.join(", "))
+            }
+            None => "MCP task requires input to continue".to_owned(),
+        });
+    let summary = gents_protocol::failure_text::truncate(&summary, MCP_INPUT_SUMMARY_MAX_BYTES);
+    format!("{summary}\n\nYour answer goes to the Agent as a new message, not to {service_id}.")
+}
+
+struct AttentionHandle {
+    ctx: Option<McpTaskAttentionContext>,
+    /// The prompt of the open Question.
+    last_prompt: Option<String>,
+    /// Questions filed so far; each new one is its own filing.
+    filed: usize,
+}
+
+impl AttentionHandle {
+    fn new(ctx: Option<McpTaskAttentionContext>) -> Self {
+        Self {
+            ctx,
+            last_prompt: None,
+            filed: 0,
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.ctx.as_ref().is_some_and(|ctx| {
+            ctx.open_question_doc_id
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+        })
+    }
+
+    /// Ask the person behind the request for the input the task needs. The
+    /// answer reaches the Agent as a new message, not the service. Questions
+    /// are not edited: new text withdraws the open one and files another.
+    async fn open_or_update(
+        &mut self,
+        promotion: &McpTaskPromotion,
+        status_message: Option<&str>,
+        input_requests: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) {
+        let Some(ctx) = self.ctx.clone() else {
+            return;
+        };
+        let prompt =
+            mcp_input_question_prompt(&promotion.service_id, status_message, input_requests);
+        if self.is_open() {
+            if self.last_prompt.as_ref() == Some(&prompt) {
+                return;
+            }
+            if !withdraw_open_mcp_question(&ctx).await {
+                return;
+            }
+            self.last_prompt = None;
+        }
+        let addressee = match question::addressee_for_request_doc(
+            &promotion.ctx.node,
+            &ctx.access,
+            &ctx.request_doc_id,
+            &promotion.ctx.node_did,
+            promotion.ctx.actor.as_str(),
+        )
+        .await
+        {
+            Ok(Some(did)) => did,
+            Ok(None) => {
+                tracing::debug!(
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    task_id = %promotion.initial_task.task_id,
+                    "no one to ask for MCP input_required"
+                );
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    task_id = %promotion.initial_task.task_id,
+                    %error,
+                    "failed to resolve whom to ask for MCP input_required"
+                );
+                return;
+            }
+        };
+        let asked = gents_protocol::question::Question {
+            prompt: prompt.clone(),
+            options: Vec::new(),
+            multi_select: false,
+            allow_free_text: true,
+            optional: false,
+            recommended_order: None,
+        };
+        let title = mcp_input_question_title(&promotion.service_id, &promotion.tool_name);
+        match question::file(
+            &ctx.access,
+            FileQuestion {
+                node_did: &promotion.ctx.node_did,
+                addressee_did: &addressee,
+                session_id: &ctx.session_id,
+                request_id: &ctx.request_id,
+                request_doc_id: &ctx.request_doc_id,
+                title: &title,
+                question: &asked,
+                occasion: Some(question::Occasion {
+                    scope: &ctx.tool_call_doc_id,
+                    ordinal: self.filed + 1,
+                }),
+            },
+        )
+        .await
+        {
+            Ok((_, row)) => {
+                *ctx.open_question_doc_id
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(row.doc_id);
+                self.last_prompt = Some(prompt);
+                self.filed += 1;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    task_id = %promotion.initial_task.task_id,
+                    %error,
+                    "failed to file the Question for MCP input_required"
+                );
+            }
+        }
+    }
+
+    async fn close(&mut self) -> bool {
+        let Some(ctx) = self.ctx.as_ref() else {
+            return true;
+        };
+        if withdraw_open_mcp_question(ctx).await {
+            self.last_prompt = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    async fn close_terminal(&mut self) {
+        if !self.close().await {
+            let _ = self.close().await;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -762,5 +1085,31 @@ mod tests {
         let created_at = now.to_rfc3339();
         let clamped = effective_task_deadline(now, bg_deadline, Some(&created_at), Some(i64::MAX));
         assert_eq!(clamped, bg_deadline);
+    }
+
+    #[test]
+    fn a_long_mcp_status_message_is_shortened_in_the_question_prompt() {
+        let tail = "\n\nYour answer goes to the Agent as a new message, not to svc.";
+        let long = "é".repeat(MCP_INPUT_SUMMARY_MAX_BYTES);
+        let prompt = mcp_input_question_prompt("svc", Some(&long), None);
+        let summary = prompt
+            .strip_suffix(tail)
+            .expect("the fixed sentence is kept");
+        assert!(summary.len() <= MCP_INPUT_SUMMARY_MAX_BYTES);
+        assert!(summary.ends_with(gents_protocol::failure_text::TRUNCATION_MARKER));
+
+        let mut keys = serde_json::Map::new();
+        for index in 0..MCP_INPUT_SUMMARY_MAX_BYTES {
+            keys.insert(format!("key{index}"), serde_json::Value::Null);
+        }
+        let prompt = mcp_input_question_prompt("svc", None, Some(&keys));
+        let summary = prompt
+            .strip_suffix(tail)
+            .expect("the fixed sentence is kept");
+        assert!(summary.len() <= MCP_INPUT_SUMMARY_MAX_BYTES);
+        assert!(summary.ends_with(gents_protocol::failure_text::TRUNCATION_MARKER));
+
+        let short = mcp_input_question_prompt("svc", Some("  Pick a repo  "), None);
+        assert_eq!(short, format!("Pick a repo{tail}"));
     }
 }

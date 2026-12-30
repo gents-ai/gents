@@ -22,6 +22,7 @@ pub(crate) struct LiveTurn {
     pub(crate) timeout_secs: u64,
     pub(crate) poll_secs: u64,
     pub(crate) quiet: bool,
+    pub(crate) withhold_ask: bool,
 }
 
 #[async_trait::async_trait]
@@ -37,6 +38,10 @@ impl Turn for LiveTurn {
                 session_id: Some(self.session_id.clone()),
                 agent_did: Some(self.agent_did.clone()),
                 content: content.to_owned(),
+                input: gents_protocol::request_input::RequestInput {
+                    withhold_ask: self.withhold_ask,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         )

@@ -5,17 +5,23 @@ namespace Conformance.EnrollmentGrantTraces
 
 open Lean Identity.EnrollmentGrant
 
+deriving instance ToJson for LevelStep, AgentReach
+
 structure StepInput where
   action : String
   request : String
   member : String
   tuple : String
   issued : Nat
+  /-- The Agents of a participant approval; an operator approval names none. -/
+  participant : Option (List String) := none
   deriving ToJson
 
 structure CaseInput where
   name : String
   subjects : List String
+  /-- The tuples the holdings are observed over. -/
+  observed : List String
   steps : List StepInput
   deriving ToJson
 
@@ -28,6 +34,7 @@ structure ReceiptObservation where
   request : String
   member : String
   tuples : List String
+  requested : List String
   withdrawn : Bool
   owed : Bool
   restore : Bool
@@ -44,14 +51,24 @@ structure TraceOutput where
   deriving ToJson
 
 def tupleOf (name : String) : Tuple :=
-  if name == "node-administrator" then .nodeAdministrator else .permission name
+  if name == "node-administrator" then .nodeAdministrator
+  else if name.startsWith "agent-invoker:" then .agentInvoker (name.drop "agent-invoker:".length)
+  else .permission name
+
+def levelOf : Option (List String) → Identity.EnrollmentGrant.Level
+  | some agents => .participant agents
+  | none => .operator
+
+def observedTuples : List Tuple :=
+  .nodeAdministrator :: .agentInvoker "agent-a" :: .agentInvoker "agent-b" :: ops
 
 def applyStep (s : State) (step : StepInput) : State :=
   if step.action == "grant" then grant s step.request step.member
+    (levelOf step.participant).tuples
   else if step.action == "independent" then grantIndependent s ⟨step.member, tupleOf step.tuple⟩
   else if step.action == "revoke_member" then revokeMember s step.member
   else if step.action == "grant_interrupted" then
-    grantInterrupted s step.request step.member step.issued
+    grantInterrupted s step.request step.member step.issued (levelOf step.participant).tuples
   else if step.action == "abandon" then abandon s step.request
   else if step.action == "owe_revoke" then revokeBy nodeStanding s step.request
   else if step.action == "owe_revoke_member" then revokeMemberBy nodeStanding s step.member
@@ -59,15 +76,16 @@ def applyStep (s : State) (step : StepInput) : State :=
   else if step.action == "settle_by_node" then settle nodeStanding s step.member
   else if step.action == "grant_other" then grantOther s ⟨step.member, tupleOf step.tuple⟩
   else if step.action == "expire" then Step.apply s (.expire step.member)
-  else if step.action == "overtaking_removal" then overtakingRemoval s step.member
+  else if step.action == "overtaking_removal" then overtakingRemoval s step.member (tupleOf step.tuple)
   else if step.action == "restore" then restoreBy .owner s step.member
   else revoke s step.request
 
 def observe (subjects : List String) (s : State) : StepObservation :=
-  { holdings := subjects.map fun subject => { subject, tuples := heldOf s subject }
+  { holdings := subjects.map fun subject =>
+      { subject, tuples := (observedTuples.filter (holds s subject)).map Tuple.name }
     receipts := s.receipts.reverse.map fun r =>
       { request := r.request, member := r.member, tuples := r.tuples.map Tuple.name
-        withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }
+        requested := r.requested.map Tuple.name, withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }
 
 def trace (subjects : List String) (s : State) : List StepInput → List StepObservation
   | [] => []
@@ -77,6 +95,9 @@ def trace (subjects : List String) (s : State) : List StepInput → List StepObs
 
 def grantStep (request member : String) : StepInput :=
   { action := "grant", request, member, tuple := "", issued := 0 }
+
+def participantStep (request member : String) (agents : List String) : StepInput :=
+  { grantStep request member with participant := some agents }
 
 def independentStep (member tuple : String) : StepInput :=
   { action := "independent", request := "", member, tuple, issued := 0 }
@@ -108,8 +129,8 @@ def settleByNodeStep (member : String) : StepInput :=
 def grantOtherStep (member tuple : String) : StepInput :=
   { action := "grant_other", request := "", member, tuple, issued := 0 }
 
-def overtakingRemovalStep (member : String) : StepInput :=
-  { action := "overtaking_removal", request := "", member, tuple := "", issued := 0 }
+def overtakingRemovalStep (member : String) (tuple : String := "node-administrator") : StepInput :=
+  { action := "overtaking_removal", request := "", member, tuple, issued := 0 }
 
 def restoreStep (member : String) : StepInput :=
   { action := "restore", request := "", member, tuple := "", issued := 0 }
@@ -215,13 +236,180 @@ def owedTraceCases : List (String × List StepInput) :=
        overtakingRemovalStep "member", oweRevokeStep "b", restoreStep "member",
        settleStep "member"])]
 
+/-- Participant approvals: revoked, denied, expired, taken over, shared between
+enrollments and interrupted at every point. -/
+def participantTraceCases : List (String × List StepInput) :=
+  [("a-participant-is-granted-and-revoked",
+      [participantStep "a" "member" ["agent-a", "agent-b"], revokeStep "a"]),
+   ("a-participants-revoked-membership-owes-every-agent-relation",
+      [participantStep "a" "member" ["agent-a", "agent-b"], oweRevokeMemberStep "member",
+       grantOtherStep "member" "read-document", settleByNodeStep "member", settleStep "member"]),
+   ("a-participants-expiry-withdraws-like-a-revocation",
+      [participantStep "a" "member" ["agent-a"], expireStep "member", settleStep "member"]),
+    ("a-participants-settlement-keeps-an-agent-another-enrollment-shares",
+      [participantStep "b" "member" ["agent-b"], participantStep "a" "member" ["agent-a", "agent-b"],
+       oweRevokeStep "a", settleStep "member", oweRevokeMemberStep "member", settleStep "member"]),
+    ("denying-an-operator-upgrade-suspends-permissions-until-settlement",
+      [participantStep "p" "member" ["agent-a"], grantStep "op" "member",
+       oweRevokeStep "op", settleByNodeStep "member", settleStep "member"]),
+    ("denying-a-wider-participant-suspends-permissions-until-settlement",
+      [participantStep "narrow" "member" ["agent-a"], participantStep "wide" "member" ["agent-a", "agent-b"],
+       oweRevokeStep "wide", settleStep "member"]),
+    ("narrowing-while-live-is-refused-by-grant",
+      [grantStep "op" "member", participantStep "p" "member" ["agent-a"]]),
+   ("a-participant-reapproved-takes-the-owed-relations-over",
+      [participantStep "a" "member" ["agent-a"], expireStep "member",
+       participantStep "b" "member" ["agent-a", "agent-b"], settleStep "member",
+       restoreStep "member", revokeMemberStep "member"]),
+   ("a-removal-overtaking-a-participant-approval-is-restored",
+      [participantStep "a" "member" ["agent-a"], oweRevokeStep "a",
+       participantStep "b" "member" ["agent-a"], overtakingRemovalStep "member" "agent-invoker:agent-a",
+       restoreStep "member"]),
+   ("an-overtaking-removal-leaves-shared-and-independent-relations",
+      [independentStep "member" "node-administrator", participantStep "b" "member" ["agent-b"],
+       participantStep "a" "member" ["agent-a", "agent-b"], oweRevokeStep "a",
+       participantStep "c" "member" ["agent-a", "agent-b"],
+       overtakingRemovalStep "member" "agent-invoker:agent-a", restoreStep "member"]),
+   ("a-withdrawal-closes-only-the-last-restoration",
+      [participantStep "a" "member" ["agent-b"], oweRevokeStep "a",
+       participantStep "c" "member" ["agent-b"], participantStep "b" "member" ["agent-a", "agent-b"],
+       overtakingRemovalStep "member" "agent-invoker:agent-b", revokeStep "b",
+       restoreStep "member", revokeStep "c"]),
+   ("a-revoked-operator-is-not-restored-on-participant-approval",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member", revokeStep "b",
+       restoreStep "member", participantStep "c" "member" ["agent-a"]]),
+   ("an-independent-invoker-survives-a-participants-revocation",
+      [independentStep "member" "agent-invoker:agent-a",
+       participantStep "a" "member" ["agent-a", "agent-b"], revokeMemberStep "member"]),
+   ("a-participant-widened-to-operator-loses-both-with-the-membership",
+      [participantStep "a" "member" ["agent-a"], grantStep "b" "member", revokeMemberStep "member"]),
+   ("a-deliberate-administrator-grant-leaves-the-owed-agent-relations",
+      [participantStep "a" "member" ["agent-a"], oweRevokeStep "a",
+       grantOtherStep "member" "node-administrator", settleStep "member"])] ++
+    (List.range ((Level.participant ["agent-a", "agent-b"]).tuples.length + 1)).map fun k =>
+      (s!"participant-approval-abandoned-after-{k}-tuples-then-retried",
+        [{ interruptedStep "a" "member" k with participant := some ["agent-a", "agent-b"] },
+         abandonStep "a", participantStep "a" "member" ["agent-a", "agent-b"], revokeStep "a"])
+
 @[conformance_family]
 def cases : Family CaseInput TraceOutput where
-  inputs := (traceCases ++ owedTraceCases).map fun (name, steps) =>
-    { name, subjects := ["member", "other"], steps }
+  inputs := (traceCases ++ owedTraceCases ++ participantTraceCases).map fun (name, steps) =>
+    { name, subjects := ["member", "other"], observed := observedTuples.map Tuple.name, steps }
   model := fun i =>
     { derived := derived.map Tuple.name
       steps := trace i.subjects { held := [], receipts := [] } i.steps }
+
+structure LevelInput where
+  name : String
+  receipts : List ReceiptObservation
+  request : String
+  /-- The Agents of a participant approval; an operator approval names none. -/
+  participant : Option (List String)
+  deriving ToJson
+
+def receiptOf (r : ReceiptObservation) : Receipt :=
+  ⟨r.request, r.member, r.tuples.map tupleOf, r.withdrawn, r.owed, r.restore, r.requested.map tupleOf⟩
+
+/-- What one approval does with the member's earlier receipt: each level and
+each standing of that receipt, of the same request, another one, and another
+member's. -/
+@[conformance_family]
+def levelCases : Family LevelInput LevelStep where
+  inputs :=
+    let levels : List (String × Option (List String)) :=
+      [("operator", none), ("agent-a", some ["agent-a"]), ("both-agents", some ["agent-a", "agent-b"]), ("reordered", some ["agent-b", "agent-a"])]
+    let standings := [("live", false, false, false), ("ended", true, false, false),
+      ("owed", true, true, false), ("taken-over", true, false, true)]
+    levels.flatMap fun (had, earlier) => levels.flatMap fun (wants, participant) =>
+      standings.flatMap fun (standing, withdrawn, owed, restore) =>
+        [("same-request", "a", "member"), ("another-request", "b", "member"),
+         ("another-member", "b", "other")].map fun (whose, request, member) =>
+          { name := s!"{had}-{standing}-then-{wants}-{whose}"
+            receipts := [{ request := "a", member
+                           tuples := (levelOf earlier).tuples.map Tuple.name
+                           requested := (levelOf earlier).tuples.map Tuple.name
+                           withdrawn, owed, restore }]
+            request, participant }
+  model := fun i =>
+    levelStep { held := [], receipts := i.receipts.map receiptOf } i.request "member"
+      (levelOf i.participant).tuples
+
+structure RetryInput where
+  name : String
+  requested : List String
+  recorded : List String
+  held : List String
+  deriving ToJson
+
+/-- Retry a live grant with every requested tuple recorded, or with one
+independent tuple that is still present or has since disappeared. -/
+@[conformance_family]
+def retryCases : Family RetryInput Bool where
+  inputs := [("operator", Level.operator), ("participant", Level.participant ["agent-a", "agent-b"])].flatMap
+    fun (level, grant) =>
+      let requested := grant.tuples.map Tuple.name
+      { name := level ++ "-all-recorded", requested, recorded := requested, held := [] } ::
+        requested.flatMap fun t =>
+          let recorded := requested.filter (· != t)
+          [{ name := s!"{level}-{t}-held", requested, recorded, held := [t] },
+           { name := s!"{level}-{t}-lost", requested, recorded, held := [] }]
+  model := fun i => retryAdmitted (i.requested.map tupleOf) (i.recorded.map tupleOf) (i.held.map tupleOf)
+
+structure ShareInput where
+  name : String
+  agents : List AgentReach
+  deriving ToJson
+
+/-- Which Agents a participant approval may share: administration reached
+directly, through a chain, a cycle, or not at all. -/
+@[conformance_family]
+def shareCases : Family ShareInput (List String) where
+  inputs :=
+    [("none", []), ("a-worker", [⟨"a", false, []⟩]), ("an-administrator", [⟨"a", true, []⟩]),
+     ("a-chain", [⟨"a", false, ["b"]⟩, ⟨"b", false, ["c"]⟩, ⟨"c", true, []⟩, ⟨"d", false, []⟩]),
+     ("a-cycle-of-workers", [⟨"a", false, ["b"]⟩, ⟨"b", false, ["a"]⟩]),
+     ("a-cycle-reaching-an-administrator",
+       [⟨"a", false, ["b"]⟩, ⟨"b", false, ["a", "c"]⟩, ⟨"c", true, ["a"]⟩]),
+     ("a-worker-the-administrator-controls", [⟨"a", true, ["b"]⟩, ⟨"b", false, []⟩]),
+     ("an-agent-of-another-node", [⟨"a", false, ["elsewhere"]⟩])].map
+      fun (name, agents) => { name, agents }
+  model := fun i => shareable i.agents
+
+structure ReachChangeInput where
+  name : String
+  receipts : List ReceiptObservation
+  agents : List AgentReach
+  deriving ToJson
+
+/-- Whether a post-approval reach-changing write (elevating an Agent to Node
+administration or adding a controlling edge) keeps every live participant
+receipt's Agents unprivileged. -/
+@[conformance_family]
+def reachChangeCases : Family ReachChangeInput Bool where
+  inputs :=
+    let live (agent : String) : ReceiptObservation :=
+      { request := "p", member := "member",
+        tuples := (Level.participant [agent]).tuples.map Tuple.name,
+        requested := (Level.participant [agent]).tuples.map Tuple.name,
+        withdrawn := false, owed := false, restore := false }
+    let ended (agent : String) : ReceiptObservation :=
+      { live agent with withdrawn := true }
+    [("no-receipts-elevating-agent", [], [⟨"a", true, []⟩]),
+     ("live-participant-elevated-directly", [live "a"], [⟨"a", true, []⟩]),
+     ("live-participant-reaches-admin-transitively",
+       [live "a"], [⟨"a", false, ["b"]⟩, ⟨"b", true, []⟩]),
+     ("live-participant-unaffected-by-other-admin",
+       [live "a"], [⟨"a", false, []⟩, ⟨"b", true, []⟩]),
+     ("live-participant-controlled-by-admin-stays-safe",
+       [live "a"], [⟨"a", false, []⟩, ⟨"b", true, ["a"]⟩]),
+     ("withdrawn-participant-allows-elevation", [ended "a"], [⟨"a", true, []⟩]),
+     ("operator-receipt-allows-elevation",
+       [{ request := "o", member := "member",
+          tuples := Level.operator.tuples.map Tuple.name,
+          requested := Level.operator.tuples.map Tuple.name,
+          withdrawn := false, owed := false, restore := false }],
+       [⟨"a", true, []⟩])].map fun (name, receipts, agents) => { name, receipts, agents }
+  model := fun i => reachChangeAdmitted { held := [], receipts := i.receipts.map receiptOf } i.agents
 
 structure LapseInput where
   name : String
@@ -256,7 +444,7 @@ structure RetiredOutput where
   deriving ToJson
 
 def retiredReceipt (recorded : List String) : Receipt :=
-  ⟨"request", "member", recorded.map tupleOf, false, false, false⟩
+  ⟨"request", "member", recorded.map tupleOf, false, false, false, derived⟩
 
 def retiredState (recorded : List String) : State :=
   { held := recorded.map fun name => ⟨"member", tupleOf name⟩

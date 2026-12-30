@@ -6,6 +6,8 @@ use gents_observe::job_view::view::{list_jobs, JobFilter, StateFilter};
 use gents_protocol::job::{
     JobChildState, JobPauseReason, JobPhaseState, JobReadError, JobState, JobView,
 };
+use gents_protocol::operations::question::QuestionView;
+use gents_protocol::question::QuestionResponse;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::plugin_approval::Request;
 use gents_shell::source::{Answer, BackgroundCall, Job, JobEnd, Prompt};
@@ -282,26 +284,98 @@ pub(super) async fn approval_diff(
     .await
 }
 
-/// Tool `approvals` matching `include`, oldest first, with optional originating
-/// provenance for approvals displayed outside their own conversation tab.
-pub(super) fn prompts_where<P, O>(
+/// Formats originating provenance for a question shown outside its own session tab.
+fn question_origin_summary(
+    asked: &QuestionView,
+    origin: Option<&super::approvals::PromptOrigin>,
+) -> String {
+    let Some(origin) = origin else {
+        return asked.question.prompt.clone();
+    };
+    let head = match (origin.session.as_deref(), origin.agent.as_deref()) {
+        (Some(session), Some(agent)) => format!("From session {session} ({agent})"),
+        (Some(session), None) => format!("From session {session}"),
+        (None, Some(agent)) => format!("From {agent}"),
+        (None, None) => "Question".to_owned(),
+    };
+    format!("{head}\n{}", asked.question.prompt)
+}
+
+/// A core question as the prompt that answers it: chosen from its options or in words where it
+/// takes them, and skipped only when it is optional.
+pub(super) fn question_prompt(
+    asked: &QuestionView,
+    origin: Option<&super::approvals::PromptOrigin>,
+) -> Prompt {
+    let question = &asked.question;
+    Prompt {
+        item: asked.doc_id.clone(),
+        kind: "ask".to_string(),
+        title: asked.title.clone(),
+        summary: Some(question_origin_summary(asked, origin)),
+        answer: Answer::Choose {
+            options: question
+                .options
+                .iter()
+                .map(|option| option.label.clone())
+                .collect(),
+            multi_select: question.multi_select,
+            free_text: question.allow_free_text,
+            skip: question.optional,
+        },
+    }
+}
+
+/// Whether `question` belongs to neither an open session nor a tracked subagent
+/// of an open session, so it must surface via `Update::GlobalPrompts`.
+pub(super) fn question_is_unclaimed(
+    question: &QuestionView,
+    open: &rapidhash::RapidHashSet<String>,
+    parents: &rapidhash::RapidHashMap<String, String>,
+) -> bool {
+    question.session_id.as_deref().is_none_or(|session| {
+        !open.contains(session)
+            && !parents
+                .get(session)
+                .is_some_and(|parent| open.contains(parent))
+    })
+}
+
+/// Tool `approvals` and core `questions` matching `include_approval` / `include_question`,
+/// oldest first, with optional originating provenance for prompts shown outside their own tab.
+pub(super) fn prompts_where<PA, OA, PQ, OQ>(
     approvals: &[Request],
-    mut include: P,
-    mut origin_for: O,
+    questions: &[QuestionView],
+    reader: &str,
+    mut include_approval: PA,
+    mut approval_origin: OA,
+    mut include_question: PQ,
+    mut question_origin: OQ,
 ) -> Vec<Prompt>
 where
-    P: FnMut(&Request) -> bool,
-    O: FnMut(&Request) -> Option<super::approvals::PromptOrigin>,
+    PA: FnMut(&Request) -> bool,
+    OA: FnMut(&Request) -> Option<super::approvals::PromptOrigin>,
+    PQ: FnMut(&QuestionView) -> bool,
+    OQ: FnMut(&QuestionView) -> Option<super::approvals::PromptOrigin>,
 {
     let approvals = approvals
         .iter()
-        .filter(|request| include(request))
+        .filter(|request| include_approval(request))
         .map(|request| {
-            let origin = origin_for(request);
+            let origin = approval_origin(request);
             (asked_at(request), approval(request, origin.as_ref()))
-        })
-        .collect();
-    oldest_first(approvals)
+        });
+    let questions = questions
+        .iter()
+        .filter(|asked| asked.addressee_did == reader && include_question(asked))
+        .map(|asked| {
+            let origin = question_origin(asked);
+            (
+                asked.created_at.clone(),
+                question_prompt(asked, origin.as_ref()),
+            )
+        });
+    oldest_first(approvals.chain(questions).collect())
 }
 
 /// Whether `request` belongs to neither an open session nor a tracked subagent
@@ -319,13 +393,75 @@ pub(super) fn is_unclaimed(
     })
 }
 
-/// `session`'s tool `approvals`, oldest first.
-pub(super) fn prompts(approvals: &[Request], session: &str) -> Vec<Prompt> {
+/// `session`'s tool `approvals` and core `questions` put to `reader`, oldest first.
+pub(super) fn prompts(
+    approvals: &[Request],
+    questions: &[QuestionView],
+    reader: &str,
+    session: &str,
+) -> Vec<Prompt> {
     prompts_where(
         approvals,
+        questions,
+        reader,
         |request| request.session_id.as_deref() == Some(session),
         |_| None,
+        |asked| asked.session_id.as_deref() == Some(session),
+        |_| None,
     )
+}
+
+/// What the user typed or ticked, as the core question takes it: ticked options with the trimmed
+/// text as their note; without ticks, options by number, `skip` where it may be skipped, or the
+/// user's own words where it allows them.
+pub(super) fn response_from(
+    text: &str,
+    picks: &[usize],
+    asked: &QuestionView,
+) -> Result<QuestionResponse, String> {
+    let question = &asked.question;
+    if !picks.is_empty() {
+        let option_ids = picks
+            .iter()
+            .map(|at| question.options.get(*at).map(|option| option.id.clone()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("the options changed; pick again")?;
+        let note = text.trim();
+        return Ok(QuestionResponse {
+            option_ids,
+            free_text: (!note.is_empty()).then(|| note.to_string()),
+            skip: false,
+        });
+    }
+    if question.optional && text.trim().eq_ignore_ascii_case("skip") {
+        return Ok(QuestionResponse {
+            skip: true,
+            ..Default::default()
+        });
+    }
+    let count = question.options.len();
+    let picked: Option<Vec<String>> = text
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|token| !token.is_empty())
+        .map(|token| {
+            let at = token
+                .parse::<usize>()
+                .ok()
+                .filter(|at| (1..=count).contains(at))?;
+            Some(question.options[at - 1].id.clone())
+        })
+        .collect();
+    match picked {
+        Some(option_ids) if !option_ids.is_empty() => Ok(QuestionResponse {
+            option_ids,
+            ..Default::default()
+        }),
+        _ if question.allow_free_text => Ok(QuestionResponse {
+            free_text: Some(text.to_string()),
+            ..Default::default()
+        }),
+        _ => Err(format!("type 1-{count}")),
+    }
 }
 
 #[cfg(test)]
@@ -688,7 +824,7 @@ mod tests {
         let mut parents = rapidhash::RapidHashMap::default();
         parents.insert("s-sub".to_owned(), "s-open".to_owned());
 
-        let open_prompts: Vec<_> = prompts(&approvals, "s-open")
+        let open_prompts: Vec<_> = prompts(&approvals, &[], "u", "s-open")
             .into_iter()
             .map(|p| p.item)
             .collect();
@@ -696,6 +832,8 @@ mod tests {
 
         let unclaimed = prompts_where(
             &approvals,
+            &[],
+            "u",
             |request| is_unclaimed(request, &open, &parents),
             |request| {
                 Some(super::super::approvals::PromptOrigin {
@@ -703,6 +841,8 @@ mod tests {
                     session: request.session_id.clone(),
                 })
             },
+            |_| false,
+            |_| None,
         );
         let ids: Vec<_> = unclaimed.iter().map(|p| p.item.as_str()).collect();
         assert_eq!(ids, vec!["unscoped-req", "closed-req"]);
@@ -713,6 +853,84 @@ mod tests {
         assert_eq!(
             unclaimed[1].summary.as_deref(),
             Some("From session s-closed (Reviewer)")
+        );
+    }
+
+    fn core_question(
+        id: &str,
+        addressee: &str,
+        session: &str,
+        optional: bool,
+        free_text: bool,
+    ) -> QuestionView {
+        serde_json::from_value(json!({
+            "_docID": id,
+            "node_did": "did:key:z",
+            "asker_did": "a",
+            "addressee_did": addressee,
+            "status": "open",
+            "title": format!("{id} title"),
+            "question": {
+                "prompt": "Which channel ships?",
+                "options": [{ "id": "stable", "label": "Stable" }, { "id": "beta", "label": "Beta" }],
+                "allow_free_text": free_text,
+                "optional": optional,
+            },
+            "question_hash": "hash",
+            "session_id": session,
+            "request_id": "r1",
+            "reply_agent_did": "a",
+            "created_at": "2026-11-05T12:00:00Z",
+            "updated_at": null,
+            "answer": null,
+        }))
+        .expect("a question view")
+    }
+
+    #[test]
+    fn text_or_ticks_answer_a_core_question() {
+        let response = |option_ids: &[&str], free_text: Option<&str>, skip| QuestionResponse {
+            option_ids: option_ids.iter().map(|id| id.to_string()).collect(),
+            free_text: free_text.map(str::to_string),
+            skip,
+        };
+        let single = core_question("q1", "u", "s1", false, false);
+        assert_eq!(
+            response_from("2", &[], &single),
+            Ok(response(&["beta"], None, false))
+        );
+        assert_eq!(
+            response_from("skip", &[], &single),
+            Err("type 1-2".to_string()),
+            "a required question is not skipped"
+        );
+        assert_eq!(
+            response_from("SKIP", &[], &core_question("q2", "u", "s1", true, false)),
+            Ok(response(&[], None, true))
+        );
+        assert_eq!(
+            response_from(
+                "ship beta",
+                &[],
+                &core_question("q3", "u", "s1", false, true)
+            ),
+            Ok(response(&[], Some("ship beta"), false))
+        );
+        assert_eq!(
+            response_from(" after a day ", &[1], &single),
+            Ok(response(&["beta"], Some("after a day"), false))
+        );
+        assert_eq!(
+            response_from("", &[2], &single),
+            Err("the options changed; pick again".to_string())
+        );
+
+        let two = response_from("1 2", &[], &single).expect("two numbers");
+        let refused = gents_session::operations::question::prepare_reply(&single, two)
+            .expect_err("a single choice");
+        assert_eq!(
+            refused.to_string(),
+            "answer selects more than one option of a single-select question"
         );
     }
 }

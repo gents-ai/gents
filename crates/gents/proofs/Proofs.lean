@@ -26,6 +26,17 @@ import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
 import Proofs.Store.StoreMigration
+import Proofs.Store.StoreMigration.ManifestContract
+import Proofs.Store.StoreMigration.Deployment
+import Proofs.Store.StoreMigration.Ownership
+import Proofs.Store.StoreMigration.CreateGates
+import Proofs.Store.StoreMigration.CollectionCatalog
+import Proofs.Store.StoreMigration.RemapReplay
+import Proofs.Store.StoreMigration.Snapshot
+import Proofs.Store.StoreMigration.Attachments
+import Proofs.Store.StoreMigration.UpgradeContract
+import Proofs.Store.StoreMigration.LineageTransforms
+import Proofs.Store.StoreMigration.VerificationGate
 import Proofs.Store.CustomCrdts
 import Proofs.Store.PostponedDeviceGroup
 import Proofs.Inference.Operations
@@ -52,6 +63,10 @@ import Proofs.Session.Fleet
 import Proofs.Session.AgentSession
 import Proofs.Session.SessionQueue.Archive
 import Proofs.Session.SessionFork
+import Proofs.Session.Question.State
+import Proofs.Session.Question.Addressee
+import Proofs.Session.Question.Question
+import Proofs.Session.Question.Reply
 import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
@@ -156,6 +171,7 @@ import Proofs.Documents.DocumentOperations
 import Proofs.Documents.VoiceDictionary
 import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
+import Proofs.Tools.SelfConfig.TriggerDestination
 import Proofs.Tools.EditMatch
 import Proofs.Automation.EventDelivery
 import Proofs.Conformance.EventDelivery
@@ -224,5 +240,6 @@ import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant
 import Proofs.Store.Identity.TenantEnrollment
+import Proofs.Store.Identity.QuestionAccess
 import Proofs.Tools.SelfConfig.TenantToolsCeiling
 import Proofs.Automation.EventDelivery.TenantProbe

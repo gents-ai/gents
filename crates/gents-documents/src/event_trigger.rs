@@ -496,16 +496,24 @@ async fn apply_trigger_runtime_update(
                     .get("enabled")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(true);
+                if disarm_expected.is_some() && !enabled {
+                    // The trigger was already disabled (e.g., by operator
+                    // revocation or a budget stop) before this one-shot disarm
+                    // callback landed; do not stamp self-disarm fields onto a
+                    // disabled trigger.
+                    return Ok(());
+                }
                 let current_next_run_at =
                     row.get("next_run_at").and_then(serde_json::Value::as_str);
-                let should_disarm = disarm_expected
-                    .as_deref()
-                    .is_some_and(|expected| same_rfc3339_instant(current_next_run_at, expected));
+                let should_disarm = enabled
+                    && disarm_expected.as_deref().is_some_and(|expected| {
+                        same_rfc3339_instant(current_next_run_at, expected)
+                    });
                 let current_status = RuntimeStatus::from_wire(
                     row.get("last_status").and_then(serde_json::Value::as_str),
                 );
                 let incoming_status = RuntimeStatus::from_wire(updates.last_status.as_deref());
-                let effective =
+                let mut effective =
                     match runtime_status_action(enabled, current_status, incoming_status) {
                         RuntimeStatusAction::Apply => updates,
                         RuntimeStatusAction::PreserveBudgetStop => TriggerRuntimeUpdate {
@@ -514,6 +522,11 @@ async fn apply_trigger_runtime_update(
                             ..Default::default()
                         },
                     };
+                if disarm_expected.is_some() && !should_disarm {
+                    // Do not stamp the one-shot self-disarm request ID onto an
+                    // edited schedule whose cursor no longer matches.
+                    effective.last_fired_source_doc_id = None;
+                }
                 if !should_disarm
                     && effective.next_run_at.is_none()
                     && effective.last_attempt_at.is_none()

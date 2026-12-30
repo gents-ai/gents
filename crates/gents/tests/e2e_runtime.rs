@@ -58,6 +58,8 @@ fn provider_wire_fixtures_do_not_contain_credentials() {
         .expect("provider wire fixtures should be redacted");
 }
 
+#[path = "e2e_runtime/question_reply.rs"]
+mod question_reply;
 #[path = "e2e_runtime/queue_management.rs"]
 mod queue_management;
 #[path = "e2e_runtime/steering_delivery.rs"]
@@ -66,6 +68,8 @@ mod steering_delivery;
 #[path = "e2e_runtime/session_input_edit.rs"]
 mod session_input_edit;
 
+#[path = "e2e_runtime/enrollment_levels.rs"]
+mod enrollment_levels;
 #[path = "e2e_runtime/enrollment_renewal.rs"]
 mod enrollment_renewal;
 

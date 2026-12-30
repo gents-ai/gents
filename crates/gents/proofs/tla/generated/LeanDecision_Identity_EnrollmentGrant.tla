@@ -10,6 +10,14 @@ afterRemoval_table ==
 afterRemoval(taken_over) ==
   afterRemoval_table[<<taken_over>>]
 
+\* Lean `Identity.EnrollmentGrant.permissionGrantAdmitted`.
+permissionGrantAdmitted_table ==
+  (<<FALSE>> :> TRUE
+   @@ <<TRUE>> :> FALSE)
+
+permissionGrantAdmitted(owed) ==
+  permissionGrantAdmitted_table[<<owed>>]
+
 \* Lean `Identity.EnrollmentGrant.restorationStep`.
 restorationStep_table ==
   (((<<FALSE, FALSE, FALSE>> :> "close"

@@ -93,6 +93,7 @@ pub async fn load_sequenced_history_for_request(
             after_sequence,
             exclude_request_doc_id: (!include_request_input).then_some(request.doc_id.as_str()),
             replay_profile: Some(provider_profile),
+            output_reads: super::output::sequenced::OutputReads::default(),
         },
     )
     .await?;

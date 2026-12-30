@@ -135,14 +135,55 @@ impl FireIdentity {
     }
 }
 
-/// Whether `session_id` is a `trigger-session:` derived from a tenant-scoped
-/// [`FireIdentity`], whose internal `"{tenant_id}::{logical_id}"` key must not
-/// be rendered into model-facing prompt text.
+const TASK_GOAL_SESSION_PREFIX: &str = "task-goal-session:";
+
+/// The scope a Goal Task's fire shares across its session, request and retry
+/// IDs. Length-prefixing matches `GoalAutomation.taskFireIdentity`.
+pub fn task_goal_fire_scope(node_did: &str, task_id: &str, fire_key: &str) -> String {
+    format!(
+        "{}:{node_did}:{}:{task_id}:{}:{fire_key}",
+        node_did.chars().count(),
+        task_id.chars().count(),
+        fire_key.chars().count()
+    )
+}
+
+/// Inverse of [`task_goal_fire_scope`]: `(node_did, task_id, fire_key)` of a
+/// canonical scope only.
+pub fn parse_task_goal_fire_scope(scope: &str) -> Option<(&str, &str, &str)> {
+    let (node_did, rest) = take_framed_component(scope)?;
+    let (task_id, rest) = take_framed_component(rest.strip_prefix(':')?)?;
+    let (fire_key, rest) = take_framed_component(rest.strip_prefix(':')?)?;
+    (rest.is_empty() && task_goal_fire_scope(node_did, task_id, fire_key) == scope)
+        .then_some((node_did, task_id, fire_key))
+}
+
+pub fn task_goal_session_id(node_did: &str, task_id: &str, fire_key: &str) -> String {
+    format!(
+        "{TASK_GOAL_SESSION_PREFIX}{}",
+        task_goal_fire_scope(node_did, task_id, fire_key)
+    )
+}
+
+/// Whether `session_id` is derived from a tenant-scoped fire, whose internal
+/// `"{tenant_id}::{logical_id}"` key must not be rendered into model-facing
+/// prompt text: a `trigger-session:` of a tenant-scoped [`FireIdentity`], or a
+/// `task-goal-session:` whose [`durable_fire_key`] holds a tenant-scoped
+/// component.
 pub fn session_id_carries_tenant_scope(session_id: &str) -> bool {
+    if let Some(fire_key) = session_id.strip_prefix("trigger-session:") {
+        return FireIdentity::parse_fire_key(fire_key)
+            .is_some_and(|identity| !identity.tenant_id().is_empty());
+    }
     session_id
-        .strip_prefix("trigger-session:")
-        .and_then(FireIdentity::parse_fire_key)
-        .is_some_and(|identity| !identity.tenant_id().is_empty())
+        .strip_prefix(TASK_GOAL_SESSION_PREFIX)
+        .and_then(parse_task_goal_fire_scope)
+        .and_then(|(_, _, fire_key)| parse_durable_fire_key(fire_key))
+        .is_some_and(|components| {
+            components
+                .iter()
+                .any(|component| !split_scoped_automation_key(component).0.is_empty())
+        })
 }
 
 /// The fire key and task of a `TriggerFire` row, when the row is the fire
@@ -312,6 +353,19 @@ pub fn durable_fire_key(namespace: &str, components: &[&str]) -> String {
     key
 }
 
+/// Inverse of [`durable_fire_key`]: the components after the namespace of a
+/// canonical key only.
+fn parse_durable_fire_key(key: &str) -> Option<Vec<&str>> {
+    let (namespace, mut rest) = take_framed_component(key)?;
+    let mut components = Vec::new();
+    while !rest.is_empty() {
+        let (component, tail) = take_framed_component(rest.strip_prefix(':')?)?;
+        components.push(component);
+        rest = tail;
+    }
+    (durable_fire_key(namespace, &components) == key).then_some(components)
+}
+
 /// One per-document event invocation per binding and arrival; an edit after
 /// admission is not another arrival. Keys use `:` separators, unambiguous
 /// because collection and document IDs carry none.
@@ -449,5 +503,49 @@ mod tests {
         assert!(session_id_carries_tenant_scope(&tenant_scoped.session_id()));
         assert!(!session_id_carries_tenant_scope(&node_tier.session_id()));
         assert!(!session_id_carries_tenant_scope("sess-regular-123"));
+    }
+
+    #[test]
+    fn session_id_carries_tenant_scope_reads_goal_task_fire_sessions() {
+        let node = "did:key:zNode";
+        let occurrence = "2030-01-01T09:00:00.000000000Z";
+        let scoped = scoped_automation_key("tenant-a", "remind");
+        for (fire_key, carries) in [
+            (schedule_occurrence_key(&scoped, occurrence), true),
+            (schedule_occurrence_key("remind", occurrence), false),
+            (
+                durable_fire_key("event-document", &[&scoped, "bae-doc-1"]),
+                true,
+            ),
+            (
+                durable_fire_key("event-document", &["remind", "bae-doc-1"]),
+                false,
+            ),
+            (durable_fire_key("event-group", &["9f2c"]), false),
+            ("manual-command:run-1".to_owned(), false),
+        ] {
+            let session_id = task_goal_session_id(node, "standup", &fire_key);
+            assert_eq!(
+                parse_task_goal_fire_scope(&task_goal_fire_scope(node, "standup", &fire_key)),
+                Some((node, "standup", fire_key.as_str()))
+            );
+            assert_eq!(
+                session_id_carries_tenant_scope(&session_id),
+                carries,
+                "{session_id}"
+            );
+        }
+        let tenant_session = task_goal_session_id(
+            node,
+            "standup",
+            &schedule_occurrence_key(&scoped, occurrence),
+        );
+        assert!(!session_id_carries_tenant_scope(&format!(
+            "{tenant_session}x"
+        )));
+        assert!(!session_id_carries_tenant_scope(&format!(
+            " {tenant_session}"
+        )));
+        assert!(!session_id_carries_tenant_scope("task-goal-session:chat"));
     }
 }
