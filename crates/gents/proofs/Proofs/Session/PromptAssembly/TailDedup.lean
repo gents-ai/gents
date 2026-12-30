@@ -21,9 +21,10 @@ post-prune message list (`assemble_chat_history`) so that:
    full as the new anchor (`receipt_anchor_soundness`), so no receipt can ever
    dangle after compaction or pruning.
 4. Anchor IDs follow `PromptAssembly.ToolCallIdentity.project` and are validated
-   by `Shared.ReceiptStubIds.validReceiptId`, guaranteeing emitted receipts
-   contain no `{` when tool names contain no `{` and therefore pass through
-   `ToolResultText.wire` verbatim (`receipt_survives_tool_result_text`).
+   by `Shared.ReceiptStubIds.validReceiptId`, and `eligible` rejects tool names
+   containing `{`, guaranteeing every emitted receipt contains no `{` and
+   therefore passes through `ToolResultText.wire` verbatim
+   (`receipt_survives_tool_result_text`).
 -/
 
 /-- Decision: minimum UTF-8 byte length of a read-only tool result before
@@ -33,27 +34,29 @@ verbatim without churn. -/
 def minDedupBytes : Nat := 200
 
 /-- Wire-visible anchor ID derived from `PromptAssembly.ToolCallIdentity.project`:
-Responses wires address tool results by their non-empty `call_id` (falling back
-to `nativeId`), while Claude/Chat wires address them by `nativeId`. -/
+Responses wires address tool results by `call_id` (falling back to `nativeId`
+only when `call_id` is absent), while Claude/Chat wires address them by
+`nativeId`. An explicit empty `call_id` stays empty so
+`Shared.ReceiptStubIds.validReceiptId` rejects it rather than anchoring on a
+`nativeId` absent from the Responses wire. -/
 def anchorId (responses : Bool) (identity : PromptAssembly.ToolCallIdentity.Identity) : String :=
+  let projected := PromptAssembly.ToolCallIdentity.project responses identity
   if responses then
-    match (PromptAssembly.ToolCallIdentity.project true identity).callId with
-    | some cid => if cid.isEmpty then identity.nativeId else cid
-    | none => identity.nativeId
+    projected.callId.getD projected.nativeId
   else
-    (PromptAssembly.ToolCallIdentity.project false identity).nativeId
+    projected.nativeId
 
 theorem anchorId_non_responses (identity : PromptAssembly.ToolCallIdentity.Identity) :
     anchorId false identity = identity.nativeId := rfl
 
-theorem anchorId_responses_prefers_nonempty_call_id (native call : String)
-    (h : call.isEmpty = false) :
-    anchorId true ⟨native, some call⟩ = call := by
-  simp [anchorId, PromptAssembly.ToolCallIdentity.project, h]
+theorem anchorId_responses_prefers_call_id (native call : String) :
+    anchorId true ⟨native, some call⟩ = call := rfl
 
 theorem anchorId_responses_falls_back_on_none (native : String) :
-    anchorId true ⟨native, none⟩ = native := by
-  simp [anchorId, PromptAssembly.ToolCallIdentity.project]
+    anchorId true ⟨native, none⟩ = native := rfl
+
+theorem anchorId_responses_empty_call_id_invalid (native : String) :
+    Shared.ReceiptStubIds.validReceiptId (anchorId true ⟨native, some ""⟩) = false := rfl
 
 /-- A tool-result observation in live post-compaction, post-prune context order.
 Every field is directly observable from the rendered `Message` rows and tool
@@ -125,16 +128,10 @@ private theorem valid_receipt_id_no_open_brace (id : String)
   intro c hc
   exact allowed_receipt_id_char_ne_open_brace c (hvalid.2 c hc)
 
-/-- Knitting theorem with `Shared.ReceiptStubIds` and `Shared.ToolResultText`:
-whenever the tool name contains no `{` and the anchor ID passes
-`Shared.ReceiptStubIds.validReceiptId`, the emitted receipt contains no `{` and
-is therefore sent verbatim (`ToolResultText.Wire.asIs`) by `tool_result_text`. -/
-theorem receipt_survives_tool_result_text (tool earlierCallId : String) (originalBytes : Nat)
+private theorem receipt_no_open_brace (tool earlierCallId : String) (originalBytes : Nat)
     (htool : ∀ c ∈ tool.toList, c ≠ '{')
     (hvalid : Shared.ReceiptStubIds.validReceiptId earlierCallId = true) :
-    ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) = false ∧
-      ToolResultText.wire .one
-        ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) false = .asIs := by
+    ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) = false := by
   have hno : ∀ c ∈ (receipt tool earlierCallId originalBytes).toList, c ≠ '{' := by
     intro c hc
     have hcid := valid_receipt_id_no_open_brace earlierCallId hvalid
@@ -163,17 +160,16 @@ theorem receipt_survives_tool_result_text (tool earlierCallId : String) (origina
     · exact hlit4 c h
     · exact htool c h
     · exact hlit5 c h
-  have hany : ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) = false := by
-    cases h : (receipt tool earlierCallId originalBytes).toList.any (· == '{') with
-    | false => rfl
-    | true =>
-      obtain ⟨c, hc, heq⟩ := List.any_eq_true.mp h
-      exact absurd (beq_iff_eq.mp heq) (hno c hc)
-  exact ⟨hany, by rw [hany]; exact ToolResultText.text_without_braces_is_never_touched .one false⟩
+  cases h : (receipt tool earlierCallId originalBytes).toList.any (· == '{') with
+  | false => rfl
+  | true =>
+    obtain ⟨c, hc, heq⟩ := List.any_eq_true.mp h
+    exact absurd (beq_iff_eq.mp heq) (hno c hc)
 
 /-- Whether an observation may anchor or be replaced by forward dedup. -/
 def eligible (obs : Observation) : Bool :=
   obs.isRead && !obs.hasAttachments && !obs.isStubbed &&
+    !obs.tool.toList.any (· == '{') &&
     obs.body.utf8ByteSize ≥ minDedupBytes
 
 private structure SeenEntry where
@@ -489,20 +485,88 @@ theorem receipt_anchor_soundness (history : List Observation) (i : Nat)
     hsound0 (fun k => by simp) (fun k => by simp [dedup]) i obs out hobs hout hne
   simpa using hres
 
+/-- Knitting theorem with `Shared.ReceiptStubIds` and `Shared.ToolResultText`:
+every receipt emitted by `dedup` contains no `{` (guaranteed by `eligible`
+forbidding `{` in `obs.tool` and `Shared.ReceiptStubIds.validReceiptId` on the
+anchor ID) and is therefore sent verbatim (`ToolResultText.Wire.asIs`) by
+`tool_result_text`. -/
+theorem receipt_survives_tool_result_text (history : List Observation) (i : Nat)
+    (obs : Observation) (out : String)
+    (hobs : history[i]? = some obs)
+    (hout : (dedup history)[i]? = some out)
+    (hne : out ≠ obs.body) :
+    (out.toList.any (· == '{')) = false ∧
+      ∀ oneJsonContainer,
+        ToolResultText.wire .one (out.toList.any (· == '{')) oneJsonContainer = .asIs := by
+  obtain ⟨_, _, anchor, _, _, helig, hvalid, hatool, _, _, houtEq⟩ :=
+    receipt_anchor_soundness history i obs out hobs hout hne
+  have hnoBraceAnchor : anchor.tool.toList.any (· == '{') = false := by
+    unfold eligible at helig
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at helig
+    exact helig.1.2
+  have htool : ∀ c ∈ obs.tool.toList, c ≠ '{' := by
+    rw [← hatool]
+    intro c hc heq
+    have hany : anchor.tool.toList.any (· == '{') = true :=
+      List.any_eq_true.mpr ⟨c, hc, beq_iff_eq.mpr heq⟩
+    rw [hnoBraceAnchor] at hany
+    cases hany
+  have hany : (out.toList.any (· == '{')) = false := by
+    rw [houtEq]
+    exact receipt_no_open_brace obs.tool anchor.callId obs.body.utf8ByteSize htool hvalid
+  exact ⟨hany, fun oneJsonContainer => by
+    rw [hany]
+    exact ToolResultText.text_without_braces_is_never_touched .one oneJsonContainer⟩
+
+structure CaseObservation where
+  nativeId : String
+  callId : Option String
+  tool : String
+  args : String
+  body : String
+  isRead : Bool
+  hasAttachments : Bool
+  isStubbed : Bool
+  deriving DecidableEq, Repr
+
+def CaseObservation.toObservation (responses : Bool) (obs : CaseObservation) : Observation :=
+  { callId := anchorId responses ⟨obs.nativeId, obs.callId⟩
+    tool := obs.tool
+    args := obs.args
+    body := obs.body
+    isRead := obs.isRead
+    hasAttachments := obs.hasAttachments
+    isStubbed := obs.isStubbed }
+
 structure DedupCase where
   name : String
-  history : List Observation
-  appendSuffix : List Observation
+  responses : Bool
+  history : List CaseObservation
+  appendSuffix : List CaseObservation
   deriving Repr
 
 private def repeatChar (c : Char) (n : Nat) : String :=
   String.mk (List.replicate n c)
 
-private def readObs (callId tool args body : String) : Observation :=
-  { callId, tool, args, body, isRead := true, hasAttachments := false, isStubbed := false }
+private def readObs (callId tool args body : String) : CaseObservation :=
+  { nativeId := callId
+    callId := some callId
+    tool
+    args
+    body
+    isRead := true
+    hasAttachments := false
+    isStubbed := false }
 
-private def writeObs (callId tool args body : String) : Observation :=
-  { callId, tool, args, body, isRead := false, hasAttachments := false, isStubbed := false }
+private def writeObs (callId tool args body : String) : CaseObservation :=
+  { nativeId := callId
+    callId := some callId
+    tool
+    args
+    body
+    isRead := false
+    hasAttachments := false
+    isStubbed := false }
 
 def cases : List DedupCase :=
   let body200 := repeatChar 'x' minDedupBytes
@@ -515,65 +579,102 @@ def cases : List DedupCase :=
       ", request_id: " ++ repeatChar 'r' 50 ++
       ", 900 bytes, pruned for context — full output: sessions {\"argv\":[\"transcript\"]}]"
   [ { name := "empty_history"
+      responses := true
       history := []
       appendSuffix := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "duplicate_read_replaced_with_earliest_anchor"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "three_reads_all_point_to_earliest_anchor"
+      responses := true
       history :=
         [ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200
         , readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200 ]
       appendSuffix := [readObs "call_3" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "write_epoch_blocks_cross_write_dedup"
+      responses := true
       history :=
         [ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200
         , writeObs "call_2" "edit" "{\"path\":\"a.rs\"}" "ok" ]
       appendSuffix := [readObs "call_3" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "multiple_epochs_anchor_resets_to_latest_epoch"
+      responses := true
       history :=
         [ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200
         , writeObs "call_w" "edit" "{\"path\":\"a.rs\"}" "ok"
         , readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200 ]
       appendSuffix := [readObs "call_3" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "changed_body_not_deduped"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" (repeatChar 'y' minDedupBytes)] }
   , { name := "changed_args_not_deduped"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"b.rs\"}" body200] }
   , { name := "below_min_bytes_not_deduped"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body199]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body199] }
   , { name := "multibyte_200_bytes_deduped"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" multibyte200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" multibyte200] }
   , { name := "stubbed_prefix_never_anchors_later_stub_renders_verbatim"
+      responses := true
       history := [{ readObs "call_1" "read" "{\"path\":\"a.rs\"}" stubBody with isStubbed := true }]
       appendSuffix := [{ readObs "call_2" "read" "{\"path\":\"a.rs\"}" stubBody with isStubbed := true }] }
   , { name := "invalid_anchor_id_never_anchors"
+      responses := true
       history := [readObs "bad id" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "over_128_byte_anchor_id_never_anchors"
+      responses := true
       history := [readObs overMaxId "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "attachment_prefix_never_anchors"
+      responses := true
       history := [{ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200 with hasAttachments := true }]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "attachment_tail_never_deduped"
+      responses := true
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [{ readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200 with hasAttachments := true }] }
   , { name := "no_expansion_floor_keeps_body_when_receipt_not_shorter"
+      responses := true
       history := [readObs validLongId "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "same_turn_write_barrier_separates_reads"
+      responses := true
       history := []
       appendSuffix :=
         [ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200
         , writeObs "call_w" "edit" "{\"path\":\"a.rs\"}" "ok"
         , readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200 ] }
   , { name := "non_read_duplicate_never_deduped"
+      responses := true
       history := [writeObs "call_1" "bash" "{\"command\":\"ls\"}" body200]
-      appendSuffix := [writeObs "call_2" "bash" "{\"command\":\"ls\"}" body200] } ]
+      appendSuffix := [writeObs "call_2" "bash" "{\"command\":\"ls\"}" body200] }
+  , { name := "responses_distinct_native_and_call_id_anchors_on_call_id"
+      responses := true
+      history := [{ readObs "fc_1" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "call_1" }]
+      appendSuffix := [{ readObs "fc_2" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "call_2" }] }
+  , { name := "claude_distinct_native_and_call_id_anchors_on_native_id"
+      responses := false
+      history := [{ readObs "fc_1" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "call_1" }]
+      appendSuffix := [{ readObs "fc_2" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "call_2" }] }
+  , { name := "responses_absent_call_id_falls_back_to_native_id"
+      responses := true
+      history := [{ readObs "fc_1" "read" "{\"path\":\"a.rs\"}" body200 with callId := none }]
+      appendSuffix := [{ readObs "fc_2" "read" "{\"path\":\"a.rs\"}" body200 with callId := none }] }
+  , { name := "responses_empty_call_id_never_anchors_on_native_id"
+      responses := true
+      history := [{ readObs "fc_1" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "" }]
+      appendSuffix := [{ readObs "fc_2" "read" "{\"path\":\"a.rs\"}" body200 with callId := some "call_2" }] }
+  , { name := "tool_name_with_open_brace_never_deduped"
+      responses := true
+      history := [readObs "call_1" "read{raw}" "{\"path\":\"a.rs\"}" body200]
+      appendSuffix := [readObs "call_2" "read{raw}" "{\"path\":\"a.rs\"}" body200] } ]
 
 end PromptAssembly.TailDedup

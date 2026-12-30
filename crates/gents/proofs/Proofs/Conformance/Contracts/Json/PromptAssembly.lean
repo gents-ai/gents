@@ -829,7 +829,8 @@ def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutp
     { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 
 structure TailDedupObservationWire where
-  callId : String
+  nativeId : String
+  callId : Option String
   tool : String
   args : String
   body : String
@@ -838,9 +839,10 @@ structure TailDedupObservationWire where
   isStubbed : Bool
   deriving Lean.ToJson
 
-def tailDedupObservationWire (obs : PromptAssembly.TailDedup.Observation) :
+def tailDedupObservationWire (obs : PromptAssembly.TailDedup.CaseObservation) :
     TailDedupObservationWire :=
-  { callId := obs.callId
+  { nativeId := obs.nativeId
+    callId := obs.callId
     tool := obs.tool
     args := obs.args
     body := obs.body
@@ -848,18 +850,21 @@ def tailDedupObservationWire (obs : PromptAssembly.TailDedup.Observation) :
     hasAttachments := obs.hasAttachments
     isStubbed := obs.isStubbed }
 
-def tailDedupObservationOfWire (wire : TailDedupObservationWire) :
+def tailDedupObservationOfWire (responses : Bool) (wire : TailDedupObservationWire) :
     PromptAssembly.TailDedup.Observation :=
-  { callId := wire.callId
-    tool := wire.tool
-    args := wire.args
-    body := wire.body
-    isRead := wire.isRead
-    hasAttachments := wire.hasAttachments
-    isStubbed := wire.isStubbed }
+  PromptAssembly.TailDedup.CaseObservation.toObservation responses
+    { nativeId := wire.nativeId
+      callId := wire.callId
+      tool := wire.tool
+      args := wire.args
+      body := wire.body
+      isRead := wire.isRead
+      hasAttachments := wire.hasAttachments
+      isStubbed := wire.isStubbed }
 
 structure TailDedupInput where
   name : String
+  responses : Bool
   history : List TailDedupObservationWire
   appendSuffix : List TailDedupObservationWire
   deriving Lean.ToJson
@@ -876,11 +881,12 @@ structure TailDedupOutput where
 def promptAssemblyTailDedup : Family TailDedupInput TailDedupOutput where
   inputs := PromptAssembly.TailDedup.cases.map fun c =>
     { name := c.name
+      responses := c.responses
       history := c.history.map tailDedupObservationWire
       appendSuffix := c.appendSuffix.map tailDedupObservationWire }
   model := fun i =>
-    let base := i.history.map tailDedupObservationOfWire
-    let suffix := i.appendSuffix.map tailDedupObservationOfWire
+    let base := i.history.map (tailDedupObservationOfWire i.responses)
+    let suffix := i.appendSuffix.map (tailDedupObservationOfWire i.responses)
     let prefixRendered := PromptAssembly.TailDedup.dedup base
     let combinedRendered := PromptAssembly.TailDedup.dedup (base ++ suffix)
     { prefixRendered
