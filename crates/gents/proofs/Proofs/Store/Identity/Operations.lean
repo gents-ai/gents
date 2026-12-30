@@ -375,6 +375,8 @@ def networkProtocolResource : String → Option String
   | "SourceWorkspace" => some "source_workspaces"
   | "SourceFile" => some "source_files"
   | "SourceReceipt" => some "source_receipts"
+  | "Question" => some "questions"
+  | "QuestionAnswer" => some "question_answers"
   | _ => none
 
 /-- PeerRegistry visibility is an explicit wildcard relationship on each published

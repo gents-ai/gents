@@ -27,7 +27,7 @@ use gents_store::subscription_source::{subscribe_collections, ChangeSubscription
 use crate::request::lifecycle::{
     build_signed_client_request, client_request_key, held_client_request, queue_user_message_input,
     send_client_request, ClientRequestScope, ExecutionOrigin, RequestIdentity, RequestSigner,
-    RequestSpec, RetryLink,
+    RequestSpec, RetryLink, TriggerLineage,
 };
 use crate::session::CanonicalRequestOutput;
 
@@ -314,11 +314,48 @@ where
     );
     let request_input = request_input.map_err(target::user_message_error)?;
     let agent_did = agent_did?;
+    let question_id = request_input
+        .question_reply
+        .as_ref()
+        .map(|reply| reply.source_doc_id.clone());
+    if let Some(question_id) = question_id.as_deref() {
+        use crate::session::question::reply::{
+            check_submit, ReplyRoute, SubmitCheck, NO_QUESTION_TO_ANSWER,
+        };
+        let check = check_submit(
+            access,
+            question_id,
+            ReplyRoute {
+                node_did: &node_did,
+                agent_did: &agent_did,
+                session_id: &session_id,
+            },
+            &request_input,
+            &content,
+        )
+        .await
+        .map_err(RequestOperationError::passthrough)?;
+        let refused = match check {
+            SubmitCheck::Admitted => None,
+            SubmitCheck::Refused(reason) => Some(reason),
+            SubmitCheck::NotAQuestion => Some(NO_QUESTION_TO_ANSWER.to_owned()),
+        };
+        if let Some(reason) = refused {
+            return Err(RequestOperationError::QuestionCause {
+                question_id: question_id.to_owned(),
+                reason,
+            });
+        }
+    }
     let create = build_signed_client_request(
         access,
         RequestSpec {
             input: request_input,
             valid_until: valid_until.map(rfc3339),
+            trigger_lineage: TriggerLineage {
+                source_doc_id: question_id,
+                ..TriggerLineage::default()
+            },
             retry_key: Some(client_request_key(signer.did(), &request_id)),
             retry: Some(RetryLink {
                 parent_request_id: None,

@@ -12,6 +12,8 @@ pub const AGENT_OWNERSHIP_POLICY: &str =
 pub const AGENT_OWNERSHIP_POLICY_TRANSPORT_V2: &str =
     include_str!("../schemas/agent/agent_ownership_policy_v2.yaml");
 pub const SESSION_POLICY_RESOURCE: &str = "sessions";
+pub const QUESTION_POLICY_RESOURCE: &str = "questions";
+pub const QUESTION_ANSWER_POLICY_RESOURCE: &str = "question_answers";
 pub const TOOL_FILE_CHANGE_POLICY: &str =
     include_str!("../schemas/agent/tool_file_change_policy.yaml");
 pub const TOOL_FILE_CHANGE_POLICY_RESOURCE: &str = "file_images";
