@@ -350,13 +350,15 @@ def requestInputCases : List RequestInputCase :=
       contextSkillIds := [] }
   , { name := "question-reply-skip",
       input := { questionReply := some ⟨"question-doc", "question-hash", ⟨[], none, true⟩⟩ },
-      contextSkillIds := [] } ]
+      contextSkillIds := [] }
+  , { name := "request-ends-with-answer",
+      input := { endsWithAnswer := true }, contextSkillIds := [] } ]
 
 theorem input_boundary_cases_pinned : requestInputCases.map RequestInputCase.accepted =
     [true, true, false, false, false, false, false, true, true, true, false,
      false, true, false, false, false, false, false, true, true, false, false, false, false, false, false, true,
      true, false, false, false, false, false, true, false, false, false, true, true, true, true, true] ++
-      List.replicate 17 true ++ [false, false, false, false] ++ List.replicate 37 true ++ List.replicate 8 false ++ [true, true, true, true, true, true, true, true, true] := by native_decide
+      List.replicate 17 true ++ [false, false, false, false] ++ List.replicate 37 true ++ List.replicate 8 false ++ [true, true, true, true, true, true, true, true, true, true] := by native_decide
 
 theorem title_creation_cases_pinned :
     (requestInputCases.drop 7 |>.take 3).map

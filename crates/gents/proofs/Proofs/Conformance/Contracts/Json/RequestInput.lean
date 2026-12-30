@@ -147,6 +147,8 @@ structure InputWire where
   /-- The caller's write-within limit, signed for the same reason. -/
   writeWithin : Option Nat
   withholdAsk : Bool
+  /-- Whether the run ends with its answer, signed for the same reason. -/
+  endsWithAnswer : Bool
   deriving ToJson
 
 structure WorkspaceWire where
@@ -185,7 +187,8 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
       ⟨r.sourceDocId, r.questionHash, ⟨r.answer.optionIds, r.answer.freeText, r.answer.skip⟩⟩
     attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
     unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns
-    writeWithin := input.writeWithin, withholdAsk := input.withholdAsk }
+    writeWithin := input.writeWithin, withholdAsk := input.withholdAsk
+    endsWithAnswer := input.endsWithAnswer }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
   ⟨workspace.workspaceId, workspace.ownerNodeDid,
