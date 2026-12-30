@@ -5,6 +5,7 @@ import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.Compaction.Executable
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
+import Proofs.Session.PromptAssembly.JsonSyntaxHeal
 
 namespace Conformance.Contracts
 
@@ -760,6 +761,26 @@ def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput whe
       encryptedInclude := request.storage.includes.contains
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
       strictTools := request.strictTools }
+
+structure JsonSyntaxHealInput where
+  name : String
+  raw : String
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealOutput where
+  kind : String
+  healed : Option Lean.Json
+  deriving Lean.ToJson
+
+/-- Top-level malformed-JSON tool-argument syntax healer: production
+`gents_loop::loop_stream::json_syntax_heal::heal_json_object`. -/
+@[conformance_family]
+def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutput where
+  inputs := PromptAssembly.JsonSyntaxHeal.cases.map fun c =>
+    { name := c.name, raw := c.raw }
+  model := fun i =>
+    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject i.raw
+    { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 
 structure ResponsesEffortInput where
   name : String
