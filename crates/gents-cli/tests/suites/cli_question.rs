@@ -120,8 +120,6 @@ async fn a_question_asked_in_a_session_is_listed_and_answered_from_the_cli() -> 
         shown["answer"]["response"],
         serde_json::json!({"option_ids": ["small"]})
     );
-    // The answer is reported once the claim accepts it; the Agent's turn on it
-    // follows, seen as the model request that carries the decision.
     runtime
         .mock()
         .wait_for_completion_bodies("the session went on with the answer", |bodies| {

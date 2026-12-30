@@ -389,7 +389,21 @@ async fn a_question_is_answered_once_as_it_was_read() {
         .await;
     assert_eq!(ended["reply"], "Moored north.");
     assert_eq!(ended["questions"], json!([]));
-    assert_eq!(remote.call("answer", answer).await, sent);
+    assert_eq!(remote.call("answer", answer.clone()).await, sent);
+    let mut bad_hash = answer.clone();
+    bad_hash["question_hash"] = json!("wrong-hash");
+    assert_eq!(
+        remote.raw("answer", bad_hash).await["isError"],
+        true,
+        "retry with mismatched question_hash must be refused instead of recovering"
+    );
+    let mut bad_option = answer;
+    bad_option["option_ids"] = json!(["nonexistent"]);
+    assert_eq!(
+        remote.raw("answer", bad_option).await["isError"],
+        true,
+        "retry with malformed response must be refused instead of recovering"
+    );
     remote.stop().await;
 }
 
@@ -435,6 +449,16 @@ async fn only_the_current_token_reaches_the_tools_on_either_protocol() {
     assert_eq!(
         read_only,
         ["status", "read", "wait_for_session", "session_events"]
+    );
+    let answer_tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "answer")
+        .expect("answer tool schema");
+    assert_eq!(
+        answer_tool["inputSchema"]["required"],
+        json!(["question_id", "question_hash"])
     );
 
     remote.decide(ClientAccessDecision::Approve).await;

@@ -590,6 +590,7 @@ async fn read_asked(work: Work, node: String, subscribe: bool) -> Asked {
     let input = QuestionListInput {
         node_did: node,
         scope: QuestionListScope::Open,
+        session_id: None,
         limit: QUESTIONS_READ,
     };
     let questions = gents_session::operations::question::list(&access, &input)

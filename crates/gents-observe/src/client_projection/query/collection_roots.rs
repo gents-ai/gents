@@ -200,6 +200,13 @@ collection_roots! { 'n;
         |node| NodeReadinessList::new(node), |row| Ok(row);
     Goals(GOAL_NAME) => goals: gents_documents::views::automation::GoalRows =
         |node| gents_documents::views::automation::GoalRows::new(node), |row| Ok(row);
+    Questions(QUESTION_NAME) => questions: gents_documents::views::automation::QuestionRows =
+        |node| gents_documents::views::automation::QuestionRows::new(node).open().for_reader(),
+        |row| Ok(row);
+    QuestionAnswers(QUESTION_ANSWER_NAME) => question_answers:
+        gents_documents::views::automation::QuestionAnswerRows =
+        |node| gents_documents::views::automation::QuestionAnswerRows::for_node(node).for_reader(),
+        |row| Ok(row);
     Tasks(TASK_NAME) => tasks: TaskList = |node| TaskList::new(node), |row| Ok(row.task);
     Schedules(SCHEDULE_NAME) => schedules: ScheduleList =
         |node| ScheduleList::new(node), |row| Ok(row.schedule);
@@ -343,6 +350,14 @@ mod tests {
         assert_eq!(
             CollectionRoot::of(TRIGGER_NAME),
             Some(CollectionRoot::Triggers)
+        );
+        assert_eq!(
+            CollectionRoot::of(QUESTION_NAME),
+            Some(CollectionRoot::Questions)
+        );
+        assert_eq!(
+            CollectionRoot::of(QUESTION_ANSWER_NAME),
+            Some(CollectionRoot::QuestionAnswers)
         );
         for collection in [
             AGENT_REQUEST_NAME,

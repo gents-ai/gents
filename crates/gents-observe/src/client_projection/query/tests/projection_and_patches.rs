@@ -876,6 +876,9 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
 
 #[nuclei::test]
 async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
+    use crate::client_projection::observe::{reread, Reread};
+    use std::collections::BTreeSet;
+
     let node = Arc::new(
         gents_store::test_support::node_builder()
             .build()
@@ -886,11 +889,11 @@ async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
         .await
         .expect("schemas");
     let reader = node.node_identity_did().expect("fixture reader identity");
-    let question = |alias: &str, addressee: &str, status: &str, at: &str| {
+    let question = |alias: &str, node_did: &str, addressee: &str, status: &str, at: &str| {
         format!(
             r#"{alias}: create_Question(input: {{
                 question_key: "{alias}",
-                node_did: "did:alpha",
+                node_did: "{node_did}",
                 asker_did: "did:agent",
                 addressee_did: "{}",
                 status: "{status}",
@@ -918,10 +921,30 @@ async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
                 {}
                 {}
                 {}
+                {}
             }}"#,
-            question("mine", reader, "open", "2026-05-07T00:00:00Z"),
-            question("theirs", "did:someone-else", "open", "2026-05-07T00:00:00Z"),
-            question("settled", reader, "answered", "2026-05-08T00:00:00Z")
+            question("mine", "did:alpha", reader, "open", "2026-05-07T00:00:00Z"),
+            question(
+                "theirs",
+                "did:alpha",
+                "did:someone-else",
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "other_node",
+                "did:beta",
+                reader,
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "settled",
+                "did:alpha",
+                reader,
+                "answered",
+                "2026-05-08T00:00:00Z"
+            )
         ))
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -934,30 +957,7 @@ async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
         .as_str()
         .expect("doc id")
         .to_owned();
-    let answer = |alias: &str, question: &str| {
-        let escaped = gents_protocol::graphql::escape_graphql_string(question);
-        format!(
-            r#"{alias}: create_QuestionAnswer(input: {{
-                _questionID: "{escaped}",
-                question_doc_id: "{escaped}",
-                answerer_did: "did:person",
-                answer: "{{\"option_ids\":[\"small\"]}}",
-                question_hash: "hash",
-                reply_request_doc_id: "reply",
-                created_at: "2026-05-07T00:01:00Z"
-            }}) {{ _docID }}"#
-        )
-    };
-    let response = node
-        .execute(&format!(
-            "mutation {{ {} {} }}",
-            answer("mine", &mine),
-            answer("theirs", &theirs)
-        ))
-        .await;
-    assert!(!response.has_errors(), "{:?}", response.errors);
-    let data = response.data.expect("created answers");
-    let answer_doc = data["mine"][0]["_docID"]
+    let other_node = data["other_node"][0]["_docID"]
         .as_str()
         .expect("doc id")
         .to_owned();
@@ -985,8 +985,45 @@ async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
             .map(|row| row.doc_id.as_str())
             .collect::<Vec<_>>(),
         Vec::<&str>::new(),
-        "an open question has no answer yet; answers arrive by patch"
+        "an open question has no answer yet"
     );
+
+    let answer = |alias: &str, question: &str| {
+        let escaped = gents_protocol::graphql::escape_graphql_string(question);
+        format!(
+            r#"{alias}: create_QuestionAnswer(input: {{
+                _questionID: "{escaped}",
+                question_doc_id: "{escaped}",
+                answerer_did: "did:person",
+                answer: "{{\"option_ids\":[\"small\"]}}",
+                question_hash: "hash",
+                reply_request_doc_id: "reply",
+                created_at: "2026-05-07T00:01:00Z"
+            }}) {{ _docID }}"#
+        )
+    };
+    let response = node
+        .execute(&format!(
+            "mutation {{ {} {} {} }}",
+            answer("mine", &mine),
+            answer("theirs", &theirs),
+            answer("other_node", &other_node)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created answers");
+    let mine_answer = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs_answer = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let other_node_answer = data["other_node"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
 
     let response = node
         .execute(&format!(
@@ -1000,10 +1037,75 @@ async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
         .expect("question patch");
     assert_eq!(patch.store.questions.len(), 1);
     assert_eq!(patch.store.questions[0].status, "answered");
-    let patch = fetch_doc_patch(&access, "did:alpha", QUESTION_ANSWER_NAME, &[&answer_doc])
+    let patch = fetch_doc_patch(
+        &access,
+        "did:alpha",
+        QUESTION_ANSWER_NAME,
+        &[&mine_answer, &theirs_answer, &other_node_answer],
+    )
+    .await
+    .expect("answer patch");
+    assert_eq!(
+        patch
+            .store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "other-reader and other-node answers must not leak in answer patches"
+    );
+
+    let roots = BTreeSet::from([CollectionRoot::Questions, CollectionRoot::QuestionAnswers]);
+    let reloaded = load_collection_roots_on(&access, "did:alpha", &roots)
         .await
-        .expect("answer patch");
-    assert_eq!(patch.store.question_answers.len(), 1);
+        .expect("collection root reload");
+    assert!(reloaded.questions.is_empty());
+    assert_eq!(
+        reloaded
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()]
+    );
+    let full = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("full resync");
+    assert!(full.questions.is_empty());
+    assert_eq!(
+        full.question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "full node resync must retain question_answers rather than wiping them"
+    );
+
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_NAME,
+            &serde_json::json!({"data": {"Question": [{"_docID": mine, "_deleted": false}]}}),
+        )
+        .expect("question reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::Questions]),
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_ANSWER_NAME,
+            &serde_json::json!({"data": {"QuestionAnswer": [{"_docID": mine_answer, "_deleted": false}]}}),
+        )
+        .expect("question answer reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::QuestionAnswers]),
+            ..Default::default()
+        })
+    );
     assert!(supports_doc_patch_collection(QUESTION_NAME));
     assert!(supports_doc_patch_collection(QUESTION_ANSWER_NAME));
 }

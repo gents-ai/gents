@@ -130,6 +130,84 @@ async fn question_provenance_authentic(
     }
 }
 
+/// The `_docID`s among `rows` whose native ACP owner / genesis creator matches
+/// `asker_did` and `reply_agent_did`.
+pub(crate) async fn authentic_question_doc_ids(
+    access: &ConfigAccess,
+    rows: &[QuestionRow],
+) -> Result<rapidhash::RapidHashSet<String>> {
+    let candidates: Vec<&QuestionRow> = rows
+        .iter()
+        .filter(|row| row.reply_agent_did.as_deref() == Some(row.asker_did.as_str()))
+        .collect();
+    if candidates.is_empty() {
+        return Ok(rapidhash::RapidHashSet::default());
+    }
+    let doc_ids: Vec<String> = candidates.iter().map(|row| row.doc_id.clone()).collect();
+    let owners = access
+        .transact_readonly("question.provenance", |txn| {
+            let doc_ids = &doc_ids;
+            Box::pin(async move {
+                Ok::<_, anyhow::Error>(txn.document_owners(QUESTION_NAME, doc_ids).await?)
+            })
+        })
+        .await?;
+    let observed_by_id: rapidhash::RapidHashMap<String, (bool, Option<String>)> = owners
+        .into_iter()
+        .map(|observed| {
+            (
+                observed.doc_id,
+                (
+                    observed.visible,
+                    observed.owner.map(|did| did.as_str().to_owned()),
+                ),
+            )
+        })
+        .collect();
+    match access {
+        #[cfg(feature = "embedded-node")]
+        ConfigAccess::Local(_) => Ok(candidates
+            .into_iter()
+            .filter(|row| {
+                observed_by_id
+                    .get(&row.doc_id)
+                    .is_some_and(|(visible, owner)| {
+                        *visible && owner.as_deref() == Some(row.asker_did.as_str())
+                    })
+            })
+            .map(|row| row.doc_id.clone())
+            .collect()),
+        ConfigAccess::Graphql(_) => {
+            let eligible: Vec<&QuestionRow> = candidates
+                .into_iter()
+                .filter(|row| {
+                    observed_by_id
+                        .get(&row.doc_id)
+                        .is_some_and(|(visible, owner)| {
+                            *visible
+                                && owner
+                                    .as_deref()
+                                    .is_none_or(|owner| owner == row.asker_did.as_str())
+                        })
+                })
+                .collect();
+            if eligible.is_empty() {
+                return Ok(rapidhash::RapidHashSet::default());
+            }
+            let eligible_ids: Vec<String> = eligible.iter().map(|row| row.doc_id.clone()).collect();
+            let creators =
+                gents_store::provenance::document_creators(access, &eligible_ids).await?;
+            Ok(eligible
+                .into_iter()
+                .filter(|row| {
+                    creators.get(&row.doc_id).map(String::as_str) == Some(row.asker_did.as_str())
+                })
+                .map(|row| row.doc_id.clone())
+                .collect())
+        }
+    }
+}
+
 /// What submit decides about a client's reply that names a source document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SubmitCheck {

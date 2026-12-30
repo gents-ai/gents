@@ -35,6 +35,7 @@ fn asked_by(row: &QuestionRow, parent: &AgentRequestRow) -> bool {
         && parent.node_did.as_deref() == Some(row.node_did.as_str())
         && row.session_id.is_some()
         && row.session_id == parent.session_id
+        && parent.agent_did.as_deref() == Some(row.asker_did.as_str())
         && row.reply_agent_did.is_some()
         && row.reply_agent_did == parent.agent_did
 }
@@ -46,6 +47,13 @@ pub async fn required_question_in_txn(
     if parent.lifecycle_state != Some(RequestLifecycleState::Completed) {
         return Ok(false);
     }
+    let Some(agent_did) = parent
+        .agent_did
+        .as_deref()
+        .filter(|did| !did.trim().is_empty())
+    else {
+        return Ok(false);
+    };
     let rendered = {
         use gents_protocol::document_query::{
             fields::question as fields, Filter, Query, Selection,
@@ -67,7 +75,14 @@ pub async fn required_question_in_txn(
             .unwrap_or(serde_json::Value::Null),
     );
     let questions = gents_store::graphql::rows::<QuestionRow>(&response, QUESTION_NAME)?;
-    Ok(!awaiting_question_ids(&questions, parent).is_empty())
+    let candidates = awaiting_question_ids(&questions, parent);
+    if candidates.is_empty() {
+        return Ok(false);
+    }
+    let owners = txn.document_owners(QUESTION_NAME, &candidates).await?;
+    Ok(owners.into_iter().any(|observed| {
+        observed.visible && observed.owner.as_ref().map(identity::Did::as_str) == Some(agent_did)
+    }))
 }
 
 #[cfg(test)]

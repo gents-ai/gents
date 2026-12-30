@@ -69,7 +69,9 @@ pub async fn fetch_doc_patch(
             |row| row
         ),
         QUESTION_ANSWER_NAME => read!(
-            gents_documents::views::automation::QuestionAnswerRows::doc_ids(ids),
+            gents_documents::views::automation::QuestionAnswerRows::for_node(node_did)
+                .for_reader()
+                .doc_ids(ids),
             question_answers,
             |row| row
         ),
