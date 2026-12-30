@@ -458,3 +458,19 @@ async fn a_retried_request_id_reads_its_own_row_not_the_successor() {
     assert_eq!(folded["request"]["lifecycle_state"], "superseded");
     parent.shutdown().await;
 }
+
+#[nuclei::test]
+async fn live_agent_new_refusal_for_unconfigured_target_includes_wiring_hint() {
+    let parent = Parent::start("agent-new-target-wiring-hint").await;
+    let refused = parent
+        .agent(json!({"argv": ["new", "missing-worker"], "options": {"prompt": "hi"}}))
+        .await;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["failure_class"], "tool_not_allowed", "{refused}");
+    assert_eq!(
+        refused["message"],
+        gents_session::session::message::disallowed_agent_target_message("missing-worker"),
+        "{refused}"
+    );
+    parent.shutdown().await;
+}

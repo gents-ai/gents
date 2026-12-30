@@ -305,6 +305,7 @@ pub async fn explain_trigger_in_txn(
             "Update the Trigger with enabled: true when it should run again.",
         );
     }
+    let mut is_command_task = false;
     match read_desired_state_typed_scoped_in_txn::<Task>(
         txn,
         Collection::Task,
@@ -324,13 +325,16 @@ pub async fn explain_trigger_in_txn(
             format!("Task {} is disabled", trigger.task_id),
             "Update the Task with enabled: true.",
         ),
-        Some(task) if task.command.is_some() => trace.passed(
-            "task",
-            format!(
-                "Task {} is enabled and runs a command on this node",
-                trigger.task_id
-            ),
-        ),
+        Some(task) if task.command.is_some() => {
+            is_command_task = true;
+            trace.passed(
+                "task",
+                format!(
+                    "Task {} is enabled and runs a command on this node",
+                    trigger.task_id
+                ),
+            );
+        }
         Some(task) => {
             match read_desired_state_typed_scoped_in_txn::<Agent>(
                 txn,
@@ -532,10 +536,22 @@ pub async fn explain_trigger_in_txn(
         }),
         _ => None,
     };
+    enum UnreceiptedFire {
+        None,
+        CommandTask,
+        AgentReceiptUnavailable,
+    }
+
     let (mut fire_key, mut request_id, mut session_id) = (None, None, None);
-    let mut receipt_unreadable_under_acp = false;
+    let mut unreceipted_fire = UnreceiptedFire::None;
     let attempted_this_doc =
         doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
+    let recorded_fire_for_doc = attempted_this_doc
+        && observation.fire_count > 0
+        && matches!(
+            observation.last_status.as_deref(),
+            Some("fired" | "duplicate")
+        );
     let cursor_at_or_past_arrival = matches!(
         &cursor,
         CursorStatus::Ready(facts) if facts.arrival.is_some_and(|arrival| facts.after >= arrival)
@@ -573,17 +589,34 @@ pub async fn explain_trigger_in_txn(
                     );
                     trace.passed("materialization", "the fire committed its request");
                 }
-                None if attempted_this_doc
-                    && observation.last_status.as_deref() == Some("fired") =>
-                {
-                    receipt_unreadable_under_acp = true;
-                    trace.not_checked(
+                None if is_command_task && recorded_fire_for_doc => {
+                    unreceipted_fire = UnreceiptedFire::CommandTask;
+                    let status = observation.last_status.as_deref().unwrap_or("fired");
+                    trace.passed(
                         "fire",
-                        "trigger recorded last_status \"fired\" for this document, but its TriggerFire receipt is not readable to this caller under ACP",
+                        format!(
+                            "command task recorded last_status {status:?} (fire_count {}) for this document; command tasks do not write TriggerFire receipts",
+                            observation.fire_count
+                        ),
                     );
                     trace.not_checked(
                         "materialization",
-                        "cannot verify request materialization because the TriggerFire receipt and target session are not readable to this caller under ACP",
+                        "command tasks run directly on the node without creating an AgentRequest or AgentSession",
+                    );
+                }
+                None if !is_command_task && recorded_fire_for_doc => {
+                    unreceipted_fire = UnreceiptedFire::AgentReceiptUnavailable;
+                    let status = observation.last_status.as_deref().unwrap_or("fired");
+                    trace.not_checked(
+                        "fire",
+                        format!(
+                            "trigger recorded last_status {status:?} (fire_count {}) for this document, but no readable TriggerFire receipt was found for this caller (likely unreadable under ACP, deleted, or filed differently)",
+                            observation.fire_count
+                        ),
+                    );
+                    trace.not_checked(
+                        "materialization",
+                        "cannot verify request materialization without a readable TriggerFire receipt",
                     );
                 }
                 None => {
@@ -726,23 +759,43 @@ pub async fn explain_trigger_in_txn(
                 }
             }
         }
-        None if receipt_unreadable_under_acp => {
+        None if matches!(unreceipted_fire, UnreceiptedFire::CommandTask) => {
+            let status = observation.last_status.as_deref().unwrap_or("fired");
             delivered = format!(
-                "Trigger {trigger_id} recorded last_status \"fired\" for document {}, but its TriggerFire receipt and target session are not readable to this caller under ACP.",
+                "Trigger {trigger_id} recorded a command-task fire (last_status {status}, fire_count {}) for document {}; command tasks do not write TriggerFire receipts or AgentRequests.",
+                observation.fire_count,
                 doc_id.as_deref().unwrap_or("unknown")
             );
             trace.not_checked(
                 "request",
-                "cannot follow request because the TriggerFire receipt and target session are not readable to this caller under ACP",
+                "command tasks run directly on the node and do not create an AgentRequest",
+            );
+        }
+        None if matches!(unreceipted_fire, UnreceiptedFire::AgentReceiptUnavailable) => {
+            let status = observation.last_status.as_deref().unwrap_or("fired");
+            delivered = format!(
+                "Trigger {trigger_id} recorded a fire (last_status {status}, fire_count {}) for document {}, but no readable TriggerFire receipt was found for this caller.",
+                observation.fire_count,
+                doc_id.as_deref().unwrap_or("unknown")
+            );
+            trace.not_checked(
+                "request",
+                "cannot follow request because no readable TriggerFire receipt was found for this caller",
             );
         }
         None => trace.not_checked("request", "no admitted fire to follow"),
     }
 
-    let next_step = if receipt_unreadable_under_acp {
-        "The trigger fired; do not treat the missing receipt as a missed fire. To inspect the receipt or target session, ask the tenant owner or operator to grant Agent#reader or AgentSession#reader on the target agent/session, or verify the trigger's downstream output directly."
-    } else {
-        "Nothing is blocking delivery; use the request and session IDs to inspect the run."
+    let next_step = match unreceipted_fire {
+        UnreceiptedFire::CommandTask => {
+            "Inspect the Trigger's last_run or CommandTaskRun records/logs to check command execution."
+        }
+        UnreceiptedFire::AgentReceiptUnavailable => {
+            "The trigger recorded a fire, so do not treat the missing receipt as a missed fire. A likely cause is ACP visibility on the target agent/session; verify the trigger's downstream output directly, or ask the tenant owner or operator for Agent#reader or AgentSession#reader to inspect the receipt and session."
+        }
+        UnreceiptedFire::None => {
+            "Nothing is blocking delivery; use the request and session IDs to inspect the run."
+        }
     };
 
     let metadata = json!({

@@ -19,6 +19,11 @@ impl PackInstaller {
             .plan_documents(verb, args, distribution, node_binding.as_ref())
             .await?;
         let (prior, dependencies) = (plan.prior, plan.dependencies);
+        let preview_installed = prior
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?
+            .unwrap_or(Value::Bool(false));
         if !commit && !plan.missing_slots.is_empty() {
             // Incomplete previews still must reject unauthorized supplied bindings.
             // Complete previews and installs retain the prepared-binding fence below.
@@ -32,7 +37,7 @@ impl PackInstaller {
                 "inference": without_nulls(serde_json::to_value(&plan.inspected)?),
                 "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
-                "installed": prior,
+                "installed": preview_installed,
                 "source": distribution.source(), "artifact_digest": distribution.digest(),
             }
             .pretty();
@@ -132,14 +137,10 @@ impl PackInstaller {
                     })
                 })
                 .or_else(|| apply_with.clone());
-            let installed = prior
-                .map(serde_json::to_value)
-                .transpose()?
-                .unwrap_or(Value::Bool(false));
             return ordered! {
                 "ready": ready, "committed": false,
-                "installed": installed,
-                "note": ready.then_some("Preview only — nothing is installed until you run next_call."),
+                "installed": preview_installed,
+                "note": ready.then_some("Preview only — no changes are applied until you run next_call."),
                 "next_call": next_call,
                 "apply_with": apply_with,
                 "installation_blockers": blockers,

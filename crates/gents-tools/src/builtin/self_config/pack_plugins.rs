@@ -79,7 +79,7 @@ impl PackInstaller {
                 "committed": false,
                 "ready": ready,
                 "installed": installed,
-                "note": ready.then_some("Preview only — nothing is installed until you run next_call."),
+                "note": ready.then_some("Preview only — no changes are applied until you run next_call."),
                 "operation": verb,
                 "next_call": next_call,
                 "apply_with": apply_with,

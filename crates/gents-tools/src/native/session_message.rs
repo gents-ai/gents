@@ -5,7 +5,9 @@ use gents_documents::tool_limits::{
 use gents_documents::AgentToolConfig;
 use gents_loop::tool::{Tool, ToolCallEnvelope, ToolDefinition, ToolFootprint};
 use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
-use gents_session::session::message::{AgentCommand, AgentToolParams};
+use gents_session::session::message::{
+    disallowed_agent_target_message, AgentCommand, AgentToolParams, AGENT_TARGET_WIRING_HINT,
+};
 use gents_session::session::tool_output_rows::{
     BackgroundToolArgs, ProcessCommand, ProcessToolParams,
 };
@@ -136,7 +138,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 json!({
                     "ok": true,
                     "tool": AGENT_TOOL_NAME,
-                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here. When delegating an operational write to a role agent, wait for the role agent to finish rather than performing the write yourself. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
+                    "summary": format!("Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here. When delegating an operational write to a role agent, wait for the role agent to finish rather than performing the write yourself. {AGENT_TARGET_WIRING_HINT}"),
                     "verbs": verbs,
                     "allowed_targets": targets,
                     "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "new"] } }
@@ -145,7 +147,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 json!({
                     "ok": true,
                     "tool": AGENT_TOOL_NAME,
-                    "summary": "Control and inspect agent sessions. message runs in the background and returns a receipt immediately; end your turn so the answer arrives as a message here. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
+                    "summary": format!("Control and inspect agent sessions. message runs in the background and returns a receipt immediately; end your turn so the answer arrives as a message here. {AGENT_TARGET_WIRING_HINT}"),
                     "verbs": verbs,
                     "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "message"] } }
                 })
@@ -156,9 +158,9 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "verb": "list",
             "usage": { "argv": ["list"] },
             "description": if can_new {
-                "List configured agents you can start with agent new, with their names and descriptions. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."
+                format!("List configured agents you can start with agent new, with their names and descriptions. {AGENT_TARGET_WIRING_HINT}")
             } else {
-                "List configured agent delegation targets (none configured for this agent). To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."
+                format!("List configured agent delegation targets (none configured for this agent). {AGENT_TARGET_WIRING_HINT}")
             },
             "options": {}
         }),
@@ -166,7 +168,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "new",
             "usage": { "argv": ["new", "<agent>"], "options": { "prompt": "..." } },
-            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. When workflow (gents/dynamic_workflows) is enabled via script, use it for named background jobs or multi-helper fan-out. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
+            "description": format!("Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. When workflow (gents/dynamic_workflows) is enabled via script, use it for named background jobs or multi-helper fan-out. {AGENT_TARGET_WIRING_HINT}"),
             "options": {
                 "agent": "Target agent name (may also be passed positionally as argv[1]).",
                 "prompt": "Text prompt to send (provide exactly one of prompt/message or task).",
@@ -374,12 +376,12 @@ impl Tool for AgentTool {
             .collect();
         let description = if can_new {
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
                 verbs.join(", ")
             )
         } else {
             format!(
-                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
+                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
                 verbs.join(", ")
             )
         };
@@ -407,7 +409,7 @@ impl Tool for AgentTool {
                         "ok": false,
                         "failure_class": "tool_not_allowed",
                         "path": "/agent",
-                        "message": format!("'{agent}' is not an allowed agent for this agent. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."),
+                        "message": disallowed_agent_target_message(agent),
                         "retryable": false,
                         "service_id": SESSION_SERVICE_ID,
                         "tool_name": Self::NAME,

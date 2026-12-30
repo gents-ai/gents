@@ -650,7 +650,7 @@ pub(super) async fn execute_typed_command(
             ))
         })?;
     if command == "fields" {
-        let version = access.collection_version(collection).await.ok().flatten();
+        let version = access.collection_version(collection).await?;
         return Ok(discovery_payload(&observed, version.as_ref()));
     }
     let requested: Vec<String> = if command == "count" {

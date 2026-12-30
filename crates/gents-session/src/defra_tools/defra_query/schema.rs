@@ -110,6 +110,7 @@ pub fn diagnose_failed_query(
     )
 }
 
+#[derive(Default)]
 struct FieldIndexFlags {
     indexed: bool,
     unique: bool,
@@ -127,24 +128,23 @@ fn collect_visible_indexes(
     let is_visible = |name: &str| visible.iter().any(|field| field == name);
 
     for index in version["Indexes"].as_array().into_iter().flatten() {
-        let field_names: Vec<&str> = index["Fields"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let Some(raw_fields) = index["Fields"].as_array() else {
+            continue;
+        };
+        let field_names: Vec<&str> = raw_fields
+            .iter()
             .filter_map(|field| field["Name"].as_str())
             .collect();
-        if field_names.is_empty() || !field_names.iter().all(|name| is_visible(name)) {
+        if field_names.is_empty()
+            || field_names.len() != raw_fields.len()
+            || !field_names.iter().all(|name| is_visible(name))
+        {
             continue;
         }
         let unique = index["Unique"].as_bool() == Some(true)
             || index["Ordered"]["Unique"].as_bool() == Some(true);
         for &name in &field_names {
-            let entry = flags.entry(name.to_owned()).or_insert(FieldIndexFlags {
-                indexed: false,
-                unique: false,
-                fulltext: false,
-                encrypted: false,
-            });
+            let entry = flags.entry(name.to_owned()).or_default();
             entry.indexed = true;
             if unique && field_names.len() == 1 {
                 entry.unique = true;
@@ -167,12 +167,7 @@ fn collect_visible_indexes(
             if !is_visible(name) {
                 continue;
             }
-            let entry = flags.entry(name.to_owned()).or_insert(FieldIndexFlags {
-                indexed: false,
-                unique: false,
-                fulltext: false,
-                encrypted: false,
-            });
+            let entry = flags.entry(name.to_owned()).or_default();
             if kind == "fulltext" {
                 entry.fulltext = true;
             } else {
@@ -311,10 +306,16 @@ mod tests {
             "Indexes": [
                 {"Fields": [{"Name": "backend_id"}], "Unique": true},
                 {"Fields": [{"Name": "auth"}], "Unique": true},
+                {"Fields": [{"Name": "backend_id"}, {"Name": "auth"}], "Unique": true},
+                {"Fields": [{"Name": "backend_id"}, {"MissingName": true}], "Unique": false},
                 {"Fields": [{"Name": "backend_id"}, {"Name": "name"}], "Unique": false}
             ],
             "FullTextIndexes": [
                 {"FieldName": "name"},
+                {"FieldName": "auth"}
+            ],
+            "EncryptedIndexes": [
+                {"FieldName": "backend_id"},
                 {"FieldName": "auth"}
             ]
         });
@@ -323,7 +324,7 @@ mod tests {
         assert_eq!(
             payload["fields"],
             json!([
-                {"name": "backend_id", "type": "String", "indexed": true, "unique": true},
+                {"name": "backend_id", "type": "String", "indexed": true, "unique": true, "encrypted_index": true},
                 {"name": "name", "type": "String", "indexed": true, "fulltext": true},
             ])
         );
@@ -333,6 +334,7 @@ mod tests {
                 {"fields": ["backend_id"], "unique": true},
                 {"fields": ["backend_id", "name"], "unique": false},
                 {"fields": ["name"], "kind": "fulltext"},
+                {"fields": ["backend_id"], "kind": "encrypted"},
             ])
         );
     }

@@ -216,20 +216,9 @@ async fn session_history_snapshot_reports_recent_agent_sessions() {
         session_a.last_compacted_at.as_deref(),
         Some("2026-06-03T10:07:00Z")
     );
-    let read_transcript = Tool::call(
-        &tool,
-        serde_json::from_value(serde_json::json!({"argv": ["read", "session-a"]})).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .expect("sessions read aliases transcript");
-    let read_json: serde_json::Value = serde_json::from_str(&read_transcript).unwrap();
-    assert_eq!(read_json["session_id"], "session-a");
-    assert!(read_json["messages"].is_array(), "{read_json}");
-
     let error = Tool::call(
         &tool,
-        serde_json::from_value(serde_json::json!({"argv": ["messages"]})).unwrap(),
+        serde_json::from_value(serde_json::json!({"argv": ["read"]})).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await

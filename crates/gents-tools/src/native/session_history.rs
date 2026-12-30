@@ -131,23 +131,13 @@ impl SessionHistoryParams {
                 raw_options.is_empty(),
                 guided("help does not accept options", json!({"argv":["help"]}))
             );
-            let topic = topic.map(|t| {
-                if t == "read" {
-                    "transcript".to_owned()
-                } else {
-                    t
-                }
-            });
             return Ok(("help".to_owned(), topic, SessionOptions::default()));
         }
-        let action = match argv[0].trim() {
-            "read" => "transcript".to_owned(),
-            other => other.to_owned(),
-        };
+        let action = argv[0].trim().to_owned();
         if !ACTIONS.contains(&action.as_str()) {
             let valid = ACTIONS.join(", ");
             let (hint, next_call) = match action.as_str() {
-                "messages" | "turns" | "history" => {
+                "read" | "messages" | "turns" | "history" => {
                     let mut next_argv = vec!["transcript".to_owned()];
                     if let Some(id) = argv.get(1) {
                         next_argv.push(id.clone());

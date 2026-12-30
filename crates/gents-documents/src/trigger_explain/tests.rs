@@ -128,7 +128,10 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         .as_str()
         .context("trigger doc id")?
         .to_owned();
-    let set_observation = |status: &'static str, error: &'static str, last_doc: Option<&str>| {
+    let set_observation = |status: &'static str,
+                           error: &'static str,
+                           last_doc: Option<&str>,
+                           fire_count: i64| {
         let node_access = home.node_access();
         let trigger_doc = trigger_doc.clone();
         let last_doc = last_doc.map(str::to_owned);
@@ -141,21 +144,21 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
                 None => ", last_fired_source_doc_id: null".to_owned(),
             };
             node_access
-                .write(
-                    "test.trigger_explain.set_observation",
-                    &format!(
-                        "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"{}\", last_error: \"{}\"{doc_field} }}) {{ _docID }} }}",
-                        escape_graphql_string(&trigger_doc),
-                        escape_graphql_string(status),
-                        escape_graphql_string(error),
-                    ),
-                )
-                .await
-                .map(|_| ())
+                    .write(
+                        "test.trigger_explain.set_observation",
+                        &format!(
+                            "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"{}\", last_error: \"{}\", fire_count: {fire_count}{doc_field} }}) {{ _docID }} }}",
+                            escape_graphql_string(&trigger_doc),
+                            escape_graphql_string(status),
+                            escape_graphql_string(error),
+                        ),
+                    )
+                    .await
+                    .map(|_| ())
         }
     };
 
-    set_observation("failed", "target session missing", Some("bae-other-doc")).await?;
+    set_observation("failed", "target session missing", Some("bae-other-doc"), 0).await?;
     let edited_explanation = home
         .user_access
         .transact_readonly("test.trigger_explain.edited_past_cursor", |txn| {
@@ -213,7 +216,7 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         "expected non-leading separate error attribution, got: {fire_detail}"
     );
 
-    set_observation("failed", "session missing on this doc", Some(&doc_id)).await?;
+    set_observation("failed", "session missing on this doc", Some(&doc_id), 0).await?;
     let same_doc_explanation = home
         .user_access
         .transact_readonly("test.trigger_explain.same_doc_past_cursor", |txn| {
@@ -235,7 +238,7 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         same_doc_explanation.how_to_proceed
     );
 
-    set_observation("failed", "unscoped failure", None).await?;
+    set_observation("failed", "unscoped failure", None, 0).await?;
     let unrecorded_doc_explanation = home
         .user_access
         .transact_readonly("test.trigger_explain.unrecorded_doc", |txn| {
@@ -255,7 +258,13 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         step(&unrecorded_doc_explanation, "fire")
     );
 
-    set_observation("fired", "stale error from earlier", Some("bae-other-doc")).await?;
+    set_observation(
+        "fired",
+        "stale error from earlier",
+        Some("bae-other-doc"),
+        1,
+    )
+    .await?;
     let stale_error_explanation = home
         .user_access
         .transact_readonly("test.trigger_explain.stale_error", |txn| {
@@ -275,10 +284,10 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         json!("no receipt for this document")
     );
 
-    set_observation("fired", "", Some(&doc_id)).await?;
-    let acp_unreadable_explanation = home
+    set_observation("fired", "", Some(&doc_id), 0).await?;
+    let zero_count_explanation = home
         .user_access
-        .transact_readonly("test.trigger_explain.fired_receipt_unreadable", |txn| {
+        .transact_readonly("test.trigger_explain.fired_zero_count", |txn| {
             let owner = node_did.as_str();
             let doc_id = doc_id.as_str();
             Box::pin(
@@ -287,50 +296,78 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         })
         .await?;
     assert_eq!(
-        step(&acp_unreadable_explanation, "fire")["status"],
-        json!("not_checked"),
-        "{}",
-        acp_unreadable_explanation.metadata
-    );
-    assert!(
-        step(&acp_unreadable_explanation, "fire")["detail"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("ACP"),
-        "{}",
-        acp_unreadable_explanation.metadata
-    );
-    assert_eq!(
-        step(&acp_unreadable_explanation, "materialization")["status"],
-        json!("not_checked"),
-        "{}",
-        acp_unreadable_explanation.metadata
-    );
-    assert_eq!(
-        step(&acp_unreadable_explanation, "request")["status"],
-        json!("not_checked"),
-        "{}",
-        acp_unreadable_explanation.metadata
-    );
-    assert!(
-        acp_unreadable_explanation.answer.contains("fired")
-            && acp_unreadable_explanation.answer.contains("ACP")
-            && !acp_unreadable_explanation.answer.contains("no receipt"),
-        "expected honest ACP-unreadable answer, got: {}",
-        acp_unreadable_explanation.answer
-    );
-    assert!(
-        acp_unreadable_explanation
-            .how_to_proceed
-            .contains("Agent#reader")
-            && acp_unreadable_explanation
-                .how_to_proceed
-                .contains("AgentSession#reader"),
-        "expected ACP grant guidance, got: {}",
-        acp_unreadable_explanation.how_to_proceed
+        step(&zero_count_explanation, "fire")["status"],
+        json!("failed"),
+        "fire_count == 0 must not trigger the recorded-fire branch: {}",
+        zero_count_explanation.metadata
     );
 
-    set_observation("fired", "stale error from earlier", Some("bae-other-doc")).await?;
+    for status in ["fired", "duplicate"] {
+        set_observation(status, "", Some(&doc_id), 1).await?;
+        let receipt_unavailable = home
+            .user_access
+            .transact_readonly("test.trigger_explain.recorded_fire_no_receipt", |txn| {
+                let owner = node_did.as_str();
+                let doc_id = doc_id.as_str();
+                Box::pin(async move {
+                    explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await
+                })
+            })
+            .await?;
+        assert_eq!(
+            step(&receipt_unavailable, "fire")["status"],
+            json!("not_checked"),
+            "{status}: {}",
+            receipt_unavailable.metadata
+        );
+        assert!(
+            step(&receipt_unavailable, "fire")["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("likely unreadable under ACP"),
+            "{status}: {}",
+            receipt_unavailable.metadata
+        );
+        assert_eq!(
+            step(&receipt_unavailable, "materialization")["status"],
+            json!("not_checked"),
+            "{status}: {}",
+            receipt_unavailable.metadata
+        );
+        assert_eq!(
+            step(&receipt_unavailable, "request")["status"],
+            json!("not_checked"),
+            "{status}: {}",
+            receipt_unavailable.metadata
+        );
+        assert!(
+            receipt_unavailable.answer.contains("recorded a fire")
+                && receipt_unavailable
+                    .answer
+                    .contains("no readable TriggerFire receipt")
+                && !receipt_unavailable
+                    .answer
+                    .contains("no receipt for this document"),
+            "{status}: unexpected answer: {}",
+            receipt_unavailable.answer
+        );
+        assert!(
+            receipt_unavailable.how_to_proceed.contains("Agent#reader")
+                && receipt_unavailable
+                    .how_to_proceed
+                    .contains("AgentSession#reader"),
+            "{status}: expected ACP grant guidance, got: {}",
+            receipt_unavailable.how_to_proceed
+        );
+    }
+
+    set_observation(
+        "fired",
+        "stale error from earlier",
+        Some("bae-other-doc"),
+        1,
+    )
+    .await?;
 
     let created_second = home
         .node_access()
@@ -677,6 +714,227 @@ async fn explain_follows_the_request_filed_in_the_receipts_session() -> Result<(
         step(&found, "request")["detail"],
         "request fired-request is completed"
     );
+    home.store.node.shutdown().await?;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
+    let home = SignedHome::start("trigger-explain-command-task", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let agent = home.create_agent("Worker", &AdmitAllProfiles).await;
+    home.node_access()
+        .add_collection("type JobInput { label: String }")
+        .await?;
+    apply(
+        &home.user_access,
+        vec![
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "task_id": "cmd-task",
+                    "agent_did": "",
+                    "command": {
+                        "argv": ["echo", "ok"]
+                    }
+                }),
+            ),
+            (
+                Collection::Schedule,
+                json!({
+                    "node_did": node_did,
+                    "schedule_id": "cmd-sched",
+                    "cadence": {
+                        "kind": "interval",
+                        "interval_secs": 60
+                    }
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "cmd-sched-trig",
+                    "task_id": "cmd-task",
+                    "source": {
+                        "kind": "schedule",
+                        "schedule_id": "cmd-sched",
+                    },
+                }),
+            ),
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "task_id": "cmd-event-task",
+                    "agent_did": agent.agent_did,
+                    "prompt_template": "handle {{ doc.label }}",
+                }),
+            ),
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "cmd-src",
+                    "source_collection": "JobInput",
+                    "event_kind": "created",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "cmd-trig",
+                    "task_id": "cmd-event-task",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "cmd-src",
+                    },
+                }),
+            ),
+        ],
+    )
+    .await?;
+    let sched_trigger_rows = home
+        .node_access()
+        .execute("{ Trigger(filter: {trigger_id: {_eq: \"cmd-sched-trig\"}}) { _docID } }")
+        .await?;
+    let sched_trigger_doc = sched_trigger_rows["data"]["Trigger"][0]["_docID"]
+        .as_str()
+        .context("schedule trigger doc id")?;
+    home.node_access()
+        .write(
+            "test.trigger_explain.cmd_sched_observation",
+            &format!(
+                "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"fired\", fire_count: 1 }}) {{ _docID }} }}",
+                escape_graphql_string(sched_trigger_doc),
+            ),
+        )
+        .await?;
+    let sched_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.cmd_sched_explain", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "cmd-sched-trig", None).await },
+            )
+        })
+        .await?;
+    assert_eq!(step(&sched_explanation, "task")["status"], json!("passed"));
+    assert!(
+        !sched_explanation.answer.contains("ACP")
+            && !sched_explanation
+                .how_to_proceed
+                .contains("AgentSession#reader"),
+        "{} | {}",
+        sched_explanation.answer,
+        sched_explanation.how_to_proceed
+    );
+
+    let event_task_rows = home
+        .user_access
+        .execute("{ Task(filter: {task_id: {_eq: \"cmd-event-task\"}}) { _docID } }")
+        .await?;
+    let event_task_doc = event_task_rows["data"]["Task"][0]["_docID"]
+        .as_str()
+        .context("event task doc id")?
+        .to_owned();
+    home.user_access
+        .transact_write("test.trigger_explain.convert_task_to_command", |txn| {
+            let mutation = format!(
+                r#"mutation($input: TaskMutationInputArg!) {{ update_Task(filter: {{_docID: {{_eq: "{}"}}}}, input: $input) {{ _docID }} }}"#,
+                escape_graphql_string(&event_task_doc),
+            );
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    &mutation,
+                    &json!({ "input": { "command": { "argv": ["echo", "ok"] } } }),
+                    gents_protocol::schemas::TASK,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await?;
+
+    let created = home
+        .node_access()
+        .write(
+            "test.trigger_explain.create_job_input",
+            "mutation { create_JobInput(input: { label: \"run\" }) { _docID } }",
+        )
+        .await?;
+    let doc_id = gents_store::graphql::created_doc_id(&created, "JobInput")?;
+    let agent_access = home.agent_access(&agent);
+    agent_access
+        .transact_write("test.trigger_explain.cmd_cursor", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(async move {
+                crate::event_consumer::advance(
+                    txn,
+                    owner,
+                    &EventConsumer::Trigger {
+                        trigger_id: "cmd-trig".into(),
+                    },
+                    "JobInput",
+                    "1",
+                )
+                .await
+            })
+        })
+        .await?;
+    let event_trigger_rows = home
+        .node_access()
+        .execute("{ Trigger(filter: {trigger_id: {_eq: \"cmd-trig\"}}) { _docID } }")
+        .await?;
+    let event_trigger_doc = event_trigger_rows["data"]["Trigger"][0]["_docID"]
+        .as_str()
+        .context("event trigger doc id")?;
+    home.node_access()
+        .write(
+            "test.trigger_explain.cmd_event_observation",
+            &format!(
+                "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"fired\", fire_count: 1, last_fired_source_doc_id: \"{}\" }}) {{ _docID }} }}",
+                escape_graphql_string(event_trigger_doc),
+                escape_graphql_string(&doc_id),
+            ),
+        )
+        .await?;
+
+    let explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.cmd_explain", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "cmd-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(step(&explanation, "fire")["status"], json!("passed"));
+    assert_eq!(
+        step(&explanation, "materialization")["status"],
+        json!("not_checked")
+    );
+    assert_eq!(
+        step(&explanation, "request")["status"],
+        json!("not_checked")
+    );
+    assert!(
+        explanation.answer.contains("command-task fire")
+            && !explanation.answer.contains("ACP")
+            && !explanation.how_to_proceed.contains("AgentSession#reader"),
+        "command task explanation must not blame ACP: {} | {}",
+        explanation.answer,
+        explanation.how_to_proceed
+    );
+    assert!(
+        explanation.how_to_proceed.contains("CommandTaskRun"),
+        "expected command-run log guidance, got: {}",
+        explanation.how_to_proceed
+    );
+
     home.store.node.shutdown().await?;
     Ok(())
 }

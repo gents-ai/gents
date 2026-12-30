@@ -507,6 +507,35 @@ elif args[:2] != ["config", "apply"]:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("replay_plaintext_reasoning is unset or false", result.stderr)
 
+        for provider_kind in ("OpenAiCompatible", "Vllm"):
+            for effort in ("minimal", "ultra"):
+                with self.subTest(provider_kind=provider_kind, effort=effort):
+                    self.log.unlink(missing_ok=True)
+                    target = json.loads((self.scripts / "targets/workstation-2.json").read_text())
+                    target["inference_backends"][0]["provider_kind"] = provider_kind
+                    target["inference_backends"][0].pop("openai_wire_api", None)
+                    target["inference_profiles"][0].pop("replay_plaintext_reasoning", None)
+                    path = self.root / f"default-wire-{provider_kind}-{effort}.json"
+                    path.write_text(json.dumps(target))
+                    result = self.run_ladder(
+                        "all", "--concurrency", "3", GENTS_EVAL_TARGET_FILE=str(path), GENTS_EVAL_REASONING=effort
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("replay_plaintext_reasoning is unset or false", result.stderr)
+
+        self.log.unlink(missing_ok=True)
+        target = json.loads((self.scripts / "targets/workstation-2.json").read_text())
+        target["inference_backends"][0]["provider_kind"] = "OpenAiCompatible"
+        target["inference_backends"][0].pop("openai_wire_api", None)
+        target["inference_profiles"][0].pop("replay_plaintext_reasoning", None)
+        path = self.root / "compat-reasoning-none.json"
+        path.write_text(json.dumps(target))
+        result = self.run_ladder(
+            "all", "--concurrency", "3", GENTS_EVAL_TARGET_FILE=str(path), GENTS_EVAL_REASONING="none"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("replay_plaintext_reasoning is unset or false", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

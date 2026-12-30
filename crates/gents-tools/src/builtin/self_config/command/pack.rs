@@ -486,6 +486,7 @@ mod tests {
             "options": {
                 "var": {
                     "AGENT_DID": "did:key:z123",
+                    "acme/dep:SLOT_DID": "did:key:z999",
                     "RETRIES": 3,
                     "ENABLED": true
                 }
@@ -499,6 +500,15 @@ mod tests {
             Some("did:key:z123")
         );
         assert_eq!(
+            change
+                .variables
+                .scoped
+                .get("acme/dep")
+                .and_then(|vars| vars.get("SLOT_DID"))
+                .map(String::as_str),
+            Some("did:key:z999")
+        );
+        assert_eq!(
             change.variables.shared.get("RETRIES").map(String::as_str),
             Some("3")
         );
@@ -506,6 +516,23 @@ mod tests {
             change.variables.shared.get("ENABLED").map(String::as_str),
             Some("true")
         );
+
+        for bad_key in ["", "   ", "FOO=BAR"] {
+            let invalid: ConfigCommandParams = serde_json::from_value(json!({
+                "argv": ["pack", "install", "./demo"],
+                "options": {
+                    "var": {
+                        bad_key: "val"
+                    }
+                }
+            }))
+            .unwrap();
+            let error = invalid.into_argv().unwrap_err().to_string();
+            assert!(
+                error.contains("invalid options.var key"),
+                "{bad_key:?}: {error}"
+            );
+        }
 
         let nested: ConfigCommandParams = serde_json::from_value(json!({
             "argv": ["pack", "install", "./demo"],

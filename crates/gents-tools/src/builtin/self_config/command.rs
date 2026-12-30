@@ -287,6 +287,10 @@ impl ConfigCommandParams {
                     Value::Object(entries) => {
                         let mut pairs = Vec::with_capacity(entries.len());
                         for (key, val) in entries {
+                            anyhow::ensure!(
+                                !key.trim().is_empty() && !key.contains('='),
+                                "invalid options.var key {key:?}; variable names must be non-empty and must not contain '='"
+                            );
                             let rendered = match val {
                                 Value::String(s) => s,
                                 Value::Number(n) => n.to_string(),
