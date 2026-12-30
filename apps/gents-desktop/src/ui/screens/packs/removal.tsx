@@ -3,12 +3,16 @@
    refusals, so Remove says who uses them and takes them out of each agent's
    tools only when that refusal is the one that stopped it. */
 import { toast } from "sonner";
-import type { PackWireSources } from "@source-inc/gents-desktop-client";
+import type {
+  PackInstallRefusal,
+  PackWireSources,
+} from "@source-inc/gents-desktop-client";
 import type { NodeView } from "@/hooks/fleetStore";
 import { agentName } from "@/ui/screens/behavior";
 import { toolsUsers } from "@/ui/screens/agent/ToolsSummary";
 import { packOrigin } from "@/ui/screens/agent/ListDetail";
 import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import type { Question } from "@/ui/components/useQuestion";
 import { shortName } from "./model";
 
 /** One agent whose tools select some of a pack's plugins. */
@@ -60,16 +64,24 @@ const toolName = (plugin: string) => shortName(plugin);
 
 /** What Remove asks before it removes `pack`, naming the agents that use
     its tools and saying they come out of their tools first. */
-export function removalQuestion(pack: string, uses: readonly PackUse[]): string {
-  const question = `Remove ${pack} and everything it installed?`;
-  if (uses.length === 0) return question;
+export function removalQuestion(pack: string, uses: readonly PackUse[]): Question {
   const name = shortName(pack);
+  const question = {
+    title: `Remove ${name}?`,
+    description: `This removes ${pack} and everything it installed.`,
+    yes: `Remove ${name}`,
+    no: `Keep ${name}`,
+  };
+  if (uses.length === 0) return question;
   const who = uses.map(
     ({ name: agent, plugins }) =>
       `${agent} uses ${plugins.length} ${plugins.length === 1 ? "tool" : "tools"} from ${name}: ${plugins.map(toolName).join(", ")}.`,
   );
   const whose = uses.length === 1 ? "its" : "their";
-  return `${question}\n\n${who.join(" ")} Removing ${name} takes them out of ${whose} tools first.`;
+  return {
+    ...question,
+    description: `${question.description} ${who.join(" ")} Removing ${name} takes them out of ${whose} tools first.`,
+  };
 }
 
 /* the runtime's refusal to retire a plugin a Tools document still selects,
@@ -128,10 +140,34 @@ export function takenOut(uses: readonly PackUse[]): string {
     .join(" ");
 }
 
-/** What Remove asks when the runtime refused because some of the pack's own
-    documents were changed since it was installed, in the runtime's words:
-    removing deletes them with the rest. */
-export function editedQuestion(pack: string, error: string): string {
+/** What an update or a removal asks when the runtime refused it because
+    documents the pack installed were edited since: an update can replace
+    them or leave them, a removal deletes them with the rest. */
+export function editedQuestion(
+  pack: string,
+  { coordinate, named, unnamed }: PackInstallRefusal,
+  doing: "update" | "remove",
+): Question {
   const name = shortName(pack);
-  return `${error}\n\nOK deletes them with the rest of ${name}, Cancel keeps ${name} installed.`;
+  const count = named.length + unnamed;
+  const which =
+    named.length === 0
+      ? ""
+      : `: ${joined(unnamed > 0 ? [...named, `${unnamed} more`] : named)}`;
+  const many = count === 0 ? "some" : `${count}`;
+  const edited = `You've edited ${many} ${count === 1 ? "document" : "documents"} from ${shortName(coordinate ?? pack)} since installing it${which}.`;
+  const them = count === 1 ? "it" : "them";
+  return doing === "update"
+    ? {
+        title: "Replace your edits?",
+        description: `${edited} Updating ${name} can replace ${them} with the new version, or leave ${them} as you edited ${them}.`,
+        yes: "Replace my edits",
+        no: "Keep my edits",
+      }
+    : {
+        title: "Delete your edits too?",
+        description: `${edited} Removing ${name} deletes ${them} too.`,
+        yes: "Delete and remove",
+        no: `Keep ${name}`,
+      };
 }

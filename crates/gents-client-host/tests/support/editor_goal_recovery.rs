@@ -1,7 +1,5 @@
 use anyhow::{ensure, Context, Result};
-use gents_inference::test_support::scripted_backend::{
-    ScriptedBackend, StreamChunk, StreamResponse, StreamScript,
-};
+use gents_inference::test_support::scripted_backend::{StreamChunk, StreamResponse, StreamScript};
 use gents_protocol::{request_lifecycle::RequestLifecycleState, row::AgentRequestRow};
 use gents_store::config_client::ConfigAccess;
 use gents_store::test_support::snapshot_reader::SnapshotReader;
@@ -30,6 +28,17 @@ impl Provider {
         if !is_goal_input(request) {
             return Some(StreamResponse::text(TITLE));
         }
+        // Finish the turn that reported the blocker. The quota error belongs
+        // to the next request, after the user explicitly resumes the Goal.
+        if request["messages"]
+            .as_array()?
+            .last()
+            .is_some_and(|message| {
+                message["role"] == "tool" && message["tool_call_id"] == "goal-blocked-report"
+            })
+        {
+            return Some(StreamResponse::text(BLOCKED_REASON));
+        }
         match self.attempts.fetch_add(1, Ordering::SeqCst) {
             0 => None,
             1 => Some(StreamResponse::tool_call(
@@ -52,6 +61,40 @@ impl Provider {
             4.. => Some(StreamResponse::text(WRAPUP)),
         }
     }
+}
+
+pub async fn enable_goal_updates(access: &ConfigAccess, node: &str, agent: &str) -> Result<()> {
+    use gents_documents::{
+        apply_desired_state_plan, load_agent_context_and_tools_in_txn, DesiredStateApplyDocument,
+        DesiredStateApplyPlan,
+    };
+    use gents_store::collection::Collection;
+
+    access
+        .transact_write("test.editor.goal_updates", |txn| {
+            Box::pin(async move {
+                let (_, tools) = load_agent_context_and_tools_in_txn(txn, node, agent).await?;
+                let mut tools = tools.context("fixture agent tools")?;
+                tools
+                    .built_ins
+                    .get_or_insert_with(Default::default)
+                    .enable_goal_tools = Some(true);
+                let value = serde_json::to_value(tools)?;
+                let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+                    collection: Collection::Tools,
+                    add: value.clone(),
+                    update: value,
+                }])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await?;
+                Ok(())
+            })
+        })
+        .await
 }
 
 pub async fn wait_for_source_blocked(
@@ -101,7 +144,7 @@ pub async fn wait_for_source_blocked(
 
 pub async fn verify(
     access: &ConfigAccess,
-    _provider: &ScriptedBackend,
+    agent: &str,
     root: &Path,
     node: &str,
     session: &str,
@@ -199,7 +242,9 @@ pub async fn verify(
             .and_then(|input| input.goal_continuation.as_ref())
         {
             ensure!(
-                row.admission_signer_did.as_deref() == Some(node),
+                row.agent_did.as_deref() == Some(agent)
+                    && row.runtime_issuer_did.as_deref() == Some(agent)
+                    && row.admission_signer_did.as_deref() == Some(agent),
                 "continuation bypassed native signing"
             );
             ensure!(

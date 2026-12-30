@@ -139,7 +139,7 @@ async fn resolve_changed_for_agent(
                             .join(", ");
                         let response = txn
                             .execute(&format!(
-                                r#"{{ {collection}(filter: {{ _docID: {{ _in: [{ids}] }}, node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }}) {{ _docID session_id }} }}"#
+                                r#"{{ {collection}(docID: [{ids}], filter: {{ node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }}) {{ _docID session_id }} }}"#
                             ))
                             .await?;
                         let rows = response["data"][*collection]

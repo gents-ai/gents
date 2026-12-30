@@ -139,6 +139,23 @@ theorem agent_steer_does_not_enter_a_later_turn (planned active : Nat)
     (h : planned ≠ active) : agentSteerTargets planned active = false := by
   simp [agentSteerTargets, h]
 
+/-- Whether a steer's folder lets the running turn take it. A steer that names
+no folder says nothing about where to work, so it joins a turn in any folder;
+one that names a folder joins only a turn in that folder. -/
+def steerFolderFits (headFolder steerFolder : Option Nat) : Bool :=
+  steerFolder.isNone || steerFolder == headFolder
+
+def steerFolderCases : List (Option Nat × Option Nat) :=
+  [(none, none), (some 1, none), (some 1, some 1), (some 1, some 2), (none, some 1)]
+
+theorem steer_without_folder_joins_any_turn (headFolder : Option Nat) :
+    steerFolderFits headFolder none = true := by simp [steerFolderFits]
+
+theorem steer_with_folder_joins_only_that_folder (headFolder : Option Nat) (folder : Nat) :
+    steerFolderFits headFolder (some folder) = true ↔ headFolder = some folder := by
+  simp only [steerFolderFits, Option.isNone_some, Bool.false_or, beq_iff_eq]
+  exact eq_comm
+
 /-- Earlier compatible steers are consumed in arrival order. A readable queued
 turn may be passed by a direct steer without changing its position. -/
 def agentSteerReachable (target : Nat) (inputs : List (Nat × BoundaryInputKind × Bool)) : Bool :=

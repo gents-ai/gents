@@ -1455,7 +1455,9 @@ impl Source {
                 tab,
                 session,
                 agent,
-            } => self.toggle_voice(tab, session, agent).await,
+                on: true,
+            } => self.start_voice(tab, session, agent).await,
+            Intent::Voice { on: false, .. } => self.voice_off(),
             Intent::Act {
                 act: MenuAct::Pack(act),
                 ..
@@ -3274,10 +3276,11 @@ impl Source {
         }
     }
 
-    /// Starts the hands-free conversation, or stops the one running.
-    async fn toggle_voice(&mut self, tab: u64, session: Option<String>, agent: String) {
+    /// Starts the hands-free conversation; one already running keeps going.
+    async fn start_voice(&mut self, tab: u64, session: Option<String>, agent: String) {
         if self.speaking.is_some() {
-            return self.stop_voice();
+            let running = "voice is already on; /voice off stops it".to_owned();
+            return self.tell(Update::Notice(running));
         }
         let work = match self.work.clone() {
             Ok(work) => work,
@@ -3372,6 +3375,14 @@ impl Source {
             turn: None,
         });
         self.follow_approvals();
+    }
+
+    /// `/voice off`: stops the conversation running, if there is one.
+    fn voice_off(&mut self) {
+        if self.speaking.is_none() {
+            return self.tell(Update::Notice("voice is already off".to_owned()));
+        }
+        self.stop_voice();
     }
 
     fn stop_voice(&mut self) {

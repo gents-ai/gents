@@ -32,7 +32,7 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Pass options.tail=true (without cursor) to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Pass options.tail=true (or a positive integer N, treated as tail:true with limit:N when limit is unset) without cursor to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
         }
         Some("sketch") => {
             r#"{"argv":["sketch","<ID>"],"options":{"units":6,"max_chars":4000,"from_sequence":0,"to_sequence":100}} (or options.session_id). Zero-LLM vector-diversity digest over a session's stored embeddings (or live-embedded turns when unindexed). Always anchors the opening user ask and closing reply in chronological order and fills remaining slots via deterministic MMR diversity under options.units (1–24, default 6) and options.max_chars (400–24000, default 4000), optionally scoped to from_sequence..=to_sequence."#
@@ -43,7 +43,18 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
         Some("output") => {
             r#"{"argv":["output"],"options":{"call_id":"<call_id>"}} (or ["output","<call_id>"]). For a completion notice, use its tool_call_doc_id in options instead of call_id. Returns a tool call's full stored output, including bytes trimmed from the model's view, 16000 bytes per page. call_id comes from a transcript entry's tool_calls, a tool result or a [tool: …] stub; options.session_id defaults to the current session. A stub in your own history shows its call as written: run it here. A stub in another session's transcript shows a call that names the owning session: run that call as shown. For a background agent call the stored output is the child's final reply, not the dispatch receipt. A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them. Continue with the returned next_call: its options.offset_bytes and options.expected_hash keep pages from mixing output versions. If a call_id is ambiguous, pass the options.tool_call_doc_id the error lists."#
         }
-        Some(_) => bail!(guided("unknown help topic", json!({"argv":["help"]}))),
+        Some(other) => {
+            let valid = super::ACTIONS
+                .iter()
+                .copied()
+                .filter(|action| *action != "help")
+                .collect::<Vec<_>>()
+                .join(", ");
+            bail!(guided(
+                format!("unknown help topic {other:?}; valid help topics: {valid}"),
+                json!({"argv": ["help"]}),
+            ))
+        }
     })
 }
 

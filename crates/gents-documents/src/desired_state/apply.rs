@@ -122,6 +122,8 @@ pub async fn provision_default_admin_engineer(
     node_did: &str,
     agent_did: &str,
 ) -> Result<()> {
+    let _enrollment_gate =
+        gents_store::identity::lock_client_access_gate_for_access(dac_access).await;
     dac_access
         .transact_signed_conflict_rebuild("documents.provision_default_engineer", |txn| {
             Box::pin(async move { provision_admin_engineer(txn, node_did, agent_did).await })
@@ -260,6 +262,14 @@ pub async fn grant_node_administration(
 ) -> Result<()> {
     let target = identity::Did::new(agent_did)?;
     let node_doc = node_doc_id(txn, node_did).await?;
+    gents_store::identity::ensure_participant_agents_stay_unprivileged(
+        txn,
+        node_did,
+        &node_doc,
+        &[agent_did],
+        &[],
+    )
+    .await?;
     txn.add_actor_relationship("Node", &node_doc, "administrator", &target)
         .await?;
     Ok(())

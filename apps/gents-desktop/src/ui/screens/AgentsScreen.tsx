@@ -57,6 +57,7 @@ import { StateDot, statusTone } from "./NodeFacts";
 import { isWorkingNode } from "@/ui/lib/nodes";
 import { toastFailure } from "@/ui/lib/failure";
 import { useApp } from "@/ui/app/AppContext";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import {
   useBootstrap,
   useAccessRequests,
@@ -416,7 +417,13 @@ export function AgentsScreen({
   );
 }
 
-function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AddAgentDialog({
+  open: wanted,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
   const {
     actions: { requestRuntimeAccess },
   } = useApp();
@@ -424,11 +431,16 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const close = () => {
+  const close = useCallback(() => {
     setError(null);
     setInviteReview(null);
     onClose();
-  };
+  }, [onClose]);
+  const dialog = useExclusivePopover(close);
+  const { open, onOpenChange } = dialog;
+  useEffect(() => {
+    if (wanted !== open) onOpenChange(wanted);
+  }, [wanted, open, onOpenChange]);
   const ready = /\S/.test(address);
   const submit = async () => {
     const target = address.trim();
@@ -457,8 +469,12 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={dialog.onOpenChangeComplete}
+    >
+      <DialogContent ref={dialog.popupRef}>
         <DialogHeader>
           <DialogTitle>Add node</DialogTitle>
           <DialogDescription>
@@ -542,6 +558,12 @@ export function RenameDialog({
 }) {
   const [label, setLabel] = useState(value ?? "");
   const [error, setError] = useState<string | null>(null);
+  const dialog = useExclusivePopover(onClose);
+  const { open, onOpenChange } = dialog;
+  const wanted = value !== null;
+  useEffect(() => {
+    if (wanted !== open) onOpenChange(wanted);
+  }, [wanted, open, onOpenChange]);
   const save = async () => {
     if (value === null) return;
     const next = label.trim();
@@ -553,8 +575,12 @@ export function RenameDialog({
     }
   };
   return (
-    <Dialog open={value !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={dialog.onOpenChangeComplete}
+    >
+      <DialogContent ref={dialog.popupRef}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

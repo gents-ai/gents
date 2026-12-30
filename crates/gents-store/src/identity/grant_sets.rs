@@ -13,6 +13,9 @@ pub enum GrantSet {
     AgentBaseline,
     /// Granted to a User admitted by verified enrollment.
     OperatorUser,
+    /// Granted to a User a verified enrollment admits only to use Agents. It
+    /// changes nobody's node permissions.
+    ParticipantUser,
     /// The native `admin` relation, granted only to the User `gents init`
     /// creates. It includes DAC bypass.
     HouseholdOwner,
@@ -25,9 +28,10 @@ pub enum GrantSet {
 }
 
 impl GrantSet {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::AgentBaseline,
         Self::OperatorUser,
+        Self::ParticipantUser,
         Self::HouseholdOwner,
         Self::PolicyDelegate,
     ];
@@ -36,6 +40,7 @@ impl GrantSet {
         match self {
             Self::AgentBaseline => "agent-baseline",
             Self::OperatorUser => "operator-user",
+            Self::ParticipantUser => "participant-user",
             Self::HouseholdOwner => "household-owner",
             Self::PolicyDelegate => "policy-delegate",
         }
@@ -43,7 +48,7 @@ impl GrantSet {
 
     pub fn permissions(self) -> &'static [NodePermission] {
         match self {
-            Self::AgentBaseline => &[
+            Self::AgentBaseline | Self::ParticipantUser => &[
                 NodePermission::CollectionGet,
                 NodePermission::DocumentRead,
                 NodePermission::DocumentUpdate,
@@ -91,6 +96,10 @@ impl GrantSet {
             },
             Recipient::EnrolledUser | Recipient::AuthoringOperator => RecipientGrants {
                 direct: &[Self::OperatorUser],
+                projected: &[],
+            },
+            Recipient::ParticipantUser => RecipientGrants {
+                direct: &[Self::ParticipantUser],
                 projected: &[],
             },
             Recipient::DefaultAgent => RecipientGrants {
@@ -197,7 +206,8 @@ pub fn node_runtime_permissions() -> impl Iterator<Item = NodePermission> {
 /// Who receives grant sets (Lean `Identity.GrantSets.Recipient`). The init
 /// User creates the node (`gents init`'s client, or an evaluation trial's
 /// evaluator); the default Agent is the Agent init publishes or the subject
-/// Agent a trial selects; an enrolled User is admitted by verified enrollment;
+/// Agent a trial selects; an enrolled User is admitted by verified enrollment
+/// as an operator, a participant User by one that names the Agents it may use;
 /// the authoring operator is the operator's client an eval authoring scratch
 /// home admits to install and read back a drafted definition pack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -205,15 +215,17 @@ pub fn node_runtime_permissions() -> impl Iterator<Item = NodePermission> {
 pub enum Recipient {
     InitUser,
     EnrolledUser,
+    ParticipantUser,
     AuthoringOperator,
     DefaultAgent,
     Agent,
 }
 
 impl Recipient {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::InitUser,
         Self::EnrolledUser,
+        Self::ParticipantUser,
         Self::AuthoringOperator,
         Self::DefaultAgent,
         Self::Agent,
@@ -223,6 +235,7 @@ impl Recipient {
         match self {
             Self::InitUser => "init-user",
             Self::EnrolledUser => "enrolled-user",
+            Self::ParticipantUser => "participant-user",
             Self::AuthoringOperator => "authoring-operator",
             Self::DefaultAgent => "default-agent",
             Self::Agent => "agent",

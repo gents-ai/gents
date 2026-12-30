@@ -336,6 +336,8 @@ async fn wire_batch_owned(
             "pack wire requires the held User identity selected by the local transaction"
         );
         let (scope, approver) = held_user_approval(client.as_ref(), owner, plan.digests())?;
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_verified_pack_with_approver("cli.pack.wire", scope, approver, |txn| {
                 let plan = &plan;
@@ -355,6 +357,8 @@ async fn wire_batch_owned(
                 }
             })?
     } else {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_write("cli.pack.wire", |txn| {
                 let plan = &plan;
@@ -788,6 +792,7 @@ async fn write_as_operator<P>(
 where
     P: OperatorWrite,
 {
+    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     if matches!(access, ConfigAccess::Local(_)) {
         let client = held_user.identity(home).await?;
         anyhow::ensure!(

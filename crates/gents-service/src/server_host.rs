@@ -6,6 +6,7 @@ use gents_protocol::enrollment::{
     EnrollmentOperatorAction, EnrollmentOperatorQuery,
     DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
 };
+use gents_protocol::operations::p2p::EnrollmentLevel;
 
 use crate::enrollment_admin::EnrollmentDecisionRejected;
 
@@ -77,9 +78,12 @@ pub struct ManagedEnrollmentHistory {
     pub conflicts_omitted: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManagedEnrollmentDecision {
-    Approve { lease_seconds: u64 },
+    Approve {
+        lease_seconds: u64,
+        level: EnrollmentLevel,
+    },
     Deny,
     Revoke,
 }
@@ -139,6 +143,7 @@ pub async fn grant_managed_client_enrollment(
         home,
         endpoint,
         request_id,
+        &EnrollmentLevel::Operator,
         Some((node_did, client_did)),
     )
     .await?
@@ -161,6 +166,7 @@ pub async fn admit_managed_client_enrollment(
         endpoint,
         request_id,
         DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+        &EnrollmentLevel::Operator,
         Some((node_did, client_did)),
     )
     .await
@@ -170,7 +176,7 @@ pub async fn admit_managed_client_enrollment(
 
 /// Admit a pending client enrollment (Lean `Identity.EnrollmentGrant.approval`)
 /// through the one approval handler every surface runs: the home's User grants
-/// its Node administration, which ACP admits only for the Node owner or an
+/// its level, which ACP admits only for the Node owner or an
 /// administrator, then the runtime approves it. A refused or failed grant
 /// approves nothing; a grant whose approval does not commit stays recorded
 /// under the request, so approving again finishes it and denying withdraws it.
@@ -179,9 +185,10 @@ pub async fn admit_managed_enrollment(
     graphql: &str,
     request_id: &str,
     lease_seconds: u64,
+    level: &EnrollmentLevel,
 ) -> Result<ManagedEnrollmentDecisionOutcome> {
     let owner = crate::home_state::home_graphql_endpoint(home, graphql).await?;
-    admit_managed_enrollment_as(home, owner, request_id, lease_seconds).await
+    admit_managed_enrollment_as(home, owner, request_id, lease_seconds, level).await
 }
 
 /// [`admit_managed_enrollment`] with the User's signed endpoint given.
@@ -190,12 +197,14 @@ pub async fn admit_managed_enrollment_as(
     owner: gents_store::config_client::GraphqlEndpoint,
     request_id: &str,
     lease_seconds: u64,
+    level: &EnrollmentLevel,
 ) -> Result<ManagedEnrollmentDecisionOutcome> {
     let body = crate::enrollment_admin::approve_verified_client(
         home,
         owner,
         request_id,
         lease_seconds,
+        level,
         None,
     )
     .await?
@@ -256,8 +265,12 @@ pub async fn decide_managed_enrollment(
     decision: ManagedEnrollmentDecision,
 ) -> Result<ManagedEnrollmentDecisionOutcome> {
     let action = match decision {
-        ManagedEnrollmentDecision::Approve { lease_seconds } => {
-            return admit_managed_enrollment(home, graphql, request_id, lease_seconds).await;
+        ManagedEnrollmentDecision::Approve {
+            lease_seconds,
+            level,
+        } => {
+            return admit_managed_enrollment(home, graphql, request_id, lease_seconds, &level)
+                .await;
         }
         ManagedEnrollmentDecision::Deny => EnrollmentOperatorAction::Deny,
         ManagedEnrollmentDecision::Revoke => EnrollmentOperatorAction::Revoke,

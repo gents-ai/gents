@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PacksPanel } from "@/ui/screens/agent/PacksPanel";
 import { UxPluginsPanel } from "@/ui/screens/agent/UxPluginsPanel";
 import { resetUxPluginStore } from "@/ui/contrib/plugins-store";
-import { renderIn, testApp } from "./app-fixture";
+import { answer, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const scan = vi.hoisted(() => vi.fn(async (_pack: string) => {}));
@@ -111,27 +111,52 @@ describe("pack page discovery", () => {
     await waitFor(() => expect(scan).toHaveBeenCalledWith("demo/game"));
   });
 
+  it.each([
+    ["Replace my edits", "overwrite"],
+    ["Keep my edits", "keep"],
+  ])("asks before an update replaces edits: %s", async (button, choice) => {
+    const action = show({ installed: true });
+    action.mockRejectedValueOnce(
+      Object.assign(new Error("edited"), {
+        packRefusal: {
+          class: "documents_edited",
+          coordinate: "demo/game",
+          named: ["Tools/game"],
+          unnamed: 0,
+          sentence: "edited",
+        },
+      }),
+    );
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Update" }));
+    await answer("Replace your edits?", button);
+    await waitFor(() => expect(scan).toHaveBeenCalledWith("demo/game"));
+    expect(action.mock.calls).toEqual([
+      ["demo/game", "refuse"],
+      ["demo/game", choice],
+    ]);
+  });
+
   it("retires removed pages after confirming removal", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const action = show({ installed: true });
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "Remove" }));
+    await answer("Remove game?", "Remove game");
     await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(scan).toHaveBeenCalledWith("demo/game"));
-    confirm.mockRestore();
   });
 
   it("re-reads the list while a page reload still waits", async () => {
     scan.mockImplementationOnce(() => new Promise<void>(() => {}));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const action = show({ installed: true });
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "Remove" }));
+    await answer("Remove game?", "Remove game");
     await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(listed).toHaveBeenCalledTimes(2));
-    confirm.mockRestore();
   });
 
   it("does not rescan after a failed install", async () => {

@@ -248,6 +248,20 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
+    /// Whether `name` is installed on this embedded node. Over HTTP, assumes
+    /// the collection exists so callers still issue the query rather than
+    /// skipping checks silently.
+    pub(crate) fn has_collection(&self, name: &str) -> Result<bool> {
+        match &self.backend {
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded { node, .. } => Ok(node.get_collection(name)?.is_some()),
+            TxnBackend::Http { .. } => {
+                let _ = name;
+                Ok(true)
+            }
+        }
+    }
+
     pub fn managed_agent_signer(&self) -> Option<crate::identity::ManagedAgentSigner> {
         match &self.backend {
             #[cfg(feature = "embedded-node")]
