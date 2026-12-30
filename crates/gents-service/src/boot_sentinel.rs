@@ -1,4 +1,5 @@
-//! Durable boot sentinel and rolling crash history for post-crash recovery.
+//! Durable boot sentinel, rolling crash history, local quarantine storage, and
+//! crash evidence bundles for post-crash recovery.
 //!
 //! The runtime writes `<home>/runtime-boot.json` with `clean_exit: false`
 //! immediately after acquiring the exclusive home store lock, and flips
@@ -9,11 +10,22 @@
 //! `<home>/recovery/crash-history.json` (capped at [`MAX_CRASH_HISTORY_ENTRIES`]),
 //! and evaluates the recovery posture transition matching the formal model in
 //! `Proofs/Runtime/Recovery/Mode.lean`.
+//!
+//! Operators can stage a `Recovery -> NormalTrial` promotion via
+//! [`promote_sentinel`], maintain local quarantine entries in
+//! `<home>/recovery/quarantine.json`, and inspect or export automatic crash
+//! evidence bundles (`<home>/recovery/bundle-*.json`, capped at
+//! [`MAX_RECOVERY_BUNDLES`]) that carry structured
+//! [`gents_protocol::startup_recovery::StartupRecoveryReport`] diagnostics.
 
-use std::fs;
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use gents_protocol::startup_recovery::StartupRecoveryReport;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -26,15 +38,37 @@ pub const BOOT_SENTINEL_SCHEMA_VERSION: u32 = 1;
 /// Schema version for `recovery/crash-history.json`.
 pub const CRASH_HISTORY_SCHEMA_VERSION: u32 = 1;
 
+/// Schema version for `recovery/quarantine.json`.
+pub const QUARANTINE_SCHEMA_VERSION: u32 = 1;
+
+/// Schema version for `recovery/bundle-*.json`.
+pub const RECOVERY_BUNDLE_SCHEMA_VERSION: u32 = 1;
+
 pub use gents_store::local::home::{BOOT_SENTINEL_FILE_NAME, RECOVERY_DIR_NAME};
 
 /// File name of the rolling crash history stored inside [`RECOVERY_DIR_NAME`].
 pub const CRASH_HISTORY_FILE_NAME: &str = "crash-history.json";
 
+/// File name of the local quarantine list stored inside [`RECOVERY_DIR_NAME`].
+pub const QUARANTINE_FILE_NAME: &str = "quarantine.json";
+
+/// Advisory lock file serializing sentinel and quarantine mutations inside
+/// [`RECOVERY_DIR_NAME`].
+const RECOVERY_STATE_LOCK_FILE_NAME: &str = ".state.lock";
+
+/// File name prefix for automatic crash evidence bundles inside [`RECOVERY_DIR_NAME`].
+pub const RECOVERY_BUNDLE_FILE_PREFIX: &str = "bundle-";
+
+/// File name suffix for automatic crash evidence bundles inside [`RECOVERY_DIR_NAME`].
+pub const RECOVERY_BUNDLE_FILE_SUFFIX: &str = ".json";
+
 /// Maximum number of unclean-exit entries retained in `crash-history.json`.
 pub const MAX_CRASH_HISTORY_ENTRIES: usize = 10;
 
-/// Errors returned by boot-sentinel and crash-history persistence operations.
+/// Maximum number of crash evidence bundles retained in `<home>/recovery/`.
+pub const MAX_RECOVERY_BUNDLES: usize = 10;
+
+/// Errors returned by boot-sentinel, quarantine, and bundle persistence operations.
 #[derive(Debug, thiserror::Error)]
 pub enum BootSentinelError {
     #[error("creating recovery directory {path}: {source}")]
@@ -42,6 +76,33 @@ pub enum BootSentinelError {
         path: PathBuf,
         #[source]
         source: std::io::Error,
+    },
+    #[error("locking recovery state at {path}: {source}")]
+    Lock {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("reading {kind} at {path}: {source}")]
+    Read {
+        kind: &'static str,
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("parsing {kind} at {path}: {source}")]
+    Parse {
+        kind: &'static str,
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("unsupported {kind} schema version {found} at {path} (expected {expected})")]
+    UnsupportedSchemaVersion {
+        kind: &'static str,
+        path: PathBuf,
+        found: u32,
+        expected: u32,
     },
     #[error("serializing {kind} for {path}: {source}")]
     Serialize {
@@ -57,6 +118,8 @@ pub enum BootSentinelError {
         #[source]
         source: std::io::Error,
     },
+    #[error("quarantine target id must not be empty")]
+    EmptyQuarantineId,
 }
 
 /// Reason the runtime entered recovery posture.
@@ -68,6 +131,16 @@ pub enum RecoveryCause {
     CrashLoop,
     TrialFailed,
     Manual,
+}
+
+impl RecoveryCause {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CrashLoop => "crash_loop",
+            Self::TrialFailed => "trial_failed",
+            Self::Manual => "manual",
+        }
+    }
 }
 
 /// Boot posture of a runtime instance.
@@ -82,6 +155,16 @@ pub enum BootPosture {
         cause: RecoveryCause,
     },
     NormalTrial,
+}
+
+impl BootPosture {
+    pub const fn is_recovery(self) -> bool {
+        matches!(self, Self::Recovery { .. })
+    }
+}
+
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Observed termination outcome of the previous boot.
@@ -102,6 +185,10 @@ pub struct BootSentinel {
     pub started_at: String,
     pub version: String,
     pub posture: BootPosture,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_posture: Option<BootPosture>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_p2p_in_recovery: bool,
     pub clean_exit: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clean_exit_at: Option<String>,
@@ -138,6 +225,161 @@ impl Default for CrashHistory {
     }
 }
 
+/// Kind of local runtime entity that can be quarantined in Recovery Mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuarantineKind {
+    Plugin,
+    Pack,
+    McpServer,
+    Trigger,
+    Agent,
+}
+
+impl QuarantineKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Plugin => "plugin",
+            Self::Pack => "pack",
+            Self::McpServer => "mcp_server",
+            Self::Trigger => "trigger",
+            Self::Agent => "agent",
+        }
+    }
+}
+
+impl fmt::Display for QuarantineKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Single quarantined entity recorded in `<home>/recovery/quarantine.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuarantineEntry {
+    pub kind: QuarantineKind,
+    pub id: String,
+    pub reason: String,
+    pub quarantined_at: String,
+}
+
+/// Local quarantine list persisted at `<home>/recovery/quarantine.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuarantineList {
+    pub schema_version: u32,
+    pub entries: Vec<QuarantineEntry>,
+}
+
+impl Default for QuarantineList {
+    fn default() -> Self {
+        Self {
+            schema_version: QUARANTINE_SCHEMA_VERSION,
+            entries: Vec::new(),
+        }
+    }
+}
+
+/// Automatic crash evidence bundle written to `<home>/recovery/bundle-*.json`
+/// when entering Recovery Mode (and enriched with the live
+/// [`StartupRecoveryReport`] once startup recovery sweeps complete).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryBundle {
+    pub schema_version: u32,
+    pub bundle_id: String,
+    pub created_at: String,
+    pub boot_id: String,
+    pub version: String,
+    pub posture: BootPosture,
+    pub unclean_streak: u64,
+    pub fenced_subsystems: Vec<String>,
+    pub crash_history: Vec<UncleanExitRecord>,
+    pub quarantine: Vec<QuarantineEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_recovery: Option<StartupRecoveryReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error_excerpt: Option<String>,
+}
+
+/// Lightweight bundle summary safe to surface on HTTP `/status` and CLI status views.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryBundleMetadata {
+    pub bundle_id: String,
+    pub file_name: String,
+    pub created_at: String,
+    pub posture: BootPosture,
+    pub unclean_streak: u64,
+    pub has_startup_recovery: bool,
+    pub startup_recovery_errors: usize,
+    pub startup_recovery_recovered_total: usize,
+}
+
+impl RecoveryBundle {
+    /// Synthesizes an in-memory crash evidence bundle snapshot from the
+    /// current persisted state under `home_dir`.
+    pub fn from_home(
+        home_dir: &Path,
+        default_version: &str,
+        startup_recovery: Option<StartupRecoveryReport>,
+    ) -> Self {
+        let sentinel = read_boot_sentinel(home_dir);
+        let history = read_crash_history(home_dir);
+        let quarantine = read_quarantine(home_dir);
+        let posture = sentinel
+            .as_ref()
+            .map_or(BootPosture::Normal, |sentinel| sentinel.posture);
+        let allow_p2p = sentinel
+            .as_ref()
+            .is_some_and(|sentinel| sentinel.allow_p2p_in_recovery);
+        let policy = subsystem_policy(posture, allow_p2p);
+        let now = Utc::now();
+        let stamp = now.format("%Y%m%dT%H%M%S%.3fZ");
+        let boot_id = sentinel
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), |sentinel| sentinel.boot_id.clone());
+        let version = sentinel.as_ref().map_or_else(
+            || default_version.to_owned(),
+            |sentinel| sentinel.version.clone(),
+        );
+        let last_error_excerpt = history
+            .entries
+            .last()
+            .and_then(|entry| entry.last_error_excerpt.clone());
+
+        Self {
+            schema_version: RECOVERY_BUNDLE_SCHEMA_VERSION,
+            bundle_id: format!("{RECOVERY_BUNDLE_FILE_PREFIX}{stamp}-snapshot"),
+            created_at: now.to_rfc3339(),
+            boot_id,
+            version,
+            posture,
+            unclean_streak: history.unclean_streak,
+            fenced_subsystems: fenced_subsystems_for_policy(policy),
+            crash_history: history.entries,
+            quarantine: quarantine.entries,
+            startup_recovery,
+            last_error_excerpt,
+        }
+    }
+
+    pub fn metadata(&self, file_name: impl Into<String>) -> RecoveryBundleMetadata {
+        let (has_startup_recovery, startup_recovery_errors, startup_recovery_recovered_total) =
+            match self.startup_recovery.as_ref() {
+                Some(report) => (true, report.errors.len(), report.counts.total_recovered()),
+                None => (false, 0, 0),
+            };
+        RecoveryBundleMetadata {
+            bundle_id: self.bundle_id.clone(),
+            file_name: file_name.into(),
+            created_at: self.created_at.clone(),
+            posture: self.posture,
+            unclean_streak: self.unclean_streak,
+            has_startup_recovery,
+            startup_recovery_errors,
+            startup_recovery_recovered_total,
+        }
+    }
+}
+
 /// Result of recording a runtime boot start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootStartOutcome {
@@ -152,11 +394,19 @@ pub fn boot_sentinel_path(home_dir: &Path) -> PathBuf {
     home_dir.join(BOOT_SENTINEL_FILE_NAME)
 }
 
+/// Path to `<home>/recovery/`.
+pub fn recovery_dir_path(home_dir: &Path) -> PathBuf {
+    home_dir.join(RECOVERY_DIR_NAME)
+}
+
 /// Path to `<home>/recovery/crash-history.json`.
 pub fn crash_history_path(home_dir: &Path) -> PathBuf {
-    home_dir
-        .join(RECOVERY_DIR_NAME)
-        .join(CRASH_HISTORY_FILE_NAME)
+    recovery_dir_path(home_dir).join(CRASH_HISTORY_FILE_NAME)
+}
+
+/// Path to `<home>/recovery/quarantine.json`.
+pub fn quarantine_path(home_dir: &Path) -> PathBuf {
+    recovery_dir_path(home_dir).join(QUARANTINE_FILE_NAME)
 }
 
 /// Per-subsystem enablement policy for a given boot posture.
@@ -174,6 +424,31 @@ pub struct SubsystemPolicy {
     pub p2p_sync: bool,
     pub search_indexer_and_embed: bool,
     pub voice_and_media: bool,
+}
+
+/// Returns the deterministic list of subsystem names fenced (disabled) under
+/// `policy`.
+pub fn fenced_subsystems_for_policy(policy: SubsystemPolicy) -> Vec<String> {
+    let mut fenced = Vec::new();
+    if !policy.request_claiming {
+        fenced.push("request_claiming".to_owned());
+    }
+    if !policy.automation {
+        fenced.push("automation".to_owned());
+    }
+    if !policy.packs_plugins_mcp {
+        fenced.push("packs_plugins_mcp".to_owned());
+    }
+    if !policy.p2p_sync {
+        fenced.push("p2p_sync".to_owned());
+    }
+    if !policy.search_indexer_and_embed {
+        fenced.push("search_indexer_and_embed".to_owned());
+    }
+    if !policy.voice_and_media {
+        fenced.push("voice_and_media".to_owned());
+    }
+    fenced
 }
 
 /// Pure transition matching `Proofs.Runtime.Recovery.Mode.postureAfterExit`.
@@ -291,72 +566,186 @@ pub const fn subsystem_policy(
     }
 }
 
-/// Reads `<home>/runtime-boot.json`, returning `None` if absent, unreadable,
-/// corrupt, or of an unsupported schema version.
-pub fn read_boot_sentinel(home_dir: &Path) -> Option<BootSentinel> {
-    let path = boot_sentinel_path(home_dir);
-    let raw = match fs::read_to_string(&path) {
+enum VersionedJsonState<T> {
+    Absent,
+    Present(T),
+    Invalid(BootSentinelError),
+}
+
+fn read_versioned_json_state<T>(
+    path: &Path,
+    kind: &'static str,
+    expected_version: u32,
+    version_of: impl Fn(&T) -> u32,
+) -> VersionedJsonState<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let raw = match fs::read_to_string(path) {
         Ok(raw) => raw,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "could not read boot sentinel");
-            return None;
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return VersionedJsonState::Absent;
+        }
+        Err(source) => {
+            return VersionedJsonState::Invalid(BootSentinelError::Read {
+                kind,
+                path: path.to_path_buf(),
+                source,
+            });
         }
     };
-    match serde_json::from_str::<BootSentinel>(&raw) {
-        Ok(sentinel) if sentinel.schema_version == BOOT_SENTINEL_SCHEMA_VERSION => Some(sentinel),
-        Ok(sentinel) => {
-            tracing::warn!(
-                path = %path.display(),
-                schema_version = sentinel.schema_version,
-                expected = BOOT_SENTINEL_SCHEMA_VERSION,
-                "ignoring boot sentinel with unsupported schema version"
-            );
-            None
-        }
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "ignoring corrupt boot sentinel");
+    match serde_json::from_str::<T>(&raw) {
+        Ok(value) if version_of(&value) == expected_version => VersionedJsonState::Present(value),
+        Ok(value) => VersionedJsonState::Invalid(BootSentinelError::UnsupportedSchemaVersion {
+            kind,
+            path: path.to_path_buf(),
+            found: version_of(&value),
+            expected: expected_version,
+        }),
+        Err(source) => VersionedJsonState::Invalid(BootSentinelError::Parse {
+            kind,
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+fn read_versioned_json<T>(
+    path: &Path,
+    kind: &'static str,
+    expected_version: u32,
+    version_of: impl Fn(&T) -> u32,
+) -> Option<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    match read_versioned_json_state(path, kind, expected_version, version_of) {
+        VersionedJsonState::Present(value) => Some(value),
+        VersionedJsonState::Absent => None,
+        VersionedJsonState::Invalid(error) => {
+            tracing::warn!(%error, "ignoring unreadable or invalid {kind}");
             None
         }
     }
+}
+
+struct RecoveryStateLock {
+    #[cfg(unix)]
+    file: File,
+}
+
+#[cfg(unix)]
+impl Drop for RecoveryStateLock {
+    fn drop(&mut self) {
+        // SAFETY: `self.file` owns a valid open file descriptor until drop.
+        let _ = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
+fn acquire_recovery_state_lock(home_dir: &Path) -> Result<RecoveryStateLock, BootSentinelError> {
+    let recovery_dir = ensure_recovery_dir(home_dir)?;
+    let lock_path = recovery_dir.join(RECOVERY_STATE_LOCK_FILE_NAME);
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|source| BootSentinelError::Lock {
+            path: lock_path.clone(),
+            source,
+        })?;
+    #[cfg(unix)]
+    {
+        loop {
+            // SAFETY: `file` is a valid open descriptor owned by this scope.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc == 0 {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(BootSentinelError::Lock {
+                path: lock_path,
+                source: err,
+            });
+        }
+        Ok(RecoveryStateLock { file })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        Ok(RecoveryStateLock {})
+    }
+}
+
+fn with_recovery_state_lock<T>(
+    home_dir: &Path,
+    f: impl FnOnce() -> Result<T, BootSentinelError>,
+) -> Result<T, BootSentinelError> {
+    let _guard = acquire_recovery_state_lock(home_dir)?;
+    f()
+}
+
+/// Reads `<home>/runtime-boot.json`, returning `None` if absent, unreadable,
+/// corrupt, or of an unsupported schema version.
+pub fn read_boot_sentinel(home_dir: &Path) -> Option<BootSentinel> {
+    read_versioned_json(
+        &boot_sentinel_path(home_dir),
+        "boot sentinel",
+        BOOT_SENTINEL_SCHEMA_VERSION,
+        |sentinel: &BootSentinel| sentinel.schema_version,
+    )
 }
 
 /// Reads `<home>/recovery/crash-history.json`, returning an empty
 /// [`CrashHistory`] if absent, unreadable, corrupt, or of an unsupported
 /// schema version.
 pub fn read_crash_history(home_dir: &Path) -> CrashHistory {
-    let path = crash_history_path(home_dir);
-    let raw = match fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return CrashHistory::default();
+    read_versioned_json(
+        &crash_history_path(home_dir),
+        "crash history",
+        CRASH_HISTORY_SCHEMA_VERSION,
+        |history: &CrashHistory| history.schema_version,
+    )
+    .unwrap_or_default()
+}
+
+/// Stages a `Recovery -> NormalTrial` promotion on `<home>/runtime-boot.json`
+/// via `pending_posture` so the next clean runtime restart enters
+/// `NormalTrial`.
+///
+/// Returns `Ok(Some(BootPosture::NormalTrial))` when a recovery sentinel was
+/// promoted, `Ok(None)` when the home has no sentinel or is not currently in a
+/// `Recovery` posture, or an error if the sentinel file is corrupt/unreadable.
+pub fn promote_sentinel(home_dir: &Path) -> Result<Option<BootPosture>, BootSentinelError> {
+    with_recovery_state_lock(home_dir, || {
+        let mut sentinel = match read_versioned_json_state(
+            &boot_sentinel_path(home_dir),
+            "boot sentinel",
+            BOOT_SENTINEL_SCHEMA_VERSION,
+            |sentinel: &BootSentinel| sentinel.schema_version,
+        ) {
+            VersionedJsonState::Present(sentinel) => sentinel,
+            VersionedJsonState::Absent => return Ok(None),
+            VersionedJsonState::Invalid(error) => return Err(error),
+        };
+        let promoted = promote_from_recovery(sentinel.posture);
+        if promoted == sentinel.posture {
+            return Ok(None);
         }
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "could not read crash history");
-            return CrashHistory::default();
-        }
-    };
-    match serde_json::from_str::<CrashHistory>(&raw) {
-        Ok(history) if history.schema_version == CRASH_HISTORY_SCHEMA_VERSION => history,
-        Ok(history) => {
-            tracing::warn!(
-                path = %path.display(),
-                schema_version = history.schema_version,
-                expected = CRASH_HISTORY_SCHEMA_VERSION,
-                "ignoring crash history with unsupported schema version"
-            );
-            CrashHistory::default()
-        }
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "ignoring corrupt crash history");
-            CrashHistory::default()
-        }
-    }
+        sentinel.pending_posture = Some(promoted);
+        write_boot_sentinel(home_dir, &sentinel)?;
+        Ok(Some(promoted))
+    })
 }
 
 /// Inspects the prior boot sentinel (if any), updates the rolling crash
-/// history if the prior boot exited uncleanly, computes the recommended
-/// posture, and atomically writes the new sentinel with `clean_exit: false`.
+/// history if the prior boot exited uncleanly, consumes any staged
+/// `pending_posture` on clean restarts, computes the recommended posture, and
+/// atomically writes the new sentinel with `clean_exit: false`.
 ///
 /// Callers must hold the home's exclusive store lock before calling this
 /// function so concurrent runtimes cannot race on sentinel updates.
@@ -366,115 +755,486 @@ pub fn record_boot_start(
     manual_recovery: bool,
     last_error_excerpt: Option<String>,
 ) -> Result<BootStartOutcome, BootSentinelError> {
-    let previous = read_boot_sentinel(home_dir);
-    let mut history = read_crash_history(home_dir);
-    let now = Utc::now().to_rfc3339();
+    record_boot_start_with_p2p(
+        home_dir,
+        version,
+        manual_recovery,
+        false,
+        last_error_excerpt,
+    )
+}
 
-    let (recorded_unclean_exit, recommended_posture) = match previous {
-        Some(prior) if !prior.clean_exit => {
-            let (posture_from_exit, next_streak) = posture_after_exit(
-                prior.posture,
-                history.unclean_streak,
-                CRASH_LOOP_RESTARTS,
-                ExitKind::Unclean,
-            );
-            history.unclean_streak = next_streak;
-            let record = UncleanExitRecord {
-                boot_id: prior.boot_id,
-                pid: prior.pid,
-                started_at: prior.started_at,
-                detected_at: now.clone(),
-                version: prior.version,
-                posture: prior.posture,
-                last_error_excerpt,
-            };
-            history.entries.push(record.clone());
-            if history.entries.len() > MAX_CRASH_HISTORY_ENTRIES {
-                let excess = history.entries.len() - MAX_CRASH_HISTORY_ENTRIES;
-                history.entries.drain(0..excess);
+/// Same as [`record_boot_start`], additionally persisting whether P2P sync
+/// was explicitly permitted while in Recovery Mode so offline CLI surfaces
+/// report the same `fenced_subsystems` as the running host.
+pub fn record_boot_start_with_p2p(
+    home_dir: &Path,
+    version: &str,
+    manual_recovery: bool,
+    allow_p2p_in_recovery: bool,
+    last_error_excerpt: Option<String>,
+) -> Result<BootStartOutcome, BootSentinelError> {
+    with_recovery_state_lock(home_dir, || {
+        let previous_state = read_versioned_json_state(
+            &boot_sentinel_path(home_dir),
+            "boot sentinel",
+            BOOT_SENTINEL_SCHEMA_VERSION,
+            |sentinel: &BootSentinel| sentinel.schema_version,
+        );
+        let history_state = read_versioned_json_state(
+            &crash_history_path(home_dir),
+            "crash history",
+            CRASH_HISTORY_SCHEMA_VERSION,
+            |history: &CrashHistory| history.schema_version,
+        );
+        let now = Utc::now().to_rfc3339();
+
+        let mut history_corrupt = false;
+        let mut history = match history_state {
+            VersionedJsonState::Present(history) => history,
+            VersionedJsonState::Absent => CrashHistory::default(),
+            VersionedJsonState::Invalid(error) => {
+                tracing::warn!(
+                    %error,
+                    "crash history unreadable or unsupported; failing closed into Recovery Mode"
+                );
+                history_corrupt = true;
+                CrashHistory {
+                    schema_version: CRASH_HISTORY_SCHEMA_VERSION,
+                    unclean_streak: CRASH_LOOP_RESTARTS,
+                    entries: Vec::new(),
+                }
             }
-            write_crash_history(home_dir, &history)?;
-            let posture = next_boot_posture(
-                posture_from_exit,
-                history.unclean_streak,
-                CRASH_LOOP_RESTARTS,
-                manual_recovery,
-            );
-            (Some(record), posture)
-        }
-        prior => {
-            let prev_posture = prior
-                .as_ref()
-                .map_or(BootPosture::Normal, |sentinel| sentinel.posture);
-            let (posture_from_exit, next_streak) = posture_after_exit(
-                prev_posture,
-                history.unclean_streak,
-                CRASH_LOOP_RESTARTS,
-                ExitKind::Clean,
-            );
-            if history.unclean_streak != next_streak {
+        };
+
+        let (recorded_unclean_exit, recommended_posture) = match previous_state {
+            VersionedJsonState::Invalid(error) => {
+                tracing::warn!(
+                    %error,
+                    "boot sentinel unreadable or unsupported; failing closed into Recovery Mode"
+                );
+                let posture = if manual_recovery {
+                    BootPosture::Recovery {
+                        cause: RecoveryCause::Manual,
+                    }
+                } else {
+                    BootPosture::Recovery {
+                        cause: RecoveryCause::CrashLoop,
+                    }
+                };
+                (None, posture)
+            }
+            VersionedJsonState::Present(prior) if !prior.clean_exit => {
+                let (posture_from_exit, next_streak) = posture_after_exit(
+                    prior.posture,
+                    history.unclean_streak,
+                    CRASH_LOOP_RESTARTS,
+                    ExitKind::Unclean,
+                );
                 history.unclean_streak = next_streak;
-                write_crash_history(home_dir, &history)?;
+                let record = UncleanExitRecord {
+                    boot_id: prior.boot_id,
+                    pid: prior.pid,
+                    started_at: prior.started_at,
+                    detected_at: now.clone(),
+                    version: prior.version,
+                    posture: prior.posture,
+                    last_error_excerpt,
+                };
+                history.entries.push(record.clone());
+                if history.entries.len() > MAX_CRASH_HISTORY_ENTRIES {
+                    let excess = history.entries.len() - MAX_CRASH_HISTORY_ENTRIES;
+                    history.entries.drain(0..excess);
+                }
+                if !history_corrupt {
+                    write_crash_history(home_dir, &history)?;
+                }
+                // Unclean exits discard any staged `pending_posture` so the
+                // transition strictly matches Lean `postureAfterExit`.
+                let posture = next_boot_posture(
+                    posture_from_exit,
+                    history.unclean_streak,
+                    CRASH_LOOP_RESTARTS,
+                    manual_recovery,
+                );
+                (Some(record), posture)
             }
-            let posture = next_boot_posture(
-                posture_from_exit,
-                history.unclean_streak,
-                CRASH_LOOP_RESTARTS,
-                manual_recovery,
-            );
-            (None, posture)
-        }
-    };
+            VersionedJsonState::Present(prior) => {
+                let prev_posture = prior.pending_posture.unwrap_or(prior.posture);
+                let (posture_from_exit, next_streak) = posture_after_exit(
+                    prev_posture,
+                    history.unclean_streak,
+                    CRASH_LOOP_RESTARTS,
+                    ExitKind::Clean,
+                );
+                if history_corrupt {
+                    let posture = if manual_recovery {
+                        BootPosture::Recovery {
+                            cause: RecoveryCause::Manual,
+                        }
+                    } else {
+                        BootPosture::Recovery {
+                            cause: RecoveryCause::CrashLoop,
+                        }
+                    };
+                    (None, posture)
+                } else {
+                    if history.unclean_streak != next_streak {
+                        history.unclean_streak = next_streak;
+                        write_crash_history(home_dir, &history)?;
+                    }
+                    let posture = next_boot_posture(
+                        posture_from_exit,
+                        history.unclean_streak,
+                        CRASH_LOOP_RESTARTS,
+                        manual_recovery,
+                    );
+                    (None, posture)
+                }
+            }
+            VersionedJsonState::Absent => {
+                if history_corrupt {
+                    let posture = if manual_recovery {
+                        BootPosture::Recovery {
+                            cause: RecoveryCause::Manual,
+                        }
+                    } else {
+                        BootPosture::Recovery {
+                            cause: RecoveryCause::CrashLoop,
+                        }
+                    };
+                    (None, posture)
+                } else {
+                    let (posture_from_exit, next_streak) = posture_after_exit(
+                        BootPosture::Normal,
+                        history.unclean_streak,
+                        CRASH_LOOP_RESTARTS,
+                        ExitKind::Clean,
+                    );
+                    if history.unclean_streak != next_streak {
+                        history.unclean_streak = next_streak;
+                        write_crash_history(home_dir, &history)?;
+                    }
+                    let posture = next_boot_posture(
+                        posture_from_exit,
+                        history.unclean_streak,
+                        CRASH_LOOP_RESTARTS,
+                        manual_recovery,
+                    );
+                    (None, posture)
+                }
+            }
+        };
 
-    let sentinel = BootSentinel {
-        schema_version: BOOT_SENTINEL_SCHEMA_VERSION,
-        boot_id: Uuid::new_v4().to_string(),
-        pid: std::process::id(),
-        started_at: now,
-        version: version.to_owned(),
-        posture: recommended_posture,
-        clean_exit: false,
-        clean_exit_at: None,
-    };
-    write_boot_sentinel(home_dir, &sentinel)?;
+        let sentinel = BootSentinel {
+            schema_version: BOOT_SENTINEL_SCHEMA_VERSION,
+            boot_id: Uuid::new_v4().to_string(),
+            pid: std::process::id(),
+            started_at: now,
+            version: version.to_owned(),
+            posture: recommended_posture,
+            pending_posture: None,
+            allow_p2p_in_recovery: recommended_posture.is_recovery() && allow_p2p_in_recovery,
+            clean_exit: false,
+            clean_exit_at: None,
+        };
+        write_boot_sentinel(home_dir, &sentinel)?;
 
-    Ok(BootStartOutcome {
-        sentinel,
-        history,
-        recorded_unclean_exit,
-        recommended_posture,
+        Ok(BootStartOutcome {
+            sentinel,
+            history,
+            recorded_unclean_exit,
+            recommended_posture,
+        })
     })
 }
 
-/// Marks the current boot sentinel as cleanly shut down and resets the
-/// consecutive unclean streak while preserving historical crash entries.
+/// Marks the current boot sentinel as cleanly shut down, graduates a cleanly
+/// completed `NormalTrial` posture back to `Normal` via [`posture_after_soak`],
+/// and resets the consecutive unclean streak while preserving historical crash
+/// entries and any staged `pending_posture`.
 pub fn record_clean_shutdown(home_dir: &Path, boot_id: &str) -> Result<(), BootSentinelError> {
-    let Some(mut sentinel) = read_boot_sentinel(home_dir) else {
-        tracing::warn!(
-            boot_id,
-            "boot sentinel missing during clean shutdown; skipping clean-exit update"
-        );
-        return Ok(());
+    with_recovery_state_lock(home_dir, || {
+        let Some(mut sentinel) = read_boot_sentinel(home_dir) else {
+            tracing::warn!(
+                boot_id,
+                "boot sentinel missing during clean shutdown; skipping clean-exit update"
+            );
+            return Ok(());
+        };
+        if sentinel.boot_id != boot_id {
+            tracing::warn!(
+                expected_boot_id = boot_id,
+                actual_boot_id = %sentinel.boot_id,
+                "boot sentinel belongs to another boot; skipping clean-exit update"
+            );
+            return Ok(());
+        }
+
+        let (graduated_posture, _) = posture_after_soak(sentinel.posture, 0, true);
+        sentinel.posture = graduated_posture;
+        sentinel.clean_exit = true;
+        sentinel.clean_exit_at = Some(Utc::now().to_rfc3339());
+        write_boot_sentinel(home_dir, &sentinel)?;
+
+        if let VersionedJsonState::Present(mut history) = read_versioned_json_state(
+            &crash_history_path(home_dir),
+            "crash history",
+            CRASH_HISTORY_SCHEMA_VERSION,
+            |history: &CrashHistory| history.schema_version,
+        ) {
+            if history.unclean_streak != 0 {
+                history.unclean_streak = 0;
+                write_crash_history(home_dir, &history)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Reads `<home>/recovery/quarantine.json`, returning an empty
+/// [`QuarantineList`] if absent, unreadable, corrupt, or of an unsupported
+/// schema version.
+pub fn read_quarantine(home_dir: &Path) -> QuarantineList {
+    read_versioned_json(
+        &quarantine_path(home_dir),
+        "quarantine list",
+        QUARANTINE_SCHEMA_VERSION,
+        |list: &QuarantineList| list.schema_version,
+    )
+    .unwrap_or_default()
+}
+
+/// Adds or updates a quarantine entry in `<home>/recovery/quarantine.json`.
+///
+/// Refuses to overwrite the file if an existing `quarantine.json` is corrupt,
+/// unreadable, or uses an unsupported schema version.
+pub fn add_quarantine(
+    home_dir: &Path,
+    kind: QuarantineKind,
+    id: &str,
+    reason: &str,
+) -> Result<QuarantineList, BootSentinelError> {
+    let trimmed_id = id.trim();
+    if trimmed_id.is_empty() {
+        return Err(BootSentinelError::EmptyQuarantineId);
+    }
+    with_recovery_state_lock(home_dir, || {
+        let mut list = match read_versioned_json_state(
+            &quarantine_path(home_dir),
+            "quarantine list",
+            QUARANTINE_SCHEMA_VERSION,
+            |list: &QuarantineList| list.schema_version,
+        ) {
+            VersionedJsonState::Present(list) => list,
+            VersionedJsonState::Absent => QuarantineList::default(),
+            VersionedJsonState::Invalid(error) => return Err(error),
+        };
+        let now = Utc::now().to_rfc3339();
+        let trimmed_reason = reason.trim().to_owned();
+        if let Some(existing) = list
+            .entries
+            .iter_mut()
+            .find(|entry| entry.kind == kind && entry.id == trimmed_id)
+        {
+            existing.reason = trimmed_reason;
+            existing.quarantined_at = now;
+        } else {
+            list.entries.push(QuarantineEntry {
+                kind,
+                id: trimmed_id.to_owned(),
+                reason: trimmed_reason,
+                quarantined_at: now,
+            });
+        }
+        write_quarantine(home_dir, &list)?;
+        Ok(list)
+    })
+}
+
+/// Removes a quarantine entry from `<home>/recovery/quarantine.json`,
+/// returning the updated list and whether a matching entry was removed.
+///
+/// Refuses to overwrite the file if an existing `quarantine.json` is corrupt,
+/// unreadable, or uses an unsupported schema version.
+pub fn remove_quarantine(
+    home_dir: &Path,
+    kind: QuarantineKind,
+    id: &str,
+) -> Result<(QuarantineList, bool), BootSentinelError> {
+    let trimmed_id = id.trim();
+    if trimmed_id.is_empty() {
+        return Err(BootSentinelError::EmptyQuarantineId);
+    }
+    with_recovery_state_lock(home_dir, || {
+        let mut list = match read_versioned_json_state(
+            &quarantine_path(home_dir),
+            "quarantine list",
+            QUARANTINE_SCHEMA_VERSION,
+            |list: &QuarantineList| list.schema_version,
+        ) {
+            VersionedJsonState::Present(list) => list,
+            VersionedJsonState::Absent => QuarantineList::default(),
+            VersionedJsonState::Invalid(error) => return Err(error),
+        };
+        let before = list.entries.len();
+        list.entries
+            .retain(|entry| !(entry.kind == kind && entry.id == trimmed_id));
+        let removed = list.entries.len() != before;
+        if removed {
+            write_quarantine(home_dir, &list)?;
+        }
+        Ok((list, removed))
+    })
+}
+
+/// Writes an automatic crash evidence bundle to
+/// `<home>/recovery/bundle-<timestamp>-<short>-<nonce>.json` and prunes older
+/// bundles beyond [`MAX_RECOVERY_BUNDLES`].
+pub fn write_recovery_bundle(
+    home_dir: &Path,
+    outcome: &BootStartOutcome,
+    allow_p2p_in_recovery: bool,
+    startup_recovery: Option<StartupRecoveryReport>,
+    last_error_excerpt: Option<String>,
+) -> Result<(PathBuf, RecoveryBundle), BootSentinelError> {
+    let recovery_dir = ensure_recovery_dir(home_dir)?;
+    let now = Utc::now();
+    let created_at = now.to_rfc3339();
+    let stamp = now.format("%Y%m%dT%H%M%S%.3fZ");
+    let suffix: String = outcome
+        .sentinel
+        .boot_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(8)
+        .collect();
+    let nonce: String = Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .take(4)
+        .collect();
+    let bundle_id = format!("{RECOVERY_BUNDLE_FILE_PREFIX}{stamp}-{suffix}-{nonce}");
+    let file_name = format!("{bundle_id}{RECOVERY_BUNDLE_FILE_SUFFIX}");
+    let path = recovery_dir.join(&file_name);
+
+    let policy = subsystem_policy(outcome.recommended_posture, allow_p2p_in_recovery);
+    let quarantine = read_quarantine(home_dir);
+    let bundle = RecoveryBundle {
+        schema_version: RECOVERY_BUNDLE_SCHEMA_VERSION,
+        bundle_id,
+        created_at,
+        boot_id: outcome.sentinel.boot_id.clone(),
+        version: outcome.sentinel.version.clone(),
+        posture: outcome.recommended_posture,
+        unclean_streak: outcome.history.unclean_streak,
+        fenced_subsystems: fenced_subsystems_for_policy(policy),
+        crash_history: outcome.history.entries.clone(),
+        quarantine: quarantine.entries,
+        startup_recovery,
+        last_error_excerpt: last_error_excerpt.or_else(|| {
+            outcome
+                .recorded_unclean_exit
+                .as_ref()
+                .and_then(|record| record.last_error_excerpt.clone())
+        }),
     };
-    if sentinel.boot_id != boot_id {
-        tracing::warn!(
-            expected_boot_id = boot_id,
-            actual_boot_id = %sentinel.boot_id,
-            "boot sentinel belongs to another boot; skipping clean-exit update"
-        );
-        return Ok(());
-    }
 
-    sentinel.clean_exit = true;
-    sentinel.clean_exit_at = Some(Utc::now().to_rfc3339());
-    write_boot_sentinel(home_dir, &sentinel)?;
+    write_json_atomic(&path, "recovery bundle", &bundle)?;
+    prune_old_recovery_bundles(&recovery_dir);
+    Ok((path, bundle))
+}
 
-    let mut history = read_crash_history(home_dir);
-    if history.unclean_streak != 0 {
-        history.unclean_streak = 0;
-        write_crash_history(home_dir, &history)?;
+/// Atomically attaches a completed [`StartupRecoveryReport`] to an existing
+/// crash evidence bundle on disk.
+pub fn update_recovery_bundle_startup_report(
+    bundle_path: &Path,
+    report: StartupRecoveryReport,
+) -> Result<RecoveryBundle, BootSentinelError> {
+    let raw = fs::read_to_string(bundle_path).map_err(|source| BootSentinelError::Read {
+        kind: "recovery bundle",
+        path: bundle_path.to_path_buf(),
+        source,
+    })?;
+    let mut bundle: RecoveryBundle =
+        serde_json::from_str(&raw).map_err(|source| BootSentinelError::Parse {
+            kind: "recovery bundle",
+            path: bundle_path.to_path_buf(),
+            source,
+        })?;
+    bundle.startup_recovery = Some(report);
+    write_json_atomic(bundle_path, "recovery bundle", &bundle)?;
+    Ok(bundle)
+}
+
+fn collect_bundle_paths(recovery_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(recovery_dir) else {
+        return Vec::new();
+    };
+    let mut bundles: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with(RECOVERY_BUNDLE_FILE_PREFIX)
+                            && name.ends_with(RECOVERY_BUNDLE_FILE_SUFFIX)
+                    })
+        })
+        .collect();
+    bundles.sort_by(|left, right| right.file_name().cmp(&left.file_name()));
+    bundles
+}
+
+/// Lists all crash evidence bundle paths in `<home>/recovery/`, sorted
+/// newest-first by filename.
+pub fn list_recovery_bundles(home_dir: &Path) -> Vec<PathBuf> {
+    collect_bundle_paths(&recovery_dir_path(home_dir))
+}
+
+/// Reads a single crash evidence bundle from `path`, returning `None` if
+/// absent, unreadable, corrupt, or of an unsupported schema version.
+pub fn read_recovery_bundle(path: &Path) -> Option<RecoveryBundle> {
+    read_versioned_json(
+        path,
+        "recovery bundle",
+        RECOVERY_BUNDLE_SCHEMA_VERSION,
+        |bundle: &RecoveryBundle| bundle.schema_version,
+    )
+}
+
+/// Returns the newest valid crash evidence bundle in `<home>/recovery/`, if any.
+pub fn read_latest_recovery_bundle(home_dir: &Path) -> Option<(PathBuf, RecoveryBundle)> {
+    for path in list_recovery_bundles(home_dir) {
+        if let Some(bundle) = read_recovery_bundle(&path) {
+            return Some((path, bundle));
+        }
     }
-    Ok(())
+    None
+}
+
+fn ensure_recovery_dir(home_dir: &Path) -> Result<PathBuf, BootSentinelError> {
+    let recovery_dir = recovery_dir_path(home_dir);
+    fs::create_dir_all(&recovery_dir).map_err(|source| BootSentinelError::CreateDir {
+        path: recovery_dir.clone(),
+        source,
+    })?;
+    Ok(recovery_dir)
+}
+
+fn prune_old_recovery_bundles(recovery_dir: &Path) {
+    let bundles = collect_bundle_paths(recovery_dir);
+    if bundles.len() <= MAX_RECOVERY_BUNDLES {
+        return;
+    }
+    for stale in bundles.into_iter().skip(MAX_RECOVERY_BUNDLES) {
+        if let Err(error) = fs::remove_file(&stale) {
+            tracing::warn!(path = %stale.display(), %error, "could not prune old recovery bundle");
+        }
+    }
 }
 
 fn write_boot_sentinel(home_dir: &Path, sentinel: &BootSentinel) -> Result<(), BootSentinelError> {
@@ -483,13 +1243,15 @@ fn write_boot_sentinel(home_dir: &Path, sentinel: &BootSentinel) -> Result<(), B
 }
 
 fn write_crash_history(home_dir: &Path, history: &CrashHistory) -> Result<(), BootSentinelError> {
-    let recovery_dir = home_dir.join(RECOVERY_DIR_NAME);
-    fs::create_dir_all(&recovery_dir).map_err(|source| BootSentinelError::CreateDir {
-        path: recovery_dir,
-        source,
-    })?;
+    ensure_recovery_dir(home_dir)?;
     let path = crash_history_path(home_dir);
     write_json_atomic(&path, "crash history", history)
+}
+
+fn write_quarantine(home_dir: &Path, list: &QuarantineList) -> Result<(), BootSentinelError> {
+    ensure_recovery_dir(home_dir)?;
+    let path = quarantine_path(home_dir);
+    write_json_atomic(&path, "quarantine list", list)
 }
 
 fn write_json_atomic<T>(path: &Path, kind: &'static str, value: &T) -> Result<(), BootSentinelError>
@@ -512,6 +1274,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_protocol::startup_recovery::{
+        PreviousRunExit, StartupRecoveryLayerCounts, StartupRecoveryLayerError,
+    };
 
     #[test]
     fn clean_boot_and_shutdown_stay_normal() {
@@ -582,6 +1347,8 @@ mod tests {
             started_at: "2026-01-01T00:00:00Z".to_owned(),
             version: "0.1.0".to_owned(),
             posture: BootPosture::NormalTrial,
+            pending_posture: None,
+            allow_p2p_in_recovery: false,
             clean_exit: false,
             clean_exit_at: None,
         };
@@ -607,6 +1374,300 @@ mod tests {
                 cause: RecoveryCause::Manual,
             }
         );
+    }
+
+    #[test]
+    fn promote_sentinel_stages_normal_trial_and_consumes_on_next_boot() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        // No sentinel yet -> None.
+        assert_eq!(promote_sentinel(temp.path()).expect("promote empty"), None);
+
+        // Normal boot -> promote is a no-op.
+        let normal = record_boot_start(temp.path(), "0.1.0", false, None).expect("normal boot");
+        assert_eq!(promote_sentinel(temp.path()).expect("promote normal"), None);
+        record_clean_shutdown(temp.path(), &normal.sentinel.boot_id).expect("clean shutdown");
+
+        // Manual recovery boot -> stage promotion while running, then shut down cleanly.
+        let recovery =
+            record_boot_start(temp.path(), "0.1.0", true, None).expect("manual recovery");
+        assert!(recovery.recommended_posture.is_recovery());
+        assert_eq!(
+            promote_sentinel(temp.path()).expect("promote recovery"),
+            Some(BootPosture::NormalTrial)
+        );
+        let staged = read_boot_sentinel(temp.path()).expect("sentinel");
+        assert_eq!(staged.pending_posture, Some(BootPosture::NormalTrial));
+
+        record_clean_shutdown(temp.path(), &recovery.sentinel.boot_id).expect("clean shutdown");
+        let after_shutdown = read_boot_sentinel(temp.path()).expect("sentinel after shutdown");
+        assert!(after_shutdown.clean_exit);
+        assert_eq!(
+            after_shutdown.pending_posture,
+            Some(BootPosture::NormalTrial)
+        );
+
+        // Next boot consumes pending_posture and starts in NormalTrial.
+        let trial = record_boot_start(temp.path(), "0.1.0", false, None).expect("trial boot");
+        assert_eq!(trial.recommended_posture, BootPosture::NormalTrial);
+        assert_eq!(trial.sentinel.pending_posture, None);
+
+        // Clean shutdown from NormalTrial graduates back to Normal via soak.
+        record_clean_shutdown(temp.path(), &trial.sentinel.boot_id).expect("trial clean shutdown");
+        let graduated = read_boot_sentinel(temp.path()).expect("sentinel after trial shutdown");
+        assert_eq!(graduated.posture, BootPosture::Normal);
+        assert!(graduated.clean_exit);
+
+        let next_normal =
+            record_boot_start(temp.path(), "0.1.0", false, None).expect("post-graduation boot");
+        assert_eq!(next_normal.recommended_posture, BootPosture::Normal);
+    }
+
+    #[test]
+    fn promote_sentinel_from_unclean_recovery_sentinel_stays_in_recovery() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let _ = record_boot_start(temp.path(), "0.1.0", true, None).expect("recovery boot");
+        assert_eq!(
+            promote_sentinel(temp.path()).expect("promote recovery"),
+            Some(BootPosture::NormalTrial)
+        );
+
+        // An unclean exit from Recovery discards staged promotion, matching
+        // Lean `postureAfterExit`.
+        let next = record_boot_start(temp.path(), "0.1.0", false, None).expect("post-crash boot");
+        assert_eq!(
+            next.recommended_posture,
+            BootPosture::Recovery {
+                cause: RecoveryCause::Manual,
+            }
+        );
+        assert_eq!(next.sentinel.pending_posture, None);
+    }
+
+    #[test]
+    fn quarantine_add_upsert_remove_and_corrupt_resilience() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        assert!(read_quarantine(temp.path()).entries.is_empty());
+
+        let added = add_quarantine(
+            temp.path(),
+            QuarantineKind::Plugin,
+            "broken-plugin",
+            "panicked on boot",
+        )
+        .expect("add quarantine");
+        assert_eq!(added.entries.len(), 1);
+        assert_eq!(added.entries[0].kind, QuarantineKind::Plugin);
+        assert_eq!(added.entries[0].id, "broken-plugin");
+        assert_eq!(added.entries[0].reason, "panicked on boot");
+
+        // Upserting the same (kind, id) updates reason in place without duplicating.
+        let updated = add_quarantine(
+            temp.path(),
+            QuarantineKind::Plugin,
+            "broken-plugin",
+            "updated reason",
+        )
+        .expect("upsert quarantine");
+        assert_eq!(updated.entries.len(), 1);
+        assert_eq!(updated.entries[0].reason, "updated reason");
+
+        // Same id with a different kind is stored separately.
+        let second = add_quarantine(temp.path(), QuarantineKind::Pack, "broken-plugin", "pack")
+            .expect("add pack quarantine");
+        assert_eq!(second.entries.len(), 2);
+
+        let (after_remove, removed) =
+            remove_quarantine(temp.path(), QuarantineKind::Plugin, "broken-plugin")
+                .expect("remove plugin");
+        assert!(removed);
+        assert_eq!(after_remove.entries.len(), 1);
+        assert_eq!(after_remove.entries[0].kind, QuarantineKind::Pack);
+
+        let (_, removed_again) =
+            remove_quarantine(temp.path(), QuarantineKind::Plugin, "broken-plugin")
+                .expect("remove missing");
+        assert!(!removed_again);
+
+        assert!(matches!(
+            add_quarantine(temp.path(), QuarantineKind::Agent, "   ", "blank"),
+            Err(BootSentinelError::EmptyQuarantineId)
+        ));
+        assert!(matches!(
+            remove_quarantine(temp.path(), QuarantineKind::Agent, "   "),
+            Err(BootSentinelError::EmptyQuarantineId)
+        ));
+
+        // Unsupported schema version degrades read to empty list, but refuses mutations.
+        fs::write(
+            quarantine_path(temp.path()),
+            br#"{"schema_version": 999, "entries": []}"#,
+        )
+        .expect("unsupported quarantine schema");
+        assert!(read_quarantine(temp.path()).entries.is_empty());
+        assert!(matches!(
+            add_quarantine(temp.path(), QuarantineKind::Agent, "a", "r"),
+            Err(BootSentinelError::UnsupportedSchemaVersion { found: 999, .. })
+        ));
+        assert!(matches!(
+            remove_quarantine(temp.path(), QuarantineKind::Agent, "a"),
+            Err(BootSentinelError::UnsupportedSchemaVersion { found: 999, .. })
+        ));
+
+        // Corrupt file degrades read to empty list, but refuses mutations.
+        fs::write(quarantine_path(temp.path()), b"{corrupt").expect("corrupt quarantine");
+        assert!(read_quarantine(temp.path()).entries.is_empty());
+        assert!(matches!(
+            add_quarantine(temp.path(), QuarantineKind::Agent, "a", "r"),
+            Err(BootSentinelError::Parse { .. })
+        ));
+        assert!(matches!(
+            remove_quarantine(temp.path(), QuarantineKind::Agent, "a"),
+            Err(BootSentinelError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn recovery_bundle_writes_enriches_with_startup_report_and_caps_at_max() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        add_quarantine(temp.path(), QuarantineKind::McpServer, "mcp-1", "timeout")
+            .expect("quarantine");
+
+        let outcome = record_boot_start(
+            temp.path(),
+            "0.2.0",
+            true,
+            Some("store panicked".to_owned()),
+        )
+        .expect("manual recovery boot");
+
+        let (bundle_path, bundle) = write_recovery_bundle(
+            temp.path(),
+            &outcome,
+            false,
+            None,
+            Some("store panicked".to_owned()),
+        )
+        .expect("write initial bundle");
+        assert_eq!(bundle.schema_version, RECOVERY_BUNDLE_SCHEMA_VERSION);
+        assert_eq!(bundle.posture, outcome.recommended_posture);
+        assert!(bundle.fenced_subsystems.iter().any(|s| s == "p2p_sync"));
+        assert_eq!(bundle.quarantine.len(), 1);
+        assert!(bundle.startup_recovery.is_none());
+
+        // Enrich with structured N7 StartupRecoveryReport once sweeps finish.
+        let report = StartupRecoveryReport {
+            node_did: "did:key:zTestNode".to_owned(),
+            recorded_at: "2026-12-29T16:00:00Z".to_owned(),
+            previous_exit: PreviousRunExit::Unclean,
+            previous_process_state: None,
+            previous_run_unclean: true,
+            recovered_any: true,
+            recovery_failed: true,
+            counts: StartupRecoveryLayerCounts {
+                requests_recovered: 2,
+                tool_calls_recovered: 1,
+                ..Default::default()
+            },
+            errors: vec![StartupRecoveryLayerError {
+                layer: "task_hooks".to_owned(),
+                agent_did: None,
+                error: "hook cleanup failed".to_owned(),
+            }],
+            summary: "recovered 3 items with 1 error".to_owned(),
+        };
+        let enriched = update_recovery_bundle_startup_report(&bundle_path, report.clone())
+            .expect("enrich bundle");
+        assert_eq!(enriched.startup_recovery, Some(report));
+
+        let (latest_path, latest) =
+            read_latest_recovery_bundle(temp.path()).expect("latest bundle");
+        assert_eq!(latest_path, bundle_path);
+        let meta = latest.metadata(
+            latest_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default(),
+        );
+        assert!(meta.has_startup_recovery);
+        assert_eq!(meta.startup_recovery_recovered_total, 3);
+        assert_eq!(meta.startup_recovery_errors, 1);
+
+        // Policy with allow_p2p = true omits p2p_sync from fenced subsystems.
+        let p2p_allowed =
+            fenced_subsystems_for_policy(subsystem_policy(outcome.recommended_posture, true));
+        assert!(!p2p_allowed.iter().any(|s| s == "p2p_sync"));
+        assert!(p2p_allowed.iter().any(|s| s == "request_claiming"));
+
+        // Writing more than MAX_RECOVERY_BUNDLES prunes the oldest ones and
+        // retains the newest MAX_RECOVERY_BUNDLES.
+        let mut written_paths = vec![bundle_path.clone()];
+        for _ in 0..(MAX_RECOVERY_BUNDLES + 4) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let next_outcome =
+                record_boot_start(temp.path(), "0.2.0", true, None).expect("recovery boot");
+            let (path, _) = write_recovery_bundle(temp.path(), &next_outcome, false, None, None)
+                .expect("write bundle");
+            written_paths.push(path);
+        }
+        let surviving = list_recovery_bundles(temp.path());
+        assert_eq!(surviving.len(), MAX_RECOVERY_BUNDLES);
+        let pruned_count = written_paths.len() - MAX_RECOVERY_BUNDLES;
+        for old_path in &written_paths[..pruned_count] {
+            assert!(
+                !old_path.exists(),
+                "oldest bundle should have been pruned: {}",
+                old_path.display()
+            );
+        }
+        let mut expected_newest = written_paths[pruned_count..].to_vec();
+        expected_newest.reverse();
+        assert_eq!(surviving, expected_newest);
+
+        // read_latest_recovery_bundle skips a corrupt newest file and returns
+        // the newest valid one.
+        let corrupt_newest = recovery_dir_path(temp.path()).join(format!(
+            "{RECOVERY_BUNDLE_FILE_PREFIX}99999999T999999.999Z-corrupt{RECOVERY_BUNDLE_FILE_SUFFIX}"
+        ));
+        fs::write(&corrupt_newest, b"{not json").expect("write corrupt bundle");
+        assert!(read_recovery_bundle(&corrupt_newest).is_none());
+        let (valid_latest_path, _) =
+            read_latest_recovery_bundle(temp.path()).expect("falls back to valid bundle");
+        assert_eq!(valid_latest_path, expected_newest[0]);
+        fs::remove_file(&corrupt_newest).expect("cleanup corrupt bundle");
+
+        // Absent / unsupported-schema bundle reads return None; update errors
+        // surface Read and Parse variants.
+        let missing = recovery_dir_path(temp.path()).join("bundle-missing.json");
+        assert!(read_recovery_bundle(&missing).is_none());
+        assert!(matches!(
+            update_recovery_bundle_startup_report(
+                &missing,
+                enriched.startup_recovery.clone().unwrap()
+            ),
+            Err(BootSentinelError::Read { .. })
+        ));
+        let bad_json = recovery_dir_path(temp.path()).join("bundle-bad.json");
+        fs::write(&bad_json, b"not json").expect("write bad json");
+        assert!(matches!(
+            update_recovery_bundle_startup_report(
+                &bad_json,
+                enriched.startup_recovery.clone().unwrap()
+            ),
+            Err(BootSentinelError::Parse { .. })
+        ));
+        fs::remove_file(&bad_json).expect("cleanup bad json");
+
+        // RecoveryBundle::from_home respects persisted allow_p2p_in_recovery.
+        let p2p_home = tempfile::tempdir().expect("p2p tempdir");
+        let _ = record_boot_start_with_p2p(p2p_home.path(), "0.2.0", true, true, None)
+            .expect("recovery boot with p2p");
+        let snapshot = RecoveryBundle::from_home(p2p_home.path(), "0.0.0", None);
+        assert!(snapshot.posture.is_recovery());
+        assert!(!snapshot.fenced_subsystems.iter().any(|s| s == "p2p_sync"));
+        assert!(snapshot
+            .fenced_subsystems
+            .iter()
+            .any(|s| s == "request_claiming"));
     }
 
     #[test]
@@ -643,6 +1704,8 @@ mod tests {
                 .and_then(|entry| entry.last_error_excerpt.as_deref()),
             Some("crash #14")
         );
+        let snapshot = RecoveryBundle::from_home(temp.path(), "0.1.0", None);
+        assert_eq!(snapshot.last_error_excerpt.as_deref(), Some("crash #14"));
     }
 
     #[test]
@@ -660,16 +1723,27 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_sentinel_and_history_do_not_fail_boot_start() {
+    fn corrupt_sentinel_and_history_fail_closed_into_recovery() {
         let temp = tempfile::tempdir().expect("tempdir");
         fs::write(boot_sentinel_path(temp.path()), b"{not valid json").expect("corrupt sentinel");
         fs::create_dir_all(temp.path().join(RECOVERY_DIR_NAME)).expect("recovery dir");
         fs::write(crash_history_path(temp.path()), b"truncated").expect("corrupt history");
 
-        let outcome = record_boot_start(temp.path(), "0.1.0", false, None).expect("boot recovers");
-        assert_eq!(outcome.recommended_posture, BootPosture::Normal);
+        assert!(matches!(
+            promote_sentinel(temp.path()),
+            Err(BootSentinelError::Parse { .. })
+        ));
+
+        let outcome = record_boot_start(temp.path(), "0.1.0", false, None)
+            .expect("boot fails closed into recovery");
+        assert_eq!(
+            outcome.recommended_posture,
+            BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            }
+        );
         assert!(outcome.recorded_unclean_exit.is_none());
-        assert_eq!(outcome.history.unclean_streak, 0);
+        assert_eq!(outcome.history.unclean_streak, CRASH_LOOP_RESTARTS);
     }
 
     #[test]

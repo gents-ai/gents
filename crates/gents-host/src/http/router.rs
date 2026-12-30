@@ -23,7 +23,9 @@ use accounts::{
 use gents_service::state::P2pAdmissionState;
 use metrics::{healthz_handler, metrics_handler};
 use status::status_route;
-pub use status::{BACKEND_PROBES_STATUS_FIELD, NATIVE_EXECUTORS_STATUS_FIELD};
+pub use status::{
+    BACKEND_PROBES_STATUS_FIELD, NATIVE_EXECUTORS_STATUS_FIELD, RECOVERY_STATUS_FIELD,
+};
 use views::{fleet_handler, fleet_slots_handler, mcp_pool_handler, self_handler, sessions_handler};
 
 mod accounts;
@@ -66,6 +68,19 @@ pub struct RuntimeHttpStateInner {
     pub node_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     pub pack_watch_slots: Arc<nuclei::sync::Semaphore>,
     pub eval_supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
+    pub recovery_status: Arc<std::sync::RwLock<Option<RecoveryRuntimeStatus>>>,
+}
+
+/// Runtime recovery posture and fencing summary reported under `/status`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RecoveryRuntimeStatus {
+    pub posture: gents_service::boot_sentinel::BootPosture,
+    pub in_recovery_mode: bool,
+    pub fenced_subsystems: Vec<String>,
+    pub allow_p2p_in_recovery: bool,
+    pub unclean_streak: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_bundle: Option<gents_service::boot_sentinel::RecoveryBundleMetadata>,
 }
 
 #[derive(Clone)]
@@ -103,6 +118,34 @@ impl RuntimeHttpState {
             .get()
             .map(|runtime| runtime.observation_node())
             .or_else(|| self.observation_node.get())
+    }
+
+    pub fn set_recovery_status(&self, status: RecoveryRuntimeStatus) {
+        let mut guard = self
+            .recovery_status
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = Some(status);
+    }
+
+    pub fn update_recovery_latest_bundle(
+        &self,
+        latest_bundle: Option<gents_service::boot_sentinel::RecoveryBundleMetadata>,
+    ) {
+        let mut guard = self
+            .recovery_status
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(status) = guard.as_mut() {
+            status.latest_bundle = latest_bundle;
+        }
+    }
+
+    pub fn recovery_status(&self) -> Option<RecoveryRuntimeStatus> {
+        self.recovery_status
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -264,6 +307,7 @@ pub fn runtime_contract_router(
         eval_supervisor: Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
             eval_runs_dir,
         )),
+        recovery_status: Arc::default(),
     });
 
     let operator_routes = Router::new()

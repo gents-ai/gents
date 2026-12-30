@@ -356,26 +356,21 @@ async fn resolve_startup_until_with_prior(
         runtime_status.request_publication_recovery();
     }
     let recovery_started = std::time::Instant::now();
+    let recovery_identities = collect_recovery_identities(
+        resolved_snapshot
+            .agents
+            .values()
+            .map(|agent| &agent.agent_identity),
+        resolved_snapshot
+            .unavailable_agents
+            .values()
+            .map(|unavailable| unavailable.watcher_identity.as_ref().map(|id| &id.0)),
+    );
     let recovery_report = run_and_record_recovery(
         &agent.node,
         agent.node_did(),
         agent.default_agent_did(),
-        &resolved_snapshot
-            .agents
-            .values()
-            .map(|agent| agent.agent_identity.clone())
-            .chain(
-                resolved_snapshot
-                    .unavailable_agents
-                    .values()
-                    .filter_map(|unavailable| {
-                        unavailable
-                            .watcher_identity
-                            .as_ref()
-                            .map(|identity| identity.0.clone())
-                    }),
-            )
-            .collect::<Vec<_>>(),
+        &recovery_identities,
         &agent.background_execution_registry,
         prior_run,
         agent.plugins().home(),
@@ -518,6 +513,93 @@ async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path
     }
 }
 
+fn collect_recovery_identities<'a, T: Clone + 'a>(
+    runnable: impl Iterator<Item = &'a T>,
+    unavailable: impl Iterator<Item = Option<&'a T>>,
+) -> Vec<T> {
+    runnable
+        .cloned()
+        .chain(unavailable.flatten().cloned())
+        .collect()
+}
+
+async fn run_recovery_mode_owned(
+    agent: &Gents,
+    external_shutdown: &mut watch::Receiver<bool>,
+    lifecycle: &Arc<RuntimeLifecycleCoordinator>,
+    prior_run: gents_protocol::startup_recovery::PriorRunObservation,
+) -> Result<()> {
+    tracing::warn!(
+        node_did = %agent.node_did(),
+        "starting runtime in fenced recovery mode; request admission, agents, triggers, cron, MCP, and pack services are disabled"
+    );
+    let identities = collect_recovery_identities(
+        agent
+            .agents()
+            .iter()
+            .map(|entry| &entry.agent.agent_identity),
+        agent
+            .unavailable_agents()
+            .values()
+            .map(|unavailable| unavailable.watcher_identity.as_ref().map(|id| &id.0)),
+    );
+    let recovery_started = std::time::Instant::now();
+    if *external_shutdown.borrow() {
+        return Ok(());
+    }
+    let recovery_report = nuclei::select! {
+        biased;
+        _ = external_shutdown.changed() => return Ok(()),
+        report = async {
+            let report = run_and_record_recovery(
+                &agent.node,
+                agent.node_did(),
+                agent.default_agent_did(),
+                &identities,
+                &agent.background_execution_registry,
+                prior_run,
+                agent.plugins().home(),
+            )
+            .await;
+            tracing::info!(
+                stage = "startup_recovery",
+                recovery_mode = true,
+                recovered_total = report.counts.total_recovered(),
+                recovery_errors = report.errors.len(),
+                elapsed_ms = u64::try_from(recovery_started.elapsed().as_millis())
+                    .unwrap_or(u64::MAX),
+                "agent startup stage completed"
+            );
+            agent.record_startup_recovery(report.clone());
+            if let Some(home) = agent.plugins().home() {
+                sweep_scratch_on_startup(&agent.node, home).await;
+            }
+            let swept_pack_service_dirs = agent.plugins.sweep_stale_service_dirs().await;
+            if swept_pack_service_dirs > 0 {
+                tracing::info!(
+                    swept = swept_pack_service_dirs,
+                    "removed stale plugin service run directories during recovery startup"
+                );
+            }
+            report
+        } => report,
+    };
+    lifecycle
+        .startup_recovered(recovery_report.stuck_or_failed())
+        .await?;
+    lifecycle.enter_recovery_mode().await;
+
+    let service_admission = agent.service_admission();
+    if !*external_shutdown.borrow() {
+        nuclei::select! {
+            biased;
+            _ = external_shutdown.changed() => {}
+            _ = service_admission.retirement_requested() => {}
+        }
+    }
+    Ok(())
+}
+
 async fn run_agent_owned(
     agent: Gents,
     mut external_shutdown: watch::Receiver<bool>,
@@ -533,6 +615,9 @@ async fn run_agent_owned(
     runtime_status
         .set_reconcile_phase(ReconcilePhase::Resolving)
         .await;
+    if agent.is_recovery_mode() {
+        return run_recovery_mode_owned(&agent, &mut external_shutdown, lifecycle, prior_run).await;
+    }
     let health_map = ServiceHealthMap::new();
     let tool_runtime = ToolRuntimeContext::new_with_node_did(
         agent.node.clone(),

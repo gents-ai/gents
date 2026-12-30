@@ -209,3 +209,135 @@ async fn a_router_restart_never_reopens_admission_once_shutdown_has_begun() {
     status_owner.close().await.unwrap();
     db.node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn recovery_mode_keeps_admission_closed_and_shuts_down_cleanly() {
+    use gents_protocol::node_readiness::NodeReadinessProcessState as Durable;
+    let db = gents_store::test_support::TestStore::start(
+        "recovery-mode-lifecycle",
+        gents_observe::lifecycle_hooks::composition(),
+    )
+    .await;
+    let (status_owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
+        db.node.clone(),
+        "did:test:recovery-mode-lifecycle",
+        Arc::new(AcceptingReadinessWriter),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    status.initialize_startup("general").await.unwrap();
+    let gate = super::super::router::RuntimeAdmissionGate::closed();
+    let observer = Arc::new(RecordingProcessObserver::default());
+    let coordinator =
+        RuntimeLifecycleCoordinator::new(gate.clone(), status.clone(), Some(observer.clone()));
+
+    // Open admission first so entering recovery mode proves it actively closes the gate.
+    coordinator.reopen_admission_for_router_restart().await;
+    assert!(
+        gate.is_open().await,
+        "precondition: admission gate must be open before enter_recovery_mode"
+    );
+
+    coordinator.startup_recovered(false).await.unwrap();
+    coordinator.enter_recovery_mode().await;
+    assert!(
+        !gate.is_open().await,
+        "fenced recovery mode must close request admission"
+    );
+
+    // Once fenced in recovery mode, neither router restarts nor become_ready
+    // may reopen admission.
+    coordinator.reopen_admission_for_router_restart().await;
+    assert!(
+        !gate.is_open().await,
+        "router restart must not reopen admission while recovery-fenced"
+    );
+    assert!(
+        !coordinator.become_ready().await.unwrap(),
+        "become_ready must be refused while recovery-fenced"
+    );
+    assert!(!gate.is_open().await);
+
+    coordinator.finish_run().await.unwrap();
+    assert_eq!(
+        status.readiness().observation().process_state(),
+        Durable::Shutdown
+    );
+    assert_eq!(
+        observer.states(),
+        vec![
+            ProcessLifecycleState::Recovering,
+            ProcessLifecycleState::ShuttingDown,
+            ProcessLifecycleState::Shutdown,
+        ]
+    );
+
+    status_owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn recovery_mode_deduplicates_recovering_and_ignores_closing_state() {
+    let db = gents_store::test_support::TestStore::start(
+        "recovery-mode-notify-dedup",
+        gents_observe::lifecycle_hooks::composition(),
+    )
+    .await;
+    let (status_owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
+        db.node.clone(),
+        "did:test:recovery-mode-notify-dedup",
+        Arc::new(AcceptingReadinessWriter),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    status.initialize_startup("general").await.unwrap();
+
+    // Case 1: stuck_requests=true followed by enter_recovery_mode emits Recovering once.
+    let observer = Arc::new(RecordingProcessObserver::default());
+    let coordinator = RuntimeLifecycleCoordinator::new(
+        super::super::router::RuntimeAdmissionGate::closed(),
+        status.clone(),
+        Some(observer.clone()),
+    );
+    coordinator.startup_recovered(true).await.unwrap();
+    coordinator.enter_recovery_mode().await;
+    coordinator.finish_run().await.unwrap();
+    assert_eq!(
+        observer.states(),
+        vec![
+            ProcessLifecycleState::Recovering,
+            ProcessLifecycleState::ShuttingDown,
+            ProcessLifecycleState::Shutdown,
+        ]
+    );
+    status_owner.close().await.unwrap();
+
+    // Case 2: begin_shutdown followed by enter_recovery_mode emits no spurious Recovering.
+    let (status_owner_2, status_2) = RuntimeStatusHandle::start_with_readiness_writer(
+        db.node.clone(),
+        "did:test:recovery-mode-closing-guard",
+        Arc::new(AcceptingReadinessWriter),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    status_2.initialize_startup("general").await.unwrap();
+    let observer_2 = Arc::new(RecordingProcessObserver::default());
+    let coordinator_2 = RuntimeLifecycleCoordinator::new(
+        super::super::router::RuntimeAdmissionGate::closed(),
+        status_2.clone(),
+        Some(observer_2.clone()),
+    );
+    coordinator_2.begin_shutdown().await.unwrap();
+    coordinator_2.enter_recovery_mode().await;
+    coordinator_2.finish_shutdown().await.unwrap();
+    assert_eq!(
+        observer_2.states(),
+        vec![
+            ProcessLifecycleState::ShuttingDown,
+            ProcessLifecycleState::Shutdown,
+        ]
+    );
+
+    status_owner_2.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}
