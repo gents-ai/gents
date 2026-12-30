@@ -18,7 +18,10 @@ use super::stage::StagedMigrationWriteCap;
 use super::{DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill};
 use crate::config_client::ConfigAccess;
 use crate::graphql::escape_graphql_string;
-use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
+use crate::local::store_migration::catalog::{
+    edges_for_collection, resolve_field_reference, Collection, FieldReferenceResolution,
+    ReplayPhase,
+};
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
@@ -84,9 +87,27 @@ pub(super) async fn execute_phase2_backfill(
                 let target_edge = edges_for_collection(item.collection)
                     .find(|e| e.phase == ReplayPhase::Phase2Mutable && e.field == field);
                 let new_id = if let Some(edge) = target_edge {
-                    remap
-                        .lookup_typed(old_id, edge.target, &item.collection_name, &field)?
-                        .to_owned()
+                    let mapped = remap.docs.get(old_id);
+                    match resolve_field_reference(
+                        item.collection,
+                        &field,
+                        old_id,
+                        mapped.map(|e| e.collection),
+                    ) {
+                        FieldReferenceResolution::Remap => mapped
+                            .map(|e| e.new_doc_id.clone())
+                            .unwrap_or_else(|| old_id.to_owned()),
+                        FieldReferenceResolution::PreserveVerbatim => old_id.to_owned(),
+                        FieldReferenceResolution::RefuseUnresolved
+                        | FieldReferenceResolution::RefuseWrongCollection => {
+                            return Err(StoreMigrationError::UnresolvedReference {
+                                collection: item.collection_name,
+                                field,
+                                old_id: old_id.to_owned(),
+                                expected_target: edge.target.sdl_name().to_owned(),
+                            });
+                        }
+                    }
                 } else {
                     remap.lookup_any(old_id).unwrap_or(old_id).to_owned()
                 };

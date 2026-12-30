@@ -25,6 +25,7 @@ mod create_gates_conformance;
 mod deployment_refusals;
 mod enrollment_grant_e2e;
 mod external_owners;
+mod fk_reference_regressions;
 mod legacy_fixtures;
 mod lineage3_e2e;
 mod lineage4_e2e;

@@ -158,6 +158,8 @@ type AgentMessage @policy(id: "$household", resource: "children") {
     node_did: String
     requester_did: String
     request_doc_id: String
+    publication: JSON
+    outcome: String
     sequence: Int
     role: String
     blocks: JSON
@@ -165,10 +167,48 @@ type AgentMessage @policy(id: "$household", resource: "children") {
 }
 type InferenceCall @policy(id: "$household", resource: "children") {
     call_key: String
+    call_id: String
+    request_id: String
     session_id: String
     node_did: String
+    agent_did: String
+    backend_id: String
+    call_kind: String
+    call_seq: Int
+    attempt: Int
+    call_state: String
     request_doc_id: String
     model: String
+    queued_at: String
+    created_at: DateTime
+}
+type SourceReceipt @policy(id: "$household", resource: "source_receipts") {
+    _nodeID: String
+    _workspaceID: String
+    receipt_id: String
+    attempt_id: String
+    sequence: Int
+    phase: String
+    kind: String
+    source_digest: String
+    outcome: String
+    requester_did: String
+    caused_by_request_doc_id: String
+    caused_by_tool_call_doc_id: String
+    created_at: DateTime
+}
+type AgentMemory @policy(id: "$household", resource: "agent_memory_facts") {
+    memory_key: String
+    node_did: String
+    agent_did: String
+    session_id: String
+    session_doc_id: String
+    request_doc_id: String
+    creator_did: String
+    source: String
+    kind: String
+    text: String
+    content_hash: String
     created_at: DateTime
 }
 type CompactionEntry @policy(id: "$household", resource: "children") {

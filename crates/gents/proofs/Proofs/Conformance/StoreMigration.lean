@@ -97,4 +97,11 @@ def nodeKeyBackfillFamily :
     model := fun i =>
       AcpRelationMigration.backfillNodeKeyRelations i.fromLineage i.existingNodeKeyRels }
 
+@[conformance_family]
+def fieldReferenceResolutionFamily :
+    Conformance.Family FieldReferenceCase FieldReferenceResolution :=
+  { inputs := fieldReferenceResolutionCases
+    model := fun i =>
+      resolveFieldReference i.collection i.field i.value i.mappedCollection }
+
 end StoreMigration

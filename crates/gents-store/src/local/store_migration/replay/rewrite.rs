@@ -14,8 +14,11 @@ use super::payload_rewrite::{
     rewrite_output_segment_source_key,
 };
 use super::remap::RemapTable;
-use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
-use crate::local::store_migration::Result;
+use crate::local::store_migration::catalog::{
+    edges_for_collection, resolve_field_reference, Collection, FieldReferenceResolution,
+    ReplayPhase,
+};
+use crate::local::store_migration::{Result, StoreMigrationError};
 
 pub(super) const CONTROL_JSON_DOC_ID_KEYS: &[&str] = &[
     "session_doc_id",
@@ -120,8 +123,24 @@ pub(super) fn prepare_phase1_input(
         }
         if let Some(&target_col) = phase1_fks.get(name.as_str()) {
             if let Some(old_id) = val.as_str().filter(|s| !s.is_empty()) {
-                let new_id = remap.lookup_typed(old_id, target_col, col_name, name)?;
-                val = Value::String(new_id.to_owned());
+                let mapped = remap.docs.get(old_id);
+                match resolve_field_reference(col, name, old_id, mapped.map(|e| e.collection)) {
+                    FieldReferenceResolution::Remap => {
+                        if let Some(entry) = mapped {
+                            val = Value::String(entry.new_doc_id.clone());
+                        }
+                    }
+                    FieldReferenceResolution::PreserveVerbatim => {}
+                    FieldReferenceResolution::RefuseUnresolved
+                    | FieldReferenceResolution::RefuseWrongCollection => {
+                        return Err(StoreMigrationError::UnresolvedReference {
+                            collection: col_name.to_owned(),
+                            field: name.clone(),
+                            old_id: old_id.to_owned(),
+                            expected_target: target_col.sdl_name().to_owned(),
+                        });
+                    }
+                }
             }
         }
         rewrite_phase1_field(col, name, &mut val, fields, remap, policy_id_remap)?;
@@ -222,6 +241,7 @@ fn rewrite_phase1_field(
                 &[
                     ("tool_call_doc_id", Collection::AgentToolCall),
                     ("close_doc_id", Collection::AgentOutputSegment),
+                    ("origin_message_doc_id", Collection::AgentMessage),
                 ],
                 remap,
                 col_name,
