@@ -1,7 +1,11 @@
 import Lean
+import Proofs.Session.PromptAssembly.SchemaArgumentRepair
+import Proofs.Session.PromptAssembly.ToolArgs
+import Proofs.Session.PromptAssembly.ToolArgumentFailure
 
 namespace PromptAssembly.JsonSyntaxHeal
 open Lean
+open PromptAssembly.SchemaArgumentRepair (ParseObservation parsedValue)
 
 /-!
 Deterministic JSON syntax healer for malformed top-level tool-call arguments
@@ -207,15 +211,6 @@ and returns `none` whenever EOF occurs inside a string or unclosed container. -/
 def cleanJsonText (s : String) : Option String :=
   cleanJsonTextGo false 0 0 0 [] [] s.toList
 
-/-- One native JSON parser observation (same boundary pattern as
-`SchemaArgumentRepair.ParseObservation`). -/
-structure ParseObservation where
-  raw : String
-  parsed : Option Json
-
-def lookupParse (observations : List ParseObservation) (raw : String) : Option Json :=
-  (observations.find? fun obs => obs.raw == raw).bind ParseObservation.parsed
-
 private def unwrapObject (observations : List ParseObservation) :
     Nat → Json → Option (Json × Bool)
   | 0, .obj fields => some (.obj fields, false)
@@ -228,11 +223,11 @@ private def unwrapObject (observations : List ParseObservation) :
     else
       let stripped := stripMarkdownFence trimmed
       let parsed :=
-        match lookupParse observations stripped with
+        match parsedValue observations stripped with
         | some j => some (j, false)
         | none =>
           match cleanJsonText stripped with
-          | some fixed => (lookupParse observations fixed).map (·, true)
+          | some fixed => (parsedValue observations fixed).map (·, true)
           | none => none
       match parsed with
       | some (next, cleanedHere) =>
@@ -268,19 +263,19 @@ def healObject (observations : List ParseObservation) (raw : String) :
   if s.isEmpty then
     (.empty, some (Json.mkObj []))
   else
-    match lookupParse observations s |>.bind (acceptParsed observations .exact) with
+    match parsedValue observations s |>.bind (acceptParsed observations .exact) with
     | some (k, obj) => (k, some obj)
     | none =>
       let s2 := stripMarkdownFence s
       let fenced :=
         if s2 != s then
-          lookupParse observations s2 |>.bind (acceptParsed observations .fenceStripped)
+          parsedValue observations s2 |>.bind (acceptParsed observations .fenceStripped)
         else
           none
       match fenced with
       | some (k, obj) => (k, some obj)
       | none =>
-        match cleanJsonText s2 |>.bind (lookupParse observations)
+        match cleanJsonText s2 |>.bind (parsedValue observations)
             |>.bind (acceptParsed observations .cleaned) with
         | some (k, obj) => (k, some obj)
         | none => (.unrecoverable, none)
@@ -354,12 +349,12 @@ theorem healObject_returns_only_objects (observations : List ParseObservation)
   split at h
   · simp only [Option.some.injEq] at h
     exact ⟨_, h.symm⟩
-  · cases h1 : (lookupParse observations (trimJsonWs raw)).bind (acceptParsed observations .exact) with
+  · cases h1 : (parsedValue observations (trimJsonWs raw)).bind (acceptParsed observations .exact) with
     | some pair =>
       rw [h1] at h
       simp only [Option.some.injEq] at h
       rw [← h]
-      cases hparse : lookupParse observations (trimJsonWs raw) with
+      cases hparse : parsedValue observations (trimJsonWs raw) with
       | none => simp [hparse] at h1
       | some j =>
         simp only [hparse, Option.bind_some] at h1
@@ -368,7 +363,7 @@ theorem healObject_returns_only_objects (observations : List ParseObservation)
       rw [h1] at h
       dsimp only at h
       cases h2 : (if stripMarkdownFence (trimJsonWs raw) != trimJsonWs raw then
-          (lookupParse observations (stripMarkdownFence (trimJsonWs raw))).bind
+          (parsedValue observations (stripMarkdownFence (trimJsonWs raw))).bind
             (acceptParsed observations .fenceStripped)
         else none) with
       | some pair =>
@@ -376,7 +371,7 @@ theorem healObject_returns_only_objects (observations : List ParseObservation)
         simp only [Option.some.injEq] at h
         rw [← h]
         split at h2
-        · cases hparse : lookupParse observations (stripMarkdownFence (trimJsonWs raw)) with
+        · cases hparse : parsedValue observations (stripMarkdownFence (trimJsonWs raw)) with
           | none => simp [hparse] at h2
           | some j =>
             simp only [hparse, Option.bind_some] at h2
@@ -386,13 +381,13 @@ theorem healObject_returns_only_objects (observations : List ParseObservation)
         rw [h2] at h
         dsimp only at h
         cases h3 : ((cleanJsonText (stripMarkdownFence (trimJsonWs raw))).bind
-            (lookupParse observations)).bind (acceptParsed observations .cleaned) with
+            (parsedValue observations)).bind (acceptParsed observations .cleaned) with
         | some pair =>
           rw [h3] at h
           simp only [Option.some.injEq] at h
           rw [← h]
           cases hparse : (cleanJsonText (stripMarkdownFence (trimJsonWs raw))).bind
-              (lookupParse observations) with
+              (parsedValue observations) with
           | none => simp [hparse] at h3
           | some j =>
             simp only [hparse, Option.bind_some] at h3
@@ -429,10 +424,10 @@ theorem healObject_unrecoverable_iff_none (observations : List ParseObservation)
   dsimp only
   split
   · simp
-  · cases h1 : (lookupParse observations (trimJsonWs raw)).bind (acceptParsed observations .exact) with
+  · cases h1 : (parsedValue observations (trimJsonWs raw)).bind (acceptParsed observations .exact) with
     | some pair =>
       simp only [Option.some_ne_none, iff_false]
-      cases hparse : lookupParse observations (trimJsonWs raw) with
+      cases hparse : parsedValue observations (trimJsonWs raw) with
       | none => simp [hparse] at h1
       | some j =>
         simp only [hparse, Option.bind_some] at h1
@@ -440,13 +435,13 @@ theorem healObject_unrecoverable_iff_none (observations : List ParseObservation)
     | none =>
       dsimp only
       cases h2 : (if stripMarkdownFence (trimJsonWs raw) != trimJsonWs raw then
-          (lookupParse observations (stripMarkdownFence (trimJsonWs raw))).bind
+          (parsedValue observations (stripMarkdownFence (trimJsonWs raw))).bind
             (acceptParsed observations .fenceStripped)
         else none) with
       | some pair =>
         simp only [Option.some_ne_none, iff_false]
         split at h2
-        · cases hparse : lookupParse observations (stripMarkdownFence (trimJsonWs raw)) with
+        · cases hparse : parsedValue observations (stripMarkdownFence (trimJsonWs raw)) with
           | none => simp [hparse] at h2
           | some j =>
             simp only [hparse, Option.bind_some] at h2
@@ -455,17 +450,38 @@ theorem healObject_unrecoverable_iff_none (observations : List ParseObservation)
       | none =>
         dsimp only
         cases h3 : ((cleanJsonText (stripMarkdownFence (trimJsonWs raw))).bind
-            (lookupParse observations)).bind (acceptParsed observations .cleaned) with
+            (parsedValue observations)).bind (acceptParsed observations .cleaned) with
         | some pair =>
           simp only [Option.some_ne_none, iff_false]
           cases hparse : (cleanJsonText (stripMarkdownFence (trimJsonWs raw))).bind
-              (lookupParse observations) with
+              (parsedValue observations) with
           | none => simp [hparse] at h3
           | some j =>
             simp only [hparse, Option.bind_some] at h3
             exact acceptParsed_never_unrecoverable observations .cleaned (by decide) j pair.1 pair.2 h3
         | none =>
           simp
+
+/-- Knitting theorem with `PromptAssembly.ToolArgs`: feeding `healObject` into
+`normalizeArgs` always yields an object, preserving every healed object verbatim
+and coercing only `.unrecoverable` inputs to `{}`. -/
+theorem heal_into_tool_args_normalize_is_object (observations : List ParseObservation)
+    (raw : String) :
+    (PromptAssembly.normalizeArgs (Json.mkObj []) (.str (healObject observations raw).2)).IsObject :=
+  PromptAssembly.normalize_isObject (Json.mkObj []) (.str (healObject observations raw).2)
+
+theorem heal_salvages_into_tool_args (observations : List ParseObservation)
+    (raw : String) (obj : Json) (h : (healObject observations raw).2 = some obj) :
+    PromptAssembly.normalizeArgs (Json.mkObj []) (.str (healObject observations raw).2) =
+      .object obj := by
+  rw [h]
+  exact PromptAssembly.normalize_salvages_str (Json.mkObj []) obj
+
+/-- Knitting theorem with `PromptAssembly.ToolArgumentFailure`: an unhealed
+syntax failure under a provider token-limit stop always classifies as
+`.truncated`. -/
+theorem unrecoverable_syntax_under_token_limit_is_truncated :
+    PromptAssembly.ToolArgumentFailure.classify .tokenLimit .syntax = .truncated := rfl
 
 structure HealCase where
   name : String

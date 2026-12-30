@@ -793,7 +793,7 @@ def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutp
   model := fun i =>
     let observations := i.parses.map fun p =>
       { raw := p.raw, parsed := if p.accepted then some p.parsed else none
-        : PromptAssembly.JsonSyntaxHeal.ParseObservation }
+        : PromptAssembly.SchemaArgumentRepair.ParseObservation }
     let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
     { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 

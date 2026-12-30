@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 const MAX_NESTING_DEPTH: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum HealKind {
+pub(crate) enum HealKind {
     Exact,
     Empty,
     UnwrappedString,
@@ -286,7 +286,7 @@ where
     (HealKind::Unrecoverable, None)
 }
 
-pub(super) fn heal_json_object(raw: &str) -> (HealKind, Option<Value>) {
+pub(crate) fn heal_json_object(raw: &str) -> (HealKind, Option<Value>) {
     heal_json_object_with_decoder(raw, &mut |text| serde_json::from_str::<Value>(text).ok())
 }
 

@@ -518,20 +518,13 @@ pub fn normalize_tool_call_arguments(
     match arguments {
         Value::Object(_) => arguments.clone(),
         Value::Null => Value::Object(serde_json::Map::new()),
-        Value::String(raw) if raw.trim().is_empty() => Value::Object(serde_json::Map::new()),
-        Value::String(raw) => {
-            let parsed = serde_json::from_str::<Value>(raw).ok().or_else(|| {
-                repair_tool_arguments(raw)
-                    .and_then(|repaired| serde_json::from_str::<Value>(&repaired).ok())
-            });
-            match parsed {
-                Some(Value::Object(map)) => Value::Object(map),
-                _ => {
-                    warn_nonobject_arguments_coerced(seam, tool_name, arguments);
-                    Value::Object(serde_json::Map::new())
-                }
+        Value::String(raw) => match crate::loop_stream::json_syntax_heal::heal_json_object(raw) {
+            (_, Some(Value::Object(map))) => Value::Object(map),
+            _ => {
+                warn_nonobject_arguments_coerced(seam, tool_name, arguments);
+                Value::Object(serde_json::Map::new())
             }
-        }
+        },
         _ => {
             warn_nonobject_arguments_coerced(seam, tool_name, arguments);
             Value::Object(serde_json::Map::new())
@@ -791,6 +784,14 @@ mod tests {
         let corrupt = serde_json::Value::String(test_support::CORRUPT_TOOL_ARGS_589.into());
         let salvaged = normalize(&corrupt);
         assert!(salvaged.is_object() && salvaged["tool_name"] == "list_hosts");
+        assert_eq!(
+            normalize(&serde_json::json!("```json\n{\"path\":\"a.rs\",}\n```")),
+            serde_json::json!({"path": "a.rs"})
+        );
+        assert_eq!(
+            normalize(&serde_json::json!("\"{\\\"path\\\":\\\"a.rs\\\"}\"")),
+            serde_json::json!({"path": "a.rs"})
+        );
 
         for poison in [
             serde_json::json!("[]"),
