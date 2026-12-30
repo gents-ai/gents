@@ -6,6 +6,7 @@ use gents_protocol::tool_call::ToolCallState;
 
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
 use gents_session::request::streaming::AcceptedToolCall;
+use gents_session::session::plugin_effect_rows::PluginCompositionAncestry;
 #[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::config_client::ConfigAccess;
 use gents_store::config_client::ConfigApplyTxn;
@@ -13,8 +14,7 @@ use gents_store::config_client::ConfigApplyTxn;
 use super::ToolCallLifecycle;
 
 pub(in crate::call::lifecycle) struct CompositionAncestry {
-    pub(in crate::call::lifecycle) composition:
-        gents_session::session::plugin_effect_rows::PluginCompositionAncestry,
+    pub(in crate::call::lifecycle) composition: PluginCompositionAncestry,
     pub(in crate::call::lifecycle) has_running_background_ancestor: bool,
 }
 
@@ -119,8 +119,7 @@ impl ToolCallLifecycle {
         )
         .await?;
         let mut ancestry = CompositionAncestry {
-            composition:
-                gents_session::session::plugin_effect_rows::PluginCompositionAncestry::root(),
+            composition: PluginCompositionAncestry::root(),
             has_running_background_ancestor,
         };
         for row in chain.into_iter().rev() {

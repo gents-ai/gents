@@ -9,10 +9,10 @@ use gents_protocol::plugin_tool_call_limits::{
     MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
 };
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PluginCompositionAncestry {
-    pub plugin_effect_depth: u32,
-    pub spawned_by_plugin_child: bool,
+    plugin_effect_depth: u32,
+    spawned_by_plugin_child: bool,
 }
 
 impl PluginCompositionAncestry {
@@ -21,6 +21,14 @@ impl PluginCompositionAncestry {
             plugin_effect_depth: 0,
             spawned_by_plugin_child: false,
         }
+    }
+
+    pub const fn plugin_effect_depth(self) -> u32 {
+        self.plugin_effect_depth
+    }
+
+    pub const fn spawned_by_plugin_child(self) -> bool {
+        self.spawned_by_plugin_child
     }
 
     pub const fn can_admit_plugin_effect(self) -> bool {

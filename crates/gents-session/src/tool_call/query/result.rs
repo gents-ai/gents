@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use gents_protocol::tool_call::ToolCallState;
 
+use crate::session::plugin_effect_rows::PluginCompositionAncestry;
+
 #[derive(Clone, Copy)]
 pub enum ReadSource<'a, 'txn> {
     Access(&'a ConfigAccess),
@@ -960,7 +962,7 @@ type AcceptedParts = (
 
 pub(crate) struct AcceptedToolCall {
     parts: AcceptedParts,
-    composition: crate::session::plugin_effect_rows::PluginCompositionAncestry,
+    composition: PluginCompositionAncestry,
 }
 
 #[derive(Clone, Copy)]
@@ -1107,7 +1109,7 @@ async fn load_accepted_tool_call_walk(
         .await
         .map(|parts| AcceptedToolCall {
             parts,
-            composition: crate::session::plugin_effect_rows::PluginCompositionAncestry::root(),
+            composition: PluginCompositionAncestry::root(),
         })
         .map_err(ToolCallLoadError::of_step)
 }
@@ -1120,10 +1122,7 @@ async fn accept_derived(
     is_effect: bool,
     parent: &AcceptedToolCall,
     scope: ToolCallScope<'_>,
-) -> Result<(
-    String,
-    crate::session::plugin_effect_rows::PluginCompositionAncestry,
-)> {
+) -> Result<(String, PluginCompositionAncestry)> {
     let ToolCallScope {
         node_did,
         session_id,
