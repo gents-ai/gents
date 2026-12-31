@@ -911,6 +911,52 @@ theorem unparsed_state_blocks_quiescence (targetAgent : TargetAgentAvailability)
     requestBlocksQuiescence .unparsed targetAgent = true := by
   rfl
 
+/-- Which quiescence quiet-window tier `settle_trial` must observe once every
+claimable or in-flight trial request is terminal. -/
+inductive QuiescenceWindow where
+  | immediate
+  | fastEvent
+  | full
+  deriving DecidableEq, Repr
+
+/-- Pure decision for `settle_trial`'s quiet window given whether the async-source
+snapshot was readable (`observable`), whether any fast event-driven source
+(`EventSource` or enabled non-schedule `Trigger`) is present (`hasFastEventSource`),
+and whether any slow-poll or long-running async source (`Goal`, `Schedule`,
+schedule `Trigger`, `CallbackBinding`, `CallbackInvocation`, `CommandTaskRun`,
+`OwedDelivery`, or undelivered background `AgentToolCall`) is present
+(`hasSlowAsyncSource`).
+
+External premise: `EventSource` rescan runs every `EVENT_SOURCE_RESCAN_INTERVAL`
+(5 s), so 15 s (3x rescan) covers fast event-driven fires; slow-poll or
+long-running automation (30 s goal, schedule, callback, command-task,
+owed-delivery, and background tool polls) and unreadable snapshots fail closed
+to the full 60 s window. -/
+def settleQuietWindow (observable : Bool) (hasFastEventSource : Bool)
+    (hasSlowAsyncSource : Bool) : QuiescenceWindow :=
+  if !observable || hasSlowAsyncSource then
+    .full
+  else if hasFastEventSource then
+    .fastEvent
+  else
+    .immediate
+
+theorem unreadable_async_sources_fail_closed (fast slow : Bool) :
+    settleQuietWindow false fast slow = .full := by
+  rfl
+
+theorem slow_async_source_always_uses_full_window (obs fast : Bool) :
+    settleQuietWindow obs fast true = .full := by
+  cases obs <;> rfl
+
+theorem fast_event_only_uses_fast_window :
+    settleQuietWindow true true false = .fastEvent := by
+  rfl
+
+theorem no_async_sources_settles_immediately :
+    settleQuietWindow true false false = .immediate := by
+  rfl
+
 /-- How the trial runner finalizes one trial attempt given whether the enclosing run was
 cancelled (`runCancelled`), whether this trial exceeded its host `--trial-timeout`
 (`trialTimedOut`), and whether the executor's returned evidence already contains a

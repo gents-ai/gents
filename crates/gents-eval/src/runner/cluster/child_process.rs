@@ -529,7 +529,7 @@ impl ChildProcessNodeControl {
             .arg("--bash-mode")
             .arg(self.config.bash_mode.as_cli_arg())
             .arg("--store-memory")
-            .arg("desktop");
+            .arg("eval");
         for denied in &self.config.denied_read_paths {
             cmd.arg("--deny-read-path").arg(denied);
         }
@@ -584,7 +584,7 @@ impl ChildProcessNodeControl {
              exec /opt/gents/bin/gents runtime server \
                --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
                --report-database-time --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
-               --bash-mode {bash_mode} --store-memory desktop {p2p_flag}",
+               --bash-mode {bash_mode} --store-memory eval {p2p_flag}",
             model_port = container.model_port,
             bash_mode = self.config.bash_mode.as_cli_arg(),
         );

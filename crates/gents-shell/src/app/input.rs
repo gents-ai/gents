@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::Cell;
 
 use ratatui::style::Style;
@@ -32,6 +33,14 @@ const BADGE_CHARS: usize = 500;
 
 /// How a tab is drawn.
 pub const TAB: &str = "    ";
+
+pub(super) fn expand_tabs(text: &str) -> Cow<'_, str> {
+    if text.contains('\t') {
+        Cow::Owned(text.replace('\t', TAB))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
 impl LineInput {
     pub fn text(&self) -> &str {

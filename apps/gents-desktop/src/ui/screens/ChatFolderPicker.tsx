@@ -68,7 +68,7 @@ export function ChatFolderPicker({
   recent?: string[];
   /** this computer's home folder; every path here was picked on it */
   home?: string | null;
-  /** the folder the node keeps its agents in, when `folder` is outside it */
+  /** the folder the node works in, when `folder` is outside it */
   limit?: string | null;
   onChange: (folder: string | null) => void;
 } & MenuState) {
@@ -90,7 +90,7 @@ export function ChatFolderPicker({
       <Hint
         label={
           limit
-            ? "Choose another folder: the node can't work in this one"
+            ? "Choose another folder: the node won't start in this one"
             : "Change the working folder for this session"
         }
       >
@@ -110,7 +110,7 @@ export function ChatFolderPicker({
           )}
           <span className="truncate">
             {folder ? pathName(folder) : "Agent's folder"}
-            {limit && <span className="sr-only">, the node can't work here</span>}
+            {limit && <span className="sr-only">, the node won't start here</span>}
           </span>
           <ChevronDown className="size-3 shrink-0" />
         </DropdownMenuTrigger>
@@ -132,19 +132,19 @@ export function ChatFolderPicker({
               {limit && (
                 <>
                   {/* not a group label: the path above names the group */}
-                  <p
-                    id={why}
-                    className="m-0 px-2 py-1 text-muted-foreground"
-                    title={limit}
-                  >
-                    <span className="text-warning">The node can't work here.</span> Its
-                    agents may only use {shortPath(limit, { home, max: 34 })}
+                  <p id={why} className="m-0 px-2 py-1 text-muted-foreground">
+                    <span className="text-warning">The node won't start here.</span> It
+                    starts only inside{" "}
+                    {/* in full: "~" would be the home this app runs with */}
+                    <span className="block font-mono wrap-anywhere">{limit}</span>
                   </p>
                   <DropdownMenuItem
                     aria-describedby={why}
-                    onClick={() => navigate({ name: "localNodeSettings" })}
+                    onClick={() =>
+                      navigate({ name: "localNodeSettings", item: "host-access" })
+                    }
                   >
-                    Change access…
+                    Change host access…
                   </DropdownMenuItem>
                 </>
               )}

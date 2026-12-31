@@ -532,19 +532,7 @@ pub fn split_messages_for_summary_with_counter(
     keep_recent_tokens: usize,
     counter: &crate::provider_input::ProviderInputCounter,
 ) -> Result<(Vec<Message>, Vec<Message>), super::CompactionError> {
-    split_messages_for_summary_with_counter_bounded(messages, keep_recent_tokens, counter, None)
-}
-
-pub fn split_messages_for_summary_with_counter_bounded(
-    messages: Vec<Message>,
-    keep_recent_tokens: usize,
-    counter: &crate::provider_input::ProviderInputCounter,
-    max_compacted_prefix_messages: Option<usize>,
-) -> Result<(Vec<Message>, Vec<Message>), super::CompactionError> {
     if messages.len() <= 1 {
-        if max_compacted_prefix_messages.is_some() {
-            return Err(super::ReductionError::CannotFit.into());
-        }
         return Ok((Vec::new(), messages));
     }
 
@@ -568,16 +556,8 @@ pub fn split_messages_for_summary_with_counter_bounded(
     let raw_split_index = split_index;
     let mut split_index = pair_safe_boundary(&messages, raw_split_index);
 
-    if let Some(max_prefix) = max_compacted_prefix_messages {
-        split_index = protected_pair_safe_split_index(&messages, raw_split_index, max_prefix)
-            .ok_or(super::ReductionError::CannotFit)?;
-    }
-
     let retained_tokens = counter.estimate_message_request(&messages[split_index..])?;
-    if max_compacted_prefix_messages.is_none()
-        && split_index < raw_split_index
-        && retained_tokens > keep_recent_tokens
-    {
+    if split_index < raw_split_index && retained_tokens > keep_recent_tokens {
         if let Some(next_boundary) = pair_safe_boundaries(&messages)
             .into_iter()
             .find(|&boundary| boundary > raw_split_index)
@@ -595,14 +575,41 @@ pub fn split_messages_for_summary_with_counter_bounded(
     Ok((old_messages, recent_messages))
 }
 
-pub fn protected_pair_safe_split_index(
-    messages: &[Message],
-    raw_split_index: usize,
-    max_prefix: usize,
-) -> Option<usize> {
-    let split =
-        pair_safe_boundary(messages, raw_split_index).min(pair_safe_boundary(messages, max_prefix));
-    (split > 0).then_some(split)
+/// A message a person or the runtime authored: not a tool result, and not an
+/// earlier checkpoint.
+fn is_authored(message: &Message) -> bool {
+    let Message::User { content } = message else {
+        return false;
+    };
+    content.iter().all(|item| match item {
+        UserContent::ToolResult(_) => false,
+        UserContent::Text(text) => !crate::prompt::is_compaction_summary(&text.text),
+        _ => true,
+    })
+}
+
+/// The split that closes a tool loop (Lean `Compaction.closedLoopSplit`):
+/// everything before the trailing authored messages is compacted, so nothing
+/// retained follows a changed prefix. `None` when nothing precedes them, or a
+/// call before them has no result yet.
+pub fn closed_loop_split(messages: &[Message]) -> Option<usize> {
+    let authored = messages.iter().rev().take_while(|m| is_authored(m)).count();
+    let split = messages.len() - authored;
+    (split > 0 && pair_safe_boundaries(&messages[..split]).last() == Some(&split)).then_some(split)
+}
+
+/// The splits that close a tool loop, least compacted first: before every
+/// trailing authored message ([`closed_loop_split`]), then before the last one
+/// only, for authored messages that together do not fit.
+pub fn closed_loop_splits(messages: &[Message]) -> [Option<usize>; 2] {
+    let all = closed_loop_split(messages);
+    let last = messages.len().checked_sub(1).filter(|&split| {
+        split > 0
+            && Some(split) != all
+            && messages.last().is_some_and(is_authored)
+            && pair_safe_boundaries(&messages[..split]).last() == Some(&split)
+    });
+    [all, last]
 }
 
 pub fn split_messages_for_summary(
@@ -801,7 +808,7 @@ fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<
     (checked(session_value), checked(request_value))
 }
 
-pub(super) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
+pub(crate) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
     parse_stub(tool_result).is_some()
 }
 
@@ -1067,8 +1074,7 @@ fn stub_candidate(
     let recovery_call_id = info
         .and_then(|info| info.recovery_call_id.as_deref())
         .unwrap_or(&call_id);
-    let recovery =
-        serde_json::json!({"argv": ["output"], "options": {"call_id": recovery_call_id}});
+    let recovery = recovery_arguments(recovery_call_id);
     format!(
         "{STUB_HEAD}{expected_prefix}{detail}, call_id: {call_id}{session}{request}, \
          {byte_count} bytes{truncated}{STUB_REASON}{STUB_JOIN}{STUB_RECOVERY}{recovery}{STUB_TAIL}"
@@ -1115,7 +1121,19 @@ fn push_file_activity(activity: &mut FileActivity, info: &ToolCallInfo) {
     }
 }
 
-fn tool_call_key(tool_call: &ToolCall) -> String {
+fn recovery_arguments(call_id: &str) -> serde_json::Value {
+    serde_json::json!({"argv": ["output"], "options": {"call_id": call_id}})
+}
+
+/// How to read `tool_call`'s output again.
+pub(super) fn output_recovery(tool_call: &ToolCall) -> String {
+    let recovered =
+        extract_recovery_call_id(&tool_call.function.name, &tool_call.function.arguments);
+    let call_id = recovered.unwrap_or_else(|| tool_call_key(tool_call));
+    format!("sessions {}", recovery_arguments(&call_id))
+}
+
+pub(super) fn tool_call_key(tool_call: &ToolCall) -> String {
     tool_call
         .call_id
         .clone()

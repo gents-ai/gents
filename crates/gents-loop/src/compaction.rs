@@ -18,6 +18,8 @@ mod checkpoint_tests;
 mod engine;
 #[path = "compaction_history.rs"]
 pub mod history;
+#[path = "compaction_ladder.rs"]
+mod ladder;
 #[path = "prune_cursor.rs"]
 pub mod prune_cursor;
 #[path = "compaction_reduction.rs"]
@@ -30,6 +32,7 @@ pub mod summary;
 mod view;
 
 pub use engine::{ProviderReductionEngine, ReductionEngine};
+pub use ladder::{choose_reduction, LadderChoice};
 pub use prune_cursor::PruningMode;
 pub use reduction::{
     apply_reduction_decision, bound_commands, empty_prefix_fallback, fixed_input_tokens,
@@ -68,6 +71,18 @@ pub enum ReductionError {
     InvalidRollingPlan,
     #[error("compaction_cannot_fit_provider_visible_history: the conversation cannot be reduced enough for this model's context budget without removing required history. Start a new session or use a larger context window.")]
     CannotFit,
+    #[error(
+        "compaction_fixed_input_exceeds_budget: what cannot be reduced is larger than this \
+         model's context budget of {budget} tokens: system prompt {system_prompt} tokens, tool \
+         schemas {tool_schemas} tokens, your prompt and the notes kept with it {prompt} tokens. \
+         Shorten the prompt, offer fewer tools or use a larger context window."
+    )]
+    FixedInputExceedsBudget {
+        system_prompt: usize,
+        tool_schemas: usize,
+        prompt: usize,
+        budget: usize,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -126,6 +141,28 @@ pub enum CompactionError {
 }
 
 impl CompactionError {
+    /// Whether the ladder's digest can stand in for the summary that failed
+    /// with this: the summary call failed or could not fit what it read. A
+    /// spent budget, a revoked configuration, an expired deadline, broken
+    /// replay evidence and a projection failure end the reduction.
+    fn reducible_without_summary(&self) -> bool {
+        if crate::loop_stream::ProviderConfigurationGuardError::in_chain(self).is_some()
+            || self.aggregate_token_budget_exhaustion().is_some()
+        {
+            return false;
+        }
+        match self {
+            Self::Reduction(error) => !matches!(error, ReductionError::DeadlineElapsed),
+            Self::GuidedProviderFailure {
+                deadline_context, ..
+            } => deadline_context.is_empty(),
+            Self::FallbackProviderFailure { .. }
+            | Self::SummaryContextOverflow { .. }
+            | Self::BuildSummaryRequest(_) => true,
+            _ => false,
+        }
+    }
+
     pub fn aggregate_token_budget_exhaustion(&self) -> Option<&str> {
         match self {
             Self::BuildSummaryRequest(error) => error.aggregate_token_budget_exhaustion(),

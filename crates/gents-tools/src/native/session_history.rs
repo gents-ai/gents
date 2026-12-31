@@ -95,6 +95,10 @@ pub(super) struct SessionOptions {
     #[serde(default)]
     pub to_sequence: Option<u32>,
     #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
     pub tail: bool,
     #[serde(default)]
     pub units: Option<usize>,
@@ -218,6 +222,8 @@ impl SessionHistoryParams {
                 "details",
                 "from_sequence",
                 "to_sequence",
+                "since",
+                "until",
                 "tail",
             ],
             "sketch" => &[
@@ -542,7 +548,7 @@ impl Tool for SessionHistoryTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs & options: list (filter, limit, cursor), count (filter), search [query] (query, limit, cursor, filter, oneline), get <session_id> (details), transcript <session_id> (limit, cursor, from_sequence, to_sequence, tail: true|N, details), sketch <session_id> (units, max_chars, from_sequence, to_sequence), scan <needle> <session_id> (limit, from_sequence, to_sequence), output [call_id] (session_id, tool_call_doc_id, offset_bytes, expected_hash), help [verb]. Session commands take AgentSession.session_id (not _docID bae-...). Older tool results may appear as [tool: … full output: sessions {…}]: call this tool with that JSON to read the call's stored output (for a background agent call, the child's final reply, not the dispatch receipt). A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them."#.into(),
+            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs & options: list (filter, limit, cursor), count (filter), search [query] (query, limit, cursor, filter, oneline), get <session_id> (details), transcript <session_id> (limit, cursor, from_sequence, to_sequence, since, until, tail: true|N, details), sketch <session_id> (units, max_chars, from_sequence, to_sequence), scan <needle> <session_id> (limit, from_sequence, to_sequence), output [call_id] (session_id, tool_call_doc_id, offset_bytes, expected_hash), help [verb]. Session commands take AgentSession.session_id (not _docID bae-...). Older tool results may appear as [tool: … full output: sessions {…}]: call this tool with that JSON to read the call's stored output (for a background agent call, the child's final reply, not the dispatch receipt). A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them."#.into(),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -557,7 +563,7 @@ impl Tool for SessionHistoryTool {
                     "options": {
                         "type": "object",
                         "additionalProperties": true,
-                        "description": "Verb-specific options: list(filter,limit,cursor); transcript(limit,cursor,from_sequence,to_sequence,tail:true|N,details); sketch(units,max_chars); search(query,limit,oneline); see [\"help\",VERB]."
+                        "description": "Verb-specific options: list(filter,limit,cursor); transcript(limit,cursor,from_sequence,to_sequence,since,until,tail:true|N,details); sketch(units,max_chars); search(query,limit,oneline); see [\"help\",VERB]."
                     }
                 }
             }),

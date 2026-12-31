@@ -10,7 +10,10 @@ use serde_json::json;
 
 use super::legacy_fixtures::open_legacy_node;
 use super::{create_as, exec_as, grant_agent_nac, grant_read_nac, FreshTestHome, TestResult};
-use crate::graphql::{composite_commits_at, document_composite_version, mutation_documents};
+use crate::graphql::{
+    commit_holds_field, composite_commits_at, document_composite_version, mutation_documents,
+    FIELD_COMMIT_SELECTION,
+};
 use crate::local::home;
 
 pub(super) struct SeededLineage4 {
@@ -259,7 +262,7 @@ pub(super) async fn seed_pre_governed_lineage4(
     let blk_commits = exec_as(
         &src,
         agent_did,
-        &format!(r#"query {{ _commits(docID: "{old_blk}") {{ cid height fieldName }} }}"#),
+        &format!(r#"query {{ _commits(docID: "{old_blk}") {{ {FIELD_COMMIT_SELECTION} }} }}"#),
     )
     .await?;
     let old_blk_payload_cid = blk_commits
@@ -267,7 +270,7 @@ pub(super) async fn seed_pre_governed_lineage4(
         .and_then(serde_json::Value::as_array)
         .unwrap()
         .iter()
-        .find(|v| v["fieldName"] == "payload")
+        .find(|v| commit_holds_field(v, "payload"))
         .and_then(|v| v["cid"].as_str())
         .unwrap()
         .to_owned();

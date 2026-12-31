@@ -354,15 +354,22 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
     let cli = parse_cli(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
+    let edge_config = if is_eval_store_memory(cli.command.as_ref()) {
+        gents_store::edge_runtime::gents_eval_edge_config(
+            "gents-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    } else {
+        gents_store::edge_runtime::gents_edge_config(
+            "gents-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    };
     let result = std::thread::Builder::new()
         .name("gents-cli".into())
         .stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .spawn(move || {
-            let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
-                "gents-cli",
-                gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
-            ))
-            .context("building edge runtime")?;
+            let runtime = edge::EdgeRuntime::start(edge_config).context("building edge runtime")?;
             let edge = runtime.edge().clone();
             gents_protocol::graphql::install_process_edge(edge.clone());
             #[expect(
@@ -393,6 +400,18 @@ fn system_log(command: Option<&Command>) -> bool {
         Some(Command::PrepareRuntime(args)) => args.serve.system_log,
         _ => false,
     }
+}
+
+fn is_eval_store_memory(command: Option<&Command>) -> bool {
+    let serve = match command {
+        Some(Command::Server(args)) => Some(args),
+        Some(Command::Runtime {
+            command: RuntimeCommand::Server(args),
+        }) => Some(args.as_ref()),
+        Some(Command::PrepareRuntime(args)) => Some(&args.serve),
+        _ => None,
+    };
+    serve.is_some_and(|args| args.store_memory == Some(gents_host::args::StoreMemoryArg::Eval))
 }
 
 async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {

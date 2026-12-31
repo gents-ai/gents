@@ -460,9 +460,8 @@ pub(crate) async fn ensure_folded_consumed_in_txn(
     Ok(())
 }
 
-/// Reads as the claimed Agent through `access`, which carries its managed
-/// signer: the arrival read runs in a local write transaction, and a local
-/// non-node transaction without that signer is refused.
+/// The inputs claimed with a user turn or steered into it, which its attempts
+/// publish again.
 pub async fn load_consumed_folded_inputs(
     access: &gents_store::config_client::ConfigAccess,
     head: &AgentRequest,
@@ -470,6 +469,65 @@ pub async fn load_consumed_folded_inputs(
     if !heads_user_turn(head) {
         return Ok(Vec::new());
     }
+    load_inputs_folded_into(access, head).await
+}
+
+/// Every input absorbed by `head` or by a request it retries, oldest attempt
+/// first: a retry continues from their history.
+pub async fn load_inputs_folded_into_retry_chain(
+    access: &gents_store::config_client::ConfigAccess,
+    head: &AgentRequest,
+) -> Result<Vec<FoldedInput>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let mut attempts = vec![head.clone()];
+    while let Some(parent) = attempts
+        .last()
+        .and_then(|attempt| attempt.retry_parent_request_doc_id.clone())
+    {
+        anyhow::ensure!(
+            attempts.iter().all(|attempt| attempt.doc_id != parent),
+            "retry parent chain contains a cycle"
+        );
+        let query = Query::select(Selection::doc_id().field(fields::RETRY_PARENT_REQUEST_DOC_ID))
+            .filter(Filter::eq(fields::DOC_ID, parent.as_str()))
+            .filter(Filter::eq(fields::NODE_DID, head.node_did.as_str()))
+            .filter(Filter::eq(fields::SESSION_ID, head.session_id.as_str()))
+            .render();
+        let response = access.read(&query).await?;
+        // A retry into another session starts without the parent's history.
+        let Some(row) = response["data"]["AgentRequest"]
+            .as_array()
+            .context("retried request query omitted rows")?
+            .first()
+        else {
+            break;
+        };
+        let mut attempt = head.clone();
+        attempt.doc_id = parent;
+        attempt.retry_parent_request_doc_id = row["retry_parent_request_doc_id"]
+            .as_str()
+            .map(str::to_owned);
+        attempts.push(attempt);
+    }
+    let mut inputs = Vec::new();
+    for attempt in attempts.iter().rev() {
+        inputs.extend(load_inputs_folded_into(access, attempt).await?);
+    }
+    Ok(inputs)
+}
+
+/// Every input `head` has absorbed so far, whatever kind of request it is, in
+/// arrival order.
+///
+/// Reads as the claimed Agent through `access`, which carries its managed
+/// signer: the arrival read runs in a local write transaction, and a local
+/// non-node transaction without that signer is refused.
+pub async fn load_inputs_folded_into(
+    access: &gents_store::config_client::ConfigAccess,
+    head: &AgentRequest,
+) -> Result<Vec<FoldedInput>> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };

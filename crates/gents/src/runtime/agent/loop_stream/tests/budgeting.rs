@@ -217,7 +217,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
         let result = match error.as_deref() {
             None if text == "done" => "dispatch",
             Some(error) if error.contains("NoOutputCapacity") => "zero_output_capacity",
-            Some(error) if error.contains("CannotFit") => "rebuilt_still_over",
+            Some(error) if error.contains("FixedInputExceedsBudget") => "rebuilt_still_over",
             _ => panic!("{}: unexpected terminal state: {error:?} after {text:?}", case.input.name),
         };
         case.check(

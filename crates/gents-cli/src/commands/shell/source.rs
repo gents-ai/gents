@@ -15,7 +15,7 @@ use gents_observe::client_projection::observe::{
     Retry, Settlement,
 };
 use gents_observe::client_projection::query::{
-    load_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
+    load_active_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
     load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
@@ -43,6 +43,7 @@ use gents_shell::source::{
     Image, Input, Intent, Job, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
+use gents_store::config_client::agent_session::load_agent_session_owner;
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
@@ -817,7 +818,7 @@ async fn read_node(
     store: &ObservedStore,
 ) -> (Settlement, Option<String>) {
     let captured = store.capture_read();
-    let read = load_node_snapshot_on(access, node).await;
+    let read = load_active_node_snapshot_on(access, node).await;
     let error = read.as_ref().err().map(|error| format!("{error:#}"));
     (settle_node_reload(store, &captured, read), error)
 }
@@ -3129,7 +3130,7 @@ impl Source {
         };
         let access = work.access();
         let captured = self.store.capture_read();
-        let fresh = match load_node_snapshot_on(&access, &self.principal).await {
+        let fresh = match load_active_node_snapshot_on(&access, &self.principal).await {
             Ok(fresh) => fresh,
             Err(error) => {
                 let message = format!("{error:#}");
@@ -3145,9 +3146,22 @@ impl Source {
                 ..Default::default()
             });
         }
-        let listed = fresh.sessions.iter();
-        let mut listed = listed.filter(|row| row.node_did == self.principal);
-        let found = listed.find(|row| row.session_id == session);
+        let listed = fresh
+            .sessions
+            .iter()
+            .find(|row| row.node_did == self.principal && row.session_id == session);
+        let selected = if listed.is_none() {
+            match load_agent_session_owner(&access, &self.principal, &session).await {
+                Ok(row) => row,
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    return self.tell(Update::OpenFailed { session, message });
+                }
+            }
+        } else {
+            None
+        };
+        let found = listed.or_else(|| selected.as_ref().map(|row| &row.session));
         if let Some(name) = found.and_then(items::session_name) {
             let session = session.clone();
             self.tell(Update::Named { session, name });
@@ -4049,10 +4063,51 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{home_serving, within, WAIT};
+    use super::super::tests::{home_serving, within, ChatNode, OWNER, WAIT};
     use super::*;
 
     const OFF: &str = "jobs are off";
+
+    #[nuclei::test]
+    async fn a_node_reload_reads_unarchived_heads_and_keeps_nonterminal_requests() {
+        let node = ChatNode::new().await;
+        for session in ["current", "archived"] {
+            node.session(session, "a").await;
+            let request = node
+                .request(session, &format!("head-{session}"), "completed")
+                .await;
+            let observation = serde_json::json!({
+                "last_activity_at": "2026-11-05T12:00:00Z",
+                "latest_request": {
+                    "request_doc_id": request.doc_id,
+                    "request_id": request.request_id,
+                    "lifecycle_state": "completed",
+                },
+            });
+            let input = gents_protocol::graphql::graphql_input_literal(&observation).unwrap();
+            node.run(&format!(
+                r#"mutation {{ update_AgentSession(filter: {{session_id: {{_eq: "{session}"}}}},
+                    input: {{observation: {input}}}) {{ _docID }} }}"#
+            ))
+            .await;
+        }
+        node.run(
+            r#"mutation { update_AgentSession(filter: {session_id: {_eq: "archived"}},
+                input: {archived_at: "2026-11-06T00:00:00Z"}) { _docID } }"#,
+        )
+        .await;
+        node.request("archived", "pending", "pending").await;
+
+        let store = ObservedStores::new().ensure(OWNER);
+        let (settled, error) = read_node(&node.work().access(), OWNER, &store).await;
+        assert_eq!(settled, Settlement::Published, "{error:?}");
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.sessions.len(), 1);
+        assert_eq!(snapshot.sessions[0].session_id, "current");
+        assert_eq!(snapshot.requests.len(), 2);
+        assert!(snapshot.request_row("head-current").is_some());
+        assert!(snapshot.request_row("pending").is_some());
+    }
 
     /// A source with `work` off, so no intent can start a real sign-in, and the updates it
     /// tells and the events its loop would read.
@@ -4937,7 +4992,7 @@ mod tests {
 
     #[nuclei::test]
     async fn a_matching_typed_send_installs_its_following_and_a_foreign_tab_s_does_not() {
-        use super::super::tests::{did, ChatNode, OWNER};
+        use super::super::tests::did;
         let node = ChatNode::new().await;
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, _watched) = mpsc::unbounded_channel();

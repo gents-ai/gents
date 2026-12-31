@@ -1036,6 +1036,15 @@ fn compaction_messages(count: u64) -> Vec<Message> {
             result("large tool payload"),
             text("assistant", "reply"),
         ],
+        5 => vec![
+            text("user", "first"),
+            call(),
+            result("large tool payload"),
+            text("user", "again"),
+        ],
+        6 => vec![text("user", "first"), call()],
+        7 => vec![text("user", "first"), call(), text("user", "again")],
+        8 => vec![text("assistant", "reply"), text("user", "next")],
         other => panic!("unsupported compaction message_count {other}"),
     }
 }
@@ -1099,11 +1108,16 @@ fn modeled_provider_view(
 #[test]
 fn generated_protected_replay_compaction_cases_bind_native_split_and_checkpoint() {
     use crate::claude_messages_body::{prepare_replay_checkpoint, TaggedAssistantRow};
-    use crate::compaction::history::protected_pair_safe_split_index;
+    use crate::compaction::history::closed_loop_split;
     gents_lean_vocab::families::contracts_protected_replay_compaction::replay(|case| {
         let rows: Vec<gents_lean_vocab::claude_replay::Row> = recode(&case.rows);
         let required: Vec<gents_lean_vocab::claude_replay::Tag> = recode(&case.required);
-        let roles = compaction_messages(case.message_count);
+        let mut roles = compaction_messages(case.message_count);
+        for position in &case.checkpoints {
+            roles[usize::try_from(*position).expect("position fits")] =
+                crate::prompt::compaction_summary_message(&["earlier work".to_owned()])
+                    .expect("one summary makes a checkpoint");
+        }
         let assistant_count = roles
             .iter()
             .filter(|message| matches!(message, Message::Assistant { .. }))
@@ -1115,66 +1129,65 @@ fn generated_protected_replay_compaction_cases_bind_native_split_and_checkpoint(
             .map(|row| row.message.clone())
             .collect::<Vec<_>>();
         let native_required = required.iter().map(native_replay_tag).collect::<Vec<_>>();
-        let output = |ceiling_error: &str,
-                      ceiling: Option<usize>,
-                      selected_split: Option<usize>,
+        let output = |shape_error: &str,
+                      shape: &str,
+                      split: Option<usize>,
+                      required_after: usize,
                       outcome: &str| {
             gents_lean_vocab::families::contracts_protected_replay_compaction::ProtectedReplayCompactionOutput {
-                ceiling_error: ceiling_error.to_owned(),
-                ceiling: ceiling.map(|value| u64::try_from(value).expect("ceiling fits")),
-                selected_split: selected_split.map(|value| u64::try_from(value).expect("split fits")),
+                shape_error: shape_error.to_owned(),
+                shape: shape.to_owned(),
+                split: split.map(|value| u64::try_from(value).expect("split fits")),
+                required_after: u64::try_from(required_after).expect("count fits"),
                 outcome: outcome.to_owned(),
             }
         };
-        let ceiling = match crate::loop_stream::replay_compaction_prefix_bound(
-            &provider_view,
-            &native_required,
-        ) {
+        match crate::loop_stream::replay_closes_loop(&provider_view, &native_required) {
             Err(error) => {
                 return output(
                     replay_checkpoint_outcome(&error),
+                    "",
                     None,
-                    None,
-                    "ceiling_refused",
+                    native_required.len(),
+                    "refused",
                 );
             }
-            Ok(ceiling) => ceiling,
-        };
-        let Some(ceiling) = ceiling else {
-            return output("", None, None, "unbounded");
-        };
-        let split = protected_pair_safe_split_index(
-            &messages,
-            usize::try_from(case.raw_index).expect("raw index fits"),
-            ceiling,
-        );
-        let outcome = match split {
-            None => "cannot_fit",
-            Some(split) => {
-                let assistant_split = messages[..split]
-                    .iter()
-                    .filter(|message| matches!(message, Message::Assistant { .. }))
-                    .count();
-                let native_rows = rows
-                    .iter()
-                    .map(|row| TaggedAssistantRow {
-                        source: row.source.as_ref().map(native_replay_tag),
-                        physical_header: row.physical_header.clone(),
-                        block_indices: row.block_indices(),
-                        id: None,
-                        content: gents_lean_vocab::claude_replay::assistant_content(&row.blocks),
-                    })
-                    .collect();
-                match prepare_replay_checkpoint(
-                    native_required.clone(),
-                    native_rows,
-                    assistant_split,
-                ) {
-                    Ok(_) => "ok",
-                    Err(error) => replay_checkpoint_outcome(&error),
-                }
+            Ok(false) => {
+                return output(
+                    "",
+                    "keep_recent",
+                    None,
+                    native_required.len(),
+                    "keeps_recent",
+                );
             }
+            Ok(true) => {}
+        }
+        let Some(split) = closed_loop_split(&messages) else {
+            return output("", "close_loop", None, native_required.len(), "cannot_fit");
         };
-        output("", Some(ceiling), split, outcome)
+        let assistant_split = messages[..split]
+            .iter()
+            .filter(|message| matches!(message, Message::Assistant { .. }))
+            .count();
+        let mut retained_required = native_required.clone();
+        crate::loop_stream::retain_required(&mut retained_required, provider_view[split..].iter());
+        let required_after = retained_required.len();
+        let native_rows = rows
+            .iter()
+            .map(|row| TaggedAssistantRow {
+                source: row.source.as_ref().map(native_replay_tag),
+                physical_header: row.physical_header.clone(),
+                block_indices: row.block_indices(),
+                id: None,
+                content: gents_lean_vocab::claude_replay::assistant_content(&row.blocks),
+            })
+            .collect();
+        let outcome =
+            match prepare_replay_checkpoint(retained_required, native_rows, assistant_split) {
+                Ok(_) => "closed",
+                Err(error) => replay_checkpoint_outcome(&error),
+            };
+        output("", "close_loop", Some(split), required_after, outcome)
     });
 }

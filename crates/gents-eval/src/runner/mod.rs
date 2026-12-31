@@ -84,7 +84,7 @@ use crate::runner::freeze::{freeze_with_archives, thaw_with_archives, FreezeEnv}
 use crate::runner::liveness::{cancel_requested, marker_poll};
 use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::ProgressWriter;
-use crate::runner::trial::{execute_trial, Slot, TrialContext, ViewWriter};
+use crate::runner::trial::{execute_trial, DecidedOutcome, Slot, TrialContext, ViewWriter};
 use crate::TrialRecord;
 use gents_store::config_client::ConfigAccess;
 
@@ -158,28 +158,245 @@ pub fn trial_ceiling(requested: usize, isolation: Isolation) -> usize {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct TrialBudget(pub(crate) Arc<nuclei::sync::Semaphore>, usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BudgetPriority {
+    Normal,
+    Pooled,
+}
+
+struct BudgetWaiter {
+    needed: usize,
+    tx: nuclei::sync::oneshot::Sender<TrialPermit>,
+}
+
+struct TrialBudgetState {
+    available: usize,
+    high_waiters: std::collections::VecDeque<BudgetWaiter>,
+    normal_waiters: std::collections::VecDeque<BudgetWaiter>,
+}
+
+struct TrialBudgetInner {
+    limit: usize,
+    state: std::sync::Mutex<TrialBudgetState>,
+    waiter_notify: nuclei::sync::Notify,
+}
+
+impl TrialBudgetInner {
+    fn lock(&self) -> std::sync::MutexGuard<'_, TrialBudgetState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn prune_closed(queue: &mut std::collections::VecDeque<BudgetWaiter>) -> bool {
+        let before = queue.len();
+        queue.retain(|waiter| !waiter.tx.is_closed());
+        queue.len() != before
+    }
+
+    fn serve_front(
+        self: &Arc<Self>,
+        available: &mut usize,
+        queue: &mut std::collections::VecDeque<BudgetWaiter>,
+    ) -> bool {
+        let Some(waiter) = queue.front() else {
+            return false;
+        };
+        if *available < waiter.needed {
+            return false;
+        }
+        let waiter = queue.pop_front().expect("checked non-empty queue");
+        let permit = TrialPermit {
+            inner: Arc::clone(self),
+            permits: waiter.needed,
+        };
+        match waiter.tx.send(permit) {
+            Ok(()) => *available -= waiter.needed,
+            Err(permit) => {
+                let _ = permit.defuse();
+            }
+        }
+        true
+    }
+
+    fn dispatch(self: &Arc<Self>, state: &mut TrialBudgetState) {
+        loop {
+            Self::prune_closed(&mut state.high_waiters);
+            if !state.high_waiters.is_empty() {
+                if self.serve_front(&mut state.available, &mut state.high_waiters) {
+                    continue;
+                }
+                return;
+            }
+            Self::prune_closed(&mut state.normal_waiters);
+            if self.serve_front(&mut state.available, &mut state.normal_waiters) {
+                continue;
+            }
+            return;
+        }
+    }
+
+    fn on_waiter_dropped(self: &Arc<Self>) {
+        let mut state = self.lock();
+        self.dispatch(&mut state);
+    }
+
+    fn release(self: &Arc<Self>, permits: usize) {
+        let mut state = self.lock();
+        state.available = state.available.saturating_add(permits).min(self.limit);
+        self.dispatch(&mut state);
+    }
+}
+
+struct BudgetAcquireFuture {
+    inner: Arc<TrialBudgetInner>,
+    rx: Option<nuclei::sync::oneshot::Receiver<TrialPermit>>,
+}
+
+impl std::future::Future for BudgetAcquireFuture {
+    type Output = Result<TrialPermit>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let rx = self
+            .rx
+            .as_mut()
+            .expect("BudgetAcquireFuture polled after completion");
+        match std::pin::Pin::new(rx).poll(cx) {
+            std::task::Poll::Ready(result) => {
+                self.rx = None;
+                std::task::Poll::Ready(result.map_err(|_| anyhow::anyhow!("trial budget closed")))
+            }
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
+
+impl Drop for BudgetAcquireFuture {
+    fn drop(&mut self) {
+        if let Some(rx) = self.rx.take() {
+            drop(rx);
+            self.inner.on_waiter_dropped();
+        }
+    }
+}
+
+pub(crate) struct TrialPermit {
+    inner: Arc<TrialBudgetInner>,
+    permits: usize,
+}
+
+impl TrialPermit {
+    fn defuse(mut self) -> usize {
+        std::mem::replace(&mut self.permits, 0)
+    }
+}
+
+impl Drop for TrialPermit {
+    fn drop(&mut self) {
+        if self.permits > 0 {
+            self.inner.release(self.permits);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct TrialBudget(Arc<TrialBudgetInner>);
+
+impl std::fmt::Debug for TrialBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrialBudget")
+            .field("limit", &self.0.limit)
+            .field("available", &self.available_permits())
+            .finish()
+    }
+}
 
 impl TrialBudget {
     pub fn new(limit: usize) -> Result<Self> {
-        anyhow::ensure!(
-            limit > 0 && limit <= nuclei::sync::Semaphore::MAX_PERMITS,
-            "trial concurrency must be between 1 and {}",
-            nuclei::sync::Semaphore::MAX_PERMITS
-        );
-        Ok(Self(Arc::new(nuclei::sync::Semaphore::new(limit)), limit))
+        anyhow::ensure!(limit > 0, "trial concurrency must be at least 1");
+        Ok(Self(Arc::new(TrialBudgetInner {
+            limit,
+            state: std::sync::Mutex::new(TrialBudgetState {
+                available: limit,
+                high_waiters: std::collections::VecDeque::new(),
+                normal_waiters: std::collections::VecDeque::new(),
+            }),
+            waiter_notify: nuclei::sync::Notify::new(),
+        })))
     }
 
-    pub(crate) async fn acquire_many(
+    pub(crate) fn available_permits(&self) -> usize {
+        self.0.lock().available
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn wait_until_queued(&self, normal: usize, pooled: usize) {
+        loop {
+            let notified = self.0.waiter_notify.notified();
+            {
+                let mut state = self.0.lock();
+                TrialBudgetInner::prune_closed(&mut state.high_waiters);
+                TrialBudgetInner::prune_closed(&mut state.normal_waiters);
+                if state.normal_waiters.len() >= normal && state.high_waiters.len() >= pooled {
+                    return;
+                }
+            }
+            notified.await;
+        }
+    }
+
+    pub(crate) async fn acquire_many(&self, count: usize) -> Result<TrialPermit> {
+        self.acquire_with_priority(count, BudgetPriority::Normal)
+            .await
+    }
+
+    pub(crate) async fn acquire_with_priority(
         &self,
         count: usize,
-    ) -> Result<nuclei::sync::OwnedSemaphorePermit> {
-        let needed = count.clamp(1, self.1) as u32;
-        Arc::clone(&self.0)
-            .acquire_many_owned(needed)
-            .await
-            .map_err(|_| anyhow::anyhow!("trial budget closed"))
+        priority: BudgetPriority,
+    ) -> Result<TrialPermit> {
+        let needed = count.clamp(1, self.0.limit);
+        let rx = {
+            let mut state = self.0.lock();
+            if TrialBudgetInner::prune_closed(&mut state.high_waiters)
+                | TrialBudgetInner::prune_closed(&mut state.normal_waiters)
+            {
+                self.0.dispatch(&mut state);
+            }
+            let can_fast_path = match priority {
+                BudgetPriority::Pooled => {
+                    state.high_waiters.is_empty() && state.available >= needed
+                }
+                BudgetPriority::Normal => {
+                    state.high_waiters.is_empty()
+                        && state.normal_waiters.is_empty()
+                        && state.available >= needed
+                }
+            };
+            if can_fast_path {
+                state.available -= needed;
+                return Ok(TrialPermit {
+                    inner: Arc::clone(&self.0),
+                    permits: needed,
+                });
+            }
+            let (tx, rx) = nuclei::sync::oneshot::channel();
+            let waiter = BudgetWaiter { needed, tx };
+            match priority {
+                BudgetPriority::Pooled => state.high_waiters.push_back(waiter),
+                BudgetPriority::Normal => state.normal_waiters.push_back(waiter),
+            }
+            self.0.waiter_notify.notify_waiters();
+            rx
+        };
+        BudgetAcquireFuture {
+            inner: Arc::clone(&self.0),
+            rx: Some(rx),
+        }
+        .await
     }
 }
 
@@ -503,6 +720,7 @@ pub(crate) async fn execute_frozen(
                 registry,
                 cancel: &cancel,
                 trial_budget: Some(&run_trial_budget),
+                budget_priority: BudgetPriority::Normal,
                 trial_timeout: options.trial_timeout_secs.map(Duration::from_secs),
                 provider: &provider,
                 progress: &progress,
@@ -775,7 +993,7 @@ async fn run_single_pooled_wave(
                     nuclei::select! {
                         biased;
                         () = ctx.pass_state.admission_stopped.cancelled() => None,
-                        permit = budget.0.acquire() => Some(permit),
+                        permit = budget.acquire_many(1) => Some(permit),
                     }
                 },
             )
@@ -877,8 +1095,12 @@ async fn run_single_pooled_wave(
         "eval pooled wave started on shared server generation"
     );
     let evidence_in_wave = AtomicBool::new(false);
+    let pooled_context = TrialContext {
+        budget_priority: BudgetPriority::Pooled,
+        ..*ctx.trial_context
+    };
     run_planned_group(
-        ctx.trial_context,
+        &pooled_context,
         wave_slots,
         wave_spec.effective_concurrency(),
         ctx.options,
@@ -1213,11 +1435,41 @@ async fn run_planned_group(
     evidence_in_wave: Option<&AtomicBool>,
 ) {
     let run_id = trial_context.frozen.record.run_id.as_str();
-    let mut running = futures::stream::iter(
-        slots
-            .iter()
-            .map(|slot| execute_trial(trial_context, slot, &state.stop, &state.admission_stopped)),
-    )
+    let breaker_threshold = trial_context.frozen.breaker_threshold;
+    let mut running = futures::stream::iter(slots.iter().map(|slot| {
+        execute_trial(
+            trial_context,
+            slot,
+            &state.stop,
+            &state.admission_stopped,
+            None,
+            move |decided: DecidedOutcome| {
+                if !decided.retryable {
+                    if let Some(flag) = evidence_in_wave {
+                        flag.store(true, Ordering::Release);
+                    }
+                }
+                let mut guard = state.lock();
+                guard.consecutive = breaker_step(
+                    guard.consecutive,
+                    decided.retryable,
+                    decided.provider_answers,
+                    decided.timed_out,
+                );
+                if decided.retryable
+                    && !decided.timed_out
+                    && decided.provider_answers
+                    && guard.consecutive >= breaker_threshold
+                {
+                    guard.outcome.breaker_tripped = true;
+                    let tripped = guard.consecutive;
+                    guard.tripped.get_or_insert(tripped);
+                    drop(guard);
+                    state.halt();
+                }
+            },
+        )
+    }))
     .buffer_unordered(concurrency);
 
     let mut observed_cancel = false;
@@ -1271,33 +1523,12 @@ async fn run_planned_group(
                 state.halt();
             }
             Slot::Completed {
-                attempt,
-                retryable,
-                provider_answers,
-                timed_out,
+                attempt, retryable, ..
             } => {
-                if !retryable {
-                    if let Some(flag) = evidence_in_wave {
-                        flag.store(true, Ordering::Release);
-                    }
-                }
                 let mut guard = state.lock();
                 guard.outcome.completed += 1;
-                guard.consecutive =
-                    breaker_step(guard.consecutive, retryable, provider_answers, timed_out);
-                if !retryable {
-                    continue;
-                }
-                guard.retried.push(attempt);
-                if !timed_out
-                    && provider_answers
-                    && guard.consecutive >= trial_context.frozen.breaker_threshold
-                {
-                    guard.outcome.breaker_tripped = true;
-                    let tripped = guard.consecutive;
-                    guard.tripped.get_or_insert(tripped);
-                    drop(guard);
-                    state.halt();
+                if retryable {
+                    guard.retried.push(attempt);
                 }
             }
         }

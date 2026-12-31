@@ -237,6 +237,16 @@ pub async fn load_node_snapshot_on(
         .await
 }
 
+pub async fn load_active_node_snapshot_on(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> std::result::Result<ClientStore, SnapshotReadError> {
+    read_node_snapshot_root_with_sessions(access, node_did, false)
+        .await?
+        .finish()
+        .await
+}
+
 pub struct NodeSnapshotRoot<'a> {
     access: &'a ConfigAccess,
     node_did: &'a str,
@@ -261,6 +271,14 @@ impl NodeSnapshotRoot<'_> {
 pub async fn read_node_snapshot_root<'a>(
     access: &'a ConfigAccess,
     node_did: &'a str,
+) -> std::result::Result<NodeSnapshotRoot<'a>, SnapshotReadError> {
+    read_node_snapshot_root_with_sessions(access, node_did, true).await
+}
+
+async fn read_node_snapshot_root_with_sessions<'a>(
+    access: &'a ConfigAccess,
+    node_did: &'a str,
+    include_archived: bool,
 ) -> std::result::Result<NodeSnapshotRoot<'a>, SnapshotReadError> {
     let (
         nodes,
@@ -305,7 +323,7 @@ pub async fn read_node_snapshot_root<'a>(
             gents_session::views::SessionList {
                 input: gents_protocol::operations::session::SessionListInput {
                     node_did: Some(node_did.to_owned()),
-                    include_archived: true,
+                    include_archived,
                     ..Default::default()
                 },
             },

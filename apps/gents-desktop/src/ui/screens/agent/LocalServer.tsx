@@ -23,7 +23,7 @@ import {
   describeManagedServerWait,
   managedServerWaitKind,
 } from "@/lib/managedServerStartup";
-import { Fact, Group, PathFact, Row, StackedRow } from "./rows";
+import { Fact, Group, PathFact, Row, StackedRow, usePointedAt } from "./rows";
 import { useApp } from "@/ui/app/AppContext";
 import { useFleet } from "@/ui/hooks/useFleet";
 import { nodeOf, type NodeView } from "@/hooks/fleetStore";
@@ -96,7 +96,12 @@ export function RunNodeButton() {
   );
 }
 
-export function LocalServer() {
+export function LocalServer({
+  pointedAt,
+}: {
+  /** the row a link led here for */
+  pointedAt?: "host-access";
+}) {
   const { stores, actions } = useApp();
   const { refreshSnapshot } = actions;
   const { incompatibleHome } = useStartup();
@@ -121,6 +126,10 @@ export function LocalServer() {
     { kind: "refused" }
   > | null>(null);
   useEffect(() => actions.watchLocalServer(), [actions]);
+  const hostAccess = usePointedAt(
+    pointedAt === "host-access",
+    status !== null || readFailure !== null,
+  );
   if (!actions.localServerOffers.status) return null;
   const act = async (done: string, failed: string, run: () => Promise<unknown>) => {
     setBusy(true);
@@ -311,6 +320,7 @@ export function LocalServer() {
       </Row>
       <Row
         label="Host access"
+        pointed={hostAccess}
         description="Reviewed host access, confirmed by the runtime while running. Changing access stops the OS service, saves your choices, and starts it again."
       >
         <div className="grid justify-items-end gap-1 text-right *:max-w-full max-md:justify-items-start max-md:text-left md:max-w-1/2 md:shrink-0">
@@ -324,12 +334,16 @@ export function LocalServer() {
             <Button size="sm" variant="outline" onClick={beginAuthorityEdit}>
               Change access…
             </Button>
+          ) : status?.state === "external" ? (
+            <Fact>Started outside this app. Change it there.</Fact>
+          ) : status?.state === "stopped" || status?.state === "failed" ? (
+            <Fact>Start the node to change it.</Fact>
           ) : null}
         </div>
       </Row>
       {editingAuthority && home ? (
         <StackedRow
-          label="Restart-required access change"
+          label="Change host access"
           description="The node keeps its current access unless the native service stops successfully. It restarts only after the reviewed root and ceiling are saved."
         >
           <ManagedRuntimeAuthorityPicker

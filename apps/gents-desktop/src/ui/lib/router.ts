@@ -28,8 +28,9 @@ export type Route =
   /* adding a node, from a menu: the nodes page with "Add node" open. The
      page takes its plain place at once, so history never holds this one */
   | { name: "nodeAdd" }
-  /* the configuration of the node on this machine, as its row opens it */
-  | { name: "localNodeSettings" }
+  /* the configuration of the node on this machine, as its row opens it;
+     `item` points at the row for one setting */
+  | { name: "localNodeSettings"; item?: "host-access" }
   /* the active node's packs; `item` opens one pack, or `local:<id>` a plugin
      loaded from the home folder; `review` a pack previewed from a file or a
      link, by its preview key; `doc` one document it would add, as
@@ -45,7 +46,8 @@ export function pathFor(route: Route): string {
   }
   if (route.name === "sessionsArchived") return "/sessions/archived";
   if (route.name === "localNodeSetup") return "/local-node/setup";
-  if (route.name === "localNodeSettings") return "/local-node/settings";
+  if (route.name === "localNodeSettings")
+    return `/local-node/settings${route.item ? `/${route.item}` : ""}`;
   if (route.name === "nodeAdd") return "/nodes/add";
   if (route.name === "automations") {
     return route.item
@@ -81,7 +83,9 @@ export function parseRoute(path: string): Route {
   if (parts[0] === "local-node" && parts[1] === "setup")
     return { name: "localNodeSetup" };
   if (parts[0] === "local-node" && parts[1] === "settings")
-    return { name: "localNodeSettings" };
+    return parts[2] === "host-access"
+      ? { name: "localNodeSettings", item: parts[2] }
+      : { name: "localNodeSettings" };
   if (parts[0] === "nodes" && parts[1] === "add") return { name: "nodeAdd" };
   if (parts[0] === "automations") {
     return parts[1]

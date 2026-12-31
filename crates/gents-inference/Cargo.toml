@@ -68,6 +68,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 flate2 = "1"
+proptest = "1"
 gents-workspace-hack = { workspace = true }
 gents-inference = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
