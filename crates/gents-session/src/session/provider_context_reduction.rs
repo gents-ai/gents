@@ -1168,20 +1168,26 @@ pub fn validate_replay_associations(
             .all(|row| row.user_request_doc_id.is_some()),
         "ProviderContextReduction keeps a row without its user request"
     );
-    let mut request_doc_ids = Vec::new();
-    for row in associations
-        .kept_rows
-        .iter()
-        .chain(&associations.retained_rows)
-    {
+    let mut kept_request_doc_ids = Vec::new();
+    for row in &associations.kept_rows {
         if let Some(request_doc_id) = &row.user_request_doc_id {
             anyhow::ensure!(
-                !request_doc_ids.contains(request_doc_id),
+                !kept_request_doc_ids.contains(request_doc_id),
                 "ProviderContextReduction associates a user request twice"
             );
-            request_doc_ids.push(request_doc_id);
+            kept_request_doc_ids.push(request_doc_id);
         }
     }
+    anyhow::ensure!(
+        associations
+            .retained_rows
+            .iter()
+            .all(|row| match &row.user_request_doc_id {
+                Some(request_doc_id) => !kept_request_doc_ids.contains(request_doc_id),
+                None => true,
+            }),
+        "ProviderContextReduction keeps and retains the same user request"
+    );
     anyhow::ensure!(
         associations
             .required
@@ -1593,6 +1599,23 @@ mod tests {
         assert!(
             validate_replay_associations(&duplicated, &[], &kept, &suffix, "request-doc").is_err()
         );
+        let mut repeated_retained = unassociated_row();
+        repeated_retained.user_request_doc_id = Some("retained-request".into());
+        let repeated_retained_twice = ReplayAssociations {
+            required: Vec::new(),
+            prefix_rows: Vec::new(),
+            kept_rows: Vec::new(),
+            retained_rows: vec![repeated_retained.clone(), repeated_retained],
+        };
+        let two_row_suffix = vec![Message::user("suffix-a"), Message::user("suffix-b")];
+        assert!(validate_replay_associations(
+            &repeated_retained_twice,
+            &[],
+            &[],
+            &two_row_suffix,
+            "request-doc"
+        )
+        .is_ok());
     }
 
     async fn reduction_fixture(

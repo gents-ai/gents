@@ -340,7 +340,7 @@ async fn load_in_txn(
     Ok(timings)
 }
 
-fn decode_rows<T>(response: &serde_json::Value, collection: &str) -> Result<Vec<T>>
+pub(crate) fn decode_rows<T>(response: &serde_json::Value, collection: &str) -> Result<Vec<T>>
 where
     T: serde::de::DeserializeOwned,
 {

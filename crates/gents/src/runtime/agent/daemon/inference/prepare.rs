@@ -121,7 +121,7 @@ fn compact_turn(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         let pre_split = gents_inference::compaction::pre_split_action(options.mode);
-        let provider_view = match pre_split {
+        let mut provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
                 crate::runtime::agent::loop_stream::provider_view_tagged(
                     compaction_request.messages,
@@ -135,6 +135,15 @@ fn compact_turn(
                 .map_err(compactor_failure)?
             }
         };
+        let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
+            node.clone(),
+            identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
+            signer.clone(),
+        )
+        .map_err(compactor_failure)?;
+        keep_only_user_rows(&access, &request.node_did, &mut provider_view)
+            .await
+            .map_err(compactor_failure)?;
         options.max_compacted_prefix_messages =
             crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
                 &provider_view,
@@ -146,6 +155,17 @@ fn compact_turn(
             message_time_mode,
             &provider_view,
         );
+        let kept_cap = gents_loop::provider_input::budget::kept_messages_cap(
+            compaction_request.admission.effective_input_budget(),
+        );
+        options.kept_reserve_tokens =
+            gents_loop::kept_user_messages::kept_user_rows(kept_cap, &provider_view, |message| {
+                compactor.message_tokens(message)
+            })?
+            .tokens;
+        // Request-local sticky projection, not a
+        // session-prefix cursor; the stronger
+        // safe_to_reduce gate belongs to session compaction.
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
@@ -153,15 +173,6 @@ fn compact_turn(
             &options,
             turn_context_window,
         )?;
-        // Request-local sticky projection, not a
-        // session-prefix cursor; the stronger
-        // safe_to_reduce gate belongs to session compaction.
-        let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
-            node.clone(),
-            identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
-            signer.clone(),
-        )
-        .map_err(compactor_failure)?;
         let source_boundary =
             gents_session::session::provider_context_reduction::capture_source_boundary(
                 &access,
@@ -261,12 +272,26 @@ fn compact_turn(
             exact,
         )?;
         let exact = native.exact();
+        let kept = if exact.checkpoint.trim().is_empty() {
+            gents_loop::kept_user_messages::KeptRows::default()
+        } else {
+            gents_loop::kept_user_messages::kept_user_rows(
+                kept_cap,
+                &provider_view[..split],
+                |message| compactor.message_tokens(message),
+            )?
+        };
+        let kept_messages = kept
+            .rows
+            .iter()
+            .map(|row| row.message.clone())
+            .collect::<Vec<_>>();
         let associations =
             gents_session::session::provider_context_reduction::ReplayAssociations::from_tagged_split(
                 compaction_request.required,
                 &provider_view[..split],
                 &provider_view[split..],
-                &[],
+                &kept.rows,
             );
         let (effective_prior_keys, adopted_reduction_keys) =
             gents_session::session::provider_context_reduction::resolve_prior_reduction_keys(
@@ -298,10 +323,10 @@ fn compact_turn(
                 parent_reduction_key: effective_prior_keys.last().map(String::as_str),
                 producer_call: producer_call.as_ref(),
                 source_boundary: &source_boundary,
-                kept_messages: &[],
+                kept_messages: &kept_messages,
                 replay_associations: &associations,
                 original_tokens: result.original_token_estimate,
-                compacted_tokens: result.compacted_token_estimate,
+                compacted_tokens: result.compacted_token_estimate.saturating_add(kept.tokens),
             },
             exact,
         )
@@ -326,6 +351,35 @@ fn compact_turn(
         })
         .map_err(compactor_failure)
     })
+}
+
+async fn keep_only_user_rows(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    rows: &mut [TaggedMessage],
+) -> Result<()> {
+    let mut request_ids: Vec<String> = Vec::new();
+    for row in rows.iter() {
+        if let Some(id) = &row.user_request_doc_id {
+            if !request_ids.contains(id) {
+                request_ids.push(id.clone());
+            }
+        }
+    }
+    let written = gents_session::request::lifecycle::authorship::written_by_a_user(
+        access,
+        node_did,
+        &request_ids,
+    )
+    .await?;
+    for row in rows.iter_mut() {
+        if let Some(id) = &row.user_request_doc_id {
+            if !written.contains(id) {
+                row.user_request_doc_id = None;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl AgentDaemon {
