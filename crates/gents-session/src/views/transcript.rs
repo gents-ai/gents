@@ -33,17 +33,20 @@ impl Scope {
     /// A `Session` scope's filter holds each row to the session it is filed under. The wider
     /// scopes' do not, so only they select that session, which is read by a second query, and
     /// check the row against it.
-    fn with_filed_session<C: FiledUnderSession>(&self, selection: Selection<C>) -> Selection<C> {
+    fn with_filed_session<C>(&self, selection: Selection<C>) -> Selection<C>
+    where
+        C: FiledUnderSession,
+    {
         match self {
             Self::Session(_) => selection,
             Self::Node(_) | Self::Origin { .. } => selection.filed_session(),
         }
     }
 
-    fn decode_rows<T: serde::de::DeserializeOwned>(
-        &self,
-        rows: serde_json::Value,
-    ) -> serde_json::Result<Vec<T>> {
+    fn decode_rows<T>(&self, rows: serde_json::Value) -> serde_json::Result<Vec<T>>
+    where
+        T: serde::de::DeserializeOwned,
+    {
         match self {
             Self::Session(_) => serde_json::from_value(rows),
             Self::Node(_) | Self::Origin { .. } => decode_filed_rows(rows),
