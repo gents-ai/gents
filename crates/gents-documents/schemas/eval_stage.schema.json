@@ -17,6 +17,15 @@
             },
             "name": {
               "type": "string"
+            },
+            "node": {
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "required": [
@@ -47,6 +56,15 @@
             },
             "name": {
               "type": "string"
+            },
+            "node": {
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "signed_by": {
               "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
@@ -95,6 +113,15 @@
             },
             "name": {
               "type": "string"
+            },
+            "node": {
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "of_seed": {
               "description": "Only runs the stage's own seed document caused.",
@@ -184,6 +211,15 @@
           "description": "Publish this request as its client, then expire it before trial execution.",
           "type": "boolean"
         },
+        "node": {
+          "description": "The 0-based cluster node that holds this document; absent, every node\ndoes. A stage seed is written on its stage's node and takes none.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "session_agent_owned": {
           "description": "Create this session as its selected Agent instead of the evaluator.",
           "type": "boolean"
@@ -253,6 +289,15 @@
     "expect_fire": {
       "description": "For a seed stage: whether the automation under test must fire for the\nseed. `false` passes once the trial home is quiet with nothing fired\nfor it, and fails if anything fires.",
       "type": "boolean"
+    },
+    "node": {
+      "description": "The 0-based cluster node the stage runs on; absent, node 0.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "prompt": {
       "default": "",

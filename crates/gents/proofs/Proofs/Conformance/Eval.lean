@@ -254,15 +254,55 @@ def evalRunLaunchSlot : Family EvalRunLaunchSlotInput EvalRunLaunchSlotDecision 
         { activeRuns, maxActiveRuns, alreadyHeld }
   model := fun i => evalRunLaunchSlotDecision i.activeRuns i.maxActiveRuns i.alreadyHeld
 
+deriving instance ToJson for CaseTopologyDecision, TrialExecutorKind, MultiNodeAdmission
+
+structure CaseTopologyInput where
+  nodes : Option Nat
+  reference : Option Nat
+  deriving ToJson
+
+structure CaseTopologyOutput where
+  nodeCount : Nat
+  decision : CaseTopologyDecision
+  deriving ToJson
+
+@[conformance_family]
+def caseTopology : Family CaseTopologyInput CaseTopologyOutput where
+  inputs := ([none] ++ [0, 1, 2, 3, 8, 9, 4294967295].map some).flatMap fun nodes =>
+    ([none] ++ [0, 1, 2, 3, 7, 8, 4294967295].map some).map fun reference =>
+      { nodes, reference }
+  model := fun i =>
+    { nodeCount := caseNodeCount i.nodes, decision := caseTopologyDecision i.nodes i.reference }
+
+structure MultiNodeTrialInput where
+  nodeCount : Nat
+  executor : TrialExecutorKind
+  containerized : Bool
+  deriving ToJson
+
+structure MultiNodeTrialOutput where
+  multiNode : Bool
+  admission : MultiNodeAdmission
+  deriving ToJson
+
+@[conformance_family]
+def multiNodeTrial : Family MultiNodeTrialInput MultiNodeTrialOutput where
+  inputs := [0, 1, 2, 3, 8].flatMap fun nodeCount =>
+    allExecutorKinds.flatMap fun executor =>
+      [false, true].map fun containerized => { nodeCount, executor, containerized }
+  model := fun i =>
+    { multiNode := multiNodeCase i.nodeCount,
+      admission := multiNodeAdmission i.nodeCount i.executor i.containerized }
+
 end Conformance.Eval
 
 namespace Eval
 
 deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
   QuiescenceWindow, TrialTerminationAction, BreakerDelta, NodeOauthFreezeDecision,
-  EvalHostActionDecision
+  EvalHostActionDecision, SettleNodeObservation
 
 attribute [conformance_function] requestBlocksQuiescence settleQuietWindow trialTerminationAction
-  breakerDelta nodeOauthFreezeDecision evalHostActionDecision
+  breakerDelta nodeOauthFreezeDecision evalHostActionDecision settleNodeObservation
 
 end Eval

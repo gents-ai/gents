@@ -15,44 +15,35 @@ use super::install::{
 };
 use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
 use super::scope::{resolve_trial_triggers, TrialScope};
-use super::stage::StageEnv;
-use super::submit::{
-    await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
-};
+use super::submit::{await_fire, FireWait, SeedRead, StageSubmission, Watched};
 use crate::runner::cluster::NodeHandle;
-use crate::runner::executor::{StageSpec, TrialSpec};
+use crate::runner::executor::TrialSpec;
 use crate::runner::harness::{CallbackDelivery, ScheduleSelector, StageAction};
 use crate::OutcomeKind;
 
-/// Runs a harness seed: the document it writes, if any, and how its wait ended.
+/// Runs a harness seed on the node `wait` watches, whose event sources are
+/// ready: the document it writes, if any, and how its wait ended.
 pub(super) async fn run(
     spec: &TrialSpec,
-    env: &StageEnv<'_>,
-    node: &NodeHandle,
-    access: &ConfigAccess,
-    stage: &StageSpec,
+    wait: &FireWait<'_>,
     action: &StageAction,
     seen_prompt_stage: bool,
 ) -> Result<(Option<String>, StageSubmission)> {
-    await_event_sources(node).await?;
-    let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
-    let wait = FireWait {
+    let FireWait {
         node,
         access,
-        scope: env.scope,
-        stage,
-        since: &since,
-        quiet_for: env.settle_quiet,
-    };
+        scope,
+        ..
+    } = *wait;
     match action {
         StageAction::FireSchedule(selector) => {
-            let current = env.scope.snapshot();
+            let current = scope.snapshot();
             let due = match DueSchedule::resolve(access, &current, selector).await? {
                 Ok(due) => due,
                 Err(detail) => return Ok((None, unconfigured(detail))),
             };
-            env.scope.record_trigger(&due.trigger_id);
-            let submission = await_fire(&wait, &mut Watched::Schedule(due)).await?;
+            scope.record_trigger(&due.trigger_id);
+            let submission = await_fire(wait, &mut Watched::Schedule(due)).await?;
             Ok((None, submission))
         }
         StageAction::DeliverCallback(delivery) => {
@@ -71,8 +62,8 @@ pub(super) async fn run(
                 }
             };
             let doc_id = sent.doc_id.clone();
-            env.scope.record_seed_doc(&doc_id);
-            let submission = await_fire(&wait, &mut Watched::Delivery(sent)).await?;
+            scope.record_seed_doc(&doc_id);
+            let submission = await_fire(wait, &mut Watched::Delivery(sent)).await?;
             Ok((Some(doc_id), submission))
         }
     }

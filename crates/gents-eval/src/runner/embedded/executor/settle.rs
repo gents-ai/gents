@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::evidence::session_requests_with_access;
 use super::scope::{non_empty, resolve_trial_requests, RequestRow, TrialScope, TrialScopeHandle};
+use crate::runner::cluster::NodeHandle;
 use crate::runner::embedded::observe::RequestEvidence;
 use gents_store::config_client::ConfigAccess;
 
@@ -393,30 +394,146 @@ fn classify_async_sources(response: &Value) -> Result<(bool, bool)> {
     Ok((has_fast, has_slow))
 }
 
-/// Absent `budget` waits until the trial is quiet.
+/// How long past its deadline an observation that is already under way may
+/// run before it is abandoned.
+pub(super) const OBSERVATION_GRACE: Duration = Duration::from_secs(30);
+
+/// Lean `Eval.SettleNodeObservation`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SettleNodeObservation {
+    Counted,
+    Departed,
+    Unobservable,
+}
+
+/// Lean `Eval.settleNodeObservation`.
+pub(super) fn settle_node_observation(
+    running: bool,
+    read_succeeded: bool,
+) -> SettleNodeObservation {
+    if !running {
+        SettleNodeObservation::Departed
+    } else if read_succeeded {
+        SettleNodeObservation::Counted
+    } else {
+        SettleNodeObservation::Unobservable
+    }
+}
+
+/// One cluster node as a settle observes it.
+#[derive(Clone, Copy)]
+pub(super) struct SettlingNode<'a> {
+    pub(super) node: &'a NodeHandle,
+    pub(super) access: &'a ConfigAccess,
+    pub(super) scope: &'a TrialScopeHandle,
+}
+
+async fn read_cluster_counts(
+    nodes: &[SettlingNode<'_>],
+    budget: Option<Duration>,
+    started: Instant,
+) -> Result<Option<(usize, usize)>> {
+    let mut counts = (0, 0);
+    for settling in nodes {
+        let scope = settling.scope.snapshot();
+        let read = request_counts(settling.access, &scope);
+        let read = match remaining_of(budget, started) {
+            Some(left) => match nuclei::time::timeout(left + OBSERVATION_GRACE, read).await {
+                Ok(read) => read,
+                Err(_) => return Ok(None),
+            },
+            None => read.await,
+        };
+        let observed = settle_node_observation(settling.node.is_running(), read.is_ok());
+        if observed == SettleNodeObservation::Departed {
+            continue;
+        }
+        let (total, running) = read.with_context(|| {
+            format!(
+                "reading the trial requests of running node {}",
+                settling.node.did()
+            )
+        })?;
+        counts = (counts.0 + total, counts.1 + running);
+    }
+    Ok(Some(counts))
+}
+
+async fn observe_cluster_async_sources(nodes: &[SettlingNode<'_>]) -> Result<(bool, bool)> {
+    // Multi-node clusters can receive replicated writes from peers without
+    // local triggers/schedules, so they always keep the full quiet window.
+    if nodes.len() > 1 {
+        return Ok((false, true));
+    }
+    let Some(settling) = nodes.first() else {
+        return Ok((false, false));
+    };
+    if !settling.node.is_running() {
+        return Ok((false, false));
+    }
+    let scope = settling.scope.snapshot();
+    observe_async_sources(settling.access, &scope).await
+}
+
+/// Absent `budget` waits until the trial is quiet. `nodes` are quiet together:
+/// a request one node's replicated write fires on another restarts the window
+/// for all of them. A read still pending `OBSERVATION_GRACE` after the budget
+/// ends the settle unquiet.
 pub(super) async fn settle_trial(
-    access: &ConfigAccess,
-    scope: &TrialScopeHandle,
+    nodes: &[SettlingNode<'_>],
     quiet_for: Duration,
     budget: Option<Duration>,
 ) -> Result<bool> {
-    settle_trial_with(
-        quiet_for,
-        budget,
-        Instant::now,
-        nuclei::time::sleep,
-        || {
-            let current = scope.snapshot();
-            async move { request_counts(access, &current).await }
-        },
-        || {
-            let current = scope.snapshot();
-            async move { observe_async_sources(access, &current).await }
-        },
-    )
-    .await
+    let started = Instant::now();
+    let mut quiet = Quiet::default();
+    loop {
+        let Some((total, running)) = read_cluster_counts(nodes, budget, started).await? else {
+            return Ok(false);
+        };
+        let effective_quiet = if running > 0 || quiet_for.is_zero() {
+            quiet_for
+        } else {
+            let window = match observe_cluster_async_sources(nodes).await {
+                Ok((has_fast, has_slow)) => settle_quiet_window(true, has_fast, has_slow),
+                Err(error) => {
+                    tracing::warn!(
+                        error = %format!("{error:#}"),
+                        "eval settle could not observe async sources; falling back to full quiet window"
+                    );
+                    settle_quiet_window(false, false, false)
+                }
+            };
+            match window {
+                QuiescenceWindow::Immediate => Duration::ZERO,
+                QuiescenceWindow::FastEvent => quiet_for.min(SETTLE_QUIET_FAST_EVENT),
+                QuiescenceWindow::Full => quiet_for,
+            }
+        };
+        if quiet.observe((total, running), Instant::now(), effective_quiet) {
+            if quiet_for.is_zero() {
+                return Ok(true);
+            }
+            let Some((total_after, running_after)) =
+                read_cluster_counts(nodes, budget, started).await?
+            else {
+                return Ok(false);
+            };
+            if running_after == 0 && total_after == total {
+                return Ok(true);
+            }
+            let _ = quiet.observe((total_after, running_after), Instant::now(), quiet_for);
+        }
+        let left = remaining_of(budget, started);
+        if left.is_some_and(|left| left.is_zero()) {
+            return Ok(false);
+        }
+        let poll = settle_poll(effective_quiet);
+        nuclei::time::sleep(left.map_or(poll, |left| poll.min(left))).await;
+    }
 }
 
+#[cfg(test)]
 async fn settle_trial_with<Clock, Wait, WaitFut, ReadCounts, CountsFut, ReadSources, SourcesFut>(
     quiet_for: Duration,
     budget: Option<Duration>,
@@ -523,9 +640,16 @@ pub(super) async fn extend_with_later_requests(
 #[cfg(test)]
 mod conformance {
     use super::{
-        request_blocks_quiescence, settle_quiet_window, QuiescenceRequestState, QuiescenceWindow,
-        TargetAgentAvailability,
+        request_blocks_quiescence, settle_node_observation, settle_quiet_window,
+        QuiescenceRequestState, QuiescenceWindow, SettleNodeObservation, TargetAgentAvailability,
     };
+
+    #[test]
+    fn settle_node_observation_matches_lean() {
+        gents_lean_vocab::families::eval_settle_node_observation::replay::<SettleNodeObservation>(
+            |input| settle_node_observation(input.running, input.read_succeeded),
+        );
+    }
 
     #[test]
     fn request_blocks_quiescence_matches_lean() {
@@ -868,9 +992,21 @@ mod tests {
         let access =
             ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
         let scope = TrialScopeHandle::new(TrialScope::new(home.did(), "s-1"));
+        let node = crate::runner::cluster::NodeHandle::new(
+            gents_store::config_client::GraphqlEndpoint::anonymous(""),
+            Box::new(crate::test_support::doubles::StaticNodeControl {
+                node_did: home.did().to_owned(),
+                ..Default::default()
+            }),
+        );
+        let settling = [super::SettlingNode {
+            node: &node,
+            access: &access,
+            scope: &scope,
+        }];
 
         assert!(
-            settle_trial(&access, &scope, SETTLE_QUIET, Some(Duration::ZERO))
+            settle_trial(&settling, SETTLE_QUIET, Some(Duration::ZERO))
                 .await
                 .unwrap(),
             "zero async sources must settle immediately without sleeping SETTLE_QUIET"
@@ -892,7 +1028,7 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            settle_trial(&access, &scope, SETTLE_QUIET, Some(Duration::ZERO))
+            settle_trial(&settling, SETTLE_QUIET, Some(Duration::ZERO))
                 .await
                 .unwrap(),
             "disabled trigger must still settle immediately"
@@ -970,7 +1106,7 @@ mod tests {
             "enabled trigger alone must select the fast-event tier"
         );
         assert!(
-            !settle_trial(&access, &scope, SETTLE_QUIET, Some(Duration::ZERO))
+            !settle_trial(&settling, SETTLE_QUIET, Some(Duration::ZERO))
                 .await
                 .unwrap(),
             "enabled trigger must observe the quiet window"

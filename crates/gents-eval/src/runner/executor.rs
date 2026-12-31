@@ -16,7 +16,7 @@ use crate::runner::embedded::observe::{InferenceCallEvidence, MessageEvidence, T
 use crate::runner::progress::StageProgress;
 use crate::runner::scripted::ScriptKey;
 use crate::{Anchor, OutcomeKind, ProviderReason, SubjectUsage, TrialUsage};
-use gents_documents::EvalCapture;
+use gents_documents::{EvalCapture, EvalFixtureDocument};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Isolation {
@@ -117,6 +117,9 @@ pub struct TrialSpec {
     #[serde(default)]
     pub inference_slots: Vec<String>,
     pub stages: Vec<StageSpec>,
+    /// How many peered nodes the trial's case runs on.
+    #[serde(default = "single_node")]
+    pub node_count: usize,
     pub trial_dir: PathBuf,
     #[serde(skip)]
     pub oauth_broker_file: Option<PathBuf>,
@@ -158,6 +161,7 @@ impl TrialSpec {
             enabled_core_packs: Vec::new(),
             inference_slots: Vec::new(),
             stages: Vec::new(),
+            node_count: 1,
             trial_dir: PathBuf::new(),
             oauth_broker_file: None,
             script_key: None,
@@ -188,6 +192,28 @@ pub struct TrialFixtures {
     pub files: Vec<FixtureFile>,
 }
 
+impl TrialFixtures {
+    /// What the cluster node at `index` installs: the documents it holds, and
+    /// on node 0 alone the files of the workspace every node shares.
+    pub(crate) fn for_node(&self, index: usize) -> Self {
+        Self {
+            schemas: self.schemas.clone(),
+            seed_schemas: self.seed_schemas.clone(),
+            documents: self
+                .documents
+                .iter()
+                .filter(|document| document.node.is_none_or(|node| node == index))
+                .cloned()
+                .collect(),
+            files: if index == 0 {
+                self.files.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixtureDocument {
     pub collection: String,
@@ -198,6 +224,22 @@ pub struct FixtureDocument {
     pub session_agent_owned: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub expired_client_request: bool,
+    /// The cluster node that holds the document; absent, every node does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<usize>,
+}
+
+impl From<&EvalFixtureDocument> for FixtureDocument {
+    fn from(document: &EvalFixtureDocument) -> Self {
+        Self {
+            collection: document.collection.clone(),
+            document: document.document.clone(),
+            session_readers: document.session_readers.clone(),
+            session_agent_owned: document.session_agent_owned,
+            expired_client_request: document.expired_client_request,
+            node: document.node.map(|index| index as usize),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,13 +336,22 @@ fn fire_expected() -> bool {
     true
 }
 
+fn single_node() -> usize {
+    1
+}
+
 impl From<&EvalCapture> for Capture {
     fn from(capture: &EvalCapture) -> Self {
+        let node = capture
+            .node()
+            .map(|index| NodeTarget::Index(index as usize));
         match capture {
-            EvalCapture::Schema { name, collections } => Self::Schema {
+            EvalCapture::Schema {
+                name, collections, ..
+            } => Self::Schema {
                 name: name.clone(),
                 collections: collections.clone(),
-                node: None,
+                node,
             },
             EvalCapture::Documents {
                 name,
@@ -309,6 +360,7 @@ impl From<&EvalCapture> for Capture {
                 fields,
                 signer,
                 signed_by,
+                ..
             } => Self::Documents {
                 name: name.clone(),
                 collection: collection.clone(),
@@ -316,7 +368,7 @@ impl From<&EvalCapture> for Capture {
                 fields: fields.clone(),
                 signer: *signer,
                 signed_by: signed_by.clone(),
-                node: None,
+                node,
             },
             EvalCapture::File { name, glob } => Self::File {
                 name: name.clone(),
@@ -329,12 +381,13 @@ impl From<&EvalCapture> for Capture {
                 trigger_id,
                 source_collection,
                 of_seed,
+                ..
             } => Self::Runs {
                 name: name.clone(),
                 trigger_id: trigger_id.clone(),
                 source_collection: source_collection.clone(),
                 of_seed: *of_seed,
-                node: None,
+                node,
             },
         }
     }

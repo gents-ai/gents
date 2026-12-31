@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 
 use crate::checks::captured_files_match::{self, CapturedFilesMatch};
 use crate::checks::Check;
+use crate::runner::cluster::NodeTarget;
 use crate::runner::{
     review, Capture, FixtureDocument, FixtureFile, FrozenCell, FrozenRun, PlannedTrial, ScriptKey,
     StageProgress, StageSpec, TrialFixtures, TrialSpec,
@@ -37,6 +38,7 @@ pub(super) fn trial_spec(
         enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
         inference_slots: frozen.definition.subject.inference_slots.clone(),
         stages: stage_specs(case, &frozen.captures),
+        node_count: case.node_count(),
         trial_dir: frozen.run_dir.join("trials").join(&planned.trial_id),
         oauth_broker_file: cell.oauth_broker_file.clone(),
         script_key: wants_script_key.then(|| ScriptKey {
@@ -51,25 +53,21 @@ pub(super) fn trial_spec(
     })
 }
 
-pub(super) fn stage_specs(case: &EvalCase, fallback: &[Capture]) -> Vec<StageSpec> {
+/// The stages a trial of `case` runs, a stage that declares no capture taking
+/// `fallback`.
+pub fn stage_specs(case: &EvalCase, fallback: &[Capture]) -> Vec<StageSpec> {
     case.stages
         .iter()
         .map(|stage| StageSpec {
             stage_id: stage.stage_id.clone(),
             prompt: stage.prompt.clone(),
-            seed: stage.seed.as_ref().map(|seed| FixtureDocument {
-                collection: seed.collection.clone(),
-                document: seed.document.clone(),
-                session_readers: seed.session_readers.clone(),
-                session_agent_owned: seed.session_agent_owned,
-                expired_client_request: seed.expired_client_request,
-            }),
+            seed: stage.seed.as_ref().map(FixtureDocument::from),
             expect_fire: stage.expect_fire,
             deadline_secs: stage.deadline_secs,
             settle: stage.settle,
             continuation: stage.continuation.clone(),
             review_previous: stage.review_previous,
-            node: None,
+            node: stage.node.map(|index| NodeTarget::Index(index as usize)),
             captures: stage_captures(stage, fallback),
         })
         .collect()
@@ -101,7 +99,9 @@ fn stage_captures(stage: &EvalStage, fallback: &[Capture]) -> Vec<Capture> {
     captures
 }
 
-pub(crate) fn fixtures(
+/// The fixtures a trial stages from its definition and its case, each
+/// declared asset read from `pack_dir`.
+pub fn fixtures(
     pack_dir: &Path,
     definition: Option<&EvalFixtures>,
     case: Option<&EvalFixtures>,
@@ -123,13 +123,7 @@ pub(crate) fn fixtures_with(
             .extend(declared.seed_schemas.iter().cloned());
         fixtures
             .documents
-            .extend(declared.documents.iter().map(|document| FixtureDocument {
-                collection: document.collection.clone(),
-                document: document.document.clone(),
-                session_readers: document.session_readers.clone(),
-                session_agent_owned: document.session_agent_owned,
-                expired_client_request: document.expired_client_request,
-            }));
+            .extend(declared.documents.iter().map(FixtureDocument::from));
         for asset in &declared.assets {
             fixtures.files.extend(assets(asset)?);
         }

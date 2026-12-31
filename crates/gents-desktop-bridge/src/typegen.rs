@@ -875,6 +875,7 @@ fn eval_capture_types_preserve_native_wire_tags() {
         EvalCapture::Schema {
             name: "schema".into(),
             collections: vec!["Part".into()],
+            node: None,
         },
         EvalCapture::Documents {
             name: "rows".into(),
@@ -883,6 +884,7 @@ fn eval_capture_types_preserve_native_wire_tags() {
             fields: vec![],
             signer: false,
             signed_by: None,
+            node: None,
         },
         EvalCapture::File {
             name: "files".into(),
@@ -893,6 +895,7 @@ fn eval_capture_types_preserve_native_wire_tags() {
             trigger_id: None,
             source_collection: None,
             of_seed: false,
+            node: None,
         },
     ] {
         let wire = serde_json::to_value(capture).unwrap();
