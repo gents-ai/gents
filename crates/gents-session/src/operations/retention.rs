@@ -1,17 +1,20 @@
 //! Lists which finished sessions of a node retention could delete.
 
+use gents_protocol::background_completion::owes_completion_delivery;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::session::{
     RetentionPlan, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
 };
 use gents_protocol::owed_delivery::{OwedSettlement, OwedSubject};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::session::SessionProvenance;
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
+use crate::session::question::QuestionStatus;
 use crate::session::retention::{retention_plan, Facts, SessionFacts};
 
 struct Observed {
@@ -19,13 +22,13 @@ struct Observed {
     live_request: RapidHashSet<String>,
     open_work: RapidHashSet<String>,
     active_goal: RapidHashSet<String>,
-    named_by: RapidHashSet<String>,
+    named_by: Option<RapidHashSet<String>>,
     templated_agents: RapidHashSet<String>,
     any_agent_templated: bool,
 }
 
 struct Named {
-    named_by: RapidHashSet<String>,
+    named_by: Option<RapidHashSet<String>>,
     templated_agents: RapidHashSet<String>,
     any_agent_templated: bool,
 }
@@ -34,6 +37,9 @@ pub async fn plan(
     access: &ConfigAccess,
     input: &RetentionPlanInput,
 ) -> Result<RetentionPlan, SessionOperationError> {
+    if input.node_did.trim().is_empty() {
+        return Err(SessionOperationError::FieldRequired("node_did"));
+    }
     let node_did = input.node_did.as_str();
     let observed = access
         .transact_readonly("session.retention_plan", |txn| {
@@ -79,7 +85,7 @@ async fn observe(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<Observed, C
         sessions: txn
             .cursor_rows(
                 "AgentSession",
-                "_docID session_id agent_did title observation started_by_node_did started_by_session_id node_did",
+                "_docID session_id agent_did title observation started_by_node_did started_by_session_id provenance node_did",
                 &node,
             )
             .await?,
@@ -100,8 +106,8 @@ async fn live_requests(
         node,
         "lifecycle_state",
         &format!(
-            "lifecycle_state: {{ _in: {} }}",
-            RequestLifecycleState::nonterminal_graphql_list()
+            "lifecycle_state: {{ _nin: {} }}",
+            RequestLifecycleState::terminal_graphql_list()
         ),
     );
     let rows = txn
@@ -114,24 +120,65 @@ async fn open_work(
     txn: &ConfigApplyTxn<'_>,
     node: &str,
 ) -> Result<RapidHashSet<String>, ConfigClientError> {
-    let calls = unfinished(
-        node,
-        "lifecycle_state",
-        &format!(
-            "lifecycle_state: {{ _in: {} }}",
-            ToolCallState::nonterminal_graphql_list()
-        ),
-    );
-    let calls = txn
-        .cursor_rows("AgentToolCall", "_docID session_id", &calls)
-        .await?;
+    let mut open = open_calls(txn, node).await?;
     let controls = unfinished(node, "state", r#"state: { _nin: ["done", "denied"] }"#);
     let controls = txn
         .cursor_rows("AgentToolControl", "_docID session_id", &controls)
         .await?;
-    let mut open = session_ids(&calls);
     open.extend(session_ids(&controls));
+    open.extend(open_questions(txn, node).await?);
     Ok(open)
+}
+
+async fn open_calls(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+) -> Result<RapidHashSet<String>, ConfigClientError> {
+    let filter = format!(
+        r#"{node}, _or: [{{ lifecycle_state: {{ _nin: {} }} }}, {{ lifecycle_state: {{ _eq: null }} }}, {{ status: {{ _like: "completionPending%" }} }}]"#,
+        ToolCallState::terminal_graphql_list()
+    );
+    let rows = txn
+        .cursor_rows(
+            "AgentToolCall",
+            "_docID session_id lifecycle_state status",
+            &filter,
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .filter(|row| call_open(row))
+        .filter_map(|row| text(row, "session_id"))
+        .collect())
+}
+
+fn call_open(row: &Value) -> bool {
+    let Some(state) =
+        text(row, "lifecycle_state").and_then(|value| ToolCallState::from_persisted(&value))
+    else {
+        return true;
+    };
+    !state.is_terminal() || owes_completion_delivery(state, text(row, "status").as_deref())
+}
+
+async fn open_questions(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+) -> Result<RapidHashSet<String>, ConfigClientError> {
+    let terminal: Vec<String> = QuestionStatus::ALL
+        .into_iter()
+        .filter(|status| status.is_terminal())
+        .map(|status| format!("\"{}\"", status.as_str()))
+        .collect();
+    let filter = unfinished(
+        node,
+        "status",
+        &format!("status: {{ _nin: [{}] }}", terminal.join(", ")),
+    );
+    let rows = txn
+        .cursor_rows("Question", "_docID session_id", &filter)
+        .await?;
+    Ok(session_ids(&rows))
 }
 
 /// A paused or blocked goal can be resumed, so only a finished one lets go.
@@ -164,7 +211,10 @@ async fn named(txn: &ConfigApplyTxn<'_>, node: &str) -> Result<Named, ConfigClie
         .filter(|value| literal_template(value))
         .collect();
     let (templated_agents, any_agent_templated) = templated_targets(txn, node, &triggers).await?;
-    named_by.extend(pending_owed_sessions(txn, node).await?);
+    let named_by = pending_owed_sessions(txn, node).await?.map(|owed| {
+        named_by.extend(owed);
+        named_by
+    });
     Ok(Named {
         named_by,
         templated_agents,
@@ -172,38 +222,80 @@ async fn named(txn: &ConfigApplyTxn<'_>, node: &str) -> Result<Named, ConfigClie
     })
 }
 
+/// `None` when any pending delivery cannot be bound to a session.
 async fn pending_owed_sessions(
     txn: &ConfigApplyTxn<'_>,
     node: &str,
-) -> Result<RapidHashSet<String>, ConfigClientError> {
+) -> Result<Option<RapidHashSet<String>>, ConfigClientError> {
     let owed = unfinished(
         node,
         "settlement",
         &format!(
-            r#"settlement: {{ _eq: "{}" }}"#,
-            OwedSettlement::Pending.as_str()
+            r#"settlement: {{ _nin: ["{}", "{}"] }}"#,
+            OwedSettlement::Delivered.as_str(),
+            OwedSettlement::Dropped.as_str()
         ),
     );
     let owed = txn
-        .cursor_rows("OwedDelivery", "_docID subject_kind subject_id", &owed)
+        .cursor_rows(
+            "OwedDelivery",
+            "_docID subject_kind subject_id subject_doc_id",
+            &owed,
+        )
         .await?;
-    let subjects = |kind: OwedSubject| {
-        owed.iter()
-            .filter(move |row| text(row, "subject_kind").as_deref() == Some(kind.as_str()))
-            .filter_map(|row| text(row, "subject_id"))
-    };
-    let mut sessions: RapidHashSet<String> = subjects(OwedSubject::Session).collect();
-    let requests: Vec<String> = subjects(OwedSubject::Request)
-        .map(|id| format!("\"{}\"", escape_graphql_string(&id)))
-        .collect();
-    if !requests.is_empty() {
-        let filter = format!("{node}, request_id: {{ _in: [{}] }}", requests.join(", "));
-        let rows = txn
-            .cursor_rows("AgentRequest", "_docID session_id", &filter)
-            .await?;
-        sessions.extend(session_ids(&rows));
+    let mut sessions = RapidHashSet::default();
+    let mut request_docs = Vec::new();
+    for row in &owed {
+        let (Some(kind), Some(subject)) = (text(row, "subject_kind"), text(row, "subject_id"))
+        else {
+            return Ok(None);
+        };
+        if kind == OwedSubject::Session.as_str() {
+            sessions.insert(subject);
+        } else if kind == OwedSubject::Request.as_str() {
+            let Some(doc_id) = text(row, "subject_doc_id") else {
+                return Ok(None);
+            };
+            request_docs.push(doc_id);
+        } else {
+            return Ok(None);
+        }
     }
-    Ok(sessions)
+    let Some(by_request) = request_sessions(txn, node, &request_docs).await? else {
+        return Ok(None);
+    };
+    sessions.extend(by_request);
+    Ok(Some(sessions))
+}
+
+async fn request_sessions(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+    request_docs: &[String],
+) -> Result<Option<RapidHashSet<String>>, ConfigClientError> {
+    if request_docs.is_empty() {
+        return Ok(Some(RapidHashSet::default()));
+    }
+    let ids: Vec<String> = request_docs
+        .iter()
+        .map(|id| format!("\"{}\"", escape_graphql_string(id)))
+        .collect();
+    let filter = format!("{node}, _docID: {{ _in: [{}] }}", ids.join(", "));
+    let rows = txn
+        .cursor_rows("AgentRequest", "_docID session_id", &filter)
+        .await?;
+    let by_doc: RapidHashMap<String, Option<String>> = rows
+        .iter()
+        .filter_map(|row| text(row, "_docID").map(|doc| (doc, text(row, "session_id"))))
+        .collect();
+    let mut sessions = RapidHashSet::default();
+    for doc_id in request_docs {
+        let Some(session_id) = by_doc.get(doc_id).and_then(Option::as_ref) else {
+            return Ok(None);
+        };
+        sessions.insert(session_id.clone());
+    }
+    Ok(Some(sessions))
 }
 
 fn literal_template(value: &str) -> bool {
@@ -271,7 +363,9 @@ fn session_facts(
     let starter_is_local =
         text(row, "started_by_node_did").is_none_or(|starter| starter == input.node_did);
     Some(SessionFacts {
-        started_by: text(row, "started_by_session_id").filter(|_| starter_is_local),
+        started_by: text(row, "started_by_session_id")
+            .filter(|_| starter_is_local)
+            .or_else(|| fork_source(row)),
         facts: Facts {
             limit: Some(input.older_than_secs),
             live_request: Some(observed.live_request.contains(&session_id)),
@@ -286,8 +380,15 @@ fn session_facts(
     })
 }
 
+fn fork_source(row: &Value) -> Option<String> {
+    let provenance =
+        serde_json::from_value::<SessionProvenance>(row.get("provenance")?.clone()).ok()?;
+    provenance.fork.map(|fork| fork.source_session_id)
+}
+
 fn named_by(session_id: &str, row: &Value, observed: &Observed) -> Option<bool> {
-    if observed.named_by.contains(session_id) {
+    let named = observed.named_by.as_ref()?;
+    if named.contains(session_id) {
         return Some(true);
     }
     let has_templated = observed.any_agent_templated || !observed.templated_agents.is_empty();
