@@ -259,6 +259,45 @@ pub(super) async fn create_documents_batch_as(
     Ok(results)
 }
 
+fn build_field_commit_batch_query(chunk: &[String]) -> String {
+    let mut query = String::from("query {");
+    for (idx, doc_id) in chunk.iter().enumerate() {
+        let escaped = escape_graphql_string(doc_id);
+        let _ = write!(
+            query,
+            r#" w{idx}: _commits(docID: "{escaped}") {{ {FIELD_COMMIT_SELECTION} }}"#
+        );
+    }
+    query.push_str(" }");
+    query
+}
+
+fn select_batched_field_commit_cids(
+    response: &Value,
+    chunk: &[String],
+    field_name: &str,
+) -> Result<Vec<Option<String>>> {
+    let data = response
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            StoreMigrationError::Replay("batched _commits response missing data object".to_owned())
+        })?;
+    let mut selected = Vec::with_capacity(chunk.len());
+    for (idx, doc_id) in chunk.iter().enumerate() {
+        let commits = data
+            .get(&format!("w{idx}"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                StoreMigrationError::Replay(format!(
+                    "batched _commits response missing array for {doc_id}"
+                ))
+            })?;
+        selected.push(highest_field_commit_cid(commits, field_name));
+    }
+    Ok(selected)
+}
+
 pub(super) async fn query_field_commit_cids_batch(
     staged: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
@@ -270,15 +309,7 @@ pub(super) async fn query_field_commit_cids_batch(
     }
     let mut results = Vec::with_capacity(doc_ids.len());
     for chunk in doc_ids.chunks(FIELD_COMMIT_ALIAS_BATCH) {
-        let mut query = String::from("query {");
-        for (idx, doc_id) in chunk.iter().enumerate() {
-            let escaped = escape_graphql_string(doc_id);
-            let _ = write!(
-                query,
-                r#" w{idx}: _commits(docID: "{escaped}") {{ {FIELD_COMMIT_SELECTION} }}"#
-            );
-        }
-        query.push_str(" }");
+        let query = build_field_commit_batch_query(chunk);
         let response = ConfigAccess::read_local_as_nac_owner(
             staged,
             nac_owner,
@@ -287,31 +318,14 @@ pub(super) async fn query_field_commit_cids_batch(
         )
         .await
         .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-        let data = response
-            .get("data")
-            .and_then(Value::as_object)
-            .ok_or_else(|| {
-                StoreMigrationError::Replay(
-                    "batched _commits response missing data object".to_owned(),
-                )
-            })?;
-        for (idx, doc_id) in chunk.iter().enumerate() {
-            let commits = data
-                .get(&format!("w{idx}"))
-                .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    StoreMigrationError::Replay(format!(
-                        "batched _commits response missing array for {doc_id}"
-                    ))
-                })?;
-            let cid = highest_field_commit_cid(commits, field_name);
-            results.push(cid);
-        }
+        results.extend(select_batched_field_commit_cids(
+            &response, chunk, field_name,
+        )?);
     }
     Ok(results)
 }
 
-pub(super) fn highest_field_commit_cid(commits: &[Value], field_name: &str) -> Option<String> {
+fn highest_field_commit_cid(commits: &[Value], field_name: &str) -> Option<String> {
     commits
         .iter()
         .filter(|v| commit_holds_field(v, field_name))
@@ -399,4 +413,69 @@ pub(super) async fn apply_verified_updates_batch(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{
+        build_field_commit_batch_query, highest_field_commit_cid, select_batched_field_commit_cids,
+    };
+    use crate::graphql::FIELD_COMMIT_SELECTION;
+
+    #[test]
+    fn batched_field_commit_query_requests_shared_immutable_fields() {
+        let query = build_field_commit_batch_query(&["doc-a".to_owned(), "doc-b".to_owned()]);
+        assert_eq!(
+            query,
+            format!(
+                r#"query {{ w0: _commits(docID: "doc-a") {{ {FIELD_COMMIT_SELECTION} }} w1: _commits(docID: "doc-b") {{ {FIELD_COMMIT_SELECTION} }} }}"#
+            )
+        );
+    }
+
+    #[test]
+    fn batched_field_commit_selection_handles_legacy_and_shared_immutable_blocks() {
+        let own = |cid: &str, height: i64| json!({ "cid": cid, "height": height, "fieldName": "payload", "fields": null });
+        let shared = |cid: &str, height: i64, fields: &[&str]| json!({ "cid": cid, "height": height, "fieldName": "_immutable", "fields": fields });
+        let response = json!({
+            "data": {
+                "w0": [shared("bafy-shared", 1, &["content_key", "payload"])],
+                "w1": [shared("bafy-without", 1, &["content_key"])],
+                "w2": [
+                    own("bafy-own", 1),
+                    shared("bafy-shared-hi", 2, &["payload"]),
+                    shared("bafy-without", 3, &["content_key"]),
+                ],
+                "w3": [
+                    shared("bafy-shared-lo", 1, &["payload"]),
+                    own("bafy-own-hi", 2),
+                ],
+            }
+        });
+        let chunk = vec![
+            "doc-a".to_owned(),
+            "doc-b".to_owned(),
+            "doc-c".to_owned(),
+            "doc-d".to_owned(),
+        ];
+        let selected = select_batched_field_commit_cids(&response, &chunk, "payload").unwrap();
+        assert_eq!(
+            selected,
+            vec![
+                Some("bafy-shared".to_owned()),
+                None,
+                Some("bafy-shared-hi".to_owned()),
+                Some("bafy-own-hi".to_owned()),
+            ]
+        );
+        assert_eq!(
+            highest_field_commit_cid(
+                &[shared("bafy-single", 4, &["content_key", "payload"])],
+                "payload",
+            ),
+            Some("bafy-single".to_owned())
+        );
+    }
 }

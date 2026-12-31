@@ -14,7 +14,7 @@ use super::{
     actor_context, create_actor_did, create_as, exec_as, grant_agent_nac, open_encrypted_node,
     TestResult,
 };
-use crate::graphql::escape_graphql_string;
+use crate::graphql::{commit_holds_field, escape_graphql_string, FIELD_COMMIT_SELECTION};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::LINEAGE_VERSION;
 use crate::local::home;
@@ -71,7 +71,7 @@ async fn payload_commit_cid(
     doc_id: &str,
 ) -> TestResult<String> {
     let query = format!(
-        r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
+        r#"query {{ _commits(docID: "{}") {{ {FIELD_COMMIT_SELECTION} }} }}"#,
         escape_graphql_string(doc_id)
     );
     let resp = exec_as(node, actor, &query).await?;
@@ -79,7 +79,7 @@ async fn payload_commit_cid(
         .and_then(Value::as_array)
         .and_then(|rows| {
             rows.iter()
-                .find(|v| v.get("fieldName").and_then(Value::as_str) == Some("payload"))
+                .find(|v| commit_holds_field(v, "payload"))
                 .and_then(|v| v.get("cid").and_then(Value::as_str))
         })
         .map(str::to_owned)

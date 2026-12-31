@@ -7,7 +7,7 @@ use super::legacy_fixtures::{
     create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
 };
 use super::{actor_context, exec_as, grant_agent_nac, open_encrypted_node, TestResult};
-use crate::graphql::escape_graphql_string;
+use crate::graphql::{commit_holds_field, escape_graphql_string, FIELD_COMMIT_SELECTION};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::LINEAGE_VERSION;
 use crate::local::home;
@@ -65,7 +65,7 @@ async fn payload_commit_cid(
     doc_id: &str,
 ) -> TestResult<String> {
     let q = format!(
-        r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
+        r#"query {{ _commits(docID: "{}") {{ {FIELD_COMMIT_SELECTION} }} }}"#,
         escape_graphql_string(doc_id)
     );
     let resp = exec_as(node, actor, &q).await?;
@@ -73,7 +73,7 @@ async fn payload_commit_cid(
         .and_then(Value::as_array)
         .and_then(|rows| {
             rows.iter()
-                .find(|v| v.get("fieldName").and_then(Value::as_str) == Some("payload"))
+                .find(|v| commit_holds_field(v, "payload"))
                 .and_then(|v| v.get("cid").and_then(Value::as_str))
         })
         .map(str::to_owned)
