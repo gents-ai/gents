@@ -2191,7 +2191,7 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
         searches.count()
     };
     // Neither another session's call nor a message change searches its context again: none
-    // was found.
+    // was found. `found_none` is what that one search posted.
     let found_none = searches();
     assert!(found_none > 0, "{:?}", fake.queries());
     call_changed(&fake, "s2");
@@ -2207,7 +2207,7 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
         .await;
     fake.chat_changed("AgentMessage");
     shell.until(is_item).await;
-    assert_eq!(searches(), found_none + 1, "one search, for its own call");
+    assert_eq!(searches(), 2 * found_none, "one more search, for its own call");
 }
 
 /// Calls made while their feed was down are told to nobody, so the read that opens it again
