@@ -37,28 +37,26 @@ struct Named {
     any_agent_templated: bool,
 }
 
-pub async fn plan(
-    access: &ConfigAccess,
-    input: &RetentionPlanInput,
-) -> Result<RetentionPlan, SessionOperationError> {
-    if input.node_did.trim().is_empty() {
-        return Err(SessionOperationError::FieldRequired("node_did"));
-    }
-    let node_did = input.node_did.as_str();
-    let observed = access
-        .transact_readonly("session.retention_plan", |txn| {
-            Box::pin(observe(txn, node_did))
-        })
-        .await
-        .map_err(SessionOperationError::passthrough_error)?
-        .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
-            node_did: node_did.to_owned(),
-        })?;
+pub(crate) struct Decided {
+    pub(crate) doc_id: String,
+    activity: Option<u64>,
+    pub(crate) row: RetentionPlanRow,
+}
 
+pub(crate) async fn decide_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    input: &RetentionPlanInput,
+) -> Result<Option<Vec<Decided>>, ConfigClientError> {
+    let Some(observed) = observe(txn, input.node_did.as_str()).await? else {
+        return Ok(None);
+    };
     let mut facts = Vec::with_capacity(observed.sessions.len());
     let mut rows = Vec::with_capacity(observed.sessions.len());
     for row in &observed.sessions {
         let Some(session_id) = text(row, "session_id") else {
+            continue;
+        };
+        let Some(doc_id) = text(row, "_docID") else {
             continue;
         };
         let last_activity_at = last_activity_at(row).map(str::to_owned);
@@ -71,6 +69,7 @@ pub async fn plan(
             activity,
         ));
         rows.push((
+            doc_id,
             activity,
             RetentionPlanRow {
                 session_id,
@@ -83,27 +82,53 @@ pub async fn plan(
         ));
     }
     let decisions = retention_plan(&facts);
-    for ((_, row), (_, decision)) in rows.iter_mut().zip(decisions) {
+    let mut decided = Vec::with_capacity(rows.len());
+    for ((doc_id, activity, mut row), (_, decision)) in rows.into_iter().zip(decisions) {
         row.delete = decision.delete;
         row.reason = decision.reason;
+        decided.push(Decided {
+            doc_id,
+            activity,
+            row,
+        });
     }
-    rows.sort_by(|(left_activity, left), (right_activity, right)| {
-        match (left_activity, right_activity) {
-            (Some(left), Some(right)) => left.cmp(right),
+    Ok(Some(decided))
+}
+
+pub async fn plan(
+    access: &ConfigAccess,
+    input: &RetentionPlanInput,
+) -> Result<RetentionPlan, SessionOperationError> {
+    if input.node_did.trim().is_empty() {
+        return Err(SessionOperationError::FieldRequired("node_did"));
+    }
+    let node_did = input.node_did.as_str();
+    let mut rows = access
+        .transact_readonly("session.retention_plan", |txn| {
+            Box::pin(decide_in_txn(txn, input))
+        })
+        .await
+        .map_err(SessionOperationError::passthrough_error)?
+        .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
+            node_did: node_did.to_owned(),
+        })?;
+    rows.sort_by(|left, right| {
+        match (left.activity, right.activity) {
+            (Some(left), Some(right)) => left.cmp(&right),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         }
-        .then_with(|| left.session_id.cmp(&right.session_id))
+        .then_with(|| left.row.session_id.cmp(&right.row.session_id))
     });
-    let would_delete = rows.iter().filter(|(_, row)| row.delete).count();
+    let would_delete = rows.iter().filter(|decided| decided.row.delete).count();
     let mut kept: BTreeMap<KeepReason, usize> = BTreeMap::new();
-    for reason in rows.iter().filter_map(|(_, row)| row.reason) {
+    for reason in rows.iter().filter_map(|decided| decided.row.reason) {
         *kept.entry(reason).or_default() += 1;
     }
     let sessions = rows
         .into_iter()
-        .map(|(_, row)| row)
+        .map(|decided| decided.row)
         .filter(|row| row.delete || input.include_kept)
         .collect();
     Ok(RetentionPlan {
@@ -111,6 +136,37 @@ pub async fn plan(
         kept,
         sessions,
     })
+}
+
+/// Closes the named sessions that are still finished, in the transaction that
+/// decided it, and returns those it closed or found closed.
+pub async fn close_finished(
+    access: &ConfigAccess,
+    input: &RetentionPlanInput,
+    session_ids: &[String],
+) -> Result<Vec<String>, SessionOperationError> {
+    access
+        .transact_signed_conflict_rebuild("session.close_finished", |txn| {
+            Box::pin(async move {
+                let Some(decided) = decide_in_txn(txn, input).await? else {
+                    return Ok::<_, anyhow::Error>(None);
+                };
+                let mut closed = Vec::new();
+                for session in decided {
+                    if session.row.delete && session_ids.contains(&session.row.session_id) {
+                        crate::session::interrupt_marker::close_in_txn(txn, &session.doc_id)
+                            .await?;
+                        closed.push(session.row.session_id);
+                    }
+                }
+                Ok(Some(closed))
+            })
+        })
+        .await
+        .map_err(SessionOperationError::passthrough_error)?
+        .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
+            node_did: input.node_did.clone(),
+        })
 }
 
 async fn observe(
