@@ -3,16 +3,21 @@
 \* crates: none
 \* models: SessionRetention.retentionDecision
 (***************************************************************************
-One session is deleted by listing it, marking it, removing every child row and
-request row, then the session. Requests arrive, claim, write children and
-finish concurrently, and the deleter may crash once and restart. MayGo stands
-for the Lean retention decision; the switches are the bugs it must reject.
+One session is deleted by listing it, deleting its guard document (the mark),
+checking again, then removing every child row and request row, and the session
+last. Requests arrive, claim, write children and finish concurrently, and the
+deleter may crash and restart. MayGo stands for the Lean retention decision.
+A request reads the guard document by id, so a mark that commits first aborts
+it (TransactionFence.pointRead). The mark reads the requests by a filter, so a
+request that commits first does not abort the mark: only the check after the
+mark sees it, and puts the guard document back. The switches are the bugs the
+properties must reject.
 ***************************************************************************)
 
 EXTENDS Naturals
 
-CONSTANTS Requests, MaxCrashes, MarkWithoutRecheck, ClientIgnoresMark,
-          SessionBeforeChildren, NoRestart
+CONSTANTS Requests, MaxCrashes, RemoveWithoutConfirm, ResumeWithoutConfirm,
+          ClientIgnoresMark, SessionBeforeChildren, NoRestart
 
 VARIABLES session, request, child, listed, deleter, crashes, lost, lateAccept
 
@@ -38,17 +43,25 @@ List ==
   /\ deleter' = "marking"
   /\ UNCHANGED <<session, request, child, crashes, lost, lateAccept>>
 
-Mark ==
+ReadForMark ==
   /\ deleter = "marking"
-  /\ session = "open"
-  /\ IF MayGo \/ MarkWithoutRecheck
-     THEN /\ session' = "marked"
-          /\ deleter' = "removing"
-          /\ UNCHANGED listed
-     ELSE /\ deleter' = "idle"
-          /\ listed' = FALSE
+  /\ deleter' = IF session = "open" /\ MayGo THEN "committing" ELSE "idle"
+  /\ UNCHANGED <<session, request, child, listed, crashes, lost, lateAccept>>
+
+Mark ==
+  /\ deleter = "committing"
+  /\ session' = "marked"
+  /\ deleter' = IF RemoveWithoutConfirm THEN "removing" ELSE "confirming"
+  /\ UNCHANGED <<request, child, listed, crashes, lost, lateAccept>>
+
+Confirm ==
+  /\ deleter = "confirming"
+  /\ IF MayGo
+     THEN /\ deleter' = "removing"
           /\ UNCHANGED session
-  /\ UNCHANGED <<request, child, crashes, lost, lateAccept>>
+     ELSE /\ deleter' = "idle"
+          /\ session' = "open"
+  /\ UNCHANGED <<request, child, listed, crashes, lost, lateAccept>>
 
 RemoveChild(r) ==
   /\ deleter = "removing"
@@ -74,7 +87,7 @@ RemoveSession ==
   /\ UNCHANGED <<request, child, listed, crashes, lost, lateAccept>>
 
 Crash ==
-  /\ deleter \in {"marking", "removing"}
+  /\ deleter \in {"marking", "committing", "confirming", "removing"}
   /\ crashes < MaxCrashes
   /\ deleter' = "stopped"
   /\ crashes' = crashes + 1
@@ -83,7 +96,9 @@ Crash ==
 Restart ==
   /\ deleter = "stopped"
   /\ ~NoRestart
-  /\ deleter' = IF session = "marked" THEN "removing" ELSE "idle"
+  /\ deleter' = CASE session # "marked" -> "idle"
+                  [] ResumeWithoutConfirm -> "removing"
+                  [] OTHER -> "confirming"
   /\ UNCHANGED <<session, request, child, listed, crashes, lost, lateAccept>>
 
 Accept(r) ==
@@ -95,6 +110,7 @@ Accept(r) ==
 
 Claim(r) ==
   /\ request[r] = "pending"
+  /\ session = "open"
   /\ request' = [request EXCEPT ![r] = "running"]
   /\ UNCHANGED <<session, child, listed, deleter, crashes, lost, lateAccept>>
 
@@ -111,7 +127,9 @@ Finish(r) ==
 
 DeleterStep ==
   \/ List
+  \/ ReadForMark
   \/ Mark
+  \/ Confirm
   \/ \E r \in Requests : RemoveChild(r)
   \/ \E r \in Requests : RemoveRequest(r)
   \/ RemoveSession
@@ -123,7 +141,7 @@ RequestStep ==
   \/ \E r \in Requests : Write(r)
   \/ \E r \in Requests : Finish(r)
 
-Next == DeleterStep \/ RequestStep
+Next == DeleterStep \/ Restart \/ RequestStep
 
 Fairness ==
   /\ WF_vars(DeleterStep)
@@ -138,7 +156,7 @@ TypeOK ==
   /\ request \in [Requests -> {"none", "pending", "running", "done", "removed"}]
   /\ child \in [Requests -> 0..1]
   /\ listed \in BOOLEAN
-  /\ deleter \in {"idle", "marking", "removing", "stopped"}
+  /\ deleter \in {"idle", "marking", "committing", "confirming", "removing", "stopped"}
   /\ crashes \in 0..MaxCrashes
   /\ lost \in BOOLEAN
   /\ lateAccept \in BOOLEAN
@@ -152,6 +170,8 @@ NoOrphans ==
     /\ \A r \in Requests : child[r] = 0
     /\ \A r \in Requests : request[r] \notin {"pending", "running", "done"}
 
-Finishes == (session = "marked") ~> (session = "gone")
+Finishes == (session = "marked") ~> (session # "marked")
+
+Answered == \A r \in Requests : (request[r] = "pending") ~> (request[r] # "pending")
 
 ====
