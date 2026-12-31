@@ -27,7 +27,7 @@ import { createStore } from "zustand/vanilla";
 
 import { useLanguage } from "@/ui/preferences";
 import settings from "@/locales/en/settings.json";
-import { format, parse, type Part, type Values } from "./icu";
+import { format, isolateEnglish, parse, type Part, type Values } from "./icu";
 import { directionOf, isListed, type Language } from "./languages";
 import type { MessageValues } from "./messages";
 import { accent, pseudo } from "./pseudo";
@@ -90,12 +90,18 @@ function partsOf(source: string) {
 const reported = new Set<string>();
 /* null for a message that can't be written, said once: a mistake in a
    translation must not take the screen down */
-function write(source: string, values: Values, locale: string, own?: typeof accent) {
+function write(
+  source: string,
+  values: Values,
+  locale: string,
+  direction = "ltr",
+  own?: typeof accent,
+) {
   const parts = partsOf(source);
   if (parts === null) return null;
   if (typeof parts === "string") return own ? own(parts) : parts;
   try {
-    return format(parts, values, locale, own);
+    return format(parts, values, locale, direction, own);
   } catch (error) {
     if (!reported.has(source)) console.error("message not written", error);
     reported.add(source);
@@ -105,14 +111,17 @@ function write(source: string, values: Values, locale: string, own?: typeof acce
 
 /** Reads messages in `lang`, whose own text is `catalog`. */
 export function translator(lang: Language, catalog?: Catalog): Translate {
+  const direction = directionOf(lang);
   return (id, ...[given]) => {
     const values = (given ?? {}) as Values;
     const english = en[id];
-    if (!isListed(lang)) return pseudo(write(english, values, "en", accent) ?? english);
+    if (!isListed(lang))
+      return pseudo(write(english, values, "en", direction, accent) ?? english);
     const own = catalog?.[id];
-    return (
-      (own ? write(own, values, lang) : null) ?? write(english, values, "en") ?? english
-    );
+    const written = own ? write(own, values, lang, direction) : null;
+    if (written !== null) return written;
+    const fallback = write(english, values, "en") ?? english;
+    return direction === "rtl" ? isolateEnglish(fallback) : fallback;
   };
 }
 

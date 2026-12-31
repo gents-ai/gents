@@ -32,6 +32,9 @@ every reader of these files must pass; `null` there is a message to refuse.
   another language may need them apart.
 - `{key, select, mod {…} other {…}}` chooses by value. Translate only what is
   inside the inner braces, not `mod`.
+- In a right-to-left language a reader keeps each word it is given in its own
+  direction, and English that stands in for a missing message too. A translation
+  needs no direction marks for them.
 - An apostrophe is written as is, but doubled right before a brace: `d''{name}`.
 - `<` before a letter is kept for elements, such as a link within a sentence.
   Nothing reads them yet.

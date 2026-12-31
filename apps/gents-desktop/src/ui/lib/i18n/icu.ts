@@ -140,13 +140,21 @@ const rulesOf = (locale: string) => {
   return found;
 };
 
+/* marks that keep what is between them in its own direction: the first letter's,
+   or left to right for English */
+const isolate = (text: string) => `\u2068${text}\u2069`;
+export const isolateEnglish = (text: string) => `\u2066${text}\u2069`;
+
 /** The message's text with `values` in place, plurals chosen by `locale`'s
-    rules; `text` rewrites each run of the message's own text, as a test
+    rules. In a right-to-left language each word given is kept in its own
+    direction, or a name's brackets and a shortcut's keys would change places.
+    `text` rewrites each run of the message's own text, as a test
     language does, and leaves the values alone. */
 export function format(
   message: Part[],
   values: Values,
   locale: string,
+  direction: string = "ltr",
   text: (run: string) => string = (run) => run,
 ): string {
   const { numbers, plurals } = rulesOf(locale);
@@ -166,7 +174,8 @@ export function format(
             return numbers.format(count);
           case "arg": {
             const given = value(part.name);
-            return typeof given === "number" ? numbers.format(given) : given;
+            if (typeof given === "number") return numbers.format(given);
+            return direction === "rtl" ? isolate(given) : given;
           }
           case "plural": {
             const n = Number(value(part.name));

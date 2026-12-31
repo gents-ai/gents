@@ -21,6 +21,8 @@ type FormatTest = {
   message: string;
   values: Values;
   language: string;
+  /* left to right unless given */
+  direction?: "rtl";
   /* null where the message must be refused */
   text: string | null;
 };
@@ -61,8 +63,8 @@ const DRAWN = /^\[[^[\]]*[À-ʯḀ-ỿ][^[\]]*\]$/;
 describe("the format", () => {
   it.each(read("format-tests.json") as FormatTest[])(
     "$name",
-    ({ message, values, language, text }) => {
-      const write = () => format(parse(message), values, language);
+    ({ message, values, language, direction, text }) => {
+      const write = () => format(parse(message), values, language, direction);
       if (text === null) expect(write).toThrow();
       else expect(write()).toBe(text);
     },
@@ -235,6 +237,21 @@ describe("translations", () => {
     expect(t("settings.general.hidden.showNamed", { name: "Ada" })).toBe("Show Ada");
     expect(said).toHaveBeenCalledTimes(2);
   });
+});
+
+it("keeps names and stand-in English in order in a right-to-left language", () => {
+  const t = translator("ar-XB");
+  expect(t("settings.general.hidden.showNamed", { name: "Juno (2)" })).toContain(
+    "\u2068Juno (2)\u2069",
+  );
+  vi.spyOn(LISTED.fr, "direction", "get").mockReturnValue("rtl");
+  expect(translator("fr", {})("settings.unread")).toBe(
+    "\u2066Couldn't read this setting.\u2069",
+  );
+  const ltr = translator("en-XA");
+  expect(ltr("settings.general.hidden.showNamed", { name: "Juno (2)" })).not.toMatch(
+    /[\u2066-\u2069]/,
+  );
 });
 
 it("accents every letter in a test language, each its own way", () => {

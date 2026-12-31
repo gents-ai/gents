@@ -318,5 +318,36 @@
     "values": {},
     "language": "en",
     "text": null
+  },
+  {
+    "name": "a name in a right-to-left language keeps its own direction",
+    "message": "وكيل على {node}",
+    "values": {
+      "node": "Node (lab 2)!"
+    },
+    "language": "ar",
+    "direction": "rtl",
+    "text": "وكيل على \u2068Node (lab 2)!\u2069"
+  },
+  {
+    "name": "a value inside a choice does too, and a number needs no marks",
+    "message": "{n, plural, other {# في {node}}}",
+    "values": {
+      "n": 3,
+      "node": "Juno"
+    },
+    "language": "ar",
+    "direction": "rtl",
+    "text": "3 في \u2068Juno\u2069"
+  },
+  {
+    "name": "a choice made by a word gets no marks",
+    "message": "{key, select, mod {Enter} other {Shift+Enter}}",
+    "values": {
+      "key": "mod"
+    },
+    "language": "ar",
+    "direction": "rtl",
+    "text": "Enter"
   }
 ]
