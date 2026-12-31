@@ -2,7 +2,6 @@ use anyhow::Result;
 use tracing::Instrument;
 
 use super::{AgentDaemon, HandleRequestOutcome, RequestInterruptionSource};
-use gents_loop::loop_stream::TaggedMessage;
 use gents_loop::provider_call::admission::AdmissionCallContext;
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
 
