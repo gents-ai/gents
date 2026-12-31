@@ -17,6 +17,25 @@ pub const PEER_REGISTRY_REGISTER_PATH: &str = "/p2p/network/register";
 /// self-deregistration.
 pub const PEER_REGISTRY_DEREGISTER_PATH: &str = "/p2p/network/deregister";
 
+/// Relative subpath under a runtime's API base (e.g. `/api/v0`) for dialing
+/// one or more P2P peers.
+pub const P2P_CONNECT_SUBPATH: &str = "/p2p/connect";
+
+/// Default HTTP path on a serving runtime for dialing one or more P2P peers.
+pub const P2P_CONNECT_PATH: &str = "/api/v0/p2p/connect";
+
+/// All mounted DefraDB HTTP prefixes that route to the P2P peer-connect handler.
+pub const P2P_CONNECT_PATHS: [&str; 3] = [
+    "/api/v0/p2p/connect",
+    "/api/v1/p2p/connect",
+    "/api/p2p/connect",
+];
+
+/// Returns whether `path` is one of the mounted P2P peer-connect HTTP paths.
+pub fn is_p2p_connect_path(path: &str) -> bool {
+    P2P_CONNECT_PATHS.contains(&path)
+}
+
 /// Structured receipt returned after a surviving backup is recovered with the
 /// account key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

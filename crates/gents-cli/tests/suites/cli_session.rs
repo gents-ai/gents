@@ -544,6 +544,30 @@ async fn continue_without_a_session_id_picks_up_the_latest_session() -> Result<(
         "an explicit id continues that session, not the latest one: {by_id:?}"
     );
 
+    let transcript = run_cli_json(
+        &home_dir,
+        &["sessions", "transcript", &other, "--output", "json"],
+    )?;
+    let said: Vec<_> = transcript["messages"]
+        .as_array()
+        .context("transcript messages")?
+        .iter()
+        .filter_map(|message| message["text"].as_str())
+        .filter(|text| !text.starts_with("<context>"))
+        .collect();
+    anyhow::ensure!(
+        said.len() == 4 && said[1..] == ["CONTINUED", "continue by id", "CONTINUED"],
+        "the transcript holds both turns in order: {transcript}"
+    );
+    let newest = run_cli_text(
+        &home_dir,
+        &["sessions", "transcript", &other, "--tail", "--limit", "1"],
+    )?;
+    anyhow::ensure!(
+        newest.contains("CONTINUED") && newest.contains("--tail --to-sequence "),
+        "the newest message names how to read the ones before it: {newest}"
+    );
+
     let latest = listed_first(&by_id)?;
     run_cli_text(&home_dir, &["--continue", "-p", "continue the latest"])?;
     let continued = listed_sessions(&home_dir)?;

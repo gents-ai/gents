@@ -131,9 +131,48 @@ nuclei::task_local! {
     static SUCCESSFUL_MUTATION_TRACE: Arc<std::sync::Mutex<Vec<Option<&'static str>>>>;
 }
 
+struct LossBeforeCommit {
+    after: usize,
+    authorization_expired: bool,
+    every_time: bool,
+    count: AtomicUsize,
+    lost: std::sync::Mutex<Vec<Option<&'static str>>>,
+}
+
+nuclei::task_local! {
+    static LOSS_BEFORE_COMMIT: Arc<LossBeforeCommit>;
+}
+
 pub(super) async fn after_successful_mutation_for_test(
     operation: Option<&'static str>,
 ) -> Result<()> {
+    if let Ok(loss) = LOSS_BEFORE_COMMIT.try_with(Arc::clone) {
+        let reached = loss.count.fetch_add(1, Ordering::Relaxed) + 1;
+        if reached == loss.after || (loss.every_time && reached > loss.after) {
+            loss.lost
+                .lock()
+                .expect("lost mutation lock is never poisoned")
+                .push(operation);
+            return Err(if loss.authorization_expired {
+                ConfigClientError::RelationshipStatus {
+                    status: net::http::StatusCode::FORBIDDEN,
+                    body: format!(
+                        "permission denied: {}",
+                        gents_protocol::database_error::AUTHORIZATION_EXPIRED_BEFORE_TURN
+                    ),
+                }
+            } else {
+                ConfigClientError::ClientAgentSigning(Box::new(
+                    super::super::client_signed_socket::ClientSignedTransportError::Session(
+                        db::stream::signing::ClientSigningError::Connection(
+                            "WebSocket protocol error: Connection reset without closing handshake"
+                                .to_owned(),
+                        ),
+                    ),
+                ))
+            });
+        }
+    }
     let Ok(fault) = SUCCESSFUL_MUTATION_FAULT.try_with(Arc::clone) else {
         return Ok(());
     };
@@ -334,6 +373,71 @@ pub(super) async fn pause_embedded_finalization_for_test(boundary: EmbeddedFinal
 }
 
 impl ConfigApplyTxn<'_> {
+    /// Resets the signing connection of the `after`-th successful mutation of
+    /// `future`, once: the mutation is staged on the server and the client
+    /// sees the connection lost, as when a peer drops it mid-conversation.
+    /// Also reports whether that mutation was reached.
+    pub async fn with_signing_connection_reset_after<F>(
+        after: usize,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
+        let (output, lost) = Self::with_loss_before_commit_after(after, false, false, future).await;
+        (output, !lost.is_empty())
+    }
+
+    /// Resets the signing connection of every successful mutation of
+    /// `future` from the `after`-th on: a peer that never stays up. Also
+    /// reports the operation of each mutation it lost.
+    pub async fn with_signing_connection_reset_from<F>(
+        after: usize,
+        future: F,
+    ) -> (F::Output, Vec<Option<&'static str>>)
+    where
+        F: Future,
+    {
+        Self::with_loss_before_commit_after(after, false, true, future).await
+    }
+
+    /// Answers the `after`-th successful mutation of `future`, once, with the
+    /// refusal DefraDB gives a request whose authorization expired before its
+    /// transaction's turn. Also reports whether that mutation was reached.
+    pub async fn with_authorization_expiry_after<F>(after: usize, future: F) -> (F::Output, bool)
+    where
+        F: Future,
+    {
+        let (output, lost) = Self::with_loss_before_commit_after(after, true, false, future).await;
+        (output, !lost.is_empty())
+    }
+
+    async fn with_loss_before_commit_after<F>(
+        after: usize,
+        authorization_expired: bool,
+        every_time: bool,
+        future: F,
+    ) -> (F::Output, Vec<Option<&'static str>>)
+    where
+        F: Future,
+    {
+        assert!(after > 0);
+        let loss = Arc::new(LossBeforeCommit {
+            after,
+            authorization_expired,
+            every_time,
+            count: AtomicUsize::new(0),
+            lost: std::sync::Mutex::default(),
+        });
+        let output = LOSS_BEFORE_COMMIT.scope(Arc::clone(&loss), future).await;
+        let lost = loss
+            .lost
+            .lock()
+            .expect("lost mutation lock is never poisoned")
+            .clone();
+        (output, lost)
+    }
+
     pub async fn with_embedded_before_commit_pause<F>(
         reached: Arc<nuclei::sync::Notify>,
         release: Arc<nuclei::sync::Notify>,

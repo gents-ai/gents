@@ -87,6 +87,7 @@ export function createBridgeHttpAdapter(
     resumeGoalSubmission: unsupported("resumeGoalSubmission"),
     acknowledgeGoalSubmission: unsupported("acknowledgeGoalSubmission"),
     withdrawSubmission: unsupported("withdrawSubmission"),
+    observeQuestion: unsupported("observeQuestion"),
     retryRequest: unsupported("retryRequest"),
     forkSessionBeforeMessage: unsupported("forkSessionBeforeMessage"),
     saveSkillConfig: unsupported("saveSkillConfig"),

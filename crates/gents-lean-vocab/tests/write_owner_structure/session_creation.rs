@@ -1,4 +1,4 @@
-use super::support::{cfg_test, macro_strings, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, macro_strings, with_inventory};
 use std::collections::BTreeMap;
 use syn::visit::{self, Visit};
 use syn::{ImplItemFn, ItemFn, ItemImpl, ItemMod};
@@ -60,15 +60,17 @@ impl<'ast> Visit<'ast> for Scan {
 /// create it without its marker, and nothing could interrupt it.
 #[test]
 fn every_session_create_gives_the_session_its_marker() {
-    let root = repo_root();
-    let mut found = BTreeMap::new();
-    for (relative, syntax) in parse_production(&root, production_sources(&root)) {
-        let mut scan = Scan::default();
-        scan.visit_file(&syntax);
-        if scan.sites > 0 {
-            found.insert(relative, scan.sites);
+    let found = with_inventory(|inventory| {
+        let mut found = BTreeMap::new();
+        for (relative, syntax) in inventory.production() {
+            let mut scan = Scan::default();
+            scan.visit_file(syntax);
+            if scan.sites > 0 {
+                found.insert(relative.to_owned(), scan.sites);
+            }
         }
-    }
+        found
+    });
     let allowed = CREATORS
         .iter()
         .map(|(path, sites, _)| ((*path).to_owned(), *sites))

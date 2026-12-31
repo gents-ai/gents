@@ -305,6 +305,11 @@ pub async fn explain_trigger_in_txn(
             "Update the Trigger with enabled: true when it should run again.",
         );
     }
+    let trigger_kind = match &trigger.source {
+        TriggerSource::Event { .. } => crate::task_delivery::TriggerKind::Event,
+        TriggerSource::Schedule { .. } => crate::task_delivery::TriggerKind::Schedule,
+    };
+    let mut is_command_task = false;
     match read_desired_state_typed_scoped_in_txn::<Task>(
         txn,
         Collection::Task,
@@ -324,13 +329,38 @@ pub async fn explain_trigger_in_txn(
             format!("Task {} is disabled", trigger.task_id),
             "Update the Task with enabled: true.",
         ),
-        Some(task) if task.command.is_some() => trace.passed(
-            "task",
-            format!(
-                "Task {} is enabled and runs a command on this node",
-                trigger.task_id
-            ),
-        ),
+        Some(task) if task.command.is_some() => {
+            is_command_task = true;
+            match crate::task_delivery::validate_command_delivery(
+                trigger_kind,
+                trigger.session_id_template.is_some(),
+            ) {
+                Ok(()) => trace.passed(
+                    "task",
+                    format!(
+                        "Task {} is enabled and runs a command on this node",
+                        trigger.task_id
+                    ),
+                ),
+                Err(error) => {
+                    let how = if trigger_kind == crate::task_delivery::TriggerKind::Event {
+                        "Command Tasks run only from a schedule or manual fire; switch the Trigger to a schedule source or target an agent Task."
+                    } else if trigger.create_session == Some(true) {
+                        "Command Tasks have no session; clear session_id_template and set create_session: false on this Trigger."
+                    } else {
+                        "Command Tasks have no session; clear session_id_template on this Trigger."
+                    };
+                    trace.failed(
+                        "task",
+                        format!(
+                            "Task {} is a command Task with invalid trigger delivery: {error}",
+                            trigger.task_id
+                        ),
+                        how,
+                    );
+                }
+            }
+        }
         Some(task) => {
             match read_desired_state_typed_scoped_in_txn::<Agent>(
                 txn,
@@ -470,6 +500,15 @@ pub async fn explain_trigger_in_txn(
             }
         }
     }
+    let attempted_this_doc =
+        doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
+    let recorded_fire_for_doc = !is_command_task
+        && attempted_this_doc
+        && observation.fire_count > 0
+        && matches!(
+            observation.last_status.as_deref(),
+            Some("fired" | "duplicate")
+        );
     if grouped {
         for step in ["cursor", "fire"] {
             trace.not_checked(
@@ -492,6 +531,17 @@ pub async fn explain_trigger_in_txn(
                 ),
             ),
             CursorStatus::Ready(facts) => match (facts.arrival, doc_id.as_deref()) {
+                (Some(arrival), Some(_)) if arrival > facts.after && recorded_fire_for_doc => {
+                    trace.not_checked(
+                        "cursor",
+                        format!(
+                            "document arrived at {arrival}, ahead of checkpoint {} (journal head {}), but trigger already recorded last_status {:?} for this document; checkpoint advancement is pending",
+                            facts.after,
+                            facts.head,
+                            observation.last_status.as_deref().unwrap_or("fired")
+                        ),
+                    );
+                }
                 (Some(arrival), Some(_)) if arrival > facts.after => trace.failed(
                     "cursor",
                     format!(
@@ -533,8 +583,7 @@ pub async fn explain_trigger_in_txn(
         _ => None,
     };
     let (mut fire_key, mut request_id, mut session_id) = (None, None, None);
-    let attempted_this_doc =
-        doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
+    let mut receipt_unavailable = false;
     let cursor_at_or_past_arrival = matches!(
         &cursor,
         CursorStatus::Ready(facts) if facts.arrival.is_some_and(|arrival| facts.after >= arrival)
@@ -544,7 +593,7 @@ pub async fn explain_trigger_in_txn(
         Some(identity) => {
             let key = identity.fire_key();
             let receipts = txn.execute(&format!(
-                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ request_id created_at owner_did session_id filed_under {{ node_did session_id }} }} }}",
+                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ request_id created_at owner_did session_id filed_under_ref: _filed_underID }} }}",
                     escape_graphql_string(&key),
                 ))
                 .await?;
@@ -571,6 +620,32 @@ pub async fn explain_trigger_in_txn(
                         ),
                     );
                     trace.passed("materialization", "the fire committed its request");
+                }
+                None if is_command_task => {
+                    trace.failed(
+                        "fire",
+                        "command tasks cannot fire from an event Trigger",
+                        "Switch the Trigger to a schedule source or target an agent Task.",
+                    );
+                    trace.not_checked(
+                        "materialization",
+                        "command tasks run directly on the node without creating an AgentRequest or AgentSession",
+                    );
+                }
+                None if recorded_fire_for_doc => {
+                    receipt_unavailable = true;
+                    let status = observation.last_status.as_deref().unwrap_or("fired");
+                    trace.not_checked(
+                        "fire",
+                        format!(
+                            "trigger recorded last_status {status:?} (fire_count {}) for this document, but no readable TriggerFire receipt was found for this caller (likely unreadable under ACP, deleted, or filed differently)",
+                            observation.fire_count
+                        ),
+                    );
+                    trace.not_checked(
+                        "materialization",
+                        "cannot verify request materialization without a readable TriggerFire receipt",
+                    );
                 }
                 None => {
                     let status_is_success = matches!(
@@ -650,12 +725,41 @@ pub async fn explain_trigger_in_txn(
                     "per-group triggers record their receipt per group",
                 );
             } else {
-                let detail = match (&observation.last_status, &observation.last_error) {
-                    (Some(status), Some(error)) => format!("last status {status}: {error}"),
-                    (Some(status), None) => format!("last status {status}"),
-                    _ => "no fire attempted yet".to_owned(),
-                };
-                trace.not_checked("materialization", detail);
+                let last_status = observation
+                    .last_status
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|status| !status.is_empty());
+                let status_is_success =
+                    matches!(last_status, Some("fired" | "duplicate" | "skipped"));
+                let active_error = (!status_is_success)
+                    .then_some(observation.last_error.as_deref())
+                    .flatten()
+                    .map(str::trim)
+                    .filter(|error| !error.is_empty());
+                let status_failed = last_status
+                    .is_some_and(|status| !matches!(status, "fired" | "duplicate" | "skipped"));
+                if is_command_task && (status_failed || active_error.is_some()) {
+                    let status = last_status.unwrap_or("error");
+                    let detail = match active_error {
+                        Some(error) => {
+                            format!("command task fire failed (last_status {status}): {error}")
+                        }
+                        None => format!("command task fire recorded last_status {status}"),
+                    };
+                    trace.failed(
+                        "materialization",
+                        detail,
+                        "Resolve the reported error on the command Task or host permissions before inspecting execution output.",
+                    );
+                } else {
+                    let detail = match (last_status, active_error) {
+                        (Some(status), Some(error)) => format!("last status {status}: {error}"),
+                        (Some(status), None) => format!("last status {status}"),
+                        _ => "no fire attempted yet".to_owned(),
+                    };
+                    trace.not_checked("materialization", detail);
+                }
             }
         }
         None => {
@@ -664,10 +768,23 @@ pub async fn explain_trigger_in_txn(
         }
     }
 
-    let mut delivered = format!(
-        "Trigger {trigger_id} is healthy; last status {}. Pass a source document to trace one delivery.",
-        observation.last_status.as_deref().unwrap_or("none")
-    );
+    let mut delivered = if is_command_task && fire_scope.is_none() {
+        let status = observation
+            .last_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|status| !status.is_empty())
+            .unwrap_or("none");
+        format!(
+            "Trigger {trigger_id} is healthy (command task); last status {status} (fire_count {}).",
+            observation.fire_count
+        )
+    } else {
+        format!(
+            "Trigger {trigger_id} is healthy; last status {}. Pass a source document to trace one delivery.",
+            observation.last_status.as_deref().unwrap_or("none")
+        )
+    };
     match &request_id {
         Some(id) => {
             let filed = gents_protocol::session::filed_under_filter(
@@ -712,8 +829,34 @@ pub async fn explain_trigger_in_txn(
                 }
             }
         }
+        None if receipt_unavailable => {
+            let status = observation.last_status.as_deref().unwrap_or("fired");
+            delivered = format!(
+                "Trigger {trigger_id} recorded a fire (last_status {status}, fire_count {}) for document {}, but no readable TriggerFire receipt was found for this caller.",
+                observation.fire_count,
+                doc_id.as_deref().unwrap_or("unknown")
+            );
+            trace.not_checked(
+                "request",
+                "cannot follow request because no readable TriggerFire receipt was found for this caller",
+            );
+        }
+        None if is_command_task => {
+            trace.not_checked(
+                "request",
+                "command tasks run directly on the node and do not create an AgentRequest",
+            );
+        }
         None => trace.not_checked("request", "no admitted fire to follow"),
     }
+
+    let next_step = if receipt_unavailable {
+        "The trigger recorded a fire, so do not treat the missing receipt as a missed fire. A likely cause is ACP visibility on the target agent/session; verify the trigger's downstream output directly, or ask the tenant owner or operator for Agent#reader or AgentSession#reader to inspect the receipt and session."
+    } else if is_command_task {
+        "Command tasks run directly on the node without creating an AgentRequest or AgentSession; inspect the Trigger's last_run or execution logs to check command execution."
+    } else {
+        "Nothing is blocking delivery; use the request and session IDs to inspect the run."
+    };
 
     let metadata = json!({
         "trigger_id": trigger_id,
@@ -743,11 +886,7 @@ pub async fn explain_trigger_in_txn(
         "last_fired_source_doc_id": observation.last_doc,
         "fire_count": observation.fire_count,
     });
-    Ok(trace.finish(
-        delivered,
-        "Nothing is blocking delivery; use the request and session IDs to inspect the run.",
-        metadata,
-    ))
+    Ok(trace.finish(delivered, next_step, metadata))
 }
 
 #[cfg(test)]

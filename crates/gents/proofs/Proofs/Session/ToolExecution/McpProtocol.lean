@@ -9,11 +9,17 @@ mapping onto native `ToolCallState` for Streamable HTTP MCP under revision
 
 Scope notes:
 - Out-of-band / notification-driven `input_required` tasks keep the native
-  `AgentToolCall` non-terminal (`.running`) and continue polling; interactive
-  client-submitted `tasks/update` elicitation replies are not yet wired.
+  `AgentToolCall` non-terminal (`.running`) and file one open core `Question`
+  (its prompt is the `statusMessage`, or the `inputRequests` keys) to the
+  person behind the request. The answer reaches the asking Agent as a new
+  turn, not the task: interactive client-submitted `tasks/update`
+  elicitation replies are not yet wired. New text withdraws the open
+  `Question` and files another; leaving `input_required` withdraws it.
 - Task polling lives in the native `BackgroundExecutionRegistry` without adding
   a durable `mcp_task_id` column on `AgentToolCall`; after a process crash,
-  native background deadline recovery settles the row.
+  native background recovery settles the row and withdraws its open
+  `Question`. A core `Question` carries no deadline, so withdrawal, not
+  expiry, closes it.
 -/
 
 namespace ToolExecution
@@ -123,6 +129,7 @@ remote or operator cancellation settles `.cancelled` via
 `mcpTaskStatusToToolCallState`. -/
 inductive McpTaskCreationAction where
   | runInBackground
+  | runInBackgroundWithAttention
   | settleInlineCompleted
   | settleInlineFailed
   deriving DecidableEq, Repr
@@ -130,7 +137,7 @@ inductive McpTaskCreationAction where
 def decideMcpTaskCreation (status : McpTaskStatus) : McpTaskCreationAction :=
   match status with
   | .working => .runInBackground
-  | .inputRequired => .runInBackground
+  | .inputRequired => .runInBackgroundWithAttention
   | .completed => .settleInlineCompleted
   | .failed => .settleInlineFailed
   | .cancelled => .settleInlineFailed
@@ -138,7 +145,8 @@ def decideMcpTaskCreation (status : McpTaskStatus) : McpTaskCreationAction :=
 theorem terminal_creation_never_runs_in_background
     (status : McpTaskStatus)
     (h_term : status = .completed ∨ status = .failed ∨ status = .cancelled) :
-    decideMcpTaskCreation status ≠ .runInBackground := by
+    decideMcpTaskCreation status ≠ .runInBackground ∧
+    decideMcpTaskCreation status ≠ .runInBackgroundWithAttention := by
   rcases h_term with rfl | rfl | rfl <;> simp [decideMcpTaskCreation]
 
 /-- Outcome observed by one poll iteration of a backgrounded MCP task. -/
@@ -153,9 +161,11 @@ inductive McpTaskPollObservation where
   deriving DecidableEq, Repr
 
 /-- Pure next-step decision for a backgrounded MCP task owned by a native
-`AgentToolCall` row. -/
+`AgentToolCall` row and an optional open core `Question` asking for its input. -/
 inductive McpTaskPollAction where
   | continuePolling
+  | openOrUpdateAttentionAndPoll
+  | closeAttentionAndPoll
   | settleCompleted
   | settleFailed
   | settleCancelled
@@ -168,6 +178,7 @@ def decideMcpTaskPollStep
     (localCancelled : Bool)
     (deadlineExceeded : Bool)
     (observation : McpTaskPollObservation)
+    (attentionOpen : Bool)
     (failureBudgetExhausted : Bool) : McpTaskPollAction :=
   if localCancelled then
     .cancelRemoteAndSettleCancelled
@@ -181,8 +192,9 @@ def decideMcpTaskPollStep
     | .pollFatalFailure => .cancelRemoteAndSettleFailed
     | .pollTransientFailure =>
         if failureBudgetExhausted then .cancelRemoteAndSettleFailed else .continuePolling
-    | .inputRequired => .continuePolling
-    | .working => .continuePolling
+    | .inputRequired => .openOrUpdateAttentionAndPoll
+    | .working =>
+        if attentionOpen then .closeAttentionAndPoll else .continuePolling
 
 /-- Classify a `tasks/get` poll failure into a transient or fatal poll
 observation. Single-attempt transport eviction remains governed by
@@ -216,37 +228,50 @@ theorem protocol_error_poll_is_fatal :
 theorem local_cancel_always_cancels_remote
     (deadlineExceeded : Bool)
     (observation : McpTaskPollObservation)
+    (attentionOpen : Bool)
     (failureBudgetExhausted : Bool) :
-    decideMcpTaskPollStep true deadlineExceeded observation failureBudgetExhausted =
+    decideMcpTaskPollStep true deadlineExceeded observation attentionOpen failureBudgetExhausted =
       .cancelRemoteAndSettleCancelled := rfl
 
 theorem deadline_exceeded_cancels_remote_and_times_out
     (observation : McpTaskPollObservation)
+    (attentionOpen : Bool)
     (failureBudgetExhausted : Bool) :
-    decideMcpTaskPollStep false true observation failureBudgetExhausted =
+    decideMcpTaskPollStep false true observation attentionOpen failureBudgetExhausted =
       .cancelRemoteAndSettleTimedOut := rfl
 
-theorem input_required_continues_polling
+theorem leaving_input_required_for_working_closes_attention
     (failureBudgetExhausted : Bool) :
-    decideMcpTaskPollStep false false .inputRequired failureBudgetExhausted =
-      .continuePolling := rfl
+    decideMcpTaskPollStep false false .working true failureBudgetExhausted =
+      .closeAttentionAndPoll := rfl
 
-theorem exhausted_poll_failures_cancel_remote_and_settle_failed :
-    decideMcpTaskPollStep false false .pollTransientFailure true =
+theorem input_required_opens_or_updates_attention
+    (attentionOpen : Bool)
+    (failureBudgetExhausted : Bool) :
+    decideMcpTaskPollStep false false .inputRequired attentionOpen failureBudgetExhausted =
+      .openOrUpdateAttentionAndPoll := rfl
+
+theorem exhausted_poll_failures_cancel_remote_and_settle_failed
+    (attentionOpen : Bool) :
+    decideMcpTaskPollStep false false .pollTransientFailure attentionOpen true =
       .cancelRemoteAndSettleFailed := rfl
 
 theorem fatal_poll_failure_cancels_remote_and_settles_failed
-    (failureBudgetExhausted : Bool) :
-    decideMcpTaskPollStep false false .pollFatalFailure failureBudgetExhausted =
+    (attentionOpen failureBudgetExhausted : Bool) :
+    decideMcpTaskPollStep false false .pollFatalFailure attentionOpen failureBudgetExhausted =
       .cancelRemoteAndSettleFailed := rfl
 
 theorem terminal_observations_always_settle
-    (localCancelled deadlineExceeded failureBudgetExhausted : Bool)
+    (localCancelled deadlineExceeded attentionOpen failureBudgetExhausted : Bool)
     (observation : McpTaskPollObservation)
     (h_term : observation = .completed ∨ observation = .failed ∨
               observation = .cancelled ∨ observation = .pollFatalFailure) :
-    decideMcpTaskPollStep localCancelled deadlineExceeded observation
-        failureBudgetExhausted ≠ .continuePolling := by
+    decideMcpTaskPollStep localCancelled deadlineExceeded observation attentionOpen
+        failureBudgetExhausted ≠ .continuePolling ∧
+    decideMcpTaskPollStep localCancelled deadlineExceeded observation attentionOpen
+        failureBudgetExhausted ≠ .openOrUpdateAttentionAndPoll ∧
+    decideMcpTaskPollStep localCancelled deadlineExceeded observation attentionOpen
+        failureBudgetExhausted ≠ .closeAttentionAndPoll := by
   cases localCancelled <;> cases deadlineExceeded <;>
     rcases h_term with rfl | rfl | rfl | rfl <;>
     simp [decideMcpTaskPollStep]

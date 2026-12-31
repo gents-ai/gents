@@ -398,6 +398,7 @@ fn active_background_request_keeps_interrupt_and_queue_visible_after_public_comp
     };
     let mut header = session();
     header.observation = Some(SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: "2026-04-21T12:00:01Z".into(),
         preview: Some("person text".into()),
@@ -461,6 +462,7 @@ fn queued_and_folded_observations_retain_the_active_owners_trigger() {
         }
         let mut header = session();
         header.observation = Some(SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: "2026-04-21T12:00:01Z".into(),
             preview: None,
@@ -475,4 +477,35 @@ fn queued_and_folded_observations_retain_the_active_owners_trigger() {
         assert_eq!(summaries[0].trigger_id.as_deref(), Some("nightly"));
         assert_eq!(summaries[0].trigger_kind.as_deref(), Some("schedule"));
     }
+}
+
+#[test]
+fn question_reply_keeps_the_signed_choice_on_the_persons_request() {
+    let mut answer = request("answer", "sess-1", 1);
+    answer.caused_by_source_doc_id = Some("question-doc".into());
+    answer.input = input(serde_json::json!({ "question_reply": {
+        "source_doc_id": "question-doc",
+        "question_hash": "sha256:question",
+        "answer": { "option_ids": ["blue"], "free_text": "please" }
+    }}));
+    let view = crate::snapshot::session::question_reply_view(&answer).unwrap();
+    assert_eq!(view.source_doc_id, "question-doc");
+    assert_eq!(view.answer.as_ref().unwrap().option_ids, ["blue"]);
+    assert_eq!(
+        view.answer.as_ref().unwrap().free_text.as_deref(),
+        Some("please")
+    );
+    answer.caused_by_source_doc_id = Some("different-question".into());
+    assert!(crate::snapshot::session::question_reply_view(&answer).is_none());
+    answer.caused_by_source_doc_id = Some("question-doc".into());
+    answer.caused_by_trigger_id = Some("scheduled".into());
+    assert!(crate::snapshot::session::question_reply_view(&answer).is_none());
+}
+
+#[test]
+fn a_reply_without_evidence_answers_no_question() {
+    let mut answer = request("answer", "sess-1", 1);
+    answer.caused_by_source_doc_id = Some("question-doc".into());
+    answer.requester_did = Some("did:test:person".into());
+    assert!(crate::snapshot::session::question_reply_view(&answer).is_none());
 }

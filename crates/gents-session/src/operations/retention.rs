@@ -17,6 +17,7 @@ use gents_store::graphql::escape_graphql_string;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
+use crate::session::question::addressee::{asks_only, lineages_in_txn, node_owner_in_txn};
 use crate::session::question::QuestionStatus;
 use crate::session::retention::{retention_plan, Facts, SessionFacts};
 
@@ -223,7 +224,7 @@ async fn observe(
             .await?,
         live_request: live_requests(txn, &node).await?,
         open_work: open_work(txn, &node).await?,
-        unknown_open_work: unknown_open_work(txn, &node).await?,
+        unknown_open_work: unknown_open_work(txn, &node, node_did).await?,
         active_goal: active_goals(txn, &node).await?,
         named_by,
         templated_agents,
@@ -314,65 +315,40 @@ async fn open_questions(
     Ok(session_ids(&rows))
 }
 
-/// A Question is hidden from every caller but the person asked, so a hidden one leaves open work unknown.
+/// Only the person asked can read a question, so a call that may have asked
+/// someone else leaves open work unknown.
 async fn unknown_open_work(
     txn: &ConfigApplyTxn<'_>,
     node: &str,
+    node_did: &str,
 ) -> Result<RapidHashSet<String>, ConfigClientError> {
-    let calls = finished_ask_calls(txn, node).await?;
+    let filter = format!(
+        r#"{node}, _or: [{{ tool_name: {{ _eq: "{}" }} }}, {{ selected_service_id: {{ _ne: null }} }}]"#,
+        escape_graphql_string(ASK_TOOL_NAME)
+    );
+    let calls = txn
+        .cursor_rows("AgentToolCall", "_docID session_id request_doc_id", &filter)
+        .await?;
     if calls.is_empty() {
         return Ok(RapidHashSet::default());
     }
-    let mut visible = visible_questions(txn, node).await?;
-    let mut by_request: RapidHashMap<String, Vec<String>> = RapidHashMap::default();
-    let mut unknown: RapidHashSet<String> = RapidHashSet::default();
-    for (session_id, request_id) in calls {
-        match request_id {
-            Some(request_id) => by_request.entry(request_id).or_default().push(session_id),
-            None => {
-                unknown.insert(session_id);
-            }
-        }
-    }
-    for (request_id, sessions) in by_request {
-        let seen = visible.remove(&request_id).unwrap_or(0);
-        if sessions.len() > seen {
-            unknown.extend(sessions);
-        }
-    }
-    Ok(unknown)
-}
-
-async fn finished_ask_calls(
-    txn: &ConfigApplyTxn<'_>,
-    node: &str,
-) -> Result<Vec<(String, Option<String>)>, ConfigClientError> {
-    let filter = format!(
-        r#"{node}, tool_name: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "{}" }}"#,
-        escape_graphql_string(ASK_TOOL_NAME),
-        ToolCallState::Completed.as_str()
-    );
-    let rows = txn
-        .cursor_rows("AgentToolCall", "_docID session_id request_id", &filter)
-        .await?;
-    Ok(rows
+    let requests = calls
         .iter()
-        .filter_map(|row| Some((text(row, "session_id")?, text(row, "request_id"))))
+        .filter_map(|call| text(call, "request_doc_id"))
+        .collect();
+    let lineages = lineages_in_txn(txn, requests).await?;
+    let owner = node_owner_in_txn(txn, node_did).await?;
+    let reader = txn.actor_did().unwrap_or_default();
+    let seen = |call: &Value| {
+        text(call, "request_doc_id")
+            .and_then(|request| lineages.get(&request))
+            .is_some_and(|lineage| asks_only(reader, lineage, owner.as_deref()))
+    };
+    Ok(calls
+        .iter()
+        .filter(|call| !seen(call))
+        .filter_map(|call| text(call, "session_id"))
         .collect())
-}
-
-async fn visible_questions(
-    txn: &ConfigApplyTxn<'_>,
-    node: &str,
-) -> Result<RapidHashMap<String, usize>, ConfigClientError> {
-    let rows = txn
-        .cursor_rows("Question", "_docID request_id", node)
-        .await?;
-    let mut counts: RapidHashMap<String, usize> = RapidHashMap::default();
-    for request_id in rows.iter().filter_map(|row| text(row, "request_id")) {
-        *counts.entry(request_id).or_default() += 1;
-    }
-    Ok(counts)
 }
 
 /// A paused or blocked goal can be resumed, so only a finished one lets go.
@@ -557,16 +533,20 @@ fn session_facts(
 ) -> SessionFacts {
     let starter_is_local =
         text(row, "started_by_node_did").is_none_or(|starter| starter == input.node_did);
+    let fork_source = fork_source(row).ok();
     SessionFacts {
         started_by: text(row, "started_by_session_id")
             .filter(|_| starter_is_local)
-            .or_else(|| fork_source(row)),
+            .or_else(|| fork_source.clone().flatten()),
         facts: Facts {
             limit: Some(input.older_than_secs),
             live_request: Some(observed.live_request.contains(&session_id)),
             open_work: open_work_fact(&session_id, observed),
             active_goal: Some(observed.active_goal.contains(&session_id)),
-            named_by: named_by(&session_id, row, observed),
+            // A session whose origin cannot be read stays.
+            named_by: fork_source
+                .as_ref()
+                .and_then(|_| named_by(&session_id, row, observed)),
             kept_parent: None,
             last_activity,
             now: input.now,
@@ -575,10 +555,12 @@ fn session_facts(
     }
 }
 
-fn fork_source(row: &Value) -> Option<String> {
-    let provenance =
-        serde_json::from_value::<SessionProvenance>(row.get("provenance")?.clone()).ok()?;
-    provenance.fork.map(|fork| fork.source_session_id)
+fn fork_source(row: &Value) -> Result<Option<String>, serde_json::Error> {
+    let Some(provenance) = row.get("provenance").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let provenance: SessionProvenance = serde_json::from_value(provenance.clone())?;
+    Ok(provenance.fork.map(|fork| fork.source_session_id))
 }
 
 fn open_work_fact(session_id: &str, observed: &Observed) -> Option<bool> {
@@ -600,7 +582,6 @@ fn named_by(session_id: &str, row: &Value, observed: &Observed) -> Option<bool> 
     if !has_templated {
         return Some(false);
     }
-    // A templated Trigger renders to any session of its Task's agent, so whether it names this session is unknown.
     let session_agent = text(row, "agent_did");
     if observed.any_agent_templated
         || session_agent.is_none_or(|agent_did| observed.templated_agents.contains(&agent_did))

@@ -5,6 +5,7 @@ import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.Compaction.Executable
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
+import Proofs.Session.PromptAssembly.JsonSyntaxHeal
 
 namespace Conformance.Contracts
 
@@ -718,48 +719,113 @@ def promptAssemblyResponsesStorage : Family ResponsesStorageInput ResponsesStora
       encryptedInclude :=
         storage.includes.contains PromptAssembly.ResponsesStorage.encryptedReasoningInclude }
 
-def codexItemWire : PromptAssembly.ResponsesStorage.Item → Option String
-  | .system text => some text
-  | .other => none
+structure CodexItemWire where
+  role : String
+  text : Option String
+  deriving Lean.ToJson
+
+def codexItemWire : PromptAssembly.ResponsesStorage.Item → CodexItemWire
+  | .system text => { role := "system", text := some text }
+  | .developer text => { role := "developer", text := some text }
+  | .user text => { role := "user", text := some text }
+  | .other => { role := "other", text := none }
+
+def codexItemOfWire (item : CodexItemWire) : PromptAssembly.ResponsesStorage.Item :=
+  match item.role, item.text with
+  | "system", some text => .system text
+  | "developer", some text => .developer text
+  | "user", some text => .user text
+  | _, _ => .other
+
+structure CodexInputWire where
+  text : Option String
+  items : List CodexItemWire
+  deriving Lean.ToJson
+
+def codexInputWire : PromptAssembly.ResponsesStorage.CodexInput → CodexInputWire
+  | .items entries => { text := none, items := entries.map codexItemWire }
+  | .text content => { text := some content, items := [] }
+
+def codexInputOfWire (wire : CodexInputWire) : PromptAssembly.ResponsesStorage.CodexInput :=
+  match wire.text with
+  | some content => .text content
+  | none => .items (wire.items.map codexItemOfWire)
 
 structure CodexRequestInput where
   name : String
   instructions : Option String
-  input : List (Option String)
+  input : CodexInputWire
   params : List String
   deriving Lean.ToJson
 
 structure CodexRequestOutput where
   instructions : String
-  input : List (Option String)
+  input : CodexInputWire
   params : List String
   store : Option Bool
   stream : Bool
   encryptedInclude : Bool
   strictTools : Bool
+  repatchedUnchanged : Bool
   deriving Lean.ToJson
 
 /-- The body the ChatGPT Codex transport sends for a Responses body whose
-`input` holds a system item for each `some` text: production
+`input` holds array items or string-form input: production
 `patch_instructions_body`. -/
 @[conformance_family]
 def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput where
   inputs := PromptAssembly.ResponsesStorage.codexCases.map fun c =>
     { name := c.name, instructions := c.instructions
-      input := c.input.map codexItemWire, params := c.params }
+      input := codexInputWire c.input, params := c.params }
   model := fun i =>
     let request := PromptAssembly.ResponsesStorage.codexRequest i.instructions
-      (i.input.map fun
-        | some text => .system text
-        | none => .other) i.params
+      (codexInputOfWire i.input) i.params
+    let twice := PromptAssembly.ResponsesStorage.codexRequest
+      (some request.instructions) request.input request.params
     { instructions := request.instructions
-      input := request.input.map codexItemWire
+      input := codexInputWire request.input
       params := request.params
       store := request.storage.store
       stream := request.stream
       encryptedInclude := request.storage.includes.contains
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
-      strictTools := request.strictTools }
+      strictTools := request.strictTools
+      repatchedUnchanged := twice == request }
+
+structure JsonSyntaxParseWire where
+  raw : String
+  accepted : Bool
+  parsed : Lean.Json
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealInput where
+  name : String
+  raw : String
+  parses : List JsonSyntaxParseWire
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealOutput where
+  kind : String
+  healed : Option Lean.Json
+  deriving Lean.ToJson
+
+/-- Top-level malformed-JSON tool-argument syntax healer: production
+`gents_loop::loop_stream::json_syntax_heal::heal_json_object`. -/
+@[conformance_family]
+def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutput where
+  inputs := PromptAssembly.JsonSyntaxHeal.cases.map fun c =>
+    { name := c.name
+      raw := c.raw
+      parses := c.parses.map fun p =>
+        { raw := p.raw
+          accepted := p.parsed.isSome
+          parsed := p.parsed.getD .null } }
+  model := fun i =>
+    let observations := i.parses.map fun p =>
+      { raw := p.raw, parsed := if p.accepted then some p.parsed else none
+        : PromptAssembly.SchemaArgumentRepair.ParseObservation }
+    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
+    { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 
 structure ResponsesEffortInput where
   name : String
@@ -908,11 +974,13 @@ def auxiliaryKindName : CanonicalOutput.AuxiliaryKind → String
   | .compactionFallback => "compaction_fallback"
   | .title => "title"
   | .accessReview => "access_review"
+  | .recap => "recap"
 
 def auxiliaryKindOfName : Option String → CanonicalOutput.AuxiliaryKind
   | some "compaction_fallback" => .compactionFallback
   | some "title" => .title
   | some "access_review" => .accessReview
+  | some "recap" => .recap
   | _ => .compaction
 
 structure SourceWire where

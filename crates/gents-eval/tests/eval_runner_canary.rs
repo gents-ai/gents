@@ -2,6 +2,7 @@ use gents::support;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(feature = "live-e2e")]
 use gents::eval::Anchor;
@@ -14,7 +15,8 @@ use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_documents::{InferenceBackend, InferenceProfile};
 use gents_eval::checks::{verdict_detail, CheckRegistry};
 use gents_eval::runner::embedded::{
-    export_retained_transcript, EmbeddedExecutor, EmbeddedHome, TranscriptCalls, TranscriptOptions,
+    export_retained_transcript, export_retained_transcripts, EmbeddedExecutor, EmbeddedHome,
+    TranscriptCalls, TranscriptExport, TranscriptOptions,
 };
 use gents_eval::runner::{
     freeze_refused, run, Capture, CellRequest, CellSource, RunOptions, RunRequest, TrialLocator,
@@ -39,6 +41,7 @@ const CANARY_ITEM_SDL: &str = "type CanaryItem {\n  item_id: String\n  label: St
 const SEED_MARKER: &str = "Seeded item: wh-1";
 const SEED_ITEM_SDL: &str = "type SeedItem {\n  label: String\n}\n";
 const QUIET_ITEM_SDL: &str = "type QuietItem {\n  label: String\n}\n";
+const SCRIPTED_SETTLE_QUIET: Duration = Duration::from_secs(6);
 
 #[cfg(feature = "live-e2e")]
 #[nuclei::test]
@@ -472,7 +475,8 @@ async fn a_seed_that_must_be_skipped_passes_once_the_home_is_quiet() {
     .await;
     request.deadline_secs = Some(300);
 
-    let (outcome, verdicts) = run_seed_case(&canary, &request).await;
+    let executor = canary.executor().with_settle_quiet(SCRIPTED_SETTLE_QUIET);
+    let (outcome, verdicts) = run_seed_case_on(&canary, &request, &executor).await;
     assert_eq!((outcome.completed, outcome.not_evidence), (1, 0));
     assert_eq!(
         verdicts
@@ -630,7 +634,8 @@ async fn a_runs_capture_grades_the_reply_of_a_run_the_stage_did_not_start() {
     .await;
     request.deadline_secs = Some(300);
 
-    let (outcome, mut verdicts) = run_seed_case(&canary, &request).await;
+    let executor = canary.executor().with_settle_quiet(SCRIPTED_SETTLE_QUIET);
+    let (outcome, mut verdicts) = run_seed_case_on(&canary, &request, &executor).await;
     assert_eq!((outcome.completed, outcome.not_evidence), (1, 0));
     verdicts.sort_by(|left, right| left.check.cmp(&right.check));
     assert_eq!(
@@ -710,7 +715,31 @@ async fn a_failing_first_stage_skips_the_second_and_grades_it_skipped_prerequisi
         ],
     );
     let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
-    let (canary, request) = canary_request(backend.endpoint(), "run-provider-down").await;
+    let (canary, mut request) = canary_request(backend.endpoint(), "run-provider-down").await;
+    let mut profile = profile_document(&canary.owner, "canary", "canary-backend", MODEL);
+    profile["execution_id"] = json!("canary-fast-retry-exec");
+    canary
+        .install(vec![
+            (
+                Collection::InferenceRetryPolicy,
+                json!({
+                    "node_did": canary.owner,
+                    "retry_policy_id": "canary-fast-retry",
+                    "backoff_ms": [1, 1],
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": canary.owner,
+                    "execution_id": "canary-fast-retry-exec",
+                    "retry_policy_id": "canary-fast-retry",
+                }),
+            ),
+            (Collection::InferenceProfile, profile),
+        ])
+        .await;
+    request.concurrency = 2;
     let executor = canary.executor();
 
     let outcome = run(
@@ -731,6 +760,22 @@ async fn a_failing_first_stage_skips_the_second_and_grades_it_skipped_prerequisi
         ),
         (2, 1, false),
         "both attempts finished; only the two-stage slot learned nothing"
+    );
+    let turns = backend.observed_turn_completion_bodies();
+    let attempts = |marker: &str| {
+        turns
+            .iter()
+            .filter(|body| body.to_string().contains(marker))
+            .count()
+    };
+    assert_eq!(
+        (
+            attempts(SOLO_MARKER),
+            attempts(REPORT_MARKER),
+            attempts(CONFIRM_MARKER)
+        ),
+        (1, 3, 0),
+        "the report stage spends its first attempt and both retries: {turns:#?}"
     );
 
     let trials = load_trials(&canary.access, &request.owner, &request.run_id)
@@ -890,7 +935,8 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         )],
     );
     let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
-    let (canary, request) = canary_request(backend.endpoint(), "run-export").await;
+    let (canary, mut request) = canary_request(backend.endpoint(), "run-export").await;
+    request.case_ids = Some(vec!["two-stage".into()]);
     let outcome = run(
         &canary.access,
         &request,
@@ -901,7 +947,7 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
     )
     .await
     .unwrap();
-    assert_eq!(outcome.completed, 2, "{outcome:#?}");
+    assert_eq!(outcome.completed, 1, "{outcome:#?}");
     let trials = load_trials(&canary.access, &request.owner, &request.run_id)
         .await
         .unwrap();
@@ -915,20 +961,43 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         .iter()
         .map(|stage| stage.request_id.clone().unwrap())
         .collect::<Vec<_>>();
-    let export = |calls, redaction| {
-        export_retained_transcript(
-            &runtime,
-            &runs_dir,
-            &at,
-            canary.evaluator.as_ref(),
-            stage_requests.clone(),
-            TranscriptOptions { calls, redaction },
-        )
+    let export = |stage_request_ids: &[String], calls, redaction| TranscriptExport {
+        stage_request_ids: stage_request_ids.to_vec(),
+        options: TranscriptOptions { calls, redaction },
     };
-
-    let full = export(TranscriptCalls::Final, ProjectionRedactionMode::Full)
-        .await
-        .unwrap();
+    let exported = export_retained_transcripts(
+        &runtime,
+        &runs_dir,
+        &at,
+        canary.evaluator.as_ref(),
+        vec![
+            export(
+                &stage_requests,
+                TranscriptCalls::Final,
+                ProjectionRedactionMode::Full,
+            ),
+            export(
+                &stage_requests,
+                TranscriptCalls::All,
+                ProjectionRedactionMode::Full,
+            ),
+            export(
+                &stage_requests,
+                TranscriptCalls::Final,
+                ProjectionRedactionMode::TrainingSafe,
+            ),
+            export(
+                &stage_requests[..1],
+                TranscriptCalls::Final,
+                ProjectionRedactionMode::Full,
+            ),
+        ],
+    )
+    .await
+    .unwrap();
+    let [full, all, redacted, with_followup] = exported.as_slice() else {
+        panic!("one transcript per export: {exported:#?}");
+    };
     assert_eq!(
         (full.usage.input_tokens, full.usage.output_tokens),
         (
@@ -974,9 +1043,6 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         .unwrap()
         .contains("confirmed"));
 
-    let all = export(TranscriptCalls::All, ProjectionRedactionMode::Full)
-        .await
-        .unwrap();
     for (every, last) in all.stages.iter().zip(&full.stages) {
         assert_eq!(
             every.calls.last().map(|call| &call.request),
@@ -984,12 +1050,6 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         );
     }
 
-    let redacted = export(
-        TranscriptCalls::Final,
-        ProjectionRedactionMode::TrainingSafe,
-    )
-    .await
-    .unwrap();
     let roles = |messages: &Value| {
         messages
             .as_array()
@@ -1020,19 +1080,6 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         report.child_requests.is_empty(),
         "when confirm is its own stage, report must not duplicate it as a follow-up: {report:#?}"
     );
-    let with_followup = export_retained_transcript(
-        &runtime,
-        &runs_dir,
-        &at,
-        canary.evaluator.as_ref(),
-        vec![stage_requests[0].clone()],
-        TranscriptOptions {
-            calls: TranscriptCalls::Final,
-            redaction: ProjectionRedactionMode::Full,
-        },
-    )
-    .await
-    .unwrap();
     let [report_with_followup] = with_followup.stages.as_slice() else {
         panic!("one stage transcript: {with_followup:#?}");
     };
@@ -2485,10 +2532,21 @@ async fn run_seed_case(
     gents_eval::runner::RunOutcome,
     Vec<gents::eval::VerdictRecord>,
 ) {
+    run_seed_case_on(canary, request, &canary.executor()).await
+}
+
+async fn run_seed_case_on(
+    canary: &Canary,
+    request: &RunRequest,
+    executor: &EmbeddedExecutor,
+) -> (
+    gents_eval::runner::RunOutcome,
+    Vec<gents::eval::VerdictRecord>,
+) {
     let outcome = run(
         &canary.access,
         request,
-        &canary.executor(),
+        executor,
         &CheckRegistry::builtin(),
         CancellationToken::new(),
         &RunOptions::default(),

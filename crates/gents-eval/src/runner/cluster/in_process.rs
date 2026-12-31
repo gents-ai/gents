@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents::DocumentRuntimeOptions;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use nuclei::sync::watch;
@@ -153,7 +153,6 @@ impl InProcessNodeControl {
     }
 }
 
-#[async_trait]
 impl NodeControl for InProcessNodeControl {
     fn database_ms(&self) -> Option<u64> {
         self.timing
@@ -175,145 +174,158 @@ impl NodeControl for InProcessNodeControl {
         self.running.load(Ordering::Acquire)
     }
 
-    async fn wait_exited(&self) {
-        let mut rx = self.shared().exited_rx.clone();
-        let _ = rx.wait_for(|exited| *exited).await;
+    fn wait_exited<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let mut rx = self.shared().exited_rx.clone();
+            let _ = rx.wait_for(|exited| *exited).await;
+        })
     }
 
-    async fn wait_event_sources_ready(&self, timeout: Duration) -> Result<(), ClusterError> {
-        let mut rx = self.shared().ready_rx.clone();
-        let reconciled = nuclei::time::timeout(timeout, rx.wait_for(Option::is_some))
-            .await
-            .map_err(|_| ClusterError::EventSources {
-                node_did: self.node_did.clone(),
-                detail: format!("timed out after {timeout:?}"),
-            })?
-            .map_err(|_| ClusterError::EventSources {
-                node_did: self.node_did.clone(),
-                detail: "runtime stopped before event sources reconciled".to_owned(),
-            })?
-            .clone();
-        if let Some(Err(error)) = reconciled {
-            return Err(ClusterError::EventSources {
-                node_did: self.node_did.clone(),
-                detail: error,
+    fn wait_event_sources_ready<'a>(
+        &'a self,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            let mut rx = self.shared().ready_rx.clone();
+            let reconciled = nuclei::time::timeout(timeout, rx.wait_for(Option::is_some))
+                .await
+                .map_err(|_| ClusterError::EventSources {
+                    node_did: self.node_did.clone(),
+                    detail: format!("timed out after {timeout:?}"),
+                })?
+                .map_err(|_| ClusterError::EventSources {
+                    node_did: self.node_did.clone(),
+                    detail: "runtime stopped before event sources reconciled".to_owned(),
+                })?
+                .clone();
+            if let Some(Err(error)) = reconciled {
+                return Err(ClusterError::EventSources {
+                    node_did: self.node_did.clone(),
+                    detail: error,
+                });
+            }
+            Ok(())
+        })
+    }
+
+    fn kill<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            let _ = self
+                .drop_shutdown
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            let live = self.live.lock().await.take();
+            if let Some(live) = live {
+                let _ = live.shutdown_tx.send(true);
+                live.supervisor.abort();
+                let _ = live.supervisor.join().await;
+                self.running.store(false, Ordering::Release);
+                {
+                    let mut shared = self.shared();
+                    let (_, exited_rx) = watch::channel(true);
+                    shared.exited_rx = exited_rx;
+                }
+                if let Err(error) = live.home.node.shutdown().await {
+                    tracing::warn!(
+                        node_did = %self.node_did,
+                        error = %gents_protocol::error_chain::ErrorChain(&error),
+                        "in-process node close after kill reported an error"
+                    );
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn restart<'a>(&'a self) -> BoxFuture<'a, Result<String, ClusterError>> {
+        Box::pin(async move {
+            let Some(spec) = &self.spec else {
+                return Err(ClusterError::Control {
+                    node_did: self.node_did.clone(),
+                    detail: "in-process node has no restart spec".to_owned(),
+                });
+            };
+            self.kill().await?;
+            self.timing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            let home = EmbeddedHome::open_retained(&spec.home_dir)
+                .await
+                .map_err(|error| ClusterError::Control {
+                    node_did: self.node_did.clone(),
+                    detail: format!("reopening retained home: {error:#}"),
+                })?;
+            let (ready_tx, ready_rx) = watch::channel(None);
+            let mut options = spec.runtime_options.clone();
+            options.plugin_home = Some(home.path().to_path_buf());
+            options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
+            let (runtime, _) = boot_runtime(&home, home.node_identity.clone(), options)
+                .await
+                .map_err(|error| ClusterError::Readiness {
+                    home: spec.home_dir.clone(),
+                    detail: format!("{error:#}"),
+                })?;
+            let graphql_url = home.graphql_endpoint().to_owned();
+            let (exited_tx, exited_rx) = watch::channel(false);
+            self.running.store(true, Ordering::Release);
+            let running_flag = self.running.clone();
+            let RunningRuntime {
+                shutdown: shutdown_tx,
+                handle,
+                ..
+            } = runtime;
+            let supervisor = nuclei::spawn(async move {
+                let _ = handle.await;
+                running_flag.store(false, Ordering::Release);
+                let _ = exited_tx.send(true);
             });
-        }
-        Ok(())
-    }
-
-    async fn kill(&self) -> Result<(), ClusterError> {
-        let _ = self
-            .drop_shutdown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let live = self.live.lock().await.take();
-        if let Some(live) = live {
-            let _ = live.shutdown_tx.send(true);
-            live.supervisor.abort();
-            let _ = live.supervisor.join().await;
-            self.running.store(false, Ordering::Release);
             {
                 let mut shared = self.shared();
-                let (_, exited_rx) = watch::channel(true);
+                shared.graphql_url.clone_from(&graphql_url);
                 shared.exited_rx = exited_rx;
+                shared.ready_rx = ready_rx;
             }
-            if let Err(error) = live.home.node.shutdown().await {
-                tracing::warn!(
-                    node_did = %self.node_did,
-                    error = %gents_protocol::error_chain::ErrorChain(&error),
-                    "in-process node close after kill reported an error"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    async fn restart(&self) -> Result<String, ClusterError> {
-        let Some(spec) = &self.spec else {
-            return Err(ClusterError::Control {
-                node_did: self.node_did.clone(),
-                detail: "in-process node has no restart spec".to_owned(),
+            *self
+                .drop_shutdown
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shutdown_tx.clone());
+            *self.live.lock().await = Some(LiveRuntime {
+                home,
+                shutdown_tx,
+                supervisor,
             });
-        };
-        self.kill().await?;
-        self.timing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let home = EmbeddedHome::open_retained(&spec.home_dir)
-            .await
-            .map_err(|error| ClusterError::Control {
-                node_did: self.node_did.clone(),
-                detail: format!("reopening retained home: {error:#}"),
-            })?;
-        let (ready_tx, ready_rx) = watch::channel(None);
-        let mut options = spec.runtime_options.clone();
-        options.plugin_home = Some(home.path().to_path_buf());
-        options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
-        let (runtime, _) = boot_runtime(&home, home.node_identity.clone(), options)
-            .await
-            .map_err(|error| ClusterError::Readiness {
-                home: spec.home_dir.clone(),
-                detail: format!("{error:#}"),
-            })?;
-        let graphql_url = home.graphql_endpoint().to_owned();
-        let (exited_tx, exited_rx) = watch::channel(false);
-        self.running.store(true, Ordering::Release);
-        let running_flag = self.running.clone();
-        let RunningRuntime {
-            shutdown: shutdown_tx,
-            handle,
-            ..
-        } = runtime;
-        let supervisor = nuclei::spawn(async move {
-            let _ = handle.await;
-            running_flag.store(false, Ordering::Release);
-            let _ = exited_tx.send(true);
-        });
-        {
-            let mut shared = self.shared();
-            shared.graphql_url.clone_from(&graphql_url);
-            shared.exited_rx = exited_rx;
-            shared.ready_rx = ready_rx;
-        }
-        *self
-            .drop_shutdown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shutdown_tx.clone());
-        *self.live.lock().await = Some(LiveRuntime {
-            home,
-            shutdown_tx,
-            supervisor,
-        });
-        Ok(graphql_url)
+            Ok(graphql_url)
+        })
     }
 
-    async fn shutdown(&self) -> Result<(), ClusterError> {
-        let _ = self
-            .drop_shutdown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let live = self.live.lock().await.take();
-        if let Some(live) = live {
-            let _ = live.shutdown_tx.send(true);
-            let _ = live.supervisor.join().await;
-            self.running.store(false, Ordering::Release);
-            {
-                let mut shared = self.shared();
-                let (_, exited_rx) = watch::channel(true);
-                shared.exited_rx = exited_rx;
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            let _ = self
+                .drop_shutdown
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            let live = self.live.lock().await.take();
+            if let Some(live) = live {
+                let _ = live.shutdown_tx.send(true);
+                let _ = live.supervisor.join().await;
+                self.running.store(false, Ordering::Release);
+                {
+                    let mut shared = self.shared();
+                    let (_, exited_rx) = watch::channel(true);
+                    shared.exited_rx = exited_rx;
+                }
+                if let Err(error) = live.home.node.shutdown().await {
+                    tracing::warn!(
+                        node_did = %self.node_did,
+                        error = %gents_protocol::error_chain::ErrorChain(&error),
+                        "in-process node shutdown reported an error"
+                    );
+                }
             }
-            if let Err(error) = live.home.node.shutdown().await {
-                tracing::warn!(
-                    node_did = %self.node_did,
-                    error = %gents_protocol::error_chain::ErrorChain(&error),
-                    "in-process node shutdown reported an error"
-                );
-            }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }

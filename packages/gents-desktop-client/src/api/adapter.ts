@@ -123,6 +123,8 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_session_live_delta", { request }),
     sendChatMessage: (request) =>
       invokeDesktop("desktop_chat_send", { request }),
+    observeQuestion: (request) =>
+      invokeDesktop("desktop_question_observe", { request }),
     steerPendingMessage: (request) =>
       invokeDesktop("desktop_pending_message_steer", { request }),
     editPendingQueue: (request) =>

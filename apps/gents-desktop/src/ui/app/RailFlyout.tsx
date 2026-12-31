@@ -1,14 +1,13 @@
 import { createContext } from "react";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ChevronRight, CornerDownRight, Lock, Waypoints } from "lucide-react";
+import {
+  ChevronRight,
+  CornerDownRight,
+  HelpCircle,
+  Lock,
+  Waypoints,
+} from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
 import { MorphProvider, stillMorph, useMorph } from "@/ui/lib/morph";
 import { PortalContainerProvider } from "@gents/ui/lib/portal-container";
@@ -24,11 +23,12 @@ import { NavSessionMenu, NavSessionActions } from "./NavSessionMenu";
 import { SessionHoverCard, SessionHoverCards } from "@/ui/screens/HoverCards";
 import { Hint } from "@/ui/screens/Hint";
 import { parentOf, useFleet } from "@/ui/hooks/useFleet";
-import { sessionKeyOf } from "@/hooks/fleetStore";
+import { openQuestionsForSession, sessionKeyOf } from "@/hooks/fleetStore";
 import { SyncHealth } from "./SyncHealth";
 import { NodeSwitcher } from "./NodeSwitcher";
 import { RecentFilter } from "./RecentFilter";
 import { listViews, recentDefault, useListViews } from "./listViews";
+import { NavSection as NavSectionPart } from "./NavSection";
 import { sameFilter } from "@/ui/lib/session-filter";
 import { navRowState, type NavContext } from "./navRegistry";
 import {
@@ -208,25 +208,21 @@ export function NavPanel({
       ) : null;
     if (section.id === "pinned")
       return pinned.length > 0 ? (
-        <Fragment key="pinned">
-          <p className="mt-2 mb-0 px-5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase truncate">
-            Pinned
-          </p>
+        <NavSectionPart key="pinned" fold="pinned" title="Pinned">
           <ul className="px-3">
             {pinned.map((c) => (
               <SessionLink key={sessionKeyOf(c)} session={c} current={currentSession} />
             ))}
           </ul>
-        </Fragment>
+        </NavSectionPart>
       ) : null;
     return recent.length > 0 || recentFiltered ? (
-      <Fragment key="recent">
-        <div className="mt-2 flex items-center gap-1 ps-5 pe-3">
-          <p className="m-0 min-w-0 flex-1 truncate font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
-            Recent
-          </p>
-          <RecentFilter sessions={recentCandidates} />
-        </div>
+      <NavSectionPart
+        key="recent"
+        fold="recent"
+        title="Recent"
+        actions={<RecentFilter sessions={recentCandidates} />}
+      >
         <div>
           <ul className="px-3">
             {recent.map((c) => (
@@ -253,7 +249,7 @@ export function NavPanel({
           <span className="min-w-0 truncate">All sessions</span>
           <ChevronRight className="size-3 shrink-0 rtl:-scale-x-100" />
         </a>
-      </Fragment>
+      </NavSectionPart>
     ) : null;
   };
   const selectedCurrent =
@@ -575,6 +571,9 @@ function SessionLink({
 }) {
   const { actions } = useApp();
   const starter = useFleet((s) => (c.startedBy ? parentOf(s, c) : null));
+  const hasOpenQuestion = useFleet(
+    (s) => openQuestionsForSession(s, c.nodeDid, c.sessionId).length > 0,
+  );
   const [renaming, setRenaming] = useState(false);
   /* the row's two menus; its card gives way to either */
   const [menu, setMenu] = useState(false);
@@ -642,6 +641,16 @@ function SessionLink({
         )}
         <span className="min-w-0 truncate">{title}</span>
       </span>
+      {hasOpenQuestion && (
+        <HelpCircle
+          data-testid="session-open-question-indicator"
+          className="size-3.5 shrink-0 text-amber-500"
+          role="img"
+          aria-label="Waiting for your answer"
+        >
+          <title>Waiting for your answer</title>
+        </HelpCircle>
+      )}
       {c.unreadableReason && (
         <Lock className="size-3 shrink-0" role="img" aria-label={c.unreadableReason}>
           <title>{c.unreadableReason}</title>

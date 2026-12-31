@@ -93,7 +93,8 @@ def ClosureOwnerWire.ofSource : CanonicalOutput.Source → ClosureOwnerWire
         | .compaction => "compaction"
         | .compactionFallback => "compaction_fallback"
         | .title => "title"
-        | .accessReview => "access_review"), some scope, some turn, some attempt, none⟩
+        | .accessReview => "access_review"
+        | .recap => "recap"), some scope, some turn, some attempt, none⟩
   | .toolEffectArguments call => ⟨"tool_effect_arguments", none, none, none, none, some call⟩
   | .tool call => ⟨"tool", none, none, none, none, some call⟩
   | .authored key => ⟨"authored", none, none, none, none, some key⟩

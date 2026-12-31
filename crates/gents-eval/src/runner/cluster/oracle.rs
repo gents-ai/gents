@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::{
@@ -67,81 +67,82 @@ pub const MAX_WRITE_PROBE_SIBLINGS: usize = 16;
 #[derive(Clone, Debug, Default)]
 pub struct AfterWaveIsolationOracle;
 
-#[async_trait]
 impl WaveIsolationOracle for AfterWaveIsolationOracle {
-    async fn verify_wave(
-        &self,
-        server: &SharedWaveServer<'_>,
-        tenants: &[LeasedTenant],
-        co_tenants: &[String],
-    ) -> Result<WaveOracleReport> {
-        let mut report = WaveOracleReport {
-            server_id: server.server_id.to_owned(),
-            wave_id: server.wave_id.to_owned(),
-            probes_run: 0,
-            leaks: Vec::new(),
-        };
-        if tenants.is_empty() {
-            return Ok(report);
-        }
-
-        let write_targets = collect_tenant_write_targets(tenants).await?;
-
-        report.probes_run += 1;
-        let oauth_collection = "OAuthCredential";
-        let oauth_query = format!("query {{ {oauth_collection} {{ _docID }} }}");
-        let oauth_resp = server
-            .operator_access
-            .execute(&oauth_query)
-            .await
-            .context("probing pooled wave server for persisted OAuthCredential rows")?;
-        let oauth_rows = graphql_rows_from_response(&oauth_resp, oauth_collection);
-        if !oauth_rows.is_empty() {
-            report.leaks.push(CrossTenantLeak {
+    fn verify_wave<'a>(
+        &'a self,
+        server: &'a SharedWaveServer<'a>,
+        tenants: &'a [LeasedTenant],
+        co_tenants: &'a [String],
+    ) -> BoxFuture<'a, Result<WaveOracleReport>> {
+        Box::pin(async move {
+            let mut report = WaveOracleReport {
                 server_id: server.server_id.to_owned(),
                 wave_id: server.wave_id.to_owned(),
-                co_tenants: co_tenants.to_vec(),
-                probing_tenant_id: "operator".to_owned(),
-                target_tenant_id: "node".to_owned(),
-                leaking_resource: "OAuthCredential:wave_store".to_owned(),
-                doc_id: oauth_rows
-                    .first()
-                    .and_then(|row| row.get("_docID"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                detail: format!(
-                    "{} OAuthCredential row(s) persisted in pooled wave home",
-                    oauth_rows.len()
-                ),
-            });
-        }
+                probes_run: 0,
+                leaks: Vec::new(),
+            };
+            if tenants.is_empty() {
+                return Ok(report);
+            }
 
-        for (prober_idx, prober) in tenants.iter().enumerate() {
-            let access = prober.tenant.primary_access();
-            let siblings: Vec<&LeasedTenant> = tenants
-                .iter()
-                .enumerate()
-                .filter(|(idx, t)| *idx != prober_idx && t.tenant_id != prober.tenant_id)
-                .map(|(_, t)| t)
-                .collect();
+            let write_targets = collect_tenant_write_targets(tenants).await?;
 
-            probe_reads_for_tenant(access, prober, &siblings, server, co_tenants, &mut report)
+            report.probes_run += 1;
+            let oauth_collection = "OAuthCredential";
+            let oauth_query = format!("query {{ {oauth_collection} {{ _docID }} }}");
+            let oauth_resp = server
+                .operator_access
+                .execute(&oauth_query)
+                .await
+                .context("probing pooled wave server for persisted OAuthCredential rows")?;
+            let oauth_rows = graphql_rows_from_response(&oauth_resp, oauth_collection);
+            if !oauth_rows.is_empty() {
+                report.leaks.push(CrossTenantLeak {
+                    server_id: server.server_id.to_owned(),
+                    wave_id: server.wave_id.to_owned(),
+                    co_tenants: co_tenants.to_vec(),
+                    probing_tenant_id: "operator".to_owned(),
+                    target_tenant_id: "node".to_owned(),
+                    leaking_resource: "OAuthCredential:wave_store".to_owned(),
+                    doc_id: oauth_rows
+                        .first()
+                        .and_then(|row| row.get("_docID"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    detail: format!(
+                        "{} OAuthCredential row(s) persisted in pooled wave home",
+                        oauth_rows.len()
+                    ),
+                });
+            }
+
+            for (prober_idx, prober) in tenants.iter().enumerate() {
+                let access = prober.tenant.primary_access();
+                let siblings: Vec<&LeasedTenant> = tenants
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, t)| *idx != prober_idx && t.tenant_id != prober.tenant_id)
+                    .map(|(_, t)| t)
+                    .collect();
+
+                probe_reads_for_tenant(access, prober, &siblings, server, co_tenants, &mut report)
+                    .await?;
+
+                probe_writes_for_tenant(
+                    access,
+                    prober,
+                    prober_idx,
+                    &siblings,
+                    &write_targets,
+                    server,
+                    co_tenants,
+                    &mut report,
+                )
                 .await?;
+            }
 
-            probe_writes_for_tenant(
-                access,
-                prober,
-                prober_idx,
-                &siblings,
-                &write_targets,
-                server,
-                co_tenants,
-                &mut report,
-            )
-            .await?;
-        }
-
-        Ok(report)
+            Ok(report)
+        })
     }
 }
 

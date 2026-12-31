@@ -1,6 +1,4 @@
-use super::support::{
-    all_rust_sources, cfg_test, derives_error, parse_production, production_sources, repo_root,
-};
+use super::support::{cfg_test, derives_error, repo_root, with_inventory};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
@@ -196,57 +194,60 @@ fn access_error_holders_are_sourced() {
             .expect("family schema"),
     )
     .expect("family schema JSON");
-    let mut violations = Vec::new();
-    let mut access = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut retry = BTreeMap::<String, BTreeSet<String>>::new();
-    for (relative, syntax) in parse_production(&root, production_sources(&root)) {
-        let mut visitor = ErrorHolderVisitor::default();
-        visitor.visit_file(&syntax);
-        let package = relative
-            .split('/')
-            .nth(1)
-            .expect("source is in a crate")
-            .to_string();
-        for holder in visitor.holders {
-            let exempt = |held: &str| {
-                holder.owner == held
-                    || OWNERS_ASKED_FOR_WHAT_THEY_HOLD
-                        .iter()
-                        .any(|(owner, asked)| *owner == holder.owner && *asked == held)
-            };
-            let must_source = holder
-                .held
-                .iter()
-                .copied()
-                .filter(|held| SOURCED_HOLDINGS.contains(held) && !exempt(held))
-                .collect::<Vec<_>>();
-            if holder.transparent && !must_source.is_empty() {
-                violations.push(format!(
-                    "{relative}: {}::{} holds {} transparently; hold it as `#[source]` under \
+    let (mut violations, access, retry) = with_inventory(|inventory| {
+        let mut violations = Vec::new();
+        let mut access = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut retry = BTreeMap::<String, BTreeSet<String>>::new();
+        for (relative, syntax) in inventory.production() {
+            let mut visitor = ErrorHolderVisitor::default();
+            visitor.visit_file(syntax);
+            let package = relative
+                .split('/')
+                .nth(1)
+                .expect("source is in a crate")
+                .to_string();
+            for holder in visitor.holders {
+                let exempt = |held: &str| {
+                    holder.owner == held
+                        || OWNERS_ASKED_FOR_WHAT_THEY_HOLD
+                            .iter()
+                            .any(|(owner, asked)| *owner == holder.owner && *asked == held)
+                };
+                let must_source = holder
+                    .held
+                    .iter()
+                    .copied()
+                    .filter(|held| SOURCED_HOLDINGS.contains(held) && !exempt(held))
+                    .collect::<Vec<_>>();
+                if holder.transparent && !must_source.is_empty() {
+                    violations.push(format!(
+                        "{relative}: {}::{} holds {} transparently; hold it as `#[source]` under \
                      `#[error(fmt = gents_protocol::error_chain::held)]`",
-                    holder.owner,
-                    holder.variant,
-                    must_source.join(", ")
-                ));
-            }
-            let wire = holder_wire_name(&holder.owner, &holder.variant);
-            if ["ConfigClientError", "GraphqlResponseError", "ViewError"]
-                .into_iter()
-                .any(|held| holder.held.contains(&held) && !exempt(held))
-            {
-                access
-                    .entry(package.clone())
-                    .or_default()
-                    .insert(wire.clone());
-            }
-            if ["GraphqlError", "GraphqlFailure"]
-                .into_iter()
-                .any(|held| holder.held.contains(&held) && !exempt(held))
-            {
-                retry.entry(package.clone()).or_default().insert(wire);
+                        holder.owner,
+                        holder.variant,
+                        must_source.join(", ")
+                    ));
+                }
+                let wire = holder_wire_name(&holder.owner, &holder.variant);
+                if ["ConfigClientError", "GraphqlResponseError", "ViewError"]
+                    .into_iter()
+                    .any(|held| holder.held.contains(&held) && !exempt(held))
+                {
+                    access
+                        .entry(package.clone())
+                        .or_default()
+                        .insert(wire.clone());
+                }
+                if ["GraphqlError", "GraphqlFailure"]
+                    .into_iter()
+                    .any(|held| holder.held.contains(&held) && !exempt(held))
+                {
+                    retry.entry(package.clone()).or_default().insert(wire);
+                }
             }
         }
-    }
+        (violations, access, retry)
+    });
     for (kind, declared, families_by_crate) in [
         (
             "an access error or a store view error",
@@ -410,30 +411,28 @@ fn passed_through_owners(syntax: &syn::File) -> BTreeSet<String> {
 #[test]
 fn passthrough_variants_keep_their_source() {
     let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let mut passed = BTreeSet::new();
-    let mut violations = sources
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            passed.extend(passed_through_owners(&syntax));
-            let sites = boxed_passthrough_sites(&syntax);
-            (sites > 0).then(|| {
-                let relative = path
-                    .strip_prefix(&root)
-                    .expect("source under repo root")
-                    .to_string_lossy()
-                    .into_owned();
-                format!("{relative}: {sites} Passthrough variants hold Box<dyn Error>; hold error_chain::PassedThrough")
+    let (passed, mut violations) = with_inventory(|inventory| {
+        let mut passed = BTreeSet::new();
+        let violations = inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let syntax = file.syntax();
+                passed.extend(passed_through_owners(syntax));
+                let sites = boxed_passthrough_sites(syntax);
+                (sites > 0).then(|| {
+                    let relative = file
+                        .path
+                        .strip_prefix(inventory.root())
+                        .expect("source under repo root")
+                        .to_string_lossy()
+                        .into_owned();
+                    format!("{relative}: {sites} Passthrough variants hold Box<dyn Error>; hold error_chain::PassedThrough")
+                })
             })
-        })
-        .collect::<BTreeSet<_>>();
+            .collect::<BTreeSet<_>>();
+        (passed, violations)
+    });
     let families: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root.join("crates/gents-lean-vocab/families.schema.json"))
             .expect("family schema"),

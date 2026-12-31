@@ -1243,3 +1243,318 @@ async fn free_text_only_and_skip_replies_round_trip_through_defradb_and_claim() 
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn a_list_serves_only_the_questions_put_to_the_reader() {
+    use gents_protocol::operations::question::{QuestionListInput, QuestionListScope};
+    let node = test_node().await;
+    let addressee = person(&node).await;
+    let bystander = person(&node).await;
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let mut filed = Vec::new();
+    for _ in 0..2 {
+        let question = file(
+            &node,
+            Filed {
+                asker: None,
+                session_id: SESSION,
+                reply_agent_did: &agent,
+                status: "open",
+                recipients: &[addressee.did(), bystander.did()],
+            },
+        )
+        .await;
+        filed.push(question.doc_id);
+    }
+    let listed = |did: &str, limit: u64| {
+        let access = access_of(&node, did);
+        async move {
+            crate::operations::question::list(
+                &access,
+                &QuestionListInput {
+                    node_did: fixture_root().did().to_owned(),
+                    scope: QuestionListScope::All,
+                    session_id: None,
+                    limit,
+                },
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|view| view.doc_id)
+            .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        listed(addressee.did(), 10).await,
+        vec![filed[1].clone(), filed[0].clone()]
+    );
+    assert_eq!(listed(addressee.did(), 1).await, vec![filed[1].clone()]);
+    assert!(listed(bystander.did(), 10).await.is_empty());
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn a_question_shows_its_answer_once_claimed() {
+    let node = test_node().await;
+    let addressee = person(&node).await;
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let question = file(
+        &node,
+        Filed {
+            asker: None,
+            session_id: SESSION,
+            reply_agent_did: &agent,
+            status: "open",
+            recipients: &[addressee.did()],
+        },
+    )
+    .await;
+    let access = access_of(&node, addressee.did());
+    let shown = crate::operations::question::get(&access, &question.doc_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        shown.question,
+        Question::from_payload(&question.question).unwrap()
+    );
+    assert_eq!(shown.question_hash, question_hash(&question.question));
+    assert_eq!(shown.answer, None);
+    let response = small();
+    let request = signed(
+        &node,
+        &addressee,
+        "reply",
+        Sent {
+            source: Some(&question.doc_id),
+            origin: "interactive",
+            content: rendered(&question, &response),
+            reply: Some(reply_to(&question, &response)),
+            tamper: false,
+        },
+    )
+    .await;
+    claim(&node, &request).await.unwrap();
+    let shown = crate::operations::question::get(&access, &question.doc_id)
+        .await
+        .unwrap();
+    assert_eq!(shown.status, "answered");
+    let answer = shown.answer.clone().unwrap();
+    assert_eq!(
+        (
+            answer.answerer_did.as_str(),
+            &answer.response,
+            answer.reply_request_doc_id.as_deref()
+        ),
+        (addressee.did(), &response, Some(request.doc_id.as_str()))
+    );
+    use crate::operations::question::reply_outcome;
+    use gents_protocol::operations::question::QuestionOperationError;
+    assert_eq!(
+        reply_outcome(&shown, &request.doc_id, None).unwrap(),
+        answer
+    );
+    for (reply, reason, expected) in [
+        ("later", Some("refused here"), "refused here"),
+        ("later", None, "another reply answered the question first"),
+    ] {
+        match reply_outcome(&shown, reply, reason) {
+            Err(QuestionOperationError::Refused(found)) => assert_eq!(found, expected),
+            other => panic!("{other:?}"),
+        }
+    }
+    let mut unanswered = shown.clone();
+    unanswered.answer = None;
+    match reply_outcome(&unanswered, &request.doc_id, None) {
+        Err(QuestionOperationError::Refused(found)) => {
+            assert_eq!(found, "the reply did not answer the question")
+        }
+        other => panic!("{other:?}"),
+    }
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn malformed_question_row_does_not_dos_list_and_is_refused_by_get() {
+    use gents_protocol::operations::question::{
+        QuestionListInput, QuestionListScope, QuestionOperationError,
+    };
+    let node = test_node().await;
+    let addressee = person(&node).await;
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let valid = file(
+        &node,
+        Filed {
+            asker: None,
+            session_id: SESSION,
+            reply_agent_did: &agent,
+            status: "open",
+            recipients: &[addressee.did()],
+        },
+    )
+    .await;
+    let now = Utc::now().to_rfc3339();
+    let malformed_mutation = {
+        use gents_protocol::document_query::{fields::question as fields, Create, Input};
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, uuid::Uuid::new_v4().to_string())
+                .set(fields::NODE_DID, fixture_root().did())
+                .set(fields::ASKER_DID, &agent)
+                .set(fields::ADDRESSEE_DID, addressee.did())
+                .set(fields::STATUS, "open")
+                .set(fields::TITLE, "Malformed")
+                .set(fields::QUESTION, "{not valid json")
+                .set(fields::SESSION_ID, SESSION)
+                .set(fields::REQUEST_ID, "asking")
+                .set(fields::REPLY_AGENT_DID, &agent)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(gents_protocol::document_query::Selection::doc_id())
+        .render()
+    };
+    let recipient_did = identity::Did::new(addressee.did()).unwrap();
+    let malformed_doc = agent_access(&node)
+        .transact_write("test.question.malformed", |txn| {
+            let mutation = &malformed_mutation;
+            let recipient_did = &recipient_did;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                let doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
+                txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", recipient_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .unwrap();
+
+    let access = access_of(&node, addressee.did());
+    let listed = crate::operations::question::list(
+        &access,
+        &QuestionListInput {
+            node_did: fixture_root().did().to_owned(),
+            scope: QuestionListScope::Open,
+            session_id: None,
+            limit: 10,
+        },
+    )
+    .await
+    .expect("malformed row must be skipped rather than DoSing list");
+    assert_eq!(
+        listed
+            .iter()
+            .map(|view| view.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![valid.doc_id.as_str()]
+    );
+    assert!(matches!(
+        crate::operations::question::get(&access, &malformed_doc).await,
+        Err(QuestionOperationError::Missing)
+    ));
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn forged_question_is_filtered_from_list_and_refused_by_get() {
+    use gents_protocol::operations::question::{
+        QuestionListInput, QuestionListScope, QuestionOperationError,
+    };
+    let node = test_node().await;
+    let forger = fixture_agent(&"2".repeat(64));
+    let victim = person(&node).await;
+    let root = ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(fixture_root().did()).unwrap(),
+    );
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::DocumentUpdate,
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DacRelationAdd,
+    ] {
+        root.grant_node_permission(&identity::Did::new(forger.did()).unwrap(), permission)
+            .await
+            .unwrap();
+    }
+    let forger_access = ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(forger.did()).unwrap(),
+        forger.as_ref(),
+    )
+    .unwrap();
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let genuine = file(
+        &node,
+        Filed {
+            asker: None,
+            session_id: SESSION,
+            reply_agent_did: &agent,
+            status: "open",
+            recipients: &[victim.did()],
+        },
+    )
+    .await;
+    let now = Utc::now().to_rfc3339();
+    let forged_mutation = {
+        use gents_protocol::document_query::{fields::question as fields, Create, Input};
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, uuid::Uuid::new_v4().to_string())
+                .set(fields::NODE_DID, fixture_root().did())
+                .set(fields::ASKER_DID, &agent)
+                .set(fields::ADDRESSEE_DID, victim.did())
+                .set(fields::STATUS, "open")
+                .set(fields::TITLE, "Forged")
+                .set(fields::QUESTION, question_text())
+                .set(fields::SESSION_ID, SESSION)
+                .set(fields::REQUEST_ID, "forged-list")
+                .set(fields::REPLY_AGENT_DID, &agent)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(gents_protocol::document_query::Selection::doc_id())
+        .render()
+    };
+    let victim_did = identity::Did::new(victim.did()).unwrap();
+    let forged_doc = forger_access
+        .transact_write("test.question.forge_list", |txn| {
+            let mutation = &forged_mutation;
+            let victim_did = &victim_did;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                let doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
+                txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", victim_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .unwrap();
+
+    let access = access_of(&node, victim.did());
+    let listed = crate::operations::question::list(
+        &access,
+        &QuestionListInput {
+            node_did: fixture_root().did().to_owned(),
+            scope: QuestionListScope::All,
+            session_id: None,
+            limit: 10,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|view| view.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![genuine.doc_id.as_str()]
+    );
+    assert!(matches!(
+        crate::operations::question::get(&access, &forged_doc).await,
+        Err(QuestionOperationError::Missing)
+    ));
+    node.shutdown().await.expect("shut down test node");
+}

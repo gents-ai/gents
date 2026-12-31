@@ -1,6 +1,8 @@
 import type { AgentIdentityBinding } from "../generated/AgentIdentityBinding.js";
 import type { SkillFileReadRequest } from "../generated/SkillFileReadRequest.js";
 import type { SkillFileView } from "../generated/SkillFileView.js";
+import type { QuestionObservation } from "../generated/QuestionObservation.js";
+import type { QuestionObservationRequest } from "../generated/QuestionObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
 import type { ToolFileChanges } from "../generated/ToolFileChanges.js";
 import type { ReviewUndoRequest } from "../generated/ReviewUndoRequest.js";
@@ -341,6 +343,11 @@ export type DesktopApiAdapter = {
     request: SessionLiveDeltaRequest,
   ) => Promise<SessionLiveDeltaView | null>;
   sendChatMessage: (request: ChatSendRequest) => Promise<ChatSendResult>;
+  /** An exact read of one question at its node; `null` when the node no
+      longer holds it or this client cannot read it. */
+  observeQuestion: (
+    request: QuestionObservationRequest,
+  ) => Promise<QuestionObservation | null>;
   steerPendingMessage: (
     request: PendingMessageSteerRequest,
   ) => Promise<PendingQueueEditResult>;

@@ -5935,7 +5935,6 @@ dependencies = [
  "gents-claude",
  "gents-documents",
  "gents-inference",
- "gents-lean-contract",
  "gents-lean-vocab",
  "gents-loop",
  "gents-protocol",
@@ -6029,7 +6028,6 @@ dependencies = [
  "chrono",
  "futures",
  "gents-claude",
- "gents-lean-contract",
  "gents-lean-vocab",
  "gents-loop",
  "gents-protocol",
@@ -6475,12 +6473,15 @@ dependencies = [
 name = "gents-shell"
 version = "1.0.0-rc8"
 dependencies = [
+ "alacritty_terminal",
+ "chrono",
  "gents-lean-contract",
  "pulldown-cmark",
  "rapidhash",
  "ratatui",
  "serde_json",
  "sha2 0.11.3",
+ "tempfile",
  "tui-test-rs",
  "uuid",
 ]

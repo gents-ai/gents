@@ -128,6 +128,96 @@ def Grants.boundedBy (c s held : Grants) : Bool :=
     c.writeCollections.all (fun col =>
       s.writeCollections.contains col || held.writeCollections.contains col)
 
+/-- Raw observed inputs used to derive pack-authority ownership for one
+collection relative to one pack in an install/preview graph:
+- `declaredByThisPack`: declared in this pack's own schema SDL;
+- `publishedByThisPackInThisInstall`: this pack is the publisher in this
+  install (`Publish` on preview, or `receipt.requires_publication = true` on
+  install);
+- `alreadyLiveBeforeInstall`: collection already existed live on the node
+  before this install (or was concurrently created before publish);
+- `recordedIntroducedByThisPack`: live `PackInstallation` for this pack
+  records `introduced_by_pack = true` for this collection;
+- `recordedDeclaredByOtherPack`: any other installed pack's live
+  `PackInstallation` records this collection;
+- `publishedByOtherPackInSameGraph`: another pack in the same install graph
+  already planned or published this collection;
+- `protectedOrManaged`: protected datastore collection or runtime/replicated
+  managed collection. -/
+structure PackCollectionInputs where
+  declaredByThisPack : Bool
+  publishedByThisPackInThisInstall : Bool
+  alreadyLiveBeforeInstall : Bool
+  recordedIntroducedByThisPack : Bool
+  recordedDeclaredByOtherPack : Bool
+  publishedByOtherPackInSameGraph : Bool
+  protectedOrManaged : Bool
+  deriving DecidableEq, Repr
+
+/-- Ownership facts for one collection declared by a pack's own schemas during
+pack preview or install. -/
+structure PackCollectionFact where
+  name : String
+  preExisting : Bool
+  ownedByThisPack : Bool
+  ownedByOtherPack : Bool
+  protectedOrManaged : Bool
+  deriving DecidableEq, Repr
+
+/-- Derives `PackCollectionFact` from raw live and install-graph observations.
+- `preExisting = false` only when this pack publishes the collection in this
+  install, it was not already live before publish, and no other pack in the
+  same graph already planned/published it.
+- `ownedByThisPack` tracks strict introduction provenance
+  (`recordedIntroducedByThisPack`), never co-owner `pack_owned` bookkeeping.
+- `ownedByOtherPack` holds whenever another live `PackInstallation` records the
+  collection or another pack in the same graph published it. -/
+def derivePackCollectionFact (name : String) (i : PackCollectionInputs) :
+    Option PackCollectionFact :=
+  if i.declaredByThisPack then
+    let preExisting :=
+      i.alreadyLiveBeforeInstall || !i.publishedByThisPackInThisInstall ||
+        i.publishedByOtherPackInSameGraph
+    some
+      { name
+        preExisting
+        ownedByThisPack := i.recordedIntroducedByThisPack
+        ownedByOtherPack :=
+          i.recordedDeclaredByOtherPack || i.publishedByOtherPackInSameGraph
+        protectedOrManaged := i.protectedOrManaged }
+  else
+    none
+
+/-- Whether a pack install may grant `datastore.write_collections` on a
+declared collection under `self_config.enable_pack_authority`:
+- the installer holds `packAuthority`,
+- the collection is neither protected nor runtime/managed,
+- no other pack owns or declares the collection (`ownedByOtherPack = false`),
+- the collection is either newly introduced by this pack
+  (`preExisting = false`) or previously introduced by this same pack
+  (`ownedByThisPack = true`). -/
+def packAuthorityWriteCollectionAdmitted
+    (packAuthority preExisting ownedByThisPack ownedByOtherPack
+      protectedOrManaged : Bool) : Bool :=
+  packAuthority && !protectedOrManaged && !ownedByOtherPack &&
+    (!preExisting || ownedByThisPack)
+
+/-- Effective held grants for a single pack inside a pack preview/install:
+`held`, extended with collections from `declared` admitted by
+`packAuthorityWriteCollectionAdmitted`. Self-config writes outside pack
+installation pass no declared pack collections and use `held` directly. -/
+def Grants.forPackInstall (held : Grants) (declared : List PackCollectionFact) : Grants :=
+  if held.packAuthority then
+    let admitted := declared.filterMap fun f =>
+      if packAuthorityWriteCollectionAdmitted held.packAuthority f.preExisting
+          f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged then
+        some f.name
+      else
+        none
+    { held with writeCollections := held.writeCollections ++ admitted }
+  else
+    held
+
 /-- A self-config write is accepted when every operator-managed grant of the
 candidate stays within its own bound against the Tools document it replaces;
 pack installation is held-bounded, so a holder may grant it to a sibling and

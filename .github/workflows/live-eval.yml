@@ -13,6 +13,10 @@ name: Live Engineer eval
 # - Daily, scope `smoke`: inference setup, Agent creation and configuration,
 #   and a core-pack call. Each case must finish all three trials and earn a
 #   passing majority. The false-failure rate awaits a week of graded runs on main.
+#   Run live_engineer_eval.py qualify-smoke with the seven scheduled result.json
+#   files and --denied-control for the separate dispatch on a revision denying
+#   the Engineer manage_agents. Review every failed run and supply --false-failure RUN_ID or
+#   --regression RUN_ID. The rate is false failures divided by graded daily runs.
 # - Nightly, scope `suites`: every suite on the shipped Engineer, train and
 #   validation, the same way. 2 trials per case at 8 at once: eight isolated
 #   Engineer guests is the practical ceiling of one workstation, and two

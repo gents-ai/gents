@@ -22,10 +22,31 @@ pub fn patch_instructions_value(value: &mut Value) {
             !system
         });
     }
-    request.insert(
-        "instructions".to_string(),
-        Value::String(instructions.join(INSTRUCTION_SEPARATOR)),
+    let hoisted = instructions.join(INSTRUCTION_SEPARATOR);
+    let can_promote_input = matches!(
+        request.get("input"),
+        None | Some(Value::Null | Value::String(_) | Value::Array(_))
     );
+    if hoisted.len() > CODEX_INLINE_INSTRUCTION_LIMIT && can_promote_input {
+        request.insert(
+            "instructions".to_string(),
+            Value::String(CODEX_DEVELOPER_BASE_INSTRUCTIONS.to_string()),
+        );
+        let developer = developer_item(hoisted);
+        match request.get_mut("input") {
+            Some(Value::Array(items)) => items.insert(0, developer),
+            Some(Value::String(text)) => {
+                let user = user_message_item(std::mem::take(text));
+                request.insert("input".to_string(), Value::Array(vec![developer, user]));
+            }
+            None | Some(Value::Null) => {
+                request.insert("input".to_string(), Value::Array(vec![developer]));
+            }
+            _ => unreachable!("guarded by can_promote_input"),
+        }
+    } else {
+        request.insert("instructions".to_string(), Value::String(hoisted));
+    }
     request.insert("store".to_string(), Value::Bool(false));
     request.insert("stream".to_string(), Value::Bool(true));
     for unsupported in CHATGPT_CODEX_UNSUPPORTED_PARAMS {
@@ -59,7 +80,32 @@ fn rewritten(body: &[u8], rewrite: fn(&mut Value) -> bool) -> Option<Bytes> {
 
 const INSTRUCTION_SEPARATOR: &str = "\n\n";
 
+/// Maximum UTF-8 byte length kept inline in top-level `instructions` on Codex
+/// (`PromptAssembly.ResponsesStorage.codexInlineInstructionLimit`).
+const CODEX_INLINE_INSTRUCTION_LIMIT: usize = 128;
+
+/// Constant top-level `instructions` sent when larger instructions are promoted
+/// to a leading `developer` input item
+/// (`PromptAssembly.ResponsesStorage.codexDeveloperBaseInstructions`).
+const CODEX_DEVELOPER_BASE_INSTRUCTIONS: &str = "Follow the developer instructions.";
+
 const CHATGPT_CODEX_UNSUPPORTED_PARAMS: [&str; 3] = ["max_output_tokens", "temperature", "top_p"];
+
+fn developer_item(text: String) -> Value {
+    serde_json::json!({
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+    })
+}
+
+fn user_message_item(text: String) -> Value {
+    serde_json::json!({
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": text}],
+    })
+}
 
 fn system_texts(item: &Value) -> Vec<String> {
     match item.get("content") {
@@ -127,11 +173,7 @@ mod tests {
     }
 
     fn user_item(text: &str) -> Value {
-        json!({
-            "type": "message",
-            "role": "user",
-            "content": [{"type": "input_text", "text": text}],
-        })
+        user_message_item(text.to_owned())
     }
 
     fn patched(body: Value) -> Value {
@@ -139,10 +181,25 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    fn assert_responses_input_text_message(item: &Value) -> String {
+        assert_eq!(item["type"], "message", "item must be a message: {item}");
+        let content = item["content"].as_array().expect("message content array");
+        assert_eq!(
+            content.len(),
+            1,
+            "message must carry one content part: {item}"
+        );
+        assert_eq!(
+            content[0]["type"], "input_text",
+            "content part must be input_text: {item}"
+        );
+        content[0]["text"].as_str().expect("input_text").to_owned()
+    }
+
     #[test]
     fn production_codex_patch_follows_the_lean_codex_request() {
         use gents_lean_vocab::families::contracts_prompt_assembly_codex_request::{
-            replay, CodexRequestInput, CodexRequestOutput,
+            replay, CodexInputWire, CodexItemWire, CodexRequestInput, CodexRequestOutput,
         };
         replay(|case: &CodexRequestInput| {
             let mut body = serde_json::Map::new();
@@ -152,12 +209,22 @@ mod tests {
             if let Some(instructions) = &case.instructions {
                 body.insert("instructions".into(), json!(instructions));
             }
-            let input: Vec<Value> = case
-                .input
-                .iter()
-                .map(|item| item.as_deref().map_or_else(|| user_item("hi"), system_item))
-                .collect();
-            body.insert("input".into(), Value::Array(input));
+            let input_value = match &case.input.text {
+                Some(content) => Value::String(content.clone()),
+                None => Value::Array(
+                    case.input
+                        .items
+                        .iter()
+                        .map(|item| match (item.role.as_str(), item.text.as_deref()) {
+                            ("system", Some(text)) => system_item(text),
+                            ("developer", Some(text)) => developer_item(text.to_owned()),
+                            ("user", Some(text)) => user_item(text),
+                            _ => json!({"type": "function_call_output", "call_id": "c1", "output": "ok"}),
+                        })
+                        .collect(),
+                ),
+            };
+            body.insert("input".into(), input_value);
             body.insert(
                 "tools".into(),
                 json!([
@@ -166,17 +233,42 @@ mod tests {
                 ]),
             );
             let body = patched(Value::Object(body));
+            let repatched_unchanged =
+                patch_instructions_body(&serde_json::to_vec(&body).unwrap()).is_none();
+            let input_wire = match &body["input"] {
+                Value::String(text) => CodexInputWire {
+                    text: Some(text.clone()),
+                    items: Vec::new(),
+                },
+                Value::Array(items) => CodexInputWire {
+                    text: None,
+                    items: items
+                        .iter()
+                        .map(|item| match item.get("role").and_then(Value::as_str) {
+                            Some("system") => CodexItemWire {
+                                role: "system".to_owned(),
+                                text: Some(assert_responses_input_text_message(item)),
+                            },
+                            Some("developer") => CodexItemWire {
+                                role: "developer".to_owned(),
+                                text: Some(assert_responses_input_text_message(item)),
+                            },
+                            Some("user") => CodexItemWire {
+                                role: "user".to_owned(),
+                                text: Some(assert_responses_input_text_message(item)),
+                            },
+                            _ => CodexItemWire {
+                                role: "other".to_owned(),
+                                text: None,
+                            },
+                        })
+                        .collect(),
+                },
+                other => panic!("unexpected patched input shape: {other}"),
+            };
             CodexRequestOutput {
                 instructions: body["instructions"].as_str().unwrap().to_owned(),
-                input: body["input"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|item| {
-                        (item["role"] == "system")
-                            .then(|| item["content"][0]["text"].as_str().unwrap().to_owned())
-                    })
-                    .collect(),
+                input: input_wire,
                 params: case
                     .params
                     .iter()
@@ -193,6 +285,7 @@ mod tests {
                     .unwrap()
                     .iter()
                     .any(|tool| tool["strict"] != false),
+                repatched_unchanged,
             }
         });
     }

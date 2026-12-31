@@ -82,12 +82,31 @@ class LatencyPublisherTests(unittest.TestCase):
         (self.samples / "run-dates.tsv").write_text("".join(
             f"{run}\t{start.isoformat()}\n" for run in range(1, 6)))
         for run, seconds in ((1, 2700), (2, 2701), (3, -1), (6, 120)):
-            (self.samples / f"{run}.gate").write_text((start + timedelta(seconds=seconds)).isoformat())
+            end = start + timedelta(seconds=seconds)
+            (self.samples / f"{run}.gate").write_text(
+                f"gate\t{start.isoformat()}\t{start.isoformat()}\t{end.isoformat()}\n")
         self.artifact("2/portable", "2", "PR workflow start-to-gate", 15)
         (self.samples / "4.gate").write_text("")
         self.assertIn("Appended 2", self.publish().stdout)
         self.assertIn("including queue time): 1/2", self.summary.read_text())
         self.assertIn("Appended 0", self.publish().stdout)
+
+    def test_parallel_job_start_delays_exclude_upstream_work_and_execution(self):
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=1)
+
+        def at(seconds):
+            return (start + timedelta(seconds=seconds)).isoformat()
+
+        (self.samples / "run-dates.tsv").write_text(f"1\t{at(0)}\n")
+        (self.samples / "1.gate").write_text(
+            f"contract\t{at(12)}\t{at(90)}\t{at(100)}\n"
+            f"lint\t{at(12)}\t{at(60)}\t{at(99)}\n"
+            f"gate\t{at(100)}\t{at(101)}\t{at(102)}\n")
+        self.publish()
+        report = self.summary.read_text()
+        self.assertIn("| `contract` | 1 | 78s | 78s |", report)
+        self.assertIn("| `lint` | 1 | 48s | 48s |", report)
+        self.assertIn("| `PR workflow start-to-gate` | 1 | 102s |", report)
 
     def test_inconsistent_and_overflowing_timings_do_not_displace_valid_samples(self):
         self.artifact("a", "1", "test:desktop", 10**400)

@@ -49,10 +49,13 @@ async fn endpoint_send_bytes(
     endpoint: &gents_store::config_client::GraphqlEndpoint,
     build: EndpointRequestBuilder<'_>,
 ) -> Result<(url::Url, Vec<u8>)> {
-    let response = endpoint
-        .send_resolving(build)
-        .await?
-        .with_context(|| format!("sending a request to {endpoint}"))?;
+    let response = endpoint.send_resolving(build).await?.map_err(|error| {
+        let target = match gents_protocol::graphql::http_error_url(&error) {
+            Some(url) => url.to_string(),
+            None => endpoint.url().to_owned(),
+        };
+        anyhow::Error::new(error).context(format!("sending a request to {target}"))
+    })?;
     successful_body(response).await
 }
 
@@ -77,4 +80,88 @@ pub fn normalize_optional_string(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|candidate| !candidate.is_empty())
         .map(ToOwned::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gents_store::config_client::GraphqlEndpoint;
+    use nuclei::net::TcpListener;
+
+    use super::{endpoint_get_json, endpoint_send};
+
+    fn local_url(addr: std::net::SocketAddr, path: &str) -> String {
+        format!("http://{addr}{path}")
+    }
+
+    #[nuclei::test]
+    async fn endpoint_send_reports_actual_request_url_on_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let graphql = GraphqlEndpoint::anonymous(local_url(addr, "/api/v0/graphql"));
+        let connect_url = local_url(addr, "/api/v0/p2p/connect");
+        let client = gents_protocol::graphql::http_client_builder()
+            .unwrap()
+            .no_proxy()
+            .build()
+            .unwrap();
+
+        let error = endpoint_send(&graphql, &|endpoint| {
+            endpoint.authorize(
+                client
+                    .post(&connect_url)
+                    .timeout(Duration::from_millis(100))
+                    .json(&vec!["/ip4/127.0.0.1/udp/19201/pinc/peer-z"]),
+            )
+        })
+        .await
+        .expect_err("stalled listener must time out");
+
+        let outer = error.to_string();
+        assert!(
+            outer.contains(&connect_url),
+            "expected outer error context to reference {connect_url}, got: {outer}"
+        );
+        assert!(
+            !outer.contains("/api/v0/graphql"),
+            "outer error context must not claim /api/v0/graphql: {outer}"
+        );
+        let source = gents_protocol::error_chain::find_source::<net::Error>(error.as_ref())
+            .expect("transport error must remain downcastable");
+        assert!(
+            source.is_timeout(),
+            "expected timeout error, got: {error:#}"
+        );
+    }
+
+    #[nuclei::test]
+    async fn endpoint_get_json_reports_actual_request_url_on_connect_error() {
+        let unreachable = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = unreachable.local_addr().unwrap();
+        drop(unreachable);
+        let graphql = GraphqlEndpoint::anonymous(local_url(addr, "/api/v0/graphql"));
+        let info_url = local_url(addr, "/api/v0/p2p/info");
+        let client = gents_protocol::graphql::http_client_builder()
+            .unwrap()
+            .no_proxy()
+            .build()
+            .unwrap();
+
+        let error = endpoint_get_json::<serde_json::Value>(&graphql, &|endpoint| {
+            endpoint.authorize(client.get(&info_url))
+        })
+        .await
+        .expect_err("closed listener must fail to connect");
+
+        let outer = error.to_string();
+        assert!(
+            outer.contains(&info_url),
+            "expected outer error context to reference {info_url}, got: {outer}"
+        );
+        assert!(
+            !outer.contains("/api/v0/graphql"),
+            "outer error context must not claim /api/v0/graphql: {outer}"
+        );
+    }
 }

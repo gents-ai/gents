@@ -277,15 +277,49 @@ impl ConfigCommandParams {
                 }
                 continue;
             }
-            let values = match value {
-                Value::String(value) => vec![value],
-                Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_string) => {
-                    items
+            let values = if argv.first().map(String::as_str) == Some("pack") && flag == "--var" {
+                match value {
+                    Value::String(value) => vec![value],
+                    Value::Array(items) if items.iter().all(Value::is_string) => items
                         .into_iter()
                         .filter_map(|item| item.as_str().map(ToOwned::to_owned))
-                        .collect()
+                        .collect(),
+                    Value::Object(entries) => {
+                        let mut pairs = Vec::with_capacity(entries.len());
+                        for (key, val) in entries {
+                            anyhow::ensure!(
+                                !key.trim().is_empty() && !key.contains('='),
+                                "invalid options.var key {key:?}; variable names must be non-empty and must not contain '='"
+                            );
+                            let rendered = match val {
+                                Value::String(s) => s,
+                                Value::Number(n) => n.to_string(),
+                                Value::Bool(b) => b.to_string(),
+                                other => bail!(
+                                    "options.var.{key} must be a string/scalar value (got {other}); pass options.var as [\"NAME=VALUE\", ...] or {{\"NAME\": \"VALUE\"}}"
+                                ),
+                            };
+                            pairs.push(format!("{key}={rendered}"));
+                        }
+                        pairs
+                    }
+                    other => bail!(
+                        "options.var must be [\"NAME=VALUE\", ...] or {{\"NAME\": \"VALUE\"}} (got {other})"
+                    ),
                 }
-                value => vec![serde_json::to_string(&value)?],
+            } else {
+                match value {
+                    Value::String(value) => vec![value],
+                    Value::Array(items)
+                        if !items.is_empty() && items.iter().all(Value::is_string) =>
+                    {
+                        items
+                            .into_iter()
+                            .filter_map(|item| item.as_str().map(ToOwned::to_owned))
+                            .collect()
+                    }
+                    value => vec![serde_json::to_string(&value)?],
+                }
             };
             for value in values {
                 argv.extend([flag.clone(), value]);
@@ -430,6 +464,26 @@ fn config_help_resource(argv: &[String]) -> Option<Option<&str>> {
         };
     }
     None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommandRoute<'a> {
+    Help(Option<&'a str>),
+    Batch,
+    PluginRun,
+    Command(&'a str),
+}
+
+pub(super) fn classify_command(argv: &[String]) -> Option<CommandRoute<'_>> {
+    if let Some(resource) = config_help_resource(argv) {
+        return Some(CommandRoute::Help(resource));
+    }
+    let command = argv.first().map(String::as_str)?;
+    match command {
+        "batch" => Some(CommandRoute::Batch),
+        "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => Some(CommandRoute::PluginRun),
+        other => Some(CommandRoute::Command(other)),
+    }
 }
 
 pub fn is_help_call(args: &Value) -> bool {
@@ -878,11 +932,13 @@ impl ConfigCommandTool {
         if ux_preview::is_ux_preview(argv) {
             return self.ux_preview(argv).await;
         }
-        if let Some(resource) = config_help_resource(argv) {
-            return self.pointed_help(resource, help_verb(argv));
-        }
-        let Some(command) = argv.first().map(String::as_str) else {
-            bail!("missing config command; see [\"help\"]");
+        let route = classify_command(argv)
+            .ok_or_else(|| anyhow::anyhow!("missing config command; see [\"help\"]"))?;
+        let command = match route {
+            CommandRoute::Help(resource) => return self.pointed_help(resource, help_verb(argv)),
+            CommandRoute::Batch => "batch",
+            CommandRoute::PluginRun => "plugin",
+            CommandRoute::Command(command) => command,
         };
         if command == "schema" {
             if self.schema_tool {
@@ -948,46 +1004,49 @@ impl ConfigCommandTool {
         if let Some(result) = self.crud(argv).await? {
             return Ok(result);
         }
-        match command {
-            "batch" => self.batch(argv).await,
-            "get" => {
-                let (agent_did, rest) = extract_agent_target(&argv[1..])?;
-                if !rest.is_empty() {
-                    return Err(self.verb_first_get_guidance(&rest[0]).into());
+        match route {
+            CommandRoute::Help(_) => unreachable!("help returned above"),
+            CommandRoute::Batch => self.batch(argv).await,
+            CommandRoute::PluginRun => self.plugin_run(&argv[2..]).await,
+            CommandRoute::Command(command) => match command {
+                "get" => {
+                    let (agent_did, rest) = extract_agent_target(&argv[1..])?;
+                    if !rest.is_empty() {
+                        return Err(self.verb_first_get_guidance(&rest[0]).into());
+                    }
+                    let core = self.target_core(agent_did.as_deref(), None).await?;
+                    let value = core
+                        .read_effective_config(&self.categories, self.no_lockout, self.preview)
+                        .await?;
+                    Ordered::reading_order(value, EFFECTIVE_ORDER).pretty()
                 }
-                let core = self.target_core(agent_did.as_deref(), None).await?;
-                let value = core
-                    .read_effective_config(&self.categories, self.no_lockout, self.preview)
-                    .await?;
-                Ordered::reading_order(value, EFFECTIVE_ORDER).pretty()
-            }
-            "agent" => self.agent(&argv[1..]).await,
-            "tools" => self.bound_document("tools", &argv[1..]).await,
-            "datastore" => self.datastore(&argv[1..]).await,
-            "agent-target" | "execution" => bail!("use {command} list|get|create|update|delete; see [\"help\",\"{command}\"]"),
-            "profile" => self.profile(&argv[1..]).await,
-            "backend" => self.backend(&argv[1..]).await,
-            "mcp-service" => self.mcp_service(&argv[1..]).await,
-            "automation" => self.automation(&argv[1..]).await,
-            "trigger" => self.trigger_explain(&argv[1..]).await,
-            "cleanup" => self.cleanup(&argv[1..]).await,
-            "pack" => self.pack(&argv[1..]).await,
-            "policy" => self.policy(&argv[1..]).await,
-            "ux" => self.ux(&argv[1..]).await,
-            "task" => self.task_run(&argv[1..]).await,
-            "plugin" if argv.get(1).is_some_and(|verb| verb == "run") => {
-                self.plugin_run(&argv[2..]).await
-            }
-            "plugin" => self.plugin(&argv[1..]).await,
-            "page" => self.page(&argv[1..]).await,
-            "source" => self.source(&argv[1..]).await,
-            "skill" => self.skill(&argv[1..]).await,
-            "discovery" => self.discovery(&argv[1..]).await,
-            "validate" => self.validate_saved(&argv[1..]).await,
-            other => bail!(
-                "unknown config resource or command {other:?}; put the resource first, e.g. [\"profile\",\"list\"]. Accepted: help, get, {}. See [\"help\"]",
-                self.enabled_resources().join(", ")
-            ),
+                "agent" => self.agent(&argv[1..]).await,
+                "tools" => self.bound_document("tools", &argv[1..]).await,
+                "datastore" => self.datastore(&argv[1..]).await,
+                "agent-target" | "execution" => {
+                    bail!("use {command} list|get|create|update|delete; see [\"help\",\"{command}\"]")
+                }
+                "profile" => self.profile(&argv[1..]).await,
+                "backend" => self.backend(&argv[1..]).await,
+                "mcp-service" => self.mcp_service(&argv[1..]).await,
+                "automation" => self.automation(&argv[1..]).await,
+                "trigger" => self.trigger_explain(&argv[1..]).await,
+                "cleanup" => self.cleanup(&argv[1..]).await,
+                "pack" => self.pack(&argv[1..]).await,
+                "policy" => self.policy(&argv[1..]).await,
+                "ux" => self.ux(&argv[1..]).await,
+                "task" => self.task_run(&argv[1..]).await,
+                "plugin" => self.plugin(&argv[1..]).await,
+                "page" => self.page(&argv[1..]).await,
+                "source" => self.source(&argv[1..]).await,
+                "skill" => self.skill(&argv[1..]).await,
+                "discovery" => self.discovery(&argv[1..]).await,
+                "validate" => self.validate_saved(&argv[1..]).await,
+                other => bail!(
+                    "unknown config resource or command {other:?}; put the resource first, e.g. [\"profile\",\"list\"]. Accepted: help, get, {}. See [\"help\"]",
+                    self.enabled_resources().join(", ")
+                ),
+            },
         }
     }
 }

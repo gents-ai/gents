@@ -766,48 +766,42 @@ async fn connect_client_sign_socket(
     Ok(socket)
 }
 
-/// Execute a batch of client-signed creates within `txn_id`. Signs all block
-/// graphs in a single blocking pass with one cached schema lookup and one
-/// authorization resolution. Defra admits each statement again on the same
-/// connection. Only a clean response permits another start on that socket.
+/// Execute a batch of client-signed creates within `txn_id` as one array
+/// mutation: every block graph is signed in a single blocking pass against one
+/// cached schema, one signing connection carries the whole batch, and Defra
+/// admits the statement once. The caller bounds the batch so the request stays
+/// inside the signing transport's message limit.
 pub(super) async fn execute_batch(
     endpoint: &GraphqlEndpoint,
     txn_id: &str,
-    single_mutation: &str,
+    batch_mutation: &str,
     inputs: Vec<Value>,
     schema: String,
     collection: String,
-) -> Result<Vec<Value>> {
-    if inputs.is_empty() {
-        return Ok(Vec::new());
-    }
+) -> Result<Value> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
     let ws_url = client_sign_ws_url(endpoint)?;
-    let authorization = endpoint
-        .runtime_authorization()
-        .await?
-        .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
-    let signed_items = nuclei::task::spawn_blocking(move || {
+    let (inputs, mut graph) = nuclei::task::spawn_blocking(move || {
         let schemas = signing_schema_arc(&schema, &collection, ids)?;
-        let crdts = storage::Crdts::default();
-        let mut items = Vec::with_capacity(inputs.len());
-        for input in inputs {
-            let graph = db::block::builder::ClientCreateSignatures::from_input(
-                &crdts,
-                &schemas[0],
-                &input,
-                &signer,
-            )
-            .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
-            items.push((input, graph));
-        }
-        Ok::<_, ConfigClientError>(items)
+        let graph = db::block::builder::ClientCreateBatchSignatures::from_inputs(
+            &storage::Crdts::default(),
+            &schemas[0],
+            &inputs,
+            &signer,
+        )
+        .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
+        Ok::<_, ConfigClientError>((inputs, graph))
     })
     .join()
     .await
     .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
+
+    let authorization = endpoint
+        .runtime_authorization()
+        .await?
+        .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
     let mut socket = nuclei::time::timeout(
         Duration::from_secs(90),
@@ -815,28 +809,21 @@ pub(super) async fn execute_batch(
     )
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
-    let mut responses = Vec::with_capacity(signed_items.len());
-    for (input, mut graph) in signed_items {
-        let query = query::QueryRequest::new(single_mutation)
-            .with_variables(serde_json::json!({ "input": input }));
-        let response = nuclei::time::timeout(
-            Duration::from_secs(90),
-            super::client_signed_socket::execute_with_socket(
-                &mut socket,
-                query,
-                Some(txn_id),
-                &mut graph,
-            ),
-        )
-        .await
-        .map_err(ConfigClientError::ClientAgentTimeout)?
-        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
-        responses.push(graphql::validate_txn_response(serde_json::to_value(
-            response,
-        )?)?);
-    }
-
-    Ok(responses)
+    let query = query::QueryRequest::new(batch_mutation)
+        .with_variables(serde_json::json!({ "input": inputs }));
+    let response = nuclei::time::timeout(
+        Duration::from_secs(90),
+        super::client_signed_socket::execute_with_socket(
+            &mut socket,
+            query,
+            Some(txn_id),
+            &mut graph,
+        ),
+    )
+    .await
+    .map_err(ConfigClientError::ClientAgentTimeout)?
+    .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
+    graphql::validate_txn_response(serde_json::to_value(response)?)
 }
 
 impl super::ConfigAccess {

@@ -79,7 +79,6 @@ import { preferences, useOpenOn } from "@/ui/preferences";
 
 const SETUP_PLACE: Route = { name: "localNodeSetup" };
 const ADD_PLACE: Route = { name: "nodeAdd" };
-const SETTINGS_PLACE: Route = { name: "localNodeSettings" };
 
 /** Whether a node's row asks for its inference to be set up: its
     configuration is read here, it is connected, and nothing infers. */
@@ -90,8 +89,8 @@ const needsSetup = (d: NodeView, configRead: boolean) =>
 
 /** The local node's configuration, where its row's Configure goes, or its
     inference while its row says setup is needed; the nodes page when this
-    machine has no node. */
-export function LocalNodeSettings() {
+    machine has no node. `item` is a row of the configuration to point at. */
+export function LocalNodeSettings({ item }: { item?: "host-access" }) {
   const { stores } = useApp();
   const bootstrap = useBootstrap();
   const nodeDid = bootstrap?.initNodeDid ?? null;
@@ -102,16 +101,18 @@ export function LocalNodeSettings() {
   useEffect(() => {
     if (!bootstrap) return;
     replace(
-      SETTINGS_PLACE,
+      { name: "localNodeSettings", item },
       nodeDid
         ? {
             name: "agent",
             nodeDid,
-            section: node && needsSetup(node, configRead) ? "inference" : "agent",
+            section:
+              !item && node && needsSetup(node, configRead) ? "inference" : "agent",
+            item,
           }
         : { name: "nodes" },
     );
-  }, [bootstrap, nodeDid, node, configRead]);
+  }, [bootstrap, nodeDid, node, configRead, item]);
   return null;
 }
 

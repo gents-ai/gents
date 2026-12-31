@@ -25,6 +25,7 @@ fn materialize_with_home(
     hardlink_home: Option<&std::path::Path>,
 ) -> Result<()> {
     use std::io::Write;
+    let mut dirty_dirs = std::collections::BTreeSet::new();
     for path in std::iter::once("manifest.json")
         .chain(pack.manifest().metadata.assets.iter().map(String::as_str))
     {
@@ -38,7 +39,7 @@ fn materialize_with_home(
         }) {
             match try_hardlink_asset(&source, &destination, bytes)? {
                 HardlinkOutcome::Linked => {
-                    sync_dir(parent)?;
+                    dirty_dirs.insert(parent.to_path_buf());
                     continue;
                 }
                 HardlinkOutcome::AlreadyExists => {
@@ -58,12 +59,17 @@ fn materialize_with_home(
         set_distribution_permissions(staged.as_file())?;
         staged.as_file().sync_all()?;
         match staged.persist_noclobber(&destination) {
-            Ok(_) => sync_dir(parent)?,
+            Ok(_) => {
+                dirty_dirs.insert(parent.to_path_buf());
+            }
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
                 verify_existing_destination(&destination, bytes)?;
             }
             Err(error) => return Err(error.error.into()),
         }
+    }
+    for dir in dirty_dirs {
+        sync_dir(&dir)?;
     }
     Ok(())
 }

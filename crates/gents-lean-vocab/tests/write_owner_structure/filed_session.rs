@@ -590,3 +590,92 @@ fn filed_session_scan_finds_each_way_of_selecting_by_text() {
     scan.visit_file(&syntax);
     assert_eq!(scan.sites, 20);
 }
+
+/// Selections of the `filed_under` relation itself: a document literal, or a
+/// typed `nested` selection of it. A filter on the relation is neither.
+#[derive(Default)]
+struct RelationSelections(usize);
+
+impl RelationSelections {
+    fn literal(&mut self, text: &str) {
+        static OPENING: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\bfiled_under\s*\{").expect("relation selection regex"));
+        self.0 += OPENING.find_iter(text).count();
+    }
+
+    fn tokens(&mut self, tokens: TokenStream) {
+        for token in tokens {
+            match token {
+                TokenTree::Group(group) => self.tokens(group.stream()),
+                TokenTree::Literal(literal) => {
+                    if let Ok(text) = syn::parse_str::<syn::LitStr>(&literal.to_string()) {
+                        self.literal(&text.value());
+                    }
+                }
+                TokenTree::Ident(_) | TokenTree::Punct(_) => {}
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for RelationSelections {
+    fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
+
+    fn visit_lit_str(&mut self, text: &'ast syn::LitStr) {
+        self.literal(&text.value());
+    }
+
+    fn visit_macro(&mut self, invocation: &'ast syn::Macro) {
+        self.tokens(invocation.tokens.clone());
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if call.method == "nested"
+            && call.args.first().is_some_and(|field| {
+                let field = compact(field);
+                field == "\"filed_under\"" || field.ends_with("FILED_UNDER")
+            })
+        {
+            self.0 += 1;
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+fn relation_selections(syntax: &syn::File) -> usize {
+    let mut selections = RelationSelections::default();
+    selections.visit_file(syntax);
+    selections.0
+}
+
+/// A relation selection makes DefraDB read every AgentSession for each query,
+/// whatever the query returns.
+#[test]
+fn filed_sessions_are_read_by_document_not_through_the_relation() {
+    let sites = production_site_counts(|_, syntax| relation_selections(syntax));
+    named_exceptions(
+        "filed sessions are read by document",
+        &[],
+        &sites,
+        "selection(s) of the filed_under relation",
+        "select `gents_protocol::session::FILED_SESSION_REF`, which gents-store answers as `filed_under`",
+    );
+}
+
+#[test]
+fn relation_selection_scan_finds_selections_and_not_filters() {
+    let syntax = syn::parse_file(
+        r##"
+        /// Answered as `filed_under { node_did }`.
+        fn documents() {
+            let a = "{ AgentRequest { filed_under { node_did } } }";
+            let b = format!("{{ AgentRequest {{ filed_under {{ node_did }} }} }}");
+            let c = Selection::new().nested("filed_under", session);
+            let d = "{ AgentRequest(filter: {filed_under: {node_did: {_eq: $v0}}}) { _docID } }";
+            let e = "filed_under_ref: _filed_underID";
+        }
+        "##,
+    )
+    .expect("fixture source");
+    assert_eq!(relation_selections(&syntax), 3);
+}

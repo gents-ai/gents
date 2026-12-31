@@ -14,6 +14,7 @@ pub mod origin;
 pub mod plugin_effect_rows;
 pub mod tool_output_rows;
 pub mod tool_presentation;
+mod transcript_page;
 pub use archive::set_session_archived_on;
 mod compaction_entries;
 #[cfg(feature = "embedded-node")]
@@ -42,6 +43,7 @@ pub mod retention;
 mod rows;
 mod sessions;
 pub use sessions::{close_session_with_access, recover_agent_session_relationships_with_access};
+pub mod recap_text;
 pub mod title_text;
 pub use title_text::display_session_title;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -90,6 +92,7 @@ pub use fork::{
 pub use history::load_history;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history::load_history_with_access;
+pub use history::load_recent_sequenced_history_on;
 #[cfg(feature = "embedded-node")]
 pub use history::load_sequenced_history_for_request;
 pub use history::load_sequenced_history_projection_on;
@@ -108,12 +111,13 @@ pub(crate) use observations::{
 pub use observations::{apply_title_in_txn, rename_session_on};
 pub use observations::{
     derive_session_preview, refresh_session_request_observation_in_txn,
-    session_needs_generated_title, update_session_title_with_source, GeneratedTitleNeed,
-    SessionRequestRefresh, REFUSAL_PROJECTION_EVENT_TARGET,
+    session_needs_generated_title, session_recap_need, update_session_recap_with_source,
+    update_session_title_with_source, GeneratedTitleNeed, RecapNeed, SessionRequestRefresh,
+    REFUSAL_PROJECTION_EVENT_TARGET,
 };
 pub use observations::{
-    load_latest_request, load_latest_request_in_txn, load_latest_requests_per_session,
-    SessionRequestFact,
+    load_latest_request, load_latest_request_in_state, load_latest_request_in_txn,
+    load_latest_requests_per_session, SessionRequestFact,
 };
 #[cfg(test)]
 pub(crate) use output::count_capture_row_queries;
@@ -174,6 +178,7 @@ pub use sessions::{
     ensure_session_in_txn, grant_created_session_relationships,
     stage_created_session_relationships_in_txn, NewAgentSession,
 };
+pub use transcript_page::HistorySelection;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use sessions::max_sequence;

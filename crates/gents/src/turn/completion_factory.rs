@@ -283,7 +283,9 @@ pub(crate) async fn aggregate_token_budget_for_request(
             )
             .await?
         }
-        RequestPurpose::TitleAudit => load_prior_charged_tokens(access, request).await?,
+        RequestPurpose::TitleAudit | RequestPurpose::Recap => {
+            load_prior_charged_tokens(access, request).await?
+        }
         RequestPurpose::AccessReview => unreachable!("review cannot mint a ledger"),
     };
     if used == 0 {

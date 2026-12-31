@@ -8,6 +8,7 @@ use gents_protocol::operations::session::{
 };
 use gents_protocol::session::{SessionFork, SessionProvenance};
 use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::tool_names::ASK_TOOL_NAME;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
@@ -718,17 +719,14 @@ async fn retention_plan_keeps_sessions_with_an_unanswered_question() {
     )
     .await
     .expect("file other question");
-    file(
+    let request = client_request(&home, &other, other_user.did()).await;
+    call(
         &home,
         &other,
-        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
-        json!({
-            "tool_call_id": "other-question-call",
-            "request_id": "other-question-request",
-            "message_sequence": 1,
-            "tool_name": gents_protocol::tool_names::ASK_TOOL_NAME,
-            "lifecycle_state": ToolCallState::Completed.as_str(),
-        }),
+        Some(&request),
+        ASK_TOOL_NAME,
+        None,
+        ToolCallState::Completed,
     )
     .await;
 
@@ -751,17 +749,14 @@ async fn retention_plan_keeps_sessions_with_an_unanswered_question() {
     crate::session::question::withdraw(&home.agent_access, &row.doc_id)
         .await
         .expect("withdraw question");
-    file(
+    let request = client_request(&home, &withdrawn, home.user.did()).await;
+    call(
         &home,
         &withdrawn,
-        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
-        json!({
-            "tool_call_id": "withdrawn-question-call",
-            "request_id": "withdrawn-question-request",
-            "message_sequence": 1,
-            "tool_name": gents_protocol::tool_names::ASK_TOOL_NAME,
-            "lifecycle_state": ToolCallState::Completed.as_str(),
-        }),
+        Some(&request),
+        ASK_TOOL_NAME,
+        None,
+        ToolCallState::Completed,
     )
     .await;
 
@@ -774,6 +769,183 @@ async fn retention_plan_keeps_sessions_with_an_unanswered_question() {
         (false, Some(KeepReason::Unknown))
     );
     assert_eq!(decision(&home, &withdrawn).await, (true, None));
+}
+
+async fn request(home: &AgentHome, session_id: &str, admission: Value) -> String {
+    let mut row = json!({
+        "request_id": format!("{session_id}-{}", admission["admission_kind"].as_str().unwrap()),
+        "purpose": "normal",
+        "requester_did": home.user.did(),
+        "content": "done",
+        "lifecycle_state": "completed",
+        "created_at": "2026-01-01T00:00:00Z",
+    });
+    for (field, value) in admission.as_object().unwrap() {
+        row[field] = value.clone();
+    }
+    file(
+        home,
+        session_id,
+        ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+        row,
+    )
+    .await
+}
+
+async fn client_request(home: &AgentHome, session_id: &str, signer: &str) -> String {
+    request(
+        home,
+        session_id,
+        json!({ "admission_kind": "client", "admission_signer_did": signer }),
+    )
+    .await
+}
+
+async fn call(
+    home: &AgentHome,
+    session_id: &str,
+    request_doc: Option<&str>,
+    tool: &str,
+    service: Option<&str>,
+    state: ToolCallState,
+) {
+    file(
+        home,
+        session_id,
+        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
+        json!({
+            "tool_call_id": format!("{session_id}-call"),
+            "request_id": format!("{session_id}-client"),
+            "request_doc_id": request_doc,
+            "message_sequence": 1,
+            "tool_name": tool,
+            "selected_service_id": service,
+            "lifecycle_state": state.as_str(),
+        }),
+    )
+    .await;
+}
+
+#[nuclei::test]
+async fn retention_plan_keeps_sessions_whose_calls_may_have_asked_someone_else() {
+    let home = AgentHome::start("retention-plan-asked").await;
+    let directory = tempfile::tempdir().unwrap();
+    let other = KeyIdentity::load_or_create(directory.path().join("other.key"), None).unwrap();
+    let (me, someone) = (home.user.did(), other.did());
+    let service = Some("service");
+    let unknown = (false, Some(KeepReason::Unknown));
+    let delete = (true, None);
+
+    for (session, signer, tool, service, state, expected) in [
+        (
+            "ask-done",
+            someone,
+            ASK_TOOL_NAME,
+            None,
+            ToolCallState::Completed,
+            unknown,
+        ),
+        (
+            "ask-failed",
+            someone,
+            ASK_TOOL_NAME,
+            None,
+            ToolCallState::Failed,
+            unknown,
+        ),
+        (
+            "ask-cancelled",
+            someone,
+            ASK_TOOL_NAME,
+            None,
+            ToolCallState::Cancelled,
+            unknown,
+        ),
+        (
+            "mcp-done",
+            someone,
+            "search",
+            service,
+            ToolCallState::Completed,
+            unknown,
+        ),
+        (
+            "mcp-failed",
+            someone,
+            "search",
+            service,
+            ToolCallState::Failed,
+            unknown,
+        ),
+        (
+            "other-tool",
+            someone,
+            "bash",
+            None,
+            ToolCallState::Completed,
+            delete,
+        ),
+        (
+            "my-ask",
+            me,
+            ASK_TOOL_NAME,
+            None,
+            ToolCallState::Failed,
+            delete,
+        ),
+        (
+            "my-mcp",
+            me,
+            "search",
+            service,
+            ToolCallState::Completed,
+            delete,
+        ),
+    ] {
+        let session = create_session(&home, session, &old()).await;
+        let request = client_request(&home, &session, signer).await;
+        call(&home, &session, Some(&request), tool, service, state).await;
+        assert_eq!(decision(&home, &session).await, expected, "{session}");
+    }
+
+    let unnamed = create_session(&home, "ask-without-request", &old()).await;
+    call(
+        &home,
+        &unnamed,
+        None,
+        ASK_TOOL_NAME,
+        None,
+        ToolCallState::Completed,
+    )
+    .await;
+    assert_eq!(decision(&home, &unnamed).await, unknown);
+
+    for (session, signer, expected) in [("my-wake", me, delete), ("other-wake", someone, unknown)] {
+        let session = create_session(&home, session, &old()).await;
+        let parent = client_request(&home, &session, signer).await;
+        let wake = request(
+            &home,
+            &session,
+            json!({
+                "admission_kind": "runtime-internal",
+                "admission_signer_did": home.agent_did(),
+                "runtime_source_kind": "local-control",
+                "runtime_source_request_id": format!("{session}-client"),
+                "caused_by_parent_request_doc_id": parent,
+            }),
+        )
+        .await;
+        call(
+            &home,
+            &session,
+            Some(&wake),
+            "search",
+            service,
+            ToolCallState::Completed,
+        )
+        .await;
+        assert_eq!(decision(&home, &session).await, expected, "{session}");
+    }
 }
 
 #[nuclei::test]

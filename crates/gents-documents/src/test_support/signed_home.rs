@@ -3,13 +3,16 @@ use std::sync::Arc;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
+use gents_store::local::ToolSourcePolicy;
 use gents_store::node_extension::Extensions;
-use gents_store::test_support::template_pool::TemplateHomePool;
+use gents_store::test_support::template_pool::{template_home, TemplateHomePool};
 use gents_store::test_support::{NoToolSources, TestStore};
 
 use crate::inference_backend::AdvertisedProfilePolicy;
 
-static SIGNED_HOME_TEMPLATES: TemplateHomePool<KeyIdentity> = TemplateHomePool::new();
+static SIGNED_HOME_TEMPLATES: TemplateHomePool<()> = TemplateHomePool::new("signed-home");
+
+const TEMPLATE_USER_KEY: &str = "user.key";
 
 /// A [`TestStore`] with an enrolled User whose key the test holds, as a
 /// client holds it, and the runtime's Node document the User published.
@@ -31,47 +34,97 @@ impl std::ops::Deref for SignedHome {
 
 impl SignedHome {
     pub async fn start(name: &str, composition: Extensions) -> Self {
-        let (lease, template_dir, user) = SIGNED_HOME_TEMPLATES
-            .checkout(|| async {
-                let dir = tempfile::Builder::new()
-                    .prefix("gents-signed-template-")
-                    .tempdir()
-                    .expect("signed template tempdir");
-                let store = TestStore::open_at(dir.path(), None, Extensions::none())
-                    .await
-                    .expect("signed template store");
-                let home = Self::enroll(store, "signed-template").await;
-                let (store, user, _access) = home.into_parts();
-                store
-                    .node
-                    .shutdown()
-                    .await
-                    .expect("shutdown signed template");
-                drop(store);
-                gents_store::local::home::wait_for_store_release(
-                    dir.path(),
-                    &dir.path().join("data"),
+        Self::start_seeded(&SIGNED_HOME_TEMPLATES, name, composition, async |_| ())
+            .await
+            .0
+    }
+
+    /// A home cloned from `templates`, whose slots hold what `seed` wrote as
+    /// the enrolled User when each was built, with the value `seed` returned
+    /// then. `seed` runs on a home composed with no extensions; `composition`
+    /// applies to the clone.
+    pub async fn start_seeded<S, F>(
+        templates: &TemplateHomePool<S>,
+        name: &str,
+        composition: Extensions,
+        seed: F,
+    ) -> (Self, S)
+    where
+        S: Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        F: AsyncFnOnce(&Self) -> S,
+    {
+        Self::start_seeded_with_tool_policy(
+            templates,
+            name,
+            composition,
+            Arc::new(NoToolSources),
+            seed,
+        )
+        .await
+    }
+
+    /// [`Self::start_seeded`] under `tool_policy`. Each `templates` namespace
+    /// must use one tool policy and one seed: a later caller receives a clone
+    /// of what the first one seeded.
+    pub async fn start_seeded_with_tool_policy<S, F>(
+        templates: &TemplateHomePool<S>,
+        name: &str,
+        composition: Extensions,
+        tool_policy: Arc<dyn ToolSourcePolicy>,
+        seed: F,
+    ) -> (Self, S)
+    where
+        S: Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        F: AsyncFnOnce(&Self) -> S,
+    {
+        let template_policy = tool_policy.clone();
+        let (lease, template_slot, seeded) = templates
+            .checkout(|slot| async move {
+                let store = TestStore::open_at_with_tool_policy(
+                    &template_home(&slot),
+                    Extensions::none(),
+                    template_policy,
                 )
                 .await
-                .expect("release signed template");
-                (dir, user)
+                .expect("signed template store");
+                let home = Self::enroll(store, "signed-template").await;
+                let seeded = seed(&home).await;
+                let (store, user, _access) = home.into_parts();
+                let (did, key) = (user.did().to_owned(), slot.join(TEMPLATE_USER_KEY));
+                nuclei::task::spawn_blocking(move || {
+                    gents_store::test_support::write_held_identity_key(&did, &key)
+                })
+                .join()
+                .await
+                .expect("write the template user key");
+                store.into_template().await;
+                seeded
             })
             .await;
+        let key = template_slot.join(TEMPLATE_USER_KEY);
+        let user = nuclei::task::spawn_blocking(move || KeyIdentity::load_existing(key, None))
+            .join()
+            .await
+            .expect("load the template user key task")
+            .expect("template user key");
         let store = TestStore::start_from_template(
             name,
-            &template_dir,
+            &template_slot,
             lease,
             None,
             composition,
-            Arc::new(NoToolSources),
+            tool_policy,
         )
         .await;
         let user_access = store.client_access(&user);
-        Self {
-            store,
-            user,
-            user_access,
-        }
+        (
+            Self {
+                store,
+                user,
+                user_access,
+            },
+            seeded,
+        )
     }
 
     pub async fn enroll(store: TestStore, name: &str) -> Self {

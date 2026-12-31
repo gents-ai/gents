@@ -474,7 +474,7 @@ async fn load_parent_catalog(
     let filed = gents_protocol::session::filed_under_filter(agent, session);
     let response = access.execute_read(
         &format!(
-            r#"{{ AgentRequest(filter: {{ {filed}, caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review"] }} }}) {{ {} }} }}"#,
+            r#"{{ AgentRequest(filter: {{ {filed}, caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review", "recap"] }} }}) {{ {} }} }}"#,
             gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
         ),
     )

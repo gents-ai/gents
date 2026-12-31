@@ -70,6 +70,7 @@ function deployment(
     eventSources: [],
     triggers: [],
     sessions: [],
+    questions: [],
     node: {
       nodeDid: "did:key:node",
       defaultAgentDid: "default",

@@ -29,7 +29,8 @@ impl RequestLifecycle {
         Self::recover_all_with_identities_at(node, node_did, identities, chrono::Utc::now()).await
     }
 
-    pub(crate) async fn recover_all_with_identities_at(
+    /// [`Self::recover_all_with_identities`] judging lease expiry at `now`.
+    pub async fn recover_all_with_identities_at(
         node: &std::sync::Arc<EmbeddedNode>,
         node_did: &str,
         identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],

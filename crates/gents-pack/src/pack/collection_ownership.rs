@@ -95,6 +95,16 @@ pub struct RecordedCollection {
     pub name: String,
     pub schema_digest: String,
     pub pack_owned: bool,
+    #[serde(default)]
+    pub introduced_by_pack: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackDeclaredCollectionStatus {
+    pub name: String,
+    pub published_by_this_pack: bool,
+    pub already_live_before_install: bool,
+    pub published_by_other_pack_in_same_graph: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -201,6 +211,7 @@ pub struct PackGraphSchemaPlan {
     pub schema_files: Vec<PlannedSchemaFile>,
     pub patches: Vec<PlannedSchemaPatch>,
     pub pack_collections: BTreeMap<String, Vec<RecordedCollection>>,
+    pub declared_collections: BTreeMap<String, Vec<PackDeclaredCollectionStatus>>,
     pub created_collections: Vec<String>,
     pub shared_collections: Vec<String>,
 }
@@ -226,14 +237,33 @@ pub struct AppliedPackGraphSchemas {
     pub published_collections: Vec<String>,
     pub plan: PackGraphSchemaPlan,
     pub phase: Option<PackSchemaPhase>,
+    pub owner: Option<String>,
 }
 
 impl AppliedPackGraphSchemas {
     /// Rolls back only collections newly published by this install after a
-    /// confirmed document-transaction rejection. Pre-existing and shared
-    /// collections are never touched.
+    /// confirmed document-transaction rejection. Pre-existing, shared, and
+    /// concurrently adopted collections are never touched.
     pub async fn rollback(&self, access: &ConfigAccess) -> Result<()> {
-        rollback_published_collections(access, &self.published_collections).await
+        if self.published_collections.is_empty() {
+            return Ok(());
+        }
+        let adopted: BTreeSet<String> = match self.owner.as_deref() {
+            Some(owner) => list_pack_collection_records(access, owner)
+                .await?
+                .into_values()
+                .flatten()
+                .map(|entry| entry.name)
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        let safe_to_remove: Vec<String> = self
+            .published_collections
+            .iter()
+            .filter(|name| !adopted.contains(name.as_str()))
+            .cloned()
+            .collect();
+        rollback_published_collections(access, &safe_to_remove).await
     }
 }
 
@@ -256,30 +286,23 @@ pub async fn rollback_published_collections(
     Ok(())
 }
 
-/// Existing `PackInstallation` collection records on `owner`, keyed by pack coordinate.
-pub async fn list_pack_collection_records(
-    access: &ConfigAccess,
-    owner: &str,
-) -> Result<BTreeMap<String, Vec<RecordedCollection>>> {
-    if access
-        .collection_version(gents_protocol::schemas::PACK_INSTALLATION_NAME)
-        .await?
-        .is_none()
-    {
-        return Ok(BTreeMap::new());
-    }
+fn pack_collection_records_query(owner: &str) -> gents_protocol::document_query::Rendered {
     use gents_protocol::document_query::{
         fields::pack_installation as fields, Filter, Query, Selection,
     };
-    let query = Query::select(
+    Query::select(
         Selection::new()
             .field(fields::COORDINATE)
             .field(fields::COLLECTIONS)
             .field(fields::PLUGIN_STORE),
     )
     .filter(Filter::eq(fields::NODE_DID, owner))
-    .render();
-    let response = access.read(&query).await?;
+    .render()
+}
+
+fn parse_pack_collection_records(
+    response: &serde_json::Value,
+) -> Result<BTreeMap<String, Vec<RecordedCollection>>> {
     let rows = response["data"][gents_protocol::schemas::PACK_INSTALLATION_NAME]
         .as_array()
         .context("reading pack installation collection records")?;
@@ -300,6 +323,41 @@ pub async fn list_pack_collection_records(
         records.insert(coordinate.to_owned(), collections);
     }
     Ok(records)
+}
+
+/// Existing `PackInstallation` collection records on `owner`, keyed by pack coordinate.
+pub async fn list_pack_collection_records(
+    access: &ConfigAccess,
+    owner: &str,
+) -> Result<BTreeMap<String, Vec<RecordedCollection>>> {
+    if access
+        .collection_version(gents_protocol::schemas::PACK_INSTALLATION_NAME)
+        .await?
+        .is_none()
+    {
+        return Ok(BTreeMap::new());
+    }
+    let query = pack_collection_records_query(owner);
+    let response = access.read(&query).await?;
+    parse_pack_collection_records(&response)
+}
+
+pub async fn list_pack_collection_records_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    owner: &str,
+) -> Result<BTreeMap<String, Vec<RecordedCollection>>> {
+    if txn
+        .collection_version(gents_protocol::schemas::PACK_INSTALLATION_NAME)
+        .await?
+        .is_none()
+    {
+        return Ok(BTreeMap::new());
+    }
+    let query = pack_collection_records_query(owner);
+    let response = txn
+        .execute_with_variables(&query.document, &query.variables)
+        .await?;
+    parse_pack_collection_records(&response)
 }
 
 struct PlannedCollectionEntry {
@@ -342,6 +400,8 @@ pub async fn plan_pack_graph_schemas(
     let mut schema_files = Vec::new();
     let mut patches = Vec::new();
     let mut pack_collections: BTreeMap<String, Vec<RecordedCollection>> = BTreeMap::new();
+    let mut declared_collections: BTreeMap<String, Vec<PackDeclaredCollectionStatus>> =
+        BTreeMap::new();
     let mut created_collections = BTreeSet::new();
     let mut shared_collections = BTreeSet::new();
 
@@ -355,6 +415,7 @@ pub async fn plan_pack_graph_schemas(
         )
         .await?;
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
+        let mut declared_for_pack: BTreeMap<String, PackDeclaredCollectionStatus> = BTreeMap::new();
         for (path, raw_sdl) in &pack.sdl_files {
             let validated = declared_policies
                 .validate_and_render_parsed(&pack.coordinate, raw_sdl)
@@ -406,17 +467,30 @@ pub async fn plan_pack_graph_schemas(
 
                 let digest = collection_schema_contract_digest(&serde_json::to_value(collection)?)?;
 
-                let (live_state, existing_owner, conflict_detail) = if let Some(prev) =
-                    planned.get(&collection.name)
-                {
+                let (
+                    live_state,
+                    published_by_this_pack,
+                    already_live_before_install,
+                    published_by_other_pack_in_same_graph,
+                    existing_owner,
+                    conflict_detail,
+                ) = if let Some(prev) = planned.get(&collection.name) {
                     file_existing.push(collection.name.clone());
+                    let same_pack = prev.owner_pack == pack.coordinate;
                     if prev.schema_digest == digest {
                         let state = if prev.pack_owned {
                             LiveCollectionState::MatchingOwned
                         } else {
                             LiveCollectionState::MatchingExternal
                         };
-                        (state, String::new(), String::new())
+                        (
+                            state,
+                            same_pack && !prev.already_live_before_install,
+                            prev.already_live_before_install,
+                            !same_pack,
+                            String::new(),
+                            String::new(),
+                        )
                     } else {
                         let existing_owner = if prev.already_live_before_install {
                             existing_owner_label(&owners_by_collection, &collection.name)
@@ -425,6 +499,9 @@ pub async fn plan_pack_graph_schemas(
                         };
                         (
                             LiveCollectionState::Incompatible,
+                            false,
+                            prev.already_live_before_install,
+                            !same_pack,
                             existing_owner,
                             "declared schema contract differs".to_owned(),
                         )
@@ -490,14 +567,36 @@ pub async fn plan_pack_graph_schemas(
                             } else {
                                 LiveCollectionState::MatchingExternal
                             };
-                            (state, existing_owner, String::new())
+                            (state, false, true, false, existing_owner, String::new())
                         }
-                        Err(detail) => (LiveCollectionState::Incompatible, existing_owner, detail),
+                        Err(detail) => (
+                            LiveCollectionState::Incompatible,
+                            false,
+                            true,
+                            false,
+                            existing_owner,
+                            detail,
+                        ),
                     }
                 } else {
                     file_missing.push(collection.name.clone());
-                    (LiveCollectionState::Missing, String::new(), String::new())
+                    (
+                        LiveCollectionState::Missing,
+                        true,
+                        false,
+                        false,
+                        String::new(),
+                        String::new(),
+                    )
                 };
+
+                let previously_introduced_by_this_pack = existing_records
+                    .get(&pack.coordinate)
+                    .is_some_and(|entries| {
+                        entries
+                            .iter()
+                            .any(|entry| entry.name == collection.name && entry.introduced_by_pack)
+                    });
 
                 match admit_collection(is_runtime, live_state) {
                     CollectionInstallOutcome::RefuseRuntime => {
@@ -524,6 +623,7 @@ pub async fn plan_pack_graph_schemas(
                                 name: collection.name.clone(),
                                 schema_digest: digest,
                                 pack_owned: true,
+                                introduced_by_pack: previously_introduced_by_this_pack,
                             },
                         );
                     }
@@ -550,6 +650,7 @@ pub async fn plan_pack_graph_schemas(
                                 name: collection.name.clone(),
                                 schema_digest: digest,
                                 pack_owned: true,
+                                introduced_by_pack: previously_introduced_by_this_pack,
                             },
                         );
                     }
@@ -571,10 +672,19 @@ pub async fn plan_pack_graph_schemas(
                                 name: collection.name.clone(),
                                 schema_digest: digest,
                                 pack_owned: false,
+                                introduced_by_pack: false,
                             },
                         );
                     }
                 }
+                declared_for_pack.entry(collection.name.clone()).or_insert(
+                    PackDeclaredCollectionStatus {
+                        name: collection.name.clone(),
+                        published_by_this_pack,
+                        already_live_before_install,
+                        published_by_other_pack_in_same_graph,
+                    },
+                );
             }
 
             if !gents_store::config_client::schema_request_admitted(
@@ -644,6 +754,10 @@ pub async fn plan_pack_graph_schemas(
             pack.coordinate.clone(),
             recorded_for_pack.into_values().collect(),
         );
+        declared_collections.insert(
+            pack.coordinate.clone(),
+            declared_for_pack.into_values().collect(),
+        );
     }
 
     Ok(PackGraphSchemaPlan {
@@ -652,6 +766,7 @@ pub async fn plan_pack_graph_schemas(
         schema_files,
         patches,
         pack_collections,
+        declared_collections,
         created_collections: created_collections.into_iter().collect(),
         shared_collections: shared_collections.into_iter().collect(),
     })
@@ -679,10 +794,52 @@ pub async fn apply_pack_graph_schemas(
     apply_planned_pack_graph_schemas(access, Some(owner), plan).await
 }
 
+pub(crate) fn reconcile_raced_publications(
+    plan: &mut PackGraphSchemaPlan,
+    raced_collections: &BTreeSet<String>,
+    live_records: &BTreeMap<String, Vec<RecordedCollection>>,
+) {
+    if raced_collections.is_empty() {
+        return;
+    }
+    let live_pack_owned: BTreeSet<&str> = live_records
+        .values()
+        .flatten()
+        .filter(|entry| entry.pack_owned)
+        .map(|entry| entry.name.as_str())
+        .collect();
+    for entries in plan.declared_collections.values_mut() {
+        for entry in entries {
+            if raced_collections.contains(&entry.name) {
+                entry.published_by_this_pack = false;
+                entry.already_live_before_install = true;
+            }
+        }
+    }
+    for (coordinate, entries) in &mut plan.pack_collections {
+        for entry in entries {
+            if raced_collections.contains(&entry.name) {
+                let same_pack_introduced = live_records.get(coordinate).is_some_and(|rows| {
+                    rows.iter()
+                        .any(|row| row.name == entry.name && row.introduced_by_pack)
+                });
+                entry.introduced_by_pack = same_pack_introduced;
+                entry.pack_owned =
+                    same_pack_introduced || live_pack_owned.contains(entry.name.as_str());
+            }
+        }
+    }
+    plan.created_collections
+        .retain(|name| !raced_collections.contains(name));
+    let mut shared: BTreeSet<String> = plan.shared_collections.iter().cloned().collect();
+    shared.extend(raced_collections.iter().cloned());
+    plan.shared_collections = shared.into_iter().collect();
+}
+
 pub(crate) async fn apply_planned_pack_graph_schemas(
     access: &ConfigAccess,
     owner: Option<&str>,
-    plan: PackGraphSchemaPlan,
+    mut plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
     let mut registered_policies = Vec::new();
     for policy in &plan.policies {
@@ -713,6 +870,8 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         });
     }
     let mut published_collections = Vec::new();
+    let mut actually_published_by_pack: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut raced_collections = BTreeSet::new();
     for publication in &plan.publications {
         let sdl = &publication.sdl;
         let digest = &publication.artifact_digest;
@@ -741,7 +900,29 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         };
         if receipt.requires_publication {
             published_collections.extend(publication.collections.iter().cloned());
+            actually_published_by_pack
+                .entry(publication.coordinate.clone())
+                .or_default()
+                .extend(publication.collections.iter().cloned());
+        } else {
+            raced_collections.extend(publication.collections.iter().cloned());
         }
+    }
+    for (coordinate, cols) in &actually_published_by_pack {
+        if let Some(entries) = plan.pack_collections.get_mut(coordinate) {
+            for entry in entries {
+                if cols.contains(&entry.name) {
+                    entry.introduced_by_pack = true;
+                }
+            }
+        }
+    }
+    if !raced_collections.is_empty() {
+        let live_records = match owner {
+            Some(owner) => list_pack_collection_records(access, owner).await?,
+            None => BTreeMap::new(),
+        };
+        reconcile_raced_publications(&mut plan, &raced_collections, &live_records);
     }
     let mut patch_results = Vec::new();
     for patch in &plan.patches {
@@ -835,6 +1016,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         published_collections,
         plan,
         phase,
+        owner: owner.map(ToOwned::to_owned),
     })
 }
 

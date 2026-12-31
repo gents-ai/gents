@@ -61,7 +61,7 @@ pub fn regolith_options(memory: StoreMemory) -> storage::RegolithStoreOptions {
         .write_buffer_size(memory.write_buffer_bytes)
         .max_write_buffer_number(memory.write_buffers)
         .block_cache_size(memory.block_cache_bytes)
-        .max_background_compactions(COMPACTION_WORKERS);
+        .max_background_compactions(memory.compaction_workers);
     options
 }
 
@@ -72,6 +72,8 @@ pub struct StoreMemory {
     pub block_cache_bytes: usize,
     pub write_buffer_bytes: usize,
     pub write_buffers: usize,
+    pub compaction_workers: usize,
+    pub defradb_workers: Option<usize>,
 }
 
 impl StoreMemory {
@@ -84,6 +86,8 @@ impl StoreMemory {
         block_cache_bytes: 512 * MIB,
         write_buffer_bytes: 128 * MIB,
         write_buffers: 2,
+        compaction_workers: COMPACTION_WORKERS,
+        defradb_workers: None,
     };
 
     /// A store opened beside a person's other applications: the desktop
@@ -93,6 +97,16 @@ impl StoreMemory {
         block_cache_bytes: 64 * MIB,
         write_buffer_bytes: 16 * MIB,
         write_buffers: 2,
+        compaction_workers: COMPACTION_WORKERS,
+        defradb_workers: None,
+    };
+
+    pub const EVAL: Self = Self {
+        block_cache_bytes: 16 * MIB,
+        write_buffer_bytes: 4 * MIB,
+        write_buffers: 2,
+        compaction_workers: 1,
+        defradb_workers: Some(2),
     };
 }
 
@@ -403,6 +417,7 @@ mod tests {
             block_cache_bytes: 128 * MIB,
             write_buffer_bytes: 8 * MIB,
             write_buffers: 3,
+            ..StoreMemory::SERVER
         });
         assert_eq!(local.engine.get_write_buffer_size(), 8 * MIB);
         assert_eq!(local.engine.get_max_write_buffer_number(), 3);
@@ -425,6 +440,15 @@ mod tests {
             local.engine.get_max_background_compactions(),
             COMPACTION_WORKERS
         );
+
+        let eval = regolith_options(StoreMemory::EVAL);
+        assert_eq!(eval.engine.get_block_cache_size(), 16 * MIB);
+        assert_eq!(eval.engine.get_write_buffer_size(), 4 * MIB);
+        assert_eq!(eval.engine.get_max_write_buffer_number(), 2);
+        assert_eq!(eval.engine.get_max_background_compactions(), 1);
+        assert_eq!(StoreMemory::EVAL.defradb_workers, Some(2));
+        assert_eq!(StoreMemory::DESKTOP.defradb_workers, None);
+        assert_eq!(StoreMemory::SERVER.defradb_workers, None);
     }
     #[test]
     fn rejects_rocksdb_current_marker() {

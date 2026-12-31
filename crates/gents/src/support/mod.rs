@@ -203,6 +203,28 @@ pub async fn trial_store(name: &str) -> TestStore {
     .await
 }
 
+/// A [`trial_store`] cloned from `templates`, whose slots hold an enrolled
+/// User and what `seed` wrote as that User under the trial's tool ceiling.
+pub async fn trial_signed_home<S, F>(
+    templates: &gents_store::test_support::template_pool::TemplateHomePool<S>,
+    name: &str,
+    seed: F,
+) -> (gents_documents::test_support::SignedHome, S)
+where
+    S: Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+    F: AsyncFnOnce(&gents_documents::test_support::SignedHome) -> S,
+{
+    init_test_tracing();
+    gents_documents::test_support::SignedHome::start_seeded_with_tool_policy(
+        templates,
+        name,
+        gents_observe::lifecycle_hooks::composition(),
+        Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
+        seed,
+    )
+    .await
+}
+
 /// A [`trial_store`] over the home at `path`, retained after the node stops,
 /// so the trial's own home owner can reopen it.
 pub async fn trial_store_at(path: &std::path::Path) -> TestStore {

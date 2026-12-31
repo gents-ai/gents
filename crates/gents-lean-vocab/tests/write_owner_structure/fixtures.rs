@@ -1,5 +1,6 @@
 use super::support::{
-    cfg_test, item_cfg_test, macro_expressions, named_exceptions, repo_root, Workspace,
+    cfg_test, item_cfg_test, macro_expressions, named_exceptions, with_inventory, Inventory,
+    Workspace,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -41,7 +42,6 @@ const TEST_TRAIT_IMPLEMENTATIONS: &[(&str, usize, &str)] = &[];
 /// `sleep(` calls in test code, per crate.
 #[rustfmt::skip]
 const TEST_SLEEPS: &[(&str, usize, &str)] = &[
-    ("gents", 3, "OS thread/FD settle polls (proc_pidinfo, /dev/fd) and external Weak<defra_node::Node> drop wait in isolated node_release_tests"),
     ("gents-cli", 4, "external loopback server port release, TCP bind readiness, startup-gate HTTP readiness, and a 2 s P2P lsof observation window"),
     ("gents-client-host", 2, "cross-process IPC/HTTP readiness where no OS notification seam exists (local listener connect and Windows ConPTY runtime status)"),
     ("gents-fs-runner", 2, "cross-process file-gate polling and wall-budget pause in the synchronous fs-runner"),
@@ -51,35 +51,32 @@ const TEST_SLEEPS: &[(&str, usize, &str)] = &[
     ("gents-tools", 2, "JWT real-clock expiry boundary waits across single transactions against VeraRsProvider::caller_of_* in embedded_vera_tests"),
 ];
 
-struct Source {
+struct Source<'syntax> {
     package: String,
     relative: String,
-    syntax: syn::File,
+    syntax: &'syntax syn::File,
     production: bool,
 }
 
-fn workspace_sources() -> Vec<Source> {
-    let root = repo_root();
-    let workspace = Workspace::load(&root);
+fn workspace_sources(inventory: &Inventory) -> Vec<Source<'static>> {
+    let root = inventory.root();
+    let workspace = Workspace::load(root);
     let mut sources = Vec::new();
     for (package, (member, _)) in &workspace.members {
         let member = root.join(member);
-        let production = production_files(&member);
+        let production = production_files(inventory, &member);
         let mut files = Vec::new();
         for directory in ["src", "tests"] {
             package_files(&member.join(directory), &mut files);
         }
         for path in files {
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let Ok(syntax) = syn::parse_file(&text) else {
+            let Some(syntax) = inventory.file(path.clone()).parsed() else {
                 continue;
             };
             sources.push(Source {
                 package: package.clone(),
                 relative: path
-                    .strip_prefix(&root)
+                    .strip_prefix(root)
                     .expect("source under the repository")
                     .to_string_lossy()
                     .replace('\\', "/"),
@@ -110,7 +107,7 @@ fn package_files(directory: &Path, output: &mut Vec<PathBuf>) {
 
 /// The files a member's library, binaries and build script compile outside
 /// any test-only `cfg`.
-fn production_files(member: &Path) -> BTreeSet<PathBuf> {
+fn production_files(inventory: &Inventory, member: &Path) -> BTreeSet<PathBuf> {
     let mut roots = vec![
         member.join("src/lib.rs"),
         member.join("src/main.rs"),
@@ -131,26 +128,34 @@ fn production_files(member: &Path) -> BTreeSet<PathBuf> {
     let mut files = BTreeSet::new();
     for root in roots.into_iter().filter(|root| root.is_file()) {
         let directory = root.parent().expect("root in a directory").to_path_buf();
-        follow_module(&root, &directory, &mut files);
+        follow_module(inventory, &root, &directory, &mut files);
     }
     files
 }
 
-fn follow_module(file: &Path, children: &Path, files: &mut BTreeSet<PathBuf>) {
+fn follow_module(
+    inventory: &Inventory,
+    file: &Path,
+    children: &Path,
+    files: &mut BTreeSet<PathBuf>,
+) {
     if !files.insert(file.to_path_buf()) {
         return;
     }
-    let Ok(syntax) = std::fs::read_to_string(file)
-        .map_err(|_| ())
-        .and_then(|text| syn::parse_file(&text).map_err(|_| ()))
-    else {
+    let Some(syntax) = inventory.file(file.to_path_buf()).parsed() else {
         return;
     };
     let here = file.parent().expect("file in a directory");
-    follow_items(&syntax.items, here, children, files);
+    follow_items(inventory, &syntax.items, here, children, files);
 }
 
-fn follow_items(items: &[syn::Item], here: &Path, children: &Path, files: &mut BTreeSet<PathBuf>) {
+fn follow_items(
+    inventory: &Inventory,
+    items: &[syn::Item],
+    here: &Path,
+    children: &Path,
+    files: &mut BTreeSet<PathBuf>,
+) {
     for item in items {
         let syn::Item::Mod(module) = item else {
             continue;
@@ -163,7 +168,7 @@ fn follow_items(items: &[syn::Item], here: &Path, children: &Path, files: &mut B
         match &module.content {
             Some((_, inner)) => {
                 let nested = children.join(named.as_deref().unwrap_or(&name));
-                follow_items(inner, &nested, &nested, files);
+                follow_items(inventory, inner, &nested, &nested, files);
             }
             None => {
                 let target = match &named {
@@ -181,7 +186,7 @@ fn follow_items(items: &[syn::Item], here: &Path, children: &Path, files: &mut B
                 } else {
                     target.with_extension("")
                 };
-                follow_module(&target, &nested, files);
+                follow_module(inventory, &target, &nested, files);
             }
         }
     }
@@ -249,7 +254,7 @@ where
         within_test: false,
         inner,
     };
-    items.visit_file(&source.syntax);
+    items.visit_file(source.syntax);
 }
 
 #[derive(Default)]
@@ -281,11 +286,14 @@ impl Visit<'_> for Definitions {
 
 #[test]
 fn each_fixture_has_one_definition() {
-    let mut definitions = Definitions::default();
-    for source in workspace_sources() {
-        definitions.relative = source.relative;
-        definitions.visit_file(&source.syntax);
-    }
+    let definitions = with_inventory(|inventory| {
+        let mut definitions = Definitions::default();
+        for source in workspace_sources(inventory) {
+            definitions.relative = source.relative;
+            definitions.visit_file(source.syntax);
+        }
+        definitions
+    });
     let duplicated: BTreeMap<String, usize> = definitions
         .names
         .iter()
@@ -310,18 +318,21 @@ fn each_fixture_has_one_definition() {
 
 #[test]
 fn src_includes_no_tests_file() {
-    let mut includes = BTreeMap::new();
-    for source in workspace_sources() {
-        if !source.relative.contains("/src/") {
-            continue;
+    let includes = with_inventory(|inventory| {
+        let mut includes = BTreeMap::new();
+        for source in workspace_sources(inventory) {
+            if !source.relative.contains("/src/") {
+                continue;
+            }
+            let mut found = 0;
+            let mut modules = PathIncludes { found: &mut found };
+            modules.visit_file(source.syntax);
+            if found > 0 {
+                includes.insert(source.relative, found);
+            }
         }
-        let mut found = 0;
-        let mut modules = PathIncludes { found: &mut found };
-        modules.visit_file(&source.syntax);
-        if found > 0 {
-            includes.insert(source.relative, found);
-        }
-    }
+        includes
+    });
     named_exceptions(
         "src includes no tests/ file",
         TESTS_INCLUDED_INTO_SRC,
@@ -368,7 +379,7 @@ fn production_traits(sources: &[Source]) -> BTreeSet<String> {
         .iter()
         .filter(|source| source.production && !in_test_support(&source.relative))
     {
-        Traits(&mut traits).visit_file(&source.syntax);
+        Traits(&mut traits).visit_file(source.syntax);
     }
     traits
 }
@@ -398,27 +409,30 @@ impl TestItemVisitor for TraitImplementations<'_> {
 
 #[test]
 fn production_traits_have_test_implementations_only_in_test_support() {
-    let sources = workspace_sources();
-    let traits = production_traits(&sources);
-    let mut counts = BTreeMap::new();
-    let mut files = BTreeMap::<String, Vec<String>>::new();
-    for source in sources
-        .iter()
-        .filter(|source| !in_test_support(&source.relative))
-    {
-        let mut implementations = TraitImplementations {
-            traits: &traits,
-            found: 0,
-        };
-        visit_test_items(source, &mut implementations);
-        if implementations.found > 0 {
-            *counts.entry(source.package.clone()).or_default() += implementations.found;
-            files
-                .entry(source.package.clone())
-                .or_default()
-                .push(format!("{} ({})", source.relative, implementations.found));
+    let (counts, files) = with_inventory(|inventory| {
+        let sources = workspace_sources(inventory);
+        let traits = production_traits(&sources);
+        let mut counts = BTreeMap::new();
+        let mut files = BTreeMap::<String, Vec<String>>::new();
+        for source in sources
+            .iter()
+            .filter(|source| !in_test_support(&source.relative))
+        {
+            let mut implementations = TraitImplementations {
+                traits: &traits,
+                found: 0,
+            };
+            visit_test_items(source, &mut implementations);
+            if implementations.found > 0 {
+                *counts.entry(source.package.clone()).or_default() += implementations.found;
+                files
+                    .entry(source.package.clone())
+                    .or_default()
+                    .push(format!("{} ({})", source.relative, implementations.found));
+            }
         }
-    }
+        (counts, files)
+    });
     named_exceptions(
         "test implementations of production traits live in src/test_support",
         TEST_TRAIT_IMPLEMENTATIONS,
@@ -491,7 +505,7 @@ fn count_test_sleeps(source: &Source) -> usize {
         in_test: !source.production,
         found: 0,
     };
-    visitor.visit_file(&source.syntax);
+    visitor.visit_file(source.syntax);
     visitor.found
 }
 
@@ -516,7 +530,7 @@ fn sleep_visitor_ignores_literals_and_counts_calls() {
     let source = Source {
         package: String::new(),
         relative: String::new(),
-        syntax,
+        syntax: &syntax,
         production: false,
     };
     assert_eq!(count_test_sleeps(&source), 6);
@@ -524,13 +538,16 @@ fn sleep_visitor_ignores_literals_and_counts_calls() {
 
 #[test]
 fn test_sleeps_only_shrink() {
-    let mut counts = BTreeMap::new();
-    for source in workspace_sources() {
-        let found = count_test_sleeps(&source);
-        if found > 0 {
-            *counts.entry(source.package.clone()).or_default() += found;
+    let counts = with_inventory(|inventory| {
+        let mut counts = BTreeMap::new();
+        for source in workspace_sources(inventory) {
+            let found = count_test_sleeps(&source);
+            if found > 0 {
+                *counts.entry(source.package.clone()).or_default() += found;
+            }
         }
-    }
+        counts
+    });
     named_exceptions(
         "sleeps in test code only shrink",
         TEST_SLEEPS,

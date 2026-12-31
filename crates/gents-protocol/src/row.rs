@@ -153,6 +153,8 @@ pub struct AgentRequestRow {
     pub input: Option<crate::request_input::RequestInput>,
     #[serde(default)]
     pub lifecycle_state: Option<RequestLifecycleState>,
+    #[serde(default, skip_serializing)]
+    pub relationships_pending: Option<bool>,
     #[serde(default)]
     pub backend_id: Option<String>,
     #[serde(default)]
@@ -301,6 +303,8 @@ pub struct QuestionRow {
 pub struct QuestionAnswerRow {
     #[serde(rename = "_docID")]
     pub doc_id: String,
+    #[serde(rename = "_questionID", default)]
+    pub question_id: Option<String>,
     pub question_doc_id: String,
     pub answerer_did: String,
     pub answer: String,

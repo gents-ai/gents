@@ -1,6 +1,6 @@
 use super::support::{
-    cfg_test, dependency_names, parse_production, path_name, production_sources, repo_root,
-    rust_sources, toml_file,
+    cfg_test, dependency_names, path_name, repo_root, rust_sources, syntaxes, toml_file,
+    with_inventory,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -143,18 +143,20 @@ impl<'ast> Visit<'ast> for WriteVisitor {
 
 #[test]
 fn production_defradb_writes_have_one_owner() {
-    let root = repo_root();
-    let mut violations = Vec::new();
-    for (relative, syntax) in parse_production(&root, production_sources(&root)) {
-        if OWNER_FILES.contains(&relative.as_str()) {
-            continue;
+    let violations = with_inventory(|inventory| {
+        let mut violations = Vec::new();
+        for (relative, syntax) in inventory.production() {
+            if OWNER_FILES.contains(&relative) {
+                continue;
+            }
+            violations.extend(
+                write_violations(syntax)
+                    .into_iter()
+                    .map(|violation| format!("{relative}: {violation}")),
+            );
         }
-        violations.extend(
-            write_violations(&syntax)
-                .into_iter()
-                .map(|violation| format!("{relative}: {violation}")),
-        );
-    }
+        violations
+    });
     assert!(
         violations.is_empty(),
         "production DefraDB writes bypass ConfigAccess::write/transact_write:\n{}",
@@ -433,24 +435,27 @@ fn production_defradb_node_execution_stays_in_the_store_owners() {
             }
         }
     }
-    let parsed = parse_production(&root, sources);
-    let mut workspace = NodeNames::conventional();
-    for (_, syntax) in &parsed {
-        workspace.visit_file(syntax);
-    }
+    let violations = with_inventory(|inventory| {
+        let files = inventory.production_of(sources);
+        let parsed = syntaxes(&files);
+        let mut workspace = NodeNames::conventional();
+        for (_, syntax) in &parsed {
+            workspace.visit_file(syntax);
+        }
 
-    let violations = parsed
-        .iter()
-        .filter(|(relative, _)| !READ_OWNER_FILES.contains(&relative.as_str()))
-        .filter_map(|(relative, syntax)| {
-            let sites = node_execution_sites(&workspace, syntax);
-            (sites > 0).then(|| {
-                format!(
-                    "{relative}: {sites} direct EmbeddedNode execution site(s); use the config_client/graphql owners"
-                )
+        parsed
+            .iter()
+            .filter(|(relative, _)| !READ_OWNER_FILES.contains(relative))
+            .filter_map(|(relative, syntax)| {
+                let sites = node_execution_sites(&workspace, syntax);
+                (sites > 0).then(|| {
+                    format!(
+                        "{relative}: {sites} direct EmbeddedNode execution site(s); use the config_client/graphql owners"
+                    )
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "direct DefraDB node execution outside the store owners:\n{}",

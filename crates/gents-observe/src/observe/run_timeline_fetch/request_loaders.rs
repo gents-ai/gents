@@ -69,7 +69,7 @@ pub(super) async fn load_timeline_root_request(
     let escaped = escape_graphql_string(name);
     let query = match root {
         RootRequest::Id(_) => format!(
-            r#"{{ AgentRequest(filter: {{ purpose: {{ _eq: "normal" }}, request_id: {{ _eq: "{escaped}" }} }}, order: {{ created_at: DESC }}) {{ filed_under {{ node_did session_id }} {TIMELINE_REQUEST_FIELDS} }} }}"#
+            r#"{{ AgentRequest(filter: {{ purpose: {{ _eq: "normal" }}, request_id: {{ _eq: "{escaped}" }} }}, order: {{ created_at: DESC }}) {{ filed_under_ref: _filed_underID {TIMELINE_REQUEST_FIELDS} }} }}"#
         ),
         RootRequest::IdInSession(_, session_id) => {
             return the_named_request(
@@ -78,7 +78,7 @@ pub(super) async fn load_timeline_root_request(
             )
         }
         RootRequest::Document(_) => format!(
-            r#"{{ AgentRequest(filter: {{ purpose: {{ _eq: "normal" }}, _docID: {{ _eq: "{escaped}" }} }}) {{ filed_under {{ node_did session_id }} {TIMELINE_REQUEST_FIELDS} }} }}"#
+            r#"{{ AgentRequest(filter: {{ purpose: {{ _eq: "normal" }}, _docID: {{ _eq: "{escaped}" }} }}) {{ filed_under_ref: _filed_underID {TIMELINE_REQUEST_FIELDS} }} }}"#
         ),
     };
     the_named_request(name, load_filed_request_rows(access, &query).await?)
@@ -163,7 +163,7 @@ pub(super) async fn load_timeline_child_requests(
                 filter: {{ purpose: {{ _eq: "normal" }}, caused_by_parent_request_doc_id: {{ _eq: "{}" }} }},
                 order: {{ created_at: ASC }}
             ) {{
-                filed_under {{ node_did session_id }}
+                filed_under_ref: _filed_underID
                 {TIMELINE_REQUEST_FIELDS}
             }}
         }}"#,

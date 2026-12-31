@@ -14,8 +14,9 @@ const ACTIVE_SCHEDULING_FIELDS: &str = r#"
                     node_did
                     agent_did
                     session_id
-                    filed_under { node_did session_id }
+                    filed_under_ref: _filed_underID
                     lifecycle_state
+                    relationships_pending
                     execution_origin
                     execution_generation
                     execution_lease_expires_at
@@ -30,7 +31,10 @@ mod rows;
 use crate::request::scoped_scan::{
     merge_scoped_scans, ActorScan, ScopedScanCause, ScopedScanFailure,
 };
-use rows::{is_aged_background_completion_wakeup, is_pending, preclaim_signal, PreclaimSignal};
+use rows::{
+    is_aged_background_completion_wakeup, is_pending, offers_pending, preclaim_signal,
+    PreclaimSignal,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WatcherScanError {
@@ -934,7 +938,7 @@ async fn load_backend_waits(
     let ids = parked_ids.join(", ");
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id filed_under {{ node_did session_id }} retry_at wait_started_at wait_kind }} }}"#
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id filed_under_ref: _filed_underID retry_at wait_started_at wait_kind }} }}"#
         ))
         .await?;
     let string = |row: &serde_json::Value, name: &str| {
@@ -1085,12 +1089,13 @@ fn select_claimable_pending_candidates<'a>(
             .purpose
             .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary);
         match preclaim_signal(row) {
-            PreclaimSignal::Terminal => claimable.push(row),
             PreclaimSignal::Malformed => malformed.push(row),
-            PreclaimSignal::None => {
-                if row.purpose.is_some_and(replays_pending_request)
-                    && (auxiliary || (!session_blocked && !pending_session_seen))
-                {
+            signal => {
+                let expired = signal == PreclaimSignal::Terminal;
+                let replays = expired
+                    || (row.purpose.is_some_and(replays_pending_request)
+                        && (auxiliary || (!session_blocked && !pending_session_seen)));
+                if replays && offers_pending(expired, row.relationships_pending) {
                     claimable.push(row);
                 }
             }
@@ -1188,6 +1193,36 @@ mod tests {
             gents_lean_vocab::families::contracts_r6_wake_admission::WakeAdmissionOutput {
                 legal: ranked[0].request_id == "wake",
             }
+        });
+    }
+
+    #[test]
+    fn generated_publication_markers_gate_the_watcher_offer() {
+        #[derive(Debug, Clone, Copy, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Marker {
+            Absent,
+            Published,
+            Awaited,
+        }
+        gents_lean_vocab::families::event_delivery_watcher_offers_pending::replay::<Marker>(|i| {
+            let mut row = pending_row(
+                "request",
+                "session",
+                "2026-08-12T21:00:00Z",
+                None,
+                "interactive",
+            );
+            if i.expired {
+                row["valid_until"] = serde_json::json!("2000-01-01T00:00:00Z");
+            }
+            match i.marker {
+                Marker::Absent => {}
+                Marker::Published => row["relationships_pending"] = serde_json::json!(false),
+                Marker::Awaited => row["relationships_pending"] = serde_json::json!(true),
+            }
+            let data = serde_json::json!({ "AgentRequest": [row] });
+            !claimable_pending_rows(&data).is_empty()
         });
     }
 

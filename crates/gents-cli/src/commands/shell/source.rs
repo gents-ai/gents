@@ -21,9 +21,11 @@ use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
     AgentReadinessState, AgentReadinessUnavailableReason, NodeReadinessSnapshot,
 };
+use gents_protocol::operations::question::{QuestionListInput, QuestionListScope, QuestionView};
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
+use gents_protocol::operations::session::{SessionArchiveInput, SessionRef};
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -57,6 +59,7 @@ use super::{
 };
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
+use crate::commands::question;
 use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
@@ -74,9 +77,11 @@ pub(super) struct Opening {
     pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
-    /// Where the Working Tree and the branch are read: the home's tool root, else the start
-    /// folder.
+    /// Where the Working Tree and the branch are read: the folder the agent works in, else the
+    /// home's tool root, else the start folder.
     pub(super) tree: Option<PathBuf>,
+    /// The start folder when it lies inside the tool root, which messages then name.
+    pub(super) launch: Option<String>,
     /// The `!` commands running, which the shell ends as it closes, across node switches.
     pub(super) groups: bang::Groups,
 }
@@ -106,6 +111,7 @@ pub(super) async fn run(
         work,
         home,
         tree,
+        launch,
         groups,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
@@ -116,6 +122,7 @@ pub(super) async fn run(
     source.node = node;
     source.local = local;
     source.tree = tree;
+    source.launch = launch;
     source.groups = groups;
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
@@ -130,6 +137,7 @@ pub(super) async fn run(
     source.readiness_watched(changes);
     // `Begin` or `Continue` must reach the shell before a send the user makes once the agents
     // are known. Both go through one queue, so it is told before the sweep awaits anything.
+    source.continued.clone_from(&session);
     source.begin = match session {
         Some(session) => Some(Update::Continue { session, agent }),
         None if agent.is_some() || prompt.is_some() => Some(Update::Begin { agent, prompt }),
@@ -167,6 +175,8 @@ pub(super) async fn run(
     source.node_settled(settled, error);
     source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
+    let asked = read_asked(work.clone(), source.principal.clone(), true).await;
+    source.asked(asked);
     source.reread_work();
     // The queue is this home's own files, so only this computer's node reads its answers, and
     // following it creates its folders, which must not bring back a home that is gone.
@@ -323,6 +333,12 @@ fn today() -> chrono::NaiveDate {
 /// update.
 pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ has_job_pin: { _eq: true } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
+/// Any change to a core question. Each event is only a hint to reread.
+pub(super) const QUESTIONS_WATCHED: &str = r#"subscription { Question { _docID } }"#;
+
+/// The most open core questions put to the reader that the prompts show, newest first.
+const QUESTIONS_READ: u64 = 200;
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -403,11 +419,12 @@ impl Stale {
 
 type Changes = GraphqlSubscription;
 
-/// What a subscription watches: the work views' tool calls, the node's readiness,
-/// or one of the chat's collections.
+/// What a subscription watches: the work views' tool calls, the core questions, the node's
+/// readiness, or one of the chat's collections.
 #[derive(Clone, Copy)]
 enum Feed {
     Work,
+    Questions,
     Readiness,
     Chat(&'static str),
 }
@@ -420,6 +437,9 @@ enum Watched {
     /// The subscription's bearer is due for renewal: subscribe again and reread.
     Renew(Feed),
     Read(Box<Read>),
+    Asked(Box<Asked>),
+    /// The sent replies' requests as read again.
+    Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
     /// The requests the shell sent whose end was not read yet, as read again.
     Unended(Result<Vec<AgentRequestRow>, String>),
@@ -444,6 +464,12 @@ struct Read {
     jobs: Result<Vec<Job>, String>,
     background: Result<Vec<BackgroundCall>, String>,
     at: DateTime<Local>,
+}
+
+/// One reread of the open core questions put to the reader, done off the chat loop.
+struct Asked {
+    question_changes: Option<Result<Changes, String>>,
+    questions: Result<Vec<QuestionView>, String>,
 }
 
 /// The node replays nothing, so a change between a read and the subscription opened after it
@@ -533,6 +559,55 @@ fn not_live(error: &str) -> String {
     format!("jobs are not live: show the Workflows view to read them again ({error})")
 }
 
+fn prompts_not_live(error: Option<&str>) -> String {
+    match error {
+        Some(error) => format!("questions are not live ({error})"),
+        None => "questions are not live".to_string(),
+    }
+}
+
+async fn read_requests(
+    access: &ConfigAccess,
+    docs: &[String],
+) -> anyhow::Result<Vec<AgentRequestRow>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let selection = Selection::doc_id()
+        .field(fields::REQUEST_ID)
+        .field(fields::LIFECYCLE_STATE)
+        .field(fields::FAILURE_REASON);
+    let query = Query::select(selection)
+        .filter(Filter::any_of(
+            fields::DOC_ID,
+            docs.iter().map(String::as_str),
+        ))
+        .render();
+    let response = access.read(&query).await?;
+    Ok(serde_json::from_value(
+        response["data"]["AgentRequest"].clone(),
+    )?)
+}
+
+/// Subscribes to `Question` changes before listing open questions put to the reader.
+async fn read_asked(work: Work, node: String, subscribe: bool) -> Asked {
+    let question_changes = watch(&work, QUESTIONS_WATCHED, subscribe).await;
+    let access = work.access();
+    let input = QuestionListInput {
+        node_did: node,
+        scope: QuestionListScope::Open,
+        session_id: None,
+        limit: QUESTIONS_READ,
+    };
+    let questions = gents_session::operations::question::list(&access, &input)
+        .await
+        .map_err(|error| format!("{:#}", question::failure(error)));
+    Asked {
+        question_changes,
+        questions,
+    }
+}
+
 /// Each native file edit's recorded changes, by its tool call: `None` once read and found
 /// unrecorded. A recorded edit never changes, so each is read once.
 type Edits = RapidHashMap<String, Option<Vec<Change>>>;
@@ -561,6 +636,9 @@ struct Asking {
     told: Option<bool>,
     /// Working child scopes whose latest tool calls this read refreshes.
     children: Vec<SessionScope>,
+    /// The changes its model calls had when asked, and at its context's last read.
+    calls: u64,
+    context_read: Option<u64>,
 }
 
 struct SessionRead {
@@ -574,6 +652,8 @@ struct SessionRead {
     activities: RapidHashMap<String, Option<String>>,
     /// The latest accounting, read with the transcript; none when there is none to tell.
     context: Option<gents_shell::source::Context>,
+    /// The `Asking::calls` this read read the context at, when it did and did not fail.
+    context_read: Option<u64>,
     queue: Option<Result<queue::Read, String>>,
 }
 
@@ -710,6 +790,8 @@ async fn read_session(
         mut next,
         told,
         children: known_children,
+        calls,
+        context_read,
     } = asked;
     let requester = requester.as_deref();
     let (transcript, edits) = match stale.transcripts {
@@ -722,17 +804,24 @@ async fn read_session(
         },
         false => (None, Vec::new()),
     };
-    let context = match stale.context {
+    // Only a session's own model calls move its figure, so what the last read found, a
+    // figure or none, stands until one changes.
+    let due = stale.context && context_read != Some(calls);
+    let mut context_read = None;
+    let context = match due {
         true => {
             let latest = gents_observe::client_inference::load_latest_session_request_context(
                 access, node, requester, &session,
             );
             match latest.await {
-                Ok(latest) => latest.map(|latest| gents_shell::source::Context {
-                    used: latest.accounting.estimated_input_tokens,
-                    window: latest.accounting.context_window,
-                    threshold: latest.accounting.compaction_threshold_tokens,
-                }),
+                Ok(latest) => {
+                    context_read = Some(calls);
+                    latest.map(|latest| gents_shell::source::Context {
+                        used: latest.accounting.estimated_input_tokens,
+                        window: latest.accounting.context_window,
+                        threshold: latest.accounting.compaction_threshold_tokens,
+                    })
+                }
                 // A failed read would repeat on every reread, so it is logged and not noticed.
                 Err(error) => {
                     let error = format!("{error:#}");
@@ -829,6 +918,7 @@ async fn read_session(
         children,
         activities,
         context,
+        context_read,
         queue,
     }
 }
@@ -892,6 +982,12 @@ struct Chat {
     queue: Option<PendingQueueSnapshot>,
     /// What its tab was last told of the queue, none before the first.
     queued: Option<Vec<Queued>>,
+    /// Counts the changes to its model calls that the node told of.
+    calls: u64,
+    /// The `calls` its context was last read at, none before a read succeeded.
+    context_read: Option<u64>,
+    /// The recap its tab was last told, none before the first.
+    recap: Option<String>,
 }
 
 /// One message the source submitted successfully.
@@ -923,6 +1019,11 @@ struct Source {
     unready: Option<String>,
     /// What `gents` was opened with, told once after the first agents.
     begin: Option<Update>,
+    /// `gents --continue`'s session, which its first opening unarchives.
+    continued: Option<String>,
+    /// The sessions this shell started.
+    started: RapidHashSet<String>,
+    launch: Option<String>,
     /// Whether the readiness subscription is open.
     readiness_live: bool,
     /// A read of the agents is out, and `agents_again` asks for one more when it lands.
@@ -934,6 +1035,8 @@ struct Source {
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
     chat_live: RapidHashSet<&'static str>,
+    /// The model calls' feed failed to open, and no call made since was told.
+    calls_unwatched: bool,
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
@@ -972,15 +1075,24 @@ struct Source {
     /// The node this run is on, and this computer's.
     node: NodeRef,
     local: NodeRef,
+    /// Whether the core question subscription is open, so the prompts need no reread until it says.
+    questions_live: bool,
+    /// A question read is out, and `ask_again` asks for one more when it lands.
+    asking: bool,
+    ask_again: bool,
     /// A working-tree read is out, and `tree_again` asks for one more meanwhile.
     reading_tree: bool,
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
-    /// Open approvals not claimed by any open session or its tracked subagents, last told globally.
+    /// The open core questions put to the reader as last read.
+    questions: Vec<QuestionView>,
+    /// Open approvals and questions not claimed by any open session or its tracked subagents.
     told_global: Vec<Prompt>,
-    /// Listed subagents with an open approval, which their parent's row names.
+    /// Listed subagents with an open approval or question, which their parent's row names.
     waiting: RapidHashSet<String>,
+    /// The replies this shell sent, by request document and their question's title, until each ends.
+    replies: Vec<(String, String)>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
     signing_in: Option<CancellationToken>,
     /// The id each kind's new form last opened with.
@@ -1026,12 +1138,16 @@ impl Source {
             told_agents: Vec::new(),
             unready: None,
             begin: None,
+            continued: None,
+            started: RapidHashSet::new(),
+            launch: None,
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
             store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
+            calls_unwatched: false,
             chatting: false,
             chat_again: None,
             node_failures: 0,
@@ -1055,11 +1171,16 @@ impl Source {
             principal,
             node: this_computer(),
             local: this_computer(),
+            questions_live: false,
+            asking: false,
+            ask_again: false,
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
+            questions: Vec::new(),
             told_global: Vec::new(),
             waiting: RapidHashSet::new(),
+            replies: Vec::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
             pack_query: String::new(),
@@ -1359,6 +1480,7 @@ impl Source {
                 });
             }
             Intent::Refresh => self.reread_work(),
+            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::RunShell { id, command, .. } => self.run_shell(id, command),
             Intent::StopShell { id } => self.stop_shell(id),
             Intent::Approve { item, choice } => self.approve(item, choice).await,
@@ -2051,14 +2173,85 @@ impl Source {
         });
     }
 
+    fn reread_prompts(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.asking {
+            self.ask_again = true;
+            return;
+        }
+        self.asking = true;
+        let subscribe = !self.questions_live;
+        let (node, done) = (self.principal.clone(), self.watching.clone());
+        self.spawn(async move {
+            let asked = read_asked(work, node, subscribe).await;
+            let _ = done.send(Watched::Asked(Box::new(asked)));
+        });
+    }
+
+    /// The sent replies' requests, read again off the chat loop. A failed read waits for the
+    /// next change.
+    fn reread_replies(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.replies.is_empty() {
+            return;
+        }
+        let docs: Vec<String> = self.replies.iter().map(|(doc, _)| doc.clone()).collect();
+        let done = self.watching.clone();
+        self.spawn(async move {
+            if let Ok(rows) = read_requests(&work.access(), &docs).await {
+                let _ = done.send(Watched::Replied(rows));
+            }
+        });
+    }
+
+    /// A sent reply that ended is no longer followed, and one the runtime failed is told with
+    /// its reason.
+    fn replied(&mut self, rows: Vec<AgentRequestRow>) {
+        for row in rows {
+            let Some(state) = row.lifecycle_state.filter(|state| state.is_terminal()) else {
+                continue;
+            };
+            let sent = self
+                .replies
+                .iter()
+                .position(|(doc, _)| row.doc_id.as_ref() == Some(doc));
+            let Some(at) = sent else {
+                continue;
+            };
+            let (_, title) = self.replies.remove(at);
+            if state == RequestLifecycleState::Failed {
+                let why = row.failure_reason.unwrap_or_default();
+                self.tell(Update::Notice(format!(
+                    "your answer to \"{title}\" failed: {why}"
+                )));
+            }
+        }
+    }
+
     fn watched(&mut self, event: Watched) {
         match event {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
+            Watched::Changed(Feed::Questions, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
+                if collection == "InferenceCall" {
+                    self.calls_changed(Some(&change));
+                }
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
-                if matches!(collection, "AgentRequest" | "AgentSession") && !self.live {
-                    self.reread_work();
+                if matches!(collection, "AgentRequest" | "AgentSession") {
+                    if !self.live {
+                        self.reread_work();
+                    }
+                    if !self.questions_live {
+                        self.reread_prompts();
+                    }
+                    if collection == "AgentRequest" {
+                        self.reread_replies();
+                    }
                 }
                 self.reread_chat(stale(&self.principal, collection, Some(&change)));
             }
@@ -2069,6 +2262,10 @@ impl Source {
                 }
                 self.tell_jobs();
                 self.tell_background();
+            }
+            Watched::Ended(Feed::Questions, error) => {
+                self.questions_live = false;
+                self.tell(Update::Notice(prompts_not_live(error.as_deref())));
             }
             // The next action that may change the agents reads them and subscribes again.
             Watched::Ended(Feed::Readiness, _) => self.readiness_live = false,
@@ -2087,11 +2284,17 @@ impl Source {
                 self.live = false;
                 self.reread_work();
             }
+            Watched::Renew(Feed::Questions) => {
+                self.questions_live = false;
+                self.reread_prompts();
+            }
             Watched::Renew(Feed::Chat(collection)) => {
                 self.chat_live.remove(collection);
                 self.reread_chat(stale(&self.principal, collection, None));
             }
             Watched::Read(read) => self.landed(*read),
+            Watched::Asked(asked) => self.asked(*asked),
+            Watched::Replied(rows) => self.replied(rows),
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Unended(Ok(rows)) => self.tell_ended(rows),
             Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
@@ -2152,11 +2355,63 @@ impl Source {
         approvals::PromptOrigin { agent, session }
     }
 
-    /// The waiting tool approvals, as each session's prompts and its subagents' rows, each where
-    /// it changed.
+    /// The open questions read, followed until their feed ends; a failed read keeps the last list.
+    fn asked(&mut self, asked: Asked) {
+        self.asking = false;
+        match asked.question_changes {
+            Some(Ok(changes)) => {
+                self.questions_live = true;
+                let watching = self.watching.clone();
+                self.runtime
+                    .spawn(forward(changes, Feed::Questions, watching));
+            }
+            Some(Err(error)) => self.tell(Update::Notice(prompts_not_live(Some(&error)))),
+            None => {}
+        }
+        match asked.questions {
+            Ok(questions) => {
+                self.questions = questions;
+                self.tell_prompts();
+            }
+            Err(error) => self.tell(Update::Notice(format!("questions: {error}"))),
+        }
+        if std::mem::take(&mut self.ask_again) {
+            self.reread_prompts();
+        }
+    }
+
+    /// The User this shell signs as, to whom core questions are put.
+    fn reader(&self) -> String {
+        let reader = self.work.as_ref().ok();
+        reader
+            .and_then(|work| work.access().actor_did())
+            .unwrap_or_default()
+    }
+
+    /// Resolves originating agent and session labels for a core question shown outside its tab.
+    fn question_origin(&self, asked: &QuestionView) -> approvals::PromptOrigin {
+        let agent = self
+            .told_agents
+            .iter()
+            .find(|agent| agent.id == asked.asker_did)
+            .map(|agent| agent.name.clone())
+            .or_else(|| Some(asked.asker_did.clone()));
+        let session = asked.session_id.as_deref().map(|id| {
+            self.listed
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.name.clone())
+                .unwrap_or_else(|| id.to_owned())
+        });
+        approvals::PromptOrigin { agent, session }
+    }
+
+    /// The waiting tool approvals and open core questions, as each session's prompts and its
+    /// subagents' rows, each where it changed.
     fn tell_prompts(&mut self) {
         let approvals = self.waiting_approvals();
-        let prompts = |session: &str| work::prompts(&approvals, session);
+        let reader = self.reader();
+        let prompts = |session: &str| work::prompts(&approvals, &self.questions, &reader, session);
         for session in &self.open {
             let prompts = prompts(session);
             let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
@@ -2170,8 +2425,12 @@ impl Source {
         }
         let global = work::prompts_where(
             &approvals,
+            &self.questions,
+            &reader,
             |request| work::is_unclaimed(request, &self.open, &self.parents),
             |request| Some(self.prompt_origin(request)),
+            |asked| work::question_is_unclaimed(asked, &self.open, &self.parents),
+            |asked| Some(self.question_origin(asked)),
         );
         if self.told_global != global {
             self.told_global = global.clone();
@@ -2337,12 +2596,21 @@ impl Source {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
+                if collection == "InferenceCall" {
+                    self.calls_unwatched = false;
+                }
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
+                if collection == "AgentRequest" {
+                    self.reread_replies();
+                }
                 None
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                self.calls_unwatched |= collection == "InferenceCall";
+                Some(error)
+            }
         }
     }
 
@@ -2370,6 +2638,12 @@ impl Source {
             return self.owe(stale);
         }
         self.chatting = true;
+        // Calls made while their feed was down were told to nobody, so this read, which opens
+        // the feed again, searches for them.
+        if self.calls_unwatched {
+            self.calls_changed(None);
+            stale.context = true;
+        }
         if stale.sessions() {
             self.read_ended();
         }
@@ -2384,6 +2658,8 @@ impl Source {
             next: chat.next,
             told: chat.queued.as_ref().map(|told| !told.is_empty()),
             children: self.child_scopes(session),
+            calls: chat.calls,
+            context_read: chat.context_read,
         });
         let asking = asking.collect();
         let (node, store) = (self.principal.clone(), self.store.clone());
@@ -2428,6 +2704,7 @@ impl Source {
         };
         if published {
             self.tell_sessions();
+            self.tell_recaps();
             self.tell_turns();
         }
         for session in read.sessions {
@@ -2452,6 +2729,26 @@ impl Source {
         }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
+        }
+    }
+
+    /// Counts a model call change for the open sessions `change` names, or for every one when
+    /// there is none to go by.
+    fn calls_changed(&mut self, change: Option<&Value>) {
+        let rows = change.and_then(|change| change.pointer("/data/InferenceCall")?.as_array());
+        let named: Option<Vec<&str>> = rows.and_then(|rows| {
+            let sessions = rows.iter().map(|row| row["session_id"].as_str());
+            sessions
+                .map(|session| session.filter(|id| !id.is_empty()))
+                .collect()
+        });
+        for (session, chat) in &mut self.chats {
+            let changed = named
+                .as_ref()
+                .is_none_or(|named| named.contains(&session.as_str()));
+            if changed {
+                chat.calls += 1;
+            }
         }
     }
 
@@ -2503,6 +2800,7 @@ impl Source {
             children,
             activities,
             context,
+            context_read,
             queue,
         } = read;
         let Some(chat) = self.chats.get_mut(&session) else {
@@ -2512,6 +2810,7 @@ impl Source {
             return;
         }
         self.edits.extend(edits);
+        chat.context_read = context_read.or(chat.context_read);
         match transcript {
             Some(Ok(transcript)) => {
                 chat.next = transcript.next;
@@ -2574,6 +2873,25 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// Each open session's recap, when it differs from what its tab was last told.
+    fn tell_recaps(&mut self) {
+        let snapshot = self.store.snapshot();
+        let mut changed = Vec::new();
+        for (session, chat) in &mut self.chats {
+            let recap = items::recap(&snapshot, &self.principal, session);
+            if chat.recap != recap {
+                chat.recap = recap.clone();
+                changed.push(Update::Recap {
+                    session: session.clone(),
+                    recap,
+                });
+            }
+        }
+        for update in changed {
+            self.tell(update);
         }
     }
 
@@ -2712,6 +3030,30 @@ impl Source {
         }
     }
 
+    /// A continued session is in use again, so it rejoins the sessions list, which the change
+    /// this writes rereads. Refused, it opens all the same.
+    async fn unarchive(&mut self, access: &ConfigAccess, session: &str) {
+        let restore = SessionArchiveInput {
+            session: SessionRef {
+                node_did: self.principal.clone(),
+                session_id: session.to_string(),
+                requester_did: None,
+            },
+            expected_revision: None,
+            archived: false,
+        };
+        let restored = async {
+            let signer = access.client_signer()?;
+            anyhow::Ok(
+                gents_session::operations::session::set_archived(access, &signer, &restore).await?,
+            )
+        };
+        if let Err(error) = restored.await {
+            let why = format!("Could not unarchive this session: {error:#}");
+            self.tell(Update::Notice(why));
+        }
+    }
+
     /// Reads the session afresh: its running turn, which is told first so the shell never
     /// draws its card, then its transcript, the turn's text so far and its subagents.
     async fn open(&mut self, session: String) {
@@ -2740,6 +3082,15 @@ impl Source {
         let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
+        if let Some(name) = found.and_then(items::session_name) {
+            let session = session.clone();
+            self.tell(Update::Named { session, name });
+        }
+        let archived = found.is_some_and(|row| row.archived_at.is_some());
+        let first = self.chats.get(&session).is_none_or(|chat| chat.opened == 0);
+        if first && archived && self.continued.as_ref() == Some(&session) {
+            self.unarchive(&access, &session).await;
+        }
         let kept = self
             .chats
             .get(&session)
@@ -2752,6 +3103,8 @@ impl Source {
             next: 0,
             told: None,
             children: Vec::new(),
+            calls: self.chats.get(&session).map_or(0, |chat| chat.calls),
+            context_read: None,
         };
         let every = Stale {
             node: true,
@@ -2780,7 +3133,9 @@ impl Source {
         chat.opened += 1;
         chat.queue = None;
         chat.queued = None;
+        chat.recap = None;
         chat.requester = requester;
+        chat.context_read = read.context_read;
         chat.next = transcript.next;
         chat.turn = turn.clone();
         let shown = transcript.lines.iter();
@@ -2824,6 +3179,7 @@ impl Source {
             });
         }
         self.tell_queue(&session, read.queue);
+        self.tell_recaps();
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
         self.tell_prompts();
@@ -2861,6 +3217,32 @@ impl Source {
             };
             let _ = updates.send(Input::Runtime(Update::ApprovalDiff { item, diff }));
         });
+    }
+
+    /// The answer is a request the core question caused, sent without waiting: the claim
+    /// decides it, the question's feed then drops the prompt, and a refusal ends the request
+    /// with its reason.
+    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        let answered = async {
+            use gents_session::operations::question as operations;
+            let access = work.access();
+            let asked = operations::get(&access, item)
+                .await
+                .map_err(|error| question::failure_on(error, item))?;
+            let response = work::response_from(text, picks, &asked).map_err(anyhow::Error::msg)?;
+            let prepared = operations::prepare_reply(&asked, response)
+                .map_err(|error| question::failure_on(error, item))?;
+            let receipt = question::send_reply(&access, prepared).await?;
+            anyhow::Ok((receipt.request_doc_id, asked.title))
+        };
+        match answered.await {
+            Ok(sent) => self.replies.push(sent),
+            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
+        }
+        self.reread_prompts();
     }
 
     /// The node's enabled skills, sorted by name, narrowed to the agent's context as admission
@@ -2927,15 +3309,45 @@ impl Source {
 
     /// The session to start on: `session`, or a new one told as `Started`, which its first
     /// request makes.
-    fn session_for(&self, tab: u64, session: Option<String>) -> String {
+    fn session_for(&mut self, tab: u64, session: Option<String>) -> String {
         session.unwrap_or_else(|| {
             let session = uuid::Uuid::new_v4().to_string();
+            self.started.insert(session.clone());
             self.tell(Update::Started {
                 tab,
                 session: session.clone(),
             });
             session
         })
+    }
+
+    /// The folder a message to `session` names: the start folder for a session this shell
+    /// started, else the one the session last worked in, which the `--continue`d session backs
+    /// with the start folder. A steer names the running turn's own, as it joins no turn in
+    /// another folder. A node on another computer is named none.
+    async fn folder(
+        &mut self,
+        access: &ConfigAccess,
+        session: &str,
+        steer: bool,
+    ) -> anyhow::Result<Option<String>> {
+        if !self.node.local {
+            return Ok(None);
+        }
+        if steer {
+            let running = request_folder(access, &self.principal, session, true).await?;
+            if let Some(folder) = running {
+                return Ok(folder);
+            }
+        }
+        if self.started.contains(session) {
+            return Ok(self.launch.clone());
+        }
+        let latest = request_folder(access, &self.principal, session, false).await?;
+        let continued = self.continued.as_deref() == Some(session);
+        Ok(latest
+            .flatten()
+            .or_else(|| self.launch.clone().filter(|_| continued)))
     }
 
     /// A tab with no session gets one first, and `Started` either way. A refused turn is told
@@ -2970,6 +3382,19 @@ impl Source {
             return None;
         }
         let session = self.session_for(tab, session);
+        let steer = delivery == DeliveryChoice::Steer;
+        let cwd = match self.folder(&work.access(), &session, steer).await {
+            Ok(cwd) => cwd,
+            Err(error) => {
+                let message = format!("{error:#}");
+                self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request,
+                });
+                return None;
+            }
+        };
         let resent = request
             .clone()
             .is_some_and(|sent| self.unended.insert(sent, session.clone()).is_some());
@@ -2980,6 +3405,7 @@ impl Source {
             content: text,
             request_id: request.clone(),
             input: RequestInput {
+                cwd,
                 unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
                 ..input
             },
@@ -3387,11 +3813,13 @@ impl Source {
             });
         }
         let session = self.session_for(tab, session);
+        let access = work.access();
+        let cwd = self.folder(&access, &session, false).await;
         let principal = &self.principal;
         let submitted = async {
-            let access = work.access();
+            let cwd = cwd?;
             let create = crate::request_helpers::goal_request(
-                &access, principal, &session, agent, &objective,
+                &access, principal, &session, agent, &objective, cwd,
             )
             .await?;
             let input = gents_protocol::operations::goal::GoalStartInput {
@@ -3469,6 +3897,38 @@ async fn submit(
     let signer = crate::request_helpers::client_signer(&access)?;
     let sent = gents::operations::request::send(&access, &signer, input).await;
     Ok(sent.map_err(crate::operation_failure::OperationFailure::from)?)
+}
+
+/// The folder of `session`'s latest request, or of its running one: `None` without such a request,
+/// `Some(None)` when it names no folder. A superseded request is neither: a steer folded into a
+/// turn is newer than it and may name none.
+pub(super) async fn request_folder(
+    access: &ConfigAccess,
+    node: &str,
+    session: &str,
+    running: bool,
+) -> anyhow::Result<Option<Option<String>>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
+    };
+    let counts: fn(RequestLifecycleState) -> bool = if running {
+        |state| RequestLifecycleState::unsettled_execution().any(|unsettled| unsettled == state)
+    } else {
+        |state| state != RequestLifecycleState::Superseded
+    };
+    let latest =
+        gents_session::session::load_latest_request_in_state(access, node, session, counts).await?;
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
+    let query = Query::select(Selection::doc_id().field(fields::INPUT))
+        .filter(Filter::eq(fields::NODE_DID, node))
+        .filter(filed_under_session(node, session))
+        .filter(Filter::eq(fields::REQUEST_ID, &latest.observed.request_id));
+    let response = access.read(&query.render()).await?;
+    let row = response["data"]["AgentRequest"].get(0);
+    let row = anyhow::Context::context(row, "request folder query omitted its row")?;
+    Ok(Some(row["input"]["cwd"].as_str().map(str::to_owned)))
 }
 
 /// The goal's first request, signed by this CLI's User. The goal owner commits it with the goal

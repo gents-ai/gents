@@ -107,6 +107,7 @@ const COMMANDS: &[&str] = &[
     "desktop_session_fork_before_message",
     "desktop_session_rename",
     "desktop_session_archive",
+    "desktop_question_observe",
     "desktop_request_retry",
     "desktop_node_config_save",
     "desktop_default_agent_set",

@@ -57,6 +57,7 @@ pub(crate) fn admission_kind_matches_scope(
             | (CallKind::Compaction, CaptureScopeKind::CompactionFallback)
             | (CallKind::OneOff, CaptureScopeKind::Title)
             | (CallKind::OneOff, CaptureScopeKind::AccessReview)
+            | (CallKind::OneOff, CaptureScopeKind::Recap)
     )
 }
 
@@ -573,6 +574,7 @@ mod tests {
             ),
             (CallKind::Compaction, CaptureScopeKind::Inference, false),
             (CallKind::OneOff, CaptureScopeKind::Title, true),
+            (CallKind::OneOff, CaptureScopeKind::Recap, true),
             (CallKind::OneOff, CaptureScopeKind::OneShot, false),
             (CallKind::Inference, CaptureScopeKind::OneShot, false),
             (CallKind::Scheduled, CaptureScopeKind::Inference, false),

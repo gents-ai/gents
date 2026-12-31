@@ -552,6 +552,19 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
 
+    for (explicit, short) in [
+        (json!(["help", "mutate"]), json!(["help"])),
+        (
+            json!(["help", "mutate", "create"]),
+            json!(["help", "create"]),
+        ),
+    ] {
+        let actual = run_write_tool(&tool, json!({"argv": explicit}))
+            .await
+            .unwrap();
+        let expected = run_write_tool(&tool, json!({"argv": short})).await.unwrap();
+        assert_eq!(actual, expected);
+    }
     for help_args in [
         json!({"argv": ["help"], "collection": "Parcel"}),
         json!({"argv": ["help", "create"], "collection": "Parcel"}),

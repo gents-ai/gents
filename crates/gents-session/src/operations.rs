@@ -4,6 +4,7 @@
 pub mod agent;
 pub mod document;
 pub mod mcp_service;
+pub mod question;
 pub mod removal;
 pub mod request;
 pub mod retention;
