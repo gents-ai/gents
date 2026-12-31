@@ -67,23 +67,13 @@ pub async fn create_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<String> {
-    create_at_generation_in_txn(txn, session_doc_id, node_did, session_id, 0).await
-}
-
-async fn create_at_generation_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    session_doc_id: &str,
-    node_did: &str,
-    session_id: &str,
-    generation: i64,
-) -> Result<String> {
     let created = txn
         .execute_client_signed_create(
             "mutation($input: AgentSessionInterruptMutationInputArg!) { create_AgentSessionInterrupt(input: $input) { _docID } }",
             &serde_json::json!({"input": {
                 "_filed_underID": session_doc_id,
                 "session_doc_id": session_doc_id, "node_did": node_did,
-                "session_id": session_id, "generation": generation,
+                "session_id": session_id, "generation": 0,
             }}),
             gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
         )
@@ -98,8 +88,17 @@ async fn create_at_generation_in_txn(
 /// whose id it never changes, and then read by its own id, so the read is
 /// validated at commit (`TransactionFence.pointRead`): a transaction that saw
 /// a generation an interrupt has since bumped conflicts and runs again.
-/// `None` when the actor reads no marker of the session.
+/// `None` when the actor reads no marker of the session, or a closed one.
 pub async fn read_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+) -> Result<Option<InterruptMarker>> {
+    Ok(read_any_in_txn(txn, session_doc_id)
+        .await?
+        .filter(|marker| marker.generation >= 0))
+}
+
+async fn read_any_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
 ) -> Result<Option<InterruptMarker>> {
@@ -123,7 +122,7 @@ pub struct SessionTakesNoRequests {
     pub session_id: String,
 }
 
-/// Removing a session starts by deleting its marker. Reading it by id here
+/// Removing a session starts by closing its marker. Reading it by id here
 /// makes a removal and a new request that run at once exclude each other.
 pub async fn require_in_txn(
     txn: &ConfigApplyTxn<'_>,
@@ -139,30 +138,39 @@ pub async fn require_in_txn(
     Ok(())
 }
 
-/// Closes a finished session for good and returns the generation its marker
-/// had. The caller confirms afterwards that no request slipped in before it.
-pub async fn remove_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<Option<i64>> {
-    let Some(marker) = read_in_txn(txn, session_doc_id).await? else {
-        return Ok(None);
-    };
-    txn.delete_configuration_document(COLLECTION, &marker.doc_id)
-        .await?;
-    Ok(Some(marker.generation))
+/// The generation of a closed marker. It is negative, holds the open one, and
+/// turns back into it. A deleted marker could never be created again.
+fn closed(generation: i64) -> i64 {
+    -1 - generation
 }
 
-/// Opens a session again whose removal found a request that slipped in. The
-/// old generation keeps running claims comparable.
-pub async fn restore_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    session_doc_id: &str,
-    node_did: &str,
-    session_id: &str,
-    generation: i64,
-) -> Result<()> {
-    if read_in_txn(txn, session_doc_id).await?.is_none() {
-        create_at_generation_in_txn(txn, session_doc_id, node_did, session_id, generation).await?;
-    }
-    Ok(())
+/// Closes a finished session before its removal. The caller confirms
+/// afterwards that no request slipped in before it. `false`: nothing to close.
+pub async fn close_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
+    let marker = read_any_in_txn(txn, session_doc_id).await?;
+    let Some(marker) = marker.filter(|marker| marker.generation >= 0) else {
+        return Ok(false);
+    };
+    write_in_txn(
+        txn,
+        &marker,
+        serde_json::json!({ "generation": closed(marker.generation) }),
+    )
+    .await
+}
+
+/// Opens a session again whose removal found a request that slipped in.
+pub async fn reopen_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
+    let marker = read_any_in_txn(txn, session_doc_id).await?;
+    let Some(marker) = marker.filter(|marker| marker.generation < 0) else {
+        return Ok(false);
+    };
+    write_in_txn(
+        txn,
+        &marker,
+        serde_json::json!({ "generation": closed(marker.generation) }),
+    )
+    .await
 }
 
 /// Reads the marker filed under the session `(node_did, session_id)`, by its
@@ -341,6 +349,36 @@ pub fn claim_record(read: &SessionMarker, creates_session: bool) -> Option<i64> 
     }
 }
 
+/// `false` when the actor's update wrote nothing: document ACP refused it.
+async fn write_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    marker: &InterruptMarker,
+    input: serde_json::Value,
+) -> Result<bool> {
+    let response = txn
+        .execute_client_signed_update(
+            &format!(
+                r#"mutation($input: AgentSessionInterruptMutationInputArg!) {{ update_AgentSessionInterrupt(docID: "{}", input: $input) {{ _docID }} }}"#,
+                escape_graphql_string(&marker.doc_id)
+            ),
+            &serde_json::json!({ "input": input }),
+            gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
+        )
+        .await?;
+    let rows = response["data"]["update_AgentSessionInterrupt"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        rows.len() == 1 && rows[0]["_docID"] == marker.doc_id.as_str(),
+        "interrupt marker update wrote another document"
+    );
+    Ok(true)
+}
+
 /// Writes one past `marker.generation`; the marker is the only document the
 /// interrupt writes. `None` when the actor's update wrote nothing: document
 /// ACP refused it.
@@ -350,27 +388,10 @@ pub async fn bump_in_txn(
     at: &str,
 ) -> Result<Option<InterruptMarker>> {
     let generation = bump(marker.generation);
-    let response = txn
-        .execute_client_signed_update(
-            &format!(
-                r#"mutation($input: AgentSessionInterruptMutationInputArg!) {{ update_AgentSessionInterrupt(docID: "{}", input: $input) {{ _docID }} }}"#,
-                escape_graphql_string(&marker.doc_id)
-            ),
-            &serde_json::json!({"input": {"generation": generation, "interrupted_at": at}}),
-            gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
-        )
-        .await?;
-    let rows = response["data"]["update_AgentSessionInterrupt"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if rows.is_empty() {
+    let input = serde_json::json!({"generation": generation, "interrupted_at": at});
+    if !write_in_txn(txn, marker, input).await? {
         return Ok(None);
     }
-    anyhow::ensure!(
-        rows.len() == 1 && rows[0]["_docID"] == marker.doc_id.as_str(),
-        "interrupt marker update wrote another document"
-    );
     Ok(Some(InterruptMarker {
         doc_id: marker.doc_id.clone(),
         generation,
@@ -383,66 +404,55 @@ mod tests {
     use super::{claim_record, InterruptMarker, SessionMarker};
 
     #[nuclei::test(threads = 2)]
-    async fn a_removed_marker_closes_the_session_until_it_is_restored() {
+    async fn a_closed_marker_refuses_requests_until_it_is_reopened() {
         use crate::test_support::{AgentHome, ClaimedRequest, Stage};
 
-        let home = AgentHome::start("removed-interrupt-marker").await;
+        let home = AgentHome::start("closed-interrupt-marker").await;
         let first = ClaimedRequest::client_signed(&home, &home.binding)
-            .ids("request-before", "session-removed")
+            .ids("request-before", "session-closed")
             .drive(Stage::Submitted)
             .await;
         let sessions = home
             .user_access
-            .execute(r#"{ AgentSession(filter: { session_id: { _eq: "session-removed" } }) { _docID } }"#)
+            .execute(
+                r#"{ AgentSession(filter: { session_id: { _eq: "session-closed" } }) { _docID } }"#,
+            )
             .await
             .unwrap();
         let session = sessions["data"]["AgentSession"][0]["_docID"]
             .as_str()
             .unwrap();
-        let node_did = home.node_did();
-        let removed = |operation| {
+        let closed = || {
             home.user_access
-                .transact_signed_conflict_rebuild(operation, move |txn| {
-                    Box::pin(super::remove_in_txn(txn, session))
+                .transact_signed_conflict_rebuild("test.marker.close", move |txn| {
+                    Box::pin(super::close_in_txn(txn, session))
+                })
+        };
+        let reopened = || {
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.reopen", move |txn| {
+                    Box::pin(super::reopen_in_txn(txn, session))
                 })
         };
         let required = || {
             home.user_access
                 .transact_signed_conflict_rebuild("test.marker.require", move |txn| {
-                    Box::pin(super::require_in_txn(txn, session, "session-removed"))
+                    Box::pin(super::require_in_txn(txn, session, "session-closed"))
                 })
         };
 
         required().await.unwrap();
         for round in 0..2 {
-            assert_eq!(
-                removed("test.marker.remove").await.unwrap(),
-                Some(0),
-                "{round}"
-            );
-            assert_eq!(
-                removed("test.marker.remove").await.unwrap(),
-                None,
-                "{round}"
-            );
+            assert!(closed().await.unwrap(), "{round}");
+            assert!(!closed().await.unwrap(), "{round}");
             let refused = required().await.unwrap_err().to_string();
             assert!(refused.contains("takes no new messages"), "{refused}");
-            home.user_access
-                .transact_signed_conflict_rebuild("test.marker.restore", move |txn| {
-                    Box::pin(super::restore_in_txn(
-                        txn,
-                        session,
-                        node_did,
-                        "session-removed",
-                        0,
-                    ))
-                })
-                .await
-                .unwrap();
+            assert!(reopened().await.unwrap(), "{round}");
+            assert!(!reopened().await.unwrap(), "{round}");
             required().await.unwrap();
         }
         let second = ClaimedRequest::client_signed(&home, &home.binding)
-            .ids("request-after", "session-removed")
+            .ids("request-after", "session-closed")
             .drive(Stage::Submitted)
             .await;
         assert_ne!(first.doc_id, second.doc_id);
