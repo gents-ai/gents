@@ -266,6 +266,7 @@ fn compact_turn(
                 compaction_request.required,
                 &provider_view[..split],
                 &provider_view[split..],
+                &[],
             );
         let (effective_prior_keys, adopted_reduction_keys) =
             gents_session::session::provider_context_reduction::resolve_prior_reduction_keys(
@@ -297,6 +298,7 @@ fn compact_turn(
                 parent_reduction_key: effective_prior_keys.last().map(String::as_str),
                 producer_call: producer_call.as_ref(),
                 source_boundary: &source_boundary,
+                kept_messages: &[],
                 replay_associations: &associations,
                 original_tokens: result.original_token_estimate,
                 compacted_tokens: result.compacted_token_estimate,

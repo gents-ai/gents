@@ -36,6 +36,8 @@ pub fn rolling_step_input<T>(prior_checkpoint: Option<T>, chunk: Vec<T>) -> Vec<
 pub struct ReductionOptions {
     pub tool_result_max_chars: usize,
     pub keep_recent_tokens: usize,
+    /// Tokens of the user messages the checkpoint keeps beside its summary.
+    pub kept_reserve_tokens: usize,
     pub mode: ReductionMode,
     pub max_compacted_prefix_messages: Option<usize>,
     pub summary_max_output_tokens: usize,
@@ -70,6 +72,7 @@ impl std::fmt::Debug for ReductionOptions {
             .debug_struct("ReductionOptions")
             .field("tool_result_max_chars", &self.tool_result_max_chars)
             .field("keep_recent_tokens", &self.keep_recent_tokens)
+            .field("kept_reserve_tokens", &self.kept_reserve_tokens)
             .field("mode", &self.mode)
             .field(
                 "max_compacted_prefix_messages",
@@ -98,6 +101,7 @@ impl Default for ReductionOptions {
         Self {
             tool_result_max_chars: 2000,
             keep_recent_tokens: 20000,
+            kept_reserve_tokens: 0,
             mode: ReductionMode::Summarize,
             max_compacted_prefix_messages: None,
             summary_max_output_tokens: DEFAULT_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,

@@ -73,6 +73,13 @@ impl ReductionEngine for BackendScopedReductionEngine {
         )
     }
 
+    fn message_tokens(
+        &self,
+        message: &gents_protocol::message::Message,
+    ) -> Result<usize, CompactionError> {
+        self.inner.message_tokens(message)
+    }
+
     fn reduce<'a>(
         &'a self,
         messages: Vec<gents_protocol::message::Message>,

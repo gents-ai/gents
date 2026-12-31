@@ -22,7 +22,8 @@ use super::{
 };
 use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{
-    compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
+    checkpoint_reserve, compaction_retention_target, configured_output_ceiling,
+    summary_output_ceiling,
 };
 
 pub trait ReductionEngine: Send + Sync {
@@ -38,6 +39,7 @@ pub trait ReductionEngine: Send + Sync {
         options: &ReductionOptions,
         context_window: usize,
     ) -> Result<usize>;
+    fn message_tokens(&self, message: &Message) -> Result<usize>;
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -143,7 +145,13 @@ impl ProviderReductionEngine {
             configured_keep_recent,
             admission.effective_input_budget(),
             fixed_input,
-            self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
+            checkpoint_reserve(
+                self.summary_max_output_tokens(
+                    options,
+                    self.summary_context_window(context_window),
+                ),
+                options.kept_reserve_tokens,
+            ),
         ))
     }
 
@@ -174,6 +182,14 @@ impl ReductionEngine for ProviderReductionEngine {
             options,
             context_window,
         )
+    }
+
+    fn message_tokens(&self, message: &Message) -> Result<usize> {
+        self.source_input_counter
+            .as_ref()
+            .unwrap_or(&self.config.provider_input_counter)
+            .estimate_message_request(std::slice::from_ref(message))
+            .map_err(CompactionError::ProjectCompactable)
     }
 
     fn reduce<'a>(

@@ -44,6 +44,8 @@ pub struct ReplayRowAssociation {
     /// True when this row is covered by the session's active sticky prune cursor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub covered_by_prune_cursor: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_request_doc_id: Option<String>,
 }
 
 impl ReplayRowAssociation {
@@ -57,6 +59,7 @@ impl ReplayRowAssociation {
             current_request_context: row.current_request_context,
             is_runtime_context: row.is_runtime_context,
             covered_by_prune_cursor: row.covered_by_prune_cursor,
+            user_request_doc_id: row.user_request_doc_id.clone(),
         }
     }
 
@@ -71,7 +74,7 @@ impl ReplayRowAssociation {
             current_request_context: self.current_request_context,
             is_runtime_context: self.is_runtime_context,
             covered_by_prune_cursor: self.covered_by_prune_cursor,
-            user_request_doc_id: None,
+            user_request_doc_id: self.user_request_doc_id,
         }
     }
 }
@@ -81,6 +84,8 @@ impl ReplayRowAssociation {
 pub struct ReplayAssociations {
     pub required: Vec<ReplayTag>,
     pub prefix_rows: Vec<ReplayRowAssociation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_rows: Vec<ReplayRowAssociation>,
     pub retained_rows: Vec<ReplayRowAssociation>,
 }
 
@@ -89,6 +94,7 @@ impl ReplayAssociations {
         required: Vec<ReplayTag>,
         prefix: &[TaggedMessage],
         suffix: &[TaggedMessage],
+        kept: &[TaggedMessage],
     ) -> Self {
         Self {
             required,
@@ -96,6 +102,7 @@ impl ReplayAssociations {
                 .iter()
                 .map(ReplayRowAssociation::from_tagged)
                 .collect(),
+            kept_rows: kept.iter().map(ReplayRowAssociation::from_tagged).collect(),
             retained_rows: suffix
                 .iter()
                 .map(ReplayRowAssociation::from_tagged)
@@ -146,7 +153,8 @@ impl ProviderContextReduction {
     pub fn checkpoint_messages(&self) -> Result<Vec<Message>> {
         let suffix: Vec<Message> = serde_json::from_str(&self.retained_suffix_json)
             .context("decoding ProviderContextReduction retained_suffix_json")?;
-        decode_checkpoint(&self.checkpoint_messages_json, &suffix, &self.summary)
+        let kept = self.replay_associations()?.kept_rows.len();
+        decode_checkpoint(&self.checkpoint_messages_json, &suffix, &self.summary, kept)
     }
 
     pub fn replay_associations(&self) -> Result<ReplayAssociations> {
@@ -191,6 +199,7 @@ pub struct NewProviderContextReduction<'a> {
     pub source_boundary: &'a SourceBoundary,
     pub compacted_prefix: &'a [Message],
     pub retained_suffix: &'a [Message],
+    pub kept_messages: &'a [Message],
     pub checkpoint_messages: &'a [Message],
     pub replay_associations: &'a ReplayAssociations,
     pub summary: &'a str,
@@ -211,6 +220,7 @@ pub struct NewExactProviderContextReduction<'a> {
     pub parent_reduction_key: Option<&'a str>,
     pub producer_call: Option<&'a ProducerCallRef>,
     pub source_boundary: &'a SourceBoundary,
+    pub kept_messages: &'a [Message],
     pub replay_associations: &'a ReplayAssociations,
     pub original_tokens: usize,
     pub compacted_tokens: usize,
@@ -230,12 +240,20 @@ fn tagged_checkpoint(
         .context("decoding ProviderContextReduction retained_suffix_json")?;
     let associations: ReplayAssociations = serde_json::from_str(replay_associations_json)
         .context("decoding ProviderContextReduction replay_associations_json")?;
-    validate_replay_associations(&associations, &prefix, &suffix, request_doc_id)?;
-    let checkpoint = decode_checkpoint(checkpoint_messages_json, &suffix, summary)?;
+    let kept_len = associations.kept_rows.len();
+    let summary_len = usize::from(!summary.trim().is_empty());
+    let checkpoint = decode_checkpoint(checkpoint_messages_json, &suffix, summary, kept_len)?;
+    let kept = checkpoint_kept(&checkpoint, summary, kept_len).to_vec();
+    validate_replay_associations(&associations, &prefix, &kept, &suffix, request_doc_id)?;
     let mut tagged = Vec::with_capacity(checkpoint.len());
-    if !summary.trim().is_empty() {
+    if summary_len == 1 {
         tagged.push(TaggedMessage::unassociated(checkpoint[0].clone()));
     }
+    tagged.extend(
+        kept.into_iter()
+            .zip(associations.kept_rows)
+            .map(|(message, association)| association.attach(message)),
+    );
     tagged.extend(
         suffix
             .into_iter()
@@ -607,15 +625,20 @@ pub fn stage(input: NewProviderContextReduction<'_>) -> Result<StagedProviderCon
     if !pair_closed {
         anyhow::bail!("provider-context reduction split crosses an open tool-call/result pair");
     }
-    let expected_checkpoint = checkpoint_from_suffix(input.retained_suffix, input.summary);
+    if !input.kept_messages.is_empty() && input.summary.trim().is_empty() {
+        anyhow::bail!("provider-context reduction keeps messages without a summary");
+    }
+    let expected_checkpoint =
+        checkpoint_from_suffix(input.kept_messages, input.retained_suffix, input.summary);
     if input.checkpoint_messages != expected_checkpoint {
         anyhow::bail!(
-            "provider-context reduction checkpoint disagrees with its summary and retained suffix"
+            "provider-context reduction checkpoint disagrees with its summary, kept messages and retained suffix"
         );
     }
     validate_replay_associations(
         input.replay_associations,
         input.compacted_prefix,
+        input.kept_messages,
         input.retained_suffix,
         input.request_doc_id,
     )?;
@@ -644,7 +667,13 @@ pub fn stage_exact(
     input: NewExactProviderContextReduction<'_>,
     reduction: gents_inference::compaction::ExactReduction<'_>,
 ) -> Result<StagedProviderContextReduction> {
-    let checkpoint_messages = reduction.checkpoint_messages();
+    let checkpoint_messages = {
+        let mut messages = reduction.checkpoint_messages();
+        messages.truncate(messages.len() - reduction.retained_suffix.len());
+        messages.extend_from_slice(input.kept_messages);
+        messages.extend_from_slice(reduction.retained_suffix);
+        messages
+    };
     stage(NewProviderContextReduction {
         agent_did: input.agent_did,
         node_did: input.node_did,
@@ -660,6 +689,7 @@ pub fn stage_exact(
         source_boundary: input.source_boundary,
         compacted_prefix: reduction.compacted_prefix,
         retained_suffix: reduction.retained_suffix,
+        kept_messages: input.kept_messages,
         checkpoint_messages: &checkpoint_messages,
         replay_associations: input.replay_associations,
         summary: reduction.checkpoint,
@@ -936,7 +966,11 @@ impl IntendedReduction {
             retained_suffix_json: gents_inference::rendered_request::canonical_json_string(
                 &serde_json::to_value(input.retained_suffix)?,
             )?,
-            checkpoint_messages_json: encode_checkpoint(input.checkpoint_messages, input.summary)?,
+            checkpoint_messages_json: encode_checkpoint(
+                input.checkpoint_messages,
+                input.summary,
+                input.replay_associations.kept_rows.len(),
+            )?,
             replay_associations_json: gents_inference::rendered_request::canonical_json_string(
                 &serde_json::to_value(input.replay_associations)?,
             )?,
@@ -975,6 +1009,7 @@ impl IntendedReduction {
                     &self.checkpoint_messages_json,
                     &serde_json::from_str::<Vec<Message>>(&self.retained_suffix_json)?,
                     &self.summary,
+                    row.replay_associations()?.kept_rows.len(),
                 )?
             && row.replay_associations_json == self.replay_associations_json
             && row.summary == self.summary
@@ -1088,12 +1123,19 @@ fn validate_recoverable_rows(rows: &[ProviderContextReduction]) -> Result<()> {
                 row.reduction_key
             );
         }
-        decode_checkpoint(&row.checkpoint_messages_json, &suffix, &row.summary).with_context(
-            || format!("validating ProviderContextReduction {}", row.reduction_key),
-        )?;
+        let associations = row.replay_associations()?;
+        let kept_len = associations.kept_rows.len();
+        let checkpoint = decode_checkpoint(
+            &row.checkpoint_messages_json,
+            &suffix,
+            &row.summary,
+            kept_len,
+        )
+        .with_context(|| format!("validating ProviderContextReduction {}", row.reduction_key))?;
         validate_replay_associations(
-            &row.replay_associations()?,
+            &associations,
             &prefix,
+            checkpoint_kept(&checkpoint, &row.summary, kept_len),
             &suffix,
             &row.request_doc_id,
         )?;
@@ -1104,14 +1146,42 @@ fn validate_recoverable_rows(rows: &[ProviderContextReduction]) -> Result<()> {
 pub fn validate_replay_associations(
     associations: &ReplayAssociations,
     prefix: &[Message],
+    kept: &[Message],
     suffix: &[Message],
     request_doc_id: &str,
 ) -> Result<()> {
     anyhow::ensure!(
         associations.prefix_rows.len() == prefix.len()
+            && associations.kept_rows.len() == kept.len()
             && associations.retained_rows.len() == suffix.len(),
         "ProviderContextReduction replay association lengths disagree with the exact native split"
     );
+    anyhow::ensure!(
+        kept.iter()
+            .all(|message| matches!(message, Message::User { .. })),
+        "ProviderContextReduction keeps a row that is not a user message"
+    );
+    anyhow::ensure!(
+        associations
+            .kept_rows
+            .iter()
+            .all(|row| row.user_request_doc_id.is_some()),
+        "ProviderContextReduction keeps a row without its user request"
+    );
+    let mut request_doc_ids = Vec::new();
+    for row in associations
+        .kept_rows
+        .iter()
+        .chain(&associations.retained_rows)
+    {
+        if let Some(request_doc_id) = &row.user_request_doc_id {
+            anyhow::ensure!(
+                !request_doc_ids.contains(request_doc_id),
+                "ProviderContextReduction associates a user request twice"
+            );
+            request_doc_ids.push(request_doc_id);
+        }
+    }
     anyhow::ensure!(
         associations
             .required
@@ -1169,20 +1239,29 @@ enum StoredCheckpoint {
     Full(Vec<Message>),
 }
 
-fn encode_checkpoint(checkpoint: &[Message], summary: &str) -> Result<String> {
-    let prefix_len = usize::from(!summary.trim().is_empty());
+fn encode_checkpoint(checkpoint: &[Message], summary: &str, kept: usize) -> Result<String> {
+    let prefix_len = usize::from(!summary.trim().is_empty()) + kept;
     Ok(gents_inference::rendered_request::canonical_json_string(
         &serde_json::to_value(CheckpointPrefix {
             version: 1,
             prefix: checkpoint
                 .get(..prefix_len)
-                .context("checkpoint is missing its rendered summary")?
+                .context("checkpoint is missing its rendered summary or kept messages")?
                 .to_vec(),
         })?,
     )?)
 }
 
-fn decode_checkpoint(encoded: &str, suffix: &[Message], summary: &str) -> Result<Vec<Message>> {
+fn decode_checkpoint(
+    encoded: &str,
+    suffix: &[Message],
+    summary: &str,
+    kept: usize,
+) -> Result<Vec<Message>> {
+    anyhow::ensure!(
+        kept == 0 || !summary.trim().is_empty(),
+        "checkpoint keeps messages without a summary"
+    );
     let stored: StoredCheckpoint = serde_json::from_str(encoded)
         .context("decoding ProviderContextReduction checkpoint_messages_json")?;
     let checkpoint = match stored {
@@ -1190,31 +1269,35 @@ fn decode_checkpoint(encoded: &str, suffix: &[Message], summary: &str) -> Result
         StoredCheckpoint::Prefix(mut stored) => {
             anyhow::ensure!(stored.version == 1, "unsupported checkpoint prefix version");
             anyhow::ensure!(
-                stored.prefix.len() == usize::from(!summary.trim().is_empty()),
-                "checkpoint prefix disagrees with its summary"
+                stored.prefix.len() == usize::from(!summary.trim().is_empty()) + kept,
+                "checkpoint prefix disagrees with its summary and kept messages"
             );
             stored.prefix.extend_from_slice(suffix);
             stored.prefix
         }
     };
     anyhow::ensure!(
-        checkpoint_matches_stored_projection(&checkpoint, suffix, summary),
+        checkpoint_matches_stored_projection(&checkpoint, suffix, summary, kept),
         "ProviderContextReduction checkpoint has invalid stored projection structure"
     );
     Ok(checkpoint)
 }
 
-fn checkpoint_from_suffix(suffix: &[Message], summary: &str) -> Vec<Message> {
-    let mut checkpoint = suffix.to_vec();
+fn checkpoint_kept(checkpoint: &[Message], summary: &str, kept: usize) -> &[Message] {
+    let start = usize::from(!summary.trim().is_empty());
+    checkpoint.get(start..start + kept).unwrap_or(&[])
+}
+
+fn checkpoint_from_suffix(kept: &[Message], suffix: &[Message], summary: &str) -> Vec<Message> {
+    let mut checkpoint = Vec::with_capacity(kept.len() + suffix.len() + 1);
     let summary = summary.trim();
     if !summary.is_empty() {
-        checkpoint.insert(
-            0,
-            gents_loop::prompt::system_reminder(
-                &gents_loop::prompt::continuation_checkpoint_reminder(summary),
-            ),
-        );
+        checkpoint.push(gents_loop::prompt::system_reminder(
+            &gents_loop::prompt::continuation_checkpoint_reminder(summary),
+        ));
     }
+    checkpoint.extend_from_slice(kept);
+    checkpoint.extend_from_slice(suffix);
     checkpoint
 }
 
@@ -1222,14 +1305,14 @@ fn checkpoint_matches_stored_projection(
     checkpoint: &[Message],
     suffix: &[Message],
     summary: &str,
+    kept: usize,
 ) -> bool {
     if checkpoint.is_empty() {
         return false;
     }
-    if summary.trim().is_empty() {
-        return checkpoint == suffix;
-    }
-    checkpoint.len() == suffix.len() + 1 && checkpoint.get(1..) == Some(suffix)
+    let summary_len = usize::from(!summary.trim().is_empty());
+    checkpoint.len() == summary_len + kept + suffix.len()
+        && checkpoint.get(summary_len + kept..) == Some(suffix)
 }
 
 pub(crate) fn validate_source_boundary(
@@ -1312,6 +1395,7 @@ mod tests {
             replay_associations_json: serde_json::to_string(&ReplayAssociations {
                 required: Vec::new(),
                 prefix_rows: Vec::new(),
+                kept_rows: Vec::new(),
                 retained_rows: Vec::new(),
             })
             .unwrap(),
@@ -1351,6 +1435,7 @@ mod tests {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         }
     }
 
@@ -1364,6 +1449,7 @@ mod tests {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         }
     }
 
@@ -1383,12 +1469,13 @@ mod tests {
             }]);
         assert_eq!(receipts.len(), 1);
         let prefix = vec![Message::user("old")];
-        let checkpoint = checkpoint_from_suffix(&retained, "summary");
+        let checkpoint = checkpoint_from_suffix(&[], &retained, "summary");
         let mut retained_row = unassociated_row();
         retained_row.stub_receipts = receipts.clone();
         let associations = ReplayAssociations {
             required: Vec::new(),
             prefix_rows: vec![unassociated_row()],
+            kept_rows: Vec::new(),
             retained_rows: vec![retained_row],
         };
         let staged = stage(NewProviderContextReduction {
@@ -1406,6 +1493,7 @@ mod tests {
             source_boundary: &boundary("request-doc"),
             compacted_prefix: &prefix,
             retained_suffix: &retained,
+            kept_messages: &[],
             checkpoint_messages: &checkpoint,
             replay_associations: &associations,
             summary: "summary",
@@ -1445,28 +1533,66 @@ mod tests {
         let associations = ReplayAssociations {
             required: vec![tag.clone()],
             prefix_rows: vec![unassociated_row()],
+            kept_rows: Vec::new(),
             retained_rows: vec![one_block_row(tag.clone())],
         };
         assert!(
-            validate_replay_associations(&associations, &prefix, &suffix, "request-doc").is_ok()
+            validate_replay_associations(&associations, &prefix, &[], &suffix, "request-doc")
+                .is_ok()
         );
 
         let mut changed = associations.clone();
         changed.retained_rows.clear();
-        assert!(validate_replay_associations(&changed, &prefix, &suffix, "request-doc").is_err());
+        assert!(
+            validate_replay_associations(&changed, &prefix, &[], &suffix, "request-doc").is_err()
+        );
         changed = associations.clone();
         changed.prefix_rows[0].source = Some(tag.clone());
-        assert!(validate_replay_associations(&changed, &prefix, &suffix, "request-doc").is_err());
+        assert!(
+            validate_replay_associations(&changed, &prefix, &[], &suffix, "request-doc").is_err()
+        );
         changed = associations.clone();
         changed.retained_rows[0].source = None;
-        assert!(validate_replay_associations(&changed, &prefix, &suffix, "request-doc").is_err());
+        assert!(
+            validate_replay_associations(&changed, &prefix, &[], &suffix, "request-doc").is_err()
+        );
         changed = associations;
         changed.retained_rows[0]
             .source
             .as_mut()
             .unwrap()
             .request_doc_id = "foreign-doc".into();
-        assert!(validate_replay_associations(&changed, &prefix, &suffix, "request-doc").is_err());
+        assert!(
+            validate_replay_associations(&changed, &prefix, &[], &suffix, "request-doc").is_err()
+        );
+    }
+
+    #[test]
+    fn replay_associations_require_kept_user_rows_to_carry_their_request() {
+        let kept = vec![Message::user("kept")];
+        let suffix = vec![Message::user("suffix")];
+        let mut kept_row = unassociated_row();
+        kept_row.user_request_doc_id = Some("user-request".into());
+        let associations = ReplayAssociations {
+            required: Vec::new(),
+            prefix_rows: Vec::new(),
+            kept_rows: vec![kept_row.clone()],
+            retained_rows: vec![unassociated_row()],
+        };
+        assert!(
+            validate_replay_associations(&associations, &[], &kept, &suffix, "request-doc").is_ok()
+        );
+        let mut unattributed = associations.clone();
+        unattributed.kept_rows[0].user_request_doc_id = None;
+        assert!(
+            validate_replay_associations(&unattributed, &[], &kept, &suffix, "request-doc")
+                .is_err()
+        );
+        let mut duplicated = associations;
+        duplicated.retained_rows[0].user_request_doc_id = Some("user-request".into());
+        assert!(
+            validate_replay_associations(&duplicated, &[], &kept, &suffix, "request-doc").is_err()
+        );
     }
 
     async fn reduction_fixture(
@@ -1544,7 +1670,7 @@ mod tests {
         let escaped_node_did = escape_graphql_string(&node_did);
         let prefix = vec![Message::user("old")];
         let suffix = vec![Message::assistant("current")];
-        let checkpoint = checkpoint_from_suffix(&suffix, "summary");
+        let checkpoint = checkpoint_from_suffix(&[], &suffix, "summary");
         let source_tag = ReplayTag {
             request_doc_id: "request-doc".into(),
             source: gents_protocol::output::OutputSource::ProviderTurn {
@@ -1556,6 +1682,7 @@ mod tests {
         let associations = ReplayAssociations {
             required: vec![source_tag.clone()],
             prefix_rows: vec![unassociated_row(); prefix.len()],
+            kept_rows: Vec::new(),
             retained_rows: vec![one_block_row(source_tag.clone())],
         };
         let source = boundary("request-doc");
@@ -1603,6 +1730,7 @@ mod tests {
                 source_boundary: &source,
                 compacted_prefix: &prefix,
                 retained_suffix: &suffix,
+                kept_messages: &[],
                 checkpoint_messages: &checkpoint,
                 replay_associations: &associations,
                 summary: "summary",
@@ -1630,6 +1758,7 @@ mod tests {
                 source_boundary: &source,
                 compacted_prefix: &prefix,
                 retained_suffix: &suffix,
+                kept_messages: &[],
                 checkpoint_messages: &checkpoint,
                 replay_associations: &associations,
                 summary: "summary",
@@ -1641,7 +1770,7 @@ mod tests {
         .unwrap();
         assert_eq!(first.doc_id, redelivery.doc_id);
 
-        let conflicting_checkpoint = checkpoint_from_suffix(&suffix, "different");
+        let conflicting_checkpoint = checkpoint_from_suffix(&[], &suffix, "different");
         let conflict = persist(
             &node,
             &signer,
@@ -1660,6 +1789,7 @@ mod tests {
                 source_boundary: &source,
                 compacted_prefix: &prefix,
                 retained_suffix: &suffix,
+                kept_messages: &[],
                 checkpoint_messages: &conflicting_checkpoint,
                 replay_associations: &associations,
                 summary: "different",
@@ -1692,7 +1822,7 @@ mod tests {
         );
         assert_eq!(restored.1, vec![first.reduction_key.clone()]);
 
-        let second_checkpoint = checkpoint_from_suffix(&suffix, "summary 2");
+        let second_checkpoint = checkpoint_from_suffix(&[], &suffix, "summary 2");
         let mut second_source = source.clone();
         second_source.request_commit_cid = "request-cid-after-reclaim".to_string();
         let second = persist(
@@ -1713,6 +1843,7 @@ mod tests {
                 source_boundary: &second_source,
                 compacted_prefix: &prefix,
                 retained_suffix: &suffix,
+                kept_messages: &[],
                 checkpoint_messages: &second_checkpoint,
                 replay_associations: &associations,
                 summary: "summary 2",
@@ -1976,16 +2107,17 @@ mod tests {
         assert!(checkpoint_matches_stored_projection(
             &checkpoint,
             &suffix,
-            "durable summary"
+            "durable summary",
+            0
         ));
-        let encoded = encode_checkpoint(&checkpoint, "durable summary").unwrap();
+        let encoded = encode_checkpoint(&checkpoint, "durable summary", 0).unwrap();
         assert_eq!(
-            decode_checkpoint(&encoded, &suffix, "durable summary").unwrap(),
+            decode_checkpoint(&encoded, &suffix, "durable summary", 0).unwrap(),
             checkpoint
         );
         let full = serde_json::to_string(&checkpoint).unwrap();
         assert_eq!(
-            decode_checkpoint(&full, &suffix, "durable summary").unwrap(),
+            decode_checkpoint(&full, &suffix, "durable summary", 0).unwrap(),
             checkpoint
         );
     }
@@ -2002,12 +2134,12 @@ mod tests {
             })],
         }];
         for summary in ["", "durable summary"] {
-            let checkpoint = checkpoint_from_suffix(&suffix, summary);
-            let encoded = encode_checkpoint(&checkpoint, summary).unwrap();
+            let checkpoint = checkpoint_from_suffix(&[], &suffix, summary);
+            let encoded = encode_checkpoint(&checkpoint, summary, 0).unwrap();
             assert!(!encoded.contains("large-tool-result"));
             assert!(encoded.len() < 1_000);
             assert_eq!(
-                decode_checkpoint(&encoded, &suffix, summary).unwrap(),
+                decode_checkpoint(&encoded, &suffix, summary, 0).unwrap(),
                 checkpoint
             );
         }
@@ -2021,11 +2153,34 @@ mod tests {
             r#"{"version":1,"prefix":[],"extra":true}"#,
             r#"{"version":1,"prefix":[]}"#,
         ] {
-            assert!(decode_checkpoint(encoded, &suffix, "summary").is_err());
+            assert!(decode_checkpoint(encoded, &suffix, "summary", 0).is_err());
         }
-        assert!(decode_checkpoint(r#"{"version":1,"prefix":[]}"#, &[], "").is_err());
+        assert!(decode_checkpoint(r#"{"version":1,"prefix":[]}"#, &[], "", 0).is_err());
         let mismatched = serde_json::to_string(&vec![Message::user("different")]).unwrap();
-        assert!(decode_checkpoint(&mismatched, &suffix, "").is_err());
+        assert!(decode_checkpoint(&mismatched, &suffix, "", 0).is_err());
+    }
+
+    #[test]
+    fn checkpoint_storage_keeps_user_messages_between_the_summary_and_the_suffix() {
+        let kept = vec![Message::user("kept one"), Message::user("kept two")];
+        let suffix = vec![Message::user("suffix")];
+        let checkpoint = checkpoint_from_suffix(&kept, &suffix, "summary");
+        assert_eq!(checkpoint.len(), 4);
+        assert_eq!(
+            checkpoint_kept(&checkpoint, "summary", kept.len()),
+            kept.as_slice()
+        );
+        let encoded = encode_checkpoint(&checkpoint, "summary", kept.len()).unwrap();
+        assert_eq!(
+            decode_checkpoint(&encoded, &suffix, "summary", kept.len()).unwrap(),
+            checkpoint
+        );
+        assert!(decode_checkpoint(&encoded, &suffix, "summary", kept.len() + 1).is_err());
+        assert!(decode_checkpoint(&encoded, &suffix, "summary", kept.len() - 1).is_err());
+        let full = serde_json::to_string(&checkpoint).unwrap();
+        assert!(decode_checkpoint(&full, &suffix, "summary", kept.len() + 1).is_err());
+        let mismatched = serde_json::to_string(&checkpoint[..3]).unwrap();
+        assert!(decode_checkpoint(&mismatched, &suffix, "summary", kept.len()).is_err());
     }
 
     #[nuclei::test]
@@ -2141,6 +2296,7 @@ mod tests {
         let associations = ReplayAssociations {
             required: vec![],
             prefix_rows: vec![unassociated_row()],
+            kept_rows: Vec::new(),
             retained_rows: vec![unassociated_row()],
         };
         let source = SourceBoundary {
@@ -2164,6 +2320,7 @@ mod tests {
             source_boundary: &source,
             compacted_prefix: &prefix,
             retained_suffix: &suffix,
+            kept_messages: &[],
             checkpoint_messages: &suffix,
             replay_associations: &associations,
             summary: "",
@@ -2242,6 +2399,7 @@ mod tests {
             source_boundary: &failed_source,
             compacted_prefix: &failed_prefix,
             retained_suffix: &suffix,
+            kept_messages: &[],
             checkpoint_messages: &suffix,
             replay_associations: &associations,
             summary: "",
@@ -2270,6 +2428,7 @@ mod tests {
         let associations = ReplayAssociations {
             required: vec![],
             prefix_rows: vec![unassociated_row()],
+            kept_rows: Vec::new(),
             retained_rows: vec![unassociated_row()],
         };
         let sources = ["request-doc", "request-doc-2"].map(|request_doc_id| SourceBoundary {
@@ -2293,6 +2452,7 @@ mod tests {
             source_boundary: &sources[source],
             compacted_prefix: &prefix,
             retained_suffix: &suffix,
+            kept_messages: &[],
             checkpoint_messages: &suffix,
             replay_associations: &associations,
             summary: "",
