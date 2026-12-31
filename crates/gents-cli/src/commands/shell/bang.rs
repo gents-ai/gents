@@ -516,9 +516,15 @@ impl Group {
     /// leader left running holds the group until it ends or `end_all` kills.
     pub(super) async fn release(&mut self) {
         #[cfg(unix)]
+        self.release_with(vacated).await;
+    }
+
+    /// `release`, looking at a held group with `vacated`.
+    #[cfg(unix)]
+    async fn release_with(&mut self, vacated: impl Fn(i32) -> bool + Clone + Send + 'static) {
         if let Some(pgid) = self.pgid {
             loop {
-                match self.groups.let_go(pgid, vacated).await {
+                match self.groups.let_go(pgid, vacated.clone()).await {
                     LetGo::Forgotten => break,
                     LetGo::Held => nuclei::time::sleep(HELD_PAUSE).await,
                     LetGo::Kill => {
@@ -598,6 +604,7 @@ fn has_exited(pid: u32) -> io::Result<bool> {
 pub(super) mod tests {
     use std::io::{BufRead, BufReader};
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 
     use futures_util::FutureExt;
@@ -937,67 +944,112 @@ pub(super) mod tests {
         1 until defined sysread $heard, $byte, 1;
     "#;
 
+    /// `CLEANING` for the signal `name`, as a command that holds `held`, and the pipe that
+    /// releases its job.
+    fn cleaning(held: &Held, name: &str) -> (String, PathBuf) {
+        let release = held.path.with_extension("release");
+        let command = held.by(&format!(
+            "mkfifo '{0}'; exec perl -e '{CLEANING}' {name} '{0}' >&3",
+            release.display()
+        ));
+        (command, release)
+    }
+
+    async fn release_job(release: PathBuf) {
+        nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
+            .await
+            .unwrap();
+    }
+
+    /// Checks that the released job was signalled once, and that nothing is left.
+    async fn signalled_once(held: Held) {
+        let (count, held) = held.line().await;
+        assert_eq!(count.as_deref(), Some("1"));
+        held.gone().await;
+    }
+
     #[nuclei::test]
-    async fn a_command_cleaning_up_after_its_stop_or_hang_up_gets_no_second_signal() {
-        for (name, closing) in [("INT", false), ("HUP", true)] {
-            let held = Held::new();
-            let release = held.path.with_extension("release");
-            let command = held.by(&format!(
-                "mkfifo '{0}'; exec perl -e '{CLEANING}' {name} '{0}' >&3",
-                release.display()
-            ));
-            let folder = tempfile::tempdir().unwrap();
-            let groups = Groups::default();
-            let stop = CancellationToken::new();
-            let (updates, _inputs) = channel();
-            let how = Shell {
-                stop_grace: STALL_CEILING,
-                ..sh_shell(&groups)
-            };
-            let running = run_with(
-                how,
-                Some(folder.path()),
-                7,
-                &command,
-                stop.clone(),
-                &updates,
-            );
-            let released = || {
-                let release = release.clone();
-                nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
-            };
-            let ending = async {
-                let held = held.forking().await;
-                if !closing {
-                    stop.cancel();
-                    return held;
+    async fn a_command_cleaning_up_after_its_stop_gets_no_second_signal() {
+        let held = Held::new();
+        let (command, release) = cleaning(&held, "INT");
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        let stop = CancellationToken::new();
+        let (updates, _inputs) = channel();
+        let how = Shell {
+            stop_grace: STALL_CEILING,
+            ..sh_shell(&groups)
+        };
+        let running = run_with(
+            how,
+            Some(folder.path()),
+            7,
+            &command,
+            stop.clone(),
+            &updates,
+        );
+        let stopping = async {
+            let held = held.forking().await;
+            stop.cancel();
+            held
+        };
+        let both = async { nuclei::join!(running, stopping) };
+        let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
+            .await
+            .expect("the run ends once the command has");
+        // The run has sent every signal it sends.
+        let (heard, held) = held.line().await;
+        assert_eq!(heard.as_deref(), Some("heard"));
+        release_job(release).await;
+        signalled_once(held).await;
+    }
+
+    #[nuclei::test]
+    async fn a_command_cleaning_up_after_its_hang_up_gets_no_second_signal() {
+        let held = Held::new();
+        let (command, release) = cleaning(&held, "HUP");
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        // The run's part is played here, to see it look at the group it holds.
+        let (mut child, mut group) = groups
+            .start(|| spawn(OsStr::new("/bin/sh"), &["-c"], folder.path(), &command))
+            .await
+            .unwrap()
+            .expect("started");
+        let looked_again = CancellationToken::new();
+        let look = {
+            let (looks, looked_again) = (Arc::new(AtomicUsize::new(0)), looked_again.clone());
+            move |pgid| {
+                if looks.fetch_add(1, Ordering::Relaxed) == 1 {
+                    looked_again.cancel();
                 }
-                // The run holds its group for the job, so the job is released while `end_all`
-                // waits for it, which it does no longer than the job takes.
-                let cleaned = async {
-                    let (heard, held) = held.line().await;
-                    assert_eq!(heard.as_deref(), Some("heard"));
-                    released().await.unwrap();
-                    held
-                };
-                let ((), held) = nuclei::join!(groups.end_all_within(STALL_CEILING * 2), cleaned);
+                vacated(pgid)
+            }
+        };
+        let running = async {
+            group.leader_exit(&mut child).await.unwrap();
+            group.release_with(look).await;
+            child.wait().await.unwrap();
+        };
+        let closing = async {
+            let held = held.forking().await;
+            // Released at the second look: what the run sends on holding the group is pending
+            // on the job by then, which perl handles before the print that follows its read.
+            let cleaned = async {
+                let (heard, held) = held.line().await;
+                assert_eq!(heard.as_deref(), Some("heard"));
+                looked_again.cancelled().await;
+                release_job(release).await;
                 held
             };
-            let both = async { nuclei::join!(running, ending) };
-            let ((), mut held) = nuclei::time::timeout(STALL_CEILING, both)
-                .await
-                .expect("the run ends once the command has");
-            if !closing {
-                // The run has sent every signal it sends.
-                let heard;
-                (heard, held) = held.line().await;
-                assert_eq!(heard.as_deref(), Some("heard"));
-                released().await.unwrap();
-            }
-            let (count, held) = held.line().await;
-            assert_eq!(count.as_deref(), Some("1"), "SIG{name}");
-            held.gone().await;
-        }
+            let ((), held) = nuclei::join!(groups.end_all_within(STALL_CEILING * 2), cleaned);
+            held
+        };
+        let both = async { nuclei::join!(running, closing) };
+        let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
+            .await
+            .expect("the run ends once the command has");
+        signalled_once(held).await;
     }
 
     #[nuclei::test]
