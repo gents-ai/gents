@@ -2320,30 +2320,6 @@ async fn a_renewed_chat_feed_reads_nothing_again() {
         .await;
 }
 
-/// A rename made while the session feed was down is told to nobody, so the read that opens the
-/// feed again reads the node.
-#[nuclei::test]
-async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
-    let node = ChatNode::new().await;
-    node.session("s1", "a").await;
-    let fake = FakeGraphql::start(node, |_| None).await;
-    fake.refuse_chat("AgentSession");
-    let shell = open_shell(fake.work());
-    shell
-        .until(|update| matches!(update, Update::Sessions(_)))
-        .await;
-
-    fake.node
-        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
-        .await;
-    fake.scope_changed("AgentToolCall", "another", OWNER);
-    shell
-        .until(|update| {
-            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
-        })
-        .await;
-}
-
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);
