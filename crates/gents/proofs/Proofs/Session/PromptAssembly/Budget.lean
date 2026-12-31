@@ -169,6 +169,46 @@ theorem four_kept_messages_cap_le_budget (effectiveInputBudget : Nat) :
   have hdiv : 4 * (effectiveInputBudget / 4) ≤ effectiveInputBudget := by omega
   omega
 
+/-- Kept messages only take what the rest of the checkpoint leaves free, so they never turn a request that fits into one that does not. -/
+def keptMessagesRoom (effectiveInputBudget fixedInput summaryReserve retainedTokens : Nat) : Nat :=
+  min (keptMessagesCap effectiveInputBudget)
+    (recoveryBandBudget effectiveInputBudget - fixedInput - summaryReserve - retainedTokens)
+
+/-- The room left for kept messages never exceeds their own cap. -/
+theorem kept_messages_room_le_cap (b fixed summary retained : Nat) :
+    keptMessagesRoom b fixed summary retained ≤ keptMessagesCap b := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap
+  generalize recoveryBandBudget b = band
+  omega
+
+/-- Once the fixed layers and reserve fill the recovery band, no kept messages fit. -/
+theorem kept_messages_room_zero_without_space (b fixed summary retained : Nat)
+    (h : recoveryBandBudget b ≤ fixed + summary + retained) :
+    keptMessagesRoom b fixed summary retained = 0 := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap at h ⊢
+  generalize recoveryBandBudget b = band at h ⊢
+  omega
+
+/-- Any positive kept-message room still fits inside the recovery band. -/
+theorem kept_messages_room_within_band (b fixed summary retained : Nat)
+    (h : 0 < keptMessagesRoom b fixed summary retained) :
+    fixed + summary + retained + keptMessagesRoom b fixed summary retained ≤
+      recoveryBandBudget b := by
+  unfold keptMessagesRoom at h ⊢
+  generalize keptMessagesCap b = cap at h ⊢
+  generalize recoveryBandBudget b = band at h ⊢
+  omega
+
+/-- Taking a larger retained reserve never leaves more room for kept messages, so the reserve taken before the split (retained = 0) is an upper bound. -/
+theorem kept_messages_room_antitone_retained (b f s r r' : Nat) (h : r ≤ r') :
+    keptMessagesRoom b f s r' ≤ keptMessagesRoom b f s r := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap
+  generalize recoveryBandBudget b = band
+  omega
+
 /-- When nothing binds but the band, the retained tail is exactly what the
 band leaves: the band is filled, not under-used. -/
 theorem compaction_retention_fills_recovery_band
