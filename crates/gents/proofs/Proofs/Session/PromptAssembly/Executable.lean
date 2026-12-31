@@ -181,16 +181,12 @@ inductive Slot where
   | preamble (instructions : Option String)
   | summaryReminder
   | skillReminder (index : Nat)
-  /-- The user's own words survive compaction beside the summary that folded them. -/
-  | keptUserMessage (index : Nat)
   | conversation (index : Nat)
   | prompt
   deriving DecidableEq, Repr
 
-/-- Kept user messages follow the summary and precede the rest of the conversation. -/
-def buildLayers (summaryCount keptUserMessages conversationLen : Nat) : List Slot :=
-  (if summaryCount = 0 then []
-   else Slot.summaryReminder :: (List.range keptUserMessages).map Slot.keptUserMessage) ++
+def buildLayers (summaryCount conversationLen : Nat) : List Slot :=
+  (if summaryCount = 0 then [] else [Slot.summaryReminder]) ++
     (List.range conversationLen).map Slot.conversation
 
 /-- Selected-skill reminders sit at the tail of the history layers (inside Turn-0
@@ -202,10 +198,8 @@ def injectSkills (skillCount : Nat) (layers : List Slot) : List Slot :=
 def perTurnRequest (layers : List Slot) (instructions : Option String := none) : List Slot :=
   Slot.preamble instructions :: layers ++ [Slot.prompt]
 
-def assemble (skillCount summaryCount keptUserMessages conversationLen : Nat)
+def assemble (skillCount summaryCount conversationLen : Nat)
     (instructions : Option String := none) : List Slot :=
-  perTurnRequest
-    (injectSkills skillCount (buildLayers summaryCount keptUserMessages conversationLen))
-    instructions
+  perTurnRequest (injectSkills skillCount (buildLayers summaryCount conversationLen)) instructions
 
 end PromptAssembly

@@ -329,7 +329,6 @@ def promptAssemblyModeSanitize : Family PromptAssemblyModeSanitizeCase ModeSanit
 structure PromptAssemblyLayerInput where
   skillCount : Nat
   summaryCount : Nat
-  keptUserMessages : Nat
   conversationLen : Nat
   deriving Lean.ToJson
 
@@ -337,11 +336,9 @@ structure PromptAssemblyLayerInput where
 def promptAssemblyLayer : Family PromptAssemblyLayerInput (List String) where
   inputs := promptAssemblyLayerCases.map fun c =>
     { skillCount := c.skillCount, summaryCount := c.summaryCount
-      keptUserMessages := c.keptUserMessages
       conversationLen := c.conversationLen }
   model := fun i =>
-    (PromptAssembly.assemble
-      i.skillCount i.summaryCount i.keptUserMessages i.conversationLen).map slotName
+    (PromptAssembly.assemble i.skillCount i.summaryCount i.conversationLen).map slotName
 
 structure PromptAssemblyBudgetInput where
   contextWindow : Nat

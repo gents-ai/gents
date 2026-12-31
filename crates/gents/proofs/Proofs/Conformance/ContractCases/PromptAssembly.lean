@@ -119,7 +119,6 @@ structure PromptAssemblyLayerCase where
   name : String
   skillCount : Nat
   summaryCount : Nat
-  keptUserMessages : Nat
   conversationLen : Nat
   slots : List String
   deriving Repr
@@ -365,20 +364,15 @@ def slotName : PromptAssembly.Slot → String
   | .preamble _ => "preamble"
   | .summaryReminder => "summaryReminder"
   | .skillReminder index => s!"skillReminder:{index}"
-  | .keptUserMessage index => s!"keptUserMessage:{index}"
   | .conversation index => s!"conversation:{index}"
   | .prompt => "prompt"
 
-private def layerShapes : List (String × Nat × Nat × Nat × Nat) :=
-  [ ("bare", 0, 0, 0, 0)
-  , ("conversation-only", 0, 0, 0, 3)
-  , ("summary-and-conversation", 0, 1, 0, 2)
-  , ("skills-summary-and-conversation", 2, 1, 0, 2)
-  , ("skills-only", 3, 0, 0, 0)
-  , ("summary-and-one-kept-message", 0, 1, 1, 2)
-  , ("summary-and-three-kept-messages", 0, 1, 3, 2)
-  , ("kept-messages-empty-conversation", 0, 1, 2, 0)
-  , ("kept-messages-without-summary", 0, 0, 2, 2)
+private def layerShapes : List (String × Nat × Nat × Nat) :=
+  [ ("bare", 0, 0, 0)
+  , ("conversation-only", 0, 0, 3)
+  , ("summary-and-conversation", 0, 1, 2)
+  , ("skills-summary-and-conversation", 2, 1, 2)
+  , ("skills-only", 3, 0, 0)
   ]
 
 def promptAssemblyLayerCases : List PromptAssemblyLayerCase :=
@@ -386,11 +380,10 @@ def promptAssemblyLayerCases : List PromptAssemblyLayerCase :=
     { name := shape.1
     , skillCount := shape.2.1
     , summaryCount := shape.2.2.1
-    , keptUserMessages := shape.2.2.2.1
-    , conversationLen := shape.2.2.2.2
+    , conversationLen := shape.2.2.2
     , slots :=
         (PromptAssembly.assemble
-          shape.2.1 shape.2.2.1 shape.2.2.2.1 shape.2.2.2.2).map slotName }
+          shape.2.1 shape.2.2.1 shape.2.2.2).map slotName }
 
 structure BudgetWitness where
   name : String
