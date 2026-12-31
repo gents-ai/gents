@@ -630,6 +630,37 @@ impl DefraWatcher {
         parked
     }
 
+    async fn waits_for_marker(
+        &self,
+        access: &gents_store::config_client::ConfigAccess,
+        row: &AgentRequestRow,
+        session_doc: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        use crate::session::interrupt_marker::{read_in_txn, waits_for_interrupt_grant};
+        let (Some(actor), Some(session)) = (row.requester_did.as_deref(), session_doc) else {
+            return Ok(false);
+        };
+        if !is_pending(row) || preclaim_signal(row) == PreclaimSignal::Malformed {
+            return Ok(false);
+        }
+        if !gents_store::config_client::owed::interrupt_parent_owed(&self.node, actor, session)
+            .await?
+        {
+            return Ok(false);
+        }
+        let visible = access
+            .transact_readonly("watcher.interrupt_grant", |txn| {
+                Box::pin(async move { read_in_txn(txn, session).await })
+            })
+            .await?
+            .is_some();
+        Ok(waits_for_interrupt_grant(
+            preclaim_signal(row) == PreclaimSignal::Terminal,
+            true,
+            visible,
+        ))
+    }
+
     async fn hydrate_rows_by_agent(
         &self,
         missing: &[(&str, &str)],
@@ -700,6 +731,18 @@ impl DefraWatcher {
                     continue;
                 }
             };
+            let sessions = response
+                .pointer("/data/AgentRequest")
+                .and_then(|rows| rows.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|value| {
+                    Some((
+                        value["_docID"].as_str()?,
+                        value["filed_under"]["_docID"].as_str()?,
+                    ))
+                })
+                .collect::<RapidHashMap<_, _>>();
             match parse_active_runtime_rows(response.get("data")) {
                 Ok((rows, malformed)) => {
                     for doc_id in &doc_ids {
@@ -710,7 +753,22 @@ impl DefraWatcher {
                     }
                     for row in rows {
                         if let Some(doc_id) = row.doc_id.clone() {
-                            hydrated_cache.insert(doc_id, HydratedCandidate::Row(Box::new(row)));
+                            let candidate = match self
+                                .waits_for_marker(
+                                    &access,
+                                    &row,
+                                    sessions.get(doc_id.as_str()).copied(),
+                                )
+                                .await
+                            {
+                                Ok(false) => HydratedCandidate::Row(Box::new(row)),
+                                Ok(true) => HydratedCandidate::WaitingForGrant,
+                                Err(error) => {
+                                    tracing::warn!(%doc_id, %error, "could not observe interrupt grant");
+                                    HydratedCandidate::FetchFailed
+                                }
+                            };
+                            hydrated_cache.insert(doc_id, candidate);
                         }
                     }
                 }
@@ -792,7 +850,8 @@ impl DefraWatcher {
                         reselect = true;
                         continue;
                     }
-                    Some(HydratedCandidate::FetchFailed) | None => continue,
+                    Some(HydratedCandidate::WaitingForGrant | HydratedCandidate::FetchFailed)
+                    | None => continue,
                 };
                 if !is_pending(hydrated) {
                     continue;
@@ -976,6 +1035,7 @@ async fn load_backend_waits(
 
 #[derive(Debug)]
 enum HydratedCandidate {
+    WaitingForGrant,
     Row(Box<AgentRequestRow>),
     Quarantined,
     FetchFailed,

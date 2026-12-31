@@ -15,6 +15,7 @@ open Conformance.Contracts
 
 attribute [conformance_function] _root_.EventDelivery.Watcher.offersPending
   _root_.EventDelivery.Watcher.deliveredClaim
+  _root_.EventDelivery.Watcher.waitsForInterruptGrant
 
 @[conformance_family] def sourceContracts : Conformance.Family SourceKind SourceContract :=
   ⟨[.watcher, .eventSource], sourceContract⟩

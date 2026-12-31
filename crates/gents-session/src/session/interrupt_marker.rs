@@ -320,8 +320,30 @@ pub async fn bump_in_txn(
     }))
 }
 
+pub(crate) fn waits_for_interrupt_grant(
+    expired: bool,
+    parent_owed: bool,
+    marker_visible: bool,
+) -> bool {
+    !expired && parent_owed && !marker_visible
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_grant_defers_only_a_live_uncovered_request() {
+        for case in
+            gents_lean_vocab::families::event_delivery_watcher_waits_for_interrupt_grant::cases()
+        {
+            let input = &case.input;
+            case.check(super::waits_for_interrupt_grant(
+                input.expired,
+                input.parent_owed,
+                input.marker_visible,
+            ));
+        }
+    }
+
     use super::{claim_record, InterruptMarker, SessionMarker};
 
     #[derive(serde::Deserialize)]

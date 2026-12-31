@@ -310,7 +310,7 @@ where
         move |txn| {
             Box::pin(async move {
                 let claim_identity = txn.execute(&format!(
-                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 2) {{ admission_kind interrupt_generation }} }}"#,
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 2) {{ admission_kind interrupt_generation _filed_underID }} }}"#,
                     escape_graphql_string(&request.doc_id),
                 )).await?;
                 let rows = claim_identity["data"]["AgentRequest"].as_array()
@@ -350,12 +350,28 @@ where
                     .await?;
                     return Ok(None);
                 }
+                let parent_owed = match (
+                    access.local_node(),
+                    request.requester_did.as_deref(),
+                    rows[0]["_filed_underID"].as_str(),
+                ) {
+                    (Some(node), Some(actor), Some(session)) =>
+                        gents_store::config_client::owed::interrupt_parent_owed(node, actor, session).await?,
+                    _ => false,
+                };
                 let marker = crate::session::interrupt_marker::session_marker_in_txn(
                     txn,
                     &request.node_did,
                     &request.session_id,
                 )
                 .await?;
+                if crate::session::interrupt_marker::waits_for_interrupt_grant(
+                    false,
+                    parent_owed,
+                    matches!(marker, crate::session::interrupt_marker::SessionMarker::Found(_)),
+                ) {
+                    return Ok(None);
+                }
                 let creates_session = request.purpose
                     == gents_protocol::request_admission::RequestPurpose::Normal
                     && !capture_background_snapshot;

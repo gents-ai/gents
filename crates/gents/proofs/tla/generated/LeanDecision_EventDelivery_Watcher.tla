@@ -22,4 +22,18 @@ offersPending_table ==
 offersPending(expired, marker) ==
   offersPending_table[<<expired, marker>>]
 
+\* Lean `EventDelivery.Watcher.waitsForInterruptGrant`.
+waitsForInterruptGrant_table ==
+  (((<<FALSE, FALSE, FALSE>> :> FALSE
+     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
+    @@ (<<FALSE, TRUE, FALSE>> :> TRUE
+        @@ <<FALSE, TRUE, TRUE>> :> FALSE))
+   @@ ((<<TRUE, FALSE, FALSE>> :> FALSE
+        @@ <<TRUE, FALSE, TRUE>> :> FALSE)
+       @@ (<<TRUE, TRUE, FALSE>> :> FALSE
+           @@ <<TRUE, TRUE, TRUE>> :> FALSE)))
+
+waitsForInterruptGrant(expired, parent_owed, marker_visible) ==
+  waitsForInterruptGrant_table[<<expired, parent_owed, marker_visible>>]
+
 ====

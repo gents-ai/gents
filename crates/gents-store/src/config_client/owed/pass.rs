@@ -13,6 +13,32 @@ pub enum OwedPassError {
     Report(#[source] defra_node::Error),
 }
 
+/// The node can observe outstanding submissions. Only the Agent reads the marker.
+pub async fn interrupt_parent_owed(
+    node: &defra_node::Node,
+    actor: &str,
+    session_doc: &str,
+) -> Result<bool, OwedPassError> {
+    if crate::local::document_acp::node_delegation_audience(node).is_none() {
+        return Ok(false);
+    }
+    let context = defra_core::RequestContext::default()
+        .with_identity(node.node_identity_did().map(str::to_owned));
+    let entries = node
+        .owed_acp_as(&context, actor)
+        .await
+        .map_err(OwedPassError::Report)?;
+    Ok(entries.iter().any(|entry| {
+        entry.sendable && !entry.discarded && entry.resource == "session_interrupts"
+            && matches!(&entry.what, acp::OwedWhat::Change {
+                op: acp::OwedOp::Add,
+                relation,
+                subject: acp::OwedSubject::EntitySet {resource, object, relation: member},
+                ..
+            } if relation == "parent" && resource == "sessions" && object == session_doc && member.is_empty())
+    }))
+}
+
 fn standing_of(entry: &acp::OwedEntry) -> OwedStanding {
     let recorded = match entry.state {
         acp::OwedState::Staged => Recorded::Staged,

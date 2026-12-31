@@ -168,6 +168,33 @@ theorem delivered_claim_follows_the_offer (awaited : Bool) :
     deliveredClaim awaited = offersPending false (if awaited then .awaited else .published) := by
   cases awaited <;> native_decide
 
+/-- A committed client's request and session can become visible before its
+interrupt marker's parent grant. External premise: a Vera node can still owe
+that exact add to the provider when the request is readable. The watcher
+observes the grant first, then the marker as the Agent. If the grant settled
+between those reads, the marker is already readable. If it is still missing,
+the next access change wakes the watcher. A live request waiting for the
+grant keeps its place without taking a cooldown mark. Expiry always reaches
+settlement. The claim makes the same decision and still requires its own
+marker read by id. A missing marker without an outstanding grant reaches
+the ordinary refusal. -/
+def waitsForInterruptGrant (expired parentOwed markerVisible : Bool) : Bool :=
+  !expired && parentOwed && !markerVisible
+
+theorem awaiting_marker_withholds_live_request :
+    waitsForInterruptGrant false true false = true := rfl
+
+theorem visible_marker_needs_no_wait (expired parentOwed : Bool) :
+    waitsForInterruptGrant expired parentOwed true = false := by
+  cases expired <;> cases parentOwed <;> rfl
+
+theorem no_owed_grant_reaches_claim (expired markerVisible : Bool) :
+    waitsForInterruptGrant expired false markerVisible = false := by
+  cases expired <;> rfl
+
+theorem expired_requests_reach_expiry (parentOwed markerVisible : Bool) :
+    waitsForInterruptGrant true parentOwed markerVisible = false := rfl
+
 theorem mark_is_taken_only_by_handle
     (w : World) (d : DocId) (a : Action) (w' : World)
     (h : Transition w a w')
