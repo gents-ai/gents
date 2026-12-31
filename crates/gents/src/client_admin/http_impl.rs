@@ -91,7 +91,20 @@ impl HttpRemoteP2pAdmin {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> RemoteP2pAdminResult<net::http::Response> {
+        self.send_with_timeout(method, path, body, None).await
+    }
+
+    async fn send_with_timeout(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+        timeout: Option<Duration>,
+    ) -> RemoteP2pAdminResult<net::http::Response> {
         let mut request = self.client.request(method.clone(), self.url(path));
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
         if let Some(actor) = self.actor.as_ref() {
             let signed_path = signed_admin_path(&self.api_base_path, path);
             let payload = signing_payload(
@@ -122,10 +135,24 @@ impl HttpRemoteP2pAdmin {
     where
         T: Serialize + ?Sized,
     {
+        self.json_send_with_timeout(method, path, body, None).await
+    }
+
+    async fn json_send_with_timeout<T>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &T,
+        timeout: Option<Duration>,
+    ) -> RemoteP2pAdminResult<net::http::Response>
+    where
+        T: Serialize + ?Sized,
+    {
         let body = serde_json::to_vec(body).map_err(|error| {
             RemoteP2pAdminError::LocalError(format!("encoding remote admin request body: {error}"))
         })?;
-        self.send(method, path, Some(body)).await
+        self.send_with_timeout(method, path, Some(body), timeout)
+            .await
     }
 }
 
@@ -167,7 +194,12 @@ impl RemoteP2pAdmin for HttpRemoteP2pAdmin {
 
     async fn connect(&self, addresses: &[String]) -> RemoteP2pAdminResult<()> {
         let resp = self
-            .json_send(Method::POST, "/p2p/connect", addresses)
+            .json_send_with_timeout(
+                Method::POST,
+                gents_protocol::operations::p2p::P2P_CONNECT_SUBPATH,
+                addresses,
+                Some(gents_p2p::p2p::P2P_CONNECT_HTTP_TIMEOUT),
+            )
             .await?;
         check_status(resp).await?;
         Ok(())

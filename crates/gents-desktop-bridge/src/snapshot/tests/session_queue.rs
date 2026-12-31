@@ -5,6 +5,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 fn session_observing(newest: &str, state: RequestLifecycleState) -> AgentSession {
     AgentSession {
         observation: Some(SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: "2026-04-21T12:00:09Z".into(),
             preview: None,

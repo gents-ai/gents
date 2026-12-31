@@ -299,19 +299,64 @@ where
         match admitted {
             Ok(()) => Ok(()),
             Err(ToolsOperationError::DropsSettings { dropped, groups }) => {
-                let read_cmd = match stored
+                let qualified_tools_id = stored
                     .get("tools_id")
                     .and_then(Value::as_str)
-                    .filter(|_| qualify_tools_get)
-                {
-                    Some(tools_id) => format!(r#"["tools","get",{tools_id:?}]"#),
-                    None => r#"["tools","get"]"#.to_owned(),
+                    .filter(|_| qualify_tools_get);
+                let (read_cmd, next_call) = match qualified_tools_id {
+                    Some(tools_id) => (
+                        format!(r#"["tools","get",{tools_id:?}]"#),
+                        json!({"argv": ["tools", "get", tools_id]}),
+                    ),
+                    None => (
+                        r#"["tools","get"]"#.to_owned(),
+                        json!({"argv": ["tools", "get"]}),
+                    ),
                 };
-                bail!(
-                    "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with {read_cmd}, merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow_drop\":{:?}}}",
-                    dropped.join(", "),
-                    groups.join(",")
-                )
+                let existing_groups: serde_json::Map<String, Value> = groups
+                    .iter()
+                    .filter_map(|group| {
+                        stored
+                            .get(group)
+                            .filter(|value| !value.is_null())
+                            .map(|value| (group.clone(), value.clone()))
+                    })
+                    .collect();
+                let current_snapshot = (!existing_groups.is_empty())
+                    .then(|| serde_json::to_string(&existing_groups).ok())
+                    .flatten()
+                    .map(|rendered| {
+                        if rendered.len() <= 1_500 {
+                            format!(" Current stored group(s) to merge into set: {rendered}.")
+                        } else {
+                            let keys: Vec<String> = existing_groups
+                                .iter()
+                                .map(|(group, value)| match value.as_object() {
+                                    Some(obj) => {
+                                        let fields: Vec<&str> =
+                                            obj.keys().map(String::as_str).collect();
+                                        format!("{group}: {fields:?}")
+                                    }
+                                    None => group.clone(),
+                                })
+                                .collect();
+                            format!(
+                                " Existing keys in stored group(s) to preserve: {}.",
+                                keys.join("; ")
+                            )
+                        }
+                    })
+                    .unwrap_or_default();
+                Err(command::CommandGuidance {
+                    message: format!(
+                        "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}.{} Merge every existing field you want to keep back into set (or read full Tools with {read_cmd}) and retry — or to drop those fields intentionally pass options={{\"allow_drop\":{:?}}}",
+                        dropped.join(", "),
+                        current_snapshot,
+                        groups.join(",")
+                    ),
+                    next_call,
+                }
+                .into())
             }
             Err(ToolsOperationError::PluginNotInstalled { plugin, reason }) => {
                 Err(command::CommandGuidance {

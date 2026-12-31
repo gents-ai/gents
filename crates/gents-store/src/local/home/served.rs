@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-use super::{acquire_store, HomeError, StoreLock, HOME_NODE_KEY_FILE_NAME, STORE_RELEASE_WAIT};
+use super::{
+    acquire_store, HomeError, StoreLock, StoreRelease, HOME_NODE_KEY_FILE_NAME, STORE_RELEASE_WAIT,
+};
 use crate::identity::{IdentityError, KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{
     BackendAdmission, BackendProtectionError, FreshBackendStore, ProtectedBackendStore,
@@ -237,6 +239,12 @@ impl ServedHome {
         if let Some(lock) = self.store_lock.as_mut() {
             lock.hold_until_released(guard);
         }
+    }
+
+    /// Resolves once this home's store lock has been released, wherever the
+    /// home is dropped; `None` once the home no longer holds its lock.
+    pub fn release_notice(&self) -> Option<StoreRelease> {
+        self.store_lock.as_ref().map(StoreLock::release_notice)
     }
 
     pub fn did(&self) -> &str {

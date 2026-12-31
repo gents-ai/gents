@@ -343,7 +343,9 @@ pub(in crate::runner::embedded) fn charged(
 ) -> bool {
     !requests.iter().any(|request| {
         request_doc_id == Some(request.doc_id.as_str())
-            && request.purpose.as_deref() == Some(RequestPurpose::TitleAudit.as_str())
+            && [RequestPurpose::TitleAudit, RequestPurpose::Recap]
+                .iter()
+                .any(|purpose| request.purpose.as_deref() == Some(purpose.as_str()))
     })
 }
 

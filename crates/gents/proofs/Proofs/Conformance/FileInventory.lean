@@ -385,6 +385,7 @@ private def auxiliaryName : CanonicalOutput.AuxiliaryKind → String
   | .compactionFallback => "compaction_fallback"
   | .title => "title"
   | .accessReview => "access_review"
+  | .recap => "recap"
 
 def SegmentSourceWire.ofModel : CanonicalOutput.Source → SegmentSourceWire
   | .provider scope turn attempt => ⟨"provider", none, some scope, some turn, some attempt, none, none⟩

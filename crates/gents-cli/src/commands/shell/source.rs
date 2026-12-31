@@ -1035,6 +1035,8 @@ struct Chat {
     calls: u64,
     /// The `calls` its context was last read at, none before a read succeeded.
     context_read: Option<u64>,
+    /// The recap its tab was last told, none before the first.
+    recap: Option<String>,
 }
 
 /// One message the source submitted successfully.
@@ -1082,6 +1084,8 @@ struct Source {
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
     chat_live: RapidHashSet<&'static str>,
+    /// The model calls' feed failed to open, and no call made since was told.
+    calls_unwatched: bool,
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
@@ -1195,6 +1199,7 @@ impl Source {
             store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
+            calls_unwatched: false,
             chatting: false,
             chat_again: None,
             chat_began: nuclei::time::Instant::now(),
@@ -2651,6 +2656,9 @@ impl Source {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
+                if collection == "InferenceCall" {
+                    self.calls_unwatched = false;
+                }
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
@@ -2659,7 +2667,10 @@ impl Source {
                 }
                 None
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                self.calls_unwatched |= collection == "InferenceCall";
+                Some(error)
+            }
         }
     }
 
@@ -2688,6 +2699,13 @@ impl Source {
         }
         self.chatting = true;
         self.chat_began = nuclei::time::Instant::now();
+        // Calls made while their feed was down were told to nobody, so this read, which opens
+        // the feed again, searches every open session for them.
+        if self.calls_unwatched {
+            self.calls_changed(None);
+            stale.context = true;
+            stale.all_touched = true;
+        }
         if stale.sessions() {
             self.read_ended();
         }
@@ -2736,10 +2754,6 @@ impl Source {
         for (collection, changes) in read.changes {
             if let Some(error) = self.chat_watched(collection, changes) {
                 failed.get_or_insert(error);
-                // Calls that go untold could leave a context figure standing for good.
-                if collection == "InferenceCall" {
-                    self.calls_changed(None);
-                }
             }
         }
         if let Some(error) = failed {
@@ -2752,6 +2766,7 @@ impl Source {
         };
         if published {
             self.tell_sessions();
+            self.tell_recaps();
             self.tell_turns();
         }
         for session in read.sessions {
@@ -2924,6 +2939,25 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// Each open session's recap, when it differs from what its tab was last told.
+    fn tell_recaps(&mut self) {
+        let snapshot = self.store.snapshot();
+        let mut changed = Vec::new();
+        for (session, chat) in &mut self.chats {
+            let recap = items::recap(&snapshot, &self.principal, session);
+            if chat.recap != recap {
+                chat.recap = recap.clone();
+                changed.push(Update::Recap {
+                    session: session.clone(),
+                    recap,
+                });
+            }
+        }
+        for update in changed {
+            self.tell(update);
         }
     }
 
@@ -3166,6 +3200,7 @@ impl Source {
         chat.opened += 1;
         chat.queue = None;
         chat.queued = None;
+        chat.recap = None;
         chat.requester = requester;
         chat.context_read = read.context_read;
         chat.next = transcript.next;
@@ -3211,6 +3246,7 @@ impl Source {
             });
         }
         self.tell_queue(&session, read.queue);
+        self.tell_recaps();
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
         self.tell_prompts();

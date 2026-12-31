@@ -290,7 +290,9 @@ impl DefraSessionHook {
                             tool_name,
                             "/agent",
                             &agent,
-                            format!("'{agent}' is not an allowed agent for this agent"),
+                            gents_session::session::message::disallowed_agent_target_message(
+                                &agent
+                            ),
                             tools.target_names(),
                         )
                     );

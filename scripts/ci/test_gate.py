@@ -2434,7 +2434,7 @@ class ContractBuilds(unittest.TestCase):
         verify = job.split("- name: Verify the cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("if: steps.lean-contract-cache.outputs.cache-hit == 'true'", verify)
         self.assertIn("gate.py contract-fresh --prebuilt", verify)
-        self.assertIn("if: steps.lean-contract-prebuilt.outputs.verified != 'true'",
+        self.assertIn("steps.lean-contract-prebuilt.outputs.verified != 'true'\n",
                       job.split("- uses: ./.github/actions/rust-runner", 1)[1].split("\n      - ", 1)[0])
         # The gate always runs: it writes the latency sample the pass record stages.
         for always in ("- name: Build and verify the Lean contract snapshot", "- name: Upload the Lean contract snapshot"):
@@ -2456,6 +2456,21 @@ class ContractBuilds(unittest.TestCase):
                     os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
                     gate.main()
                 self.assertEqual(stop.exception.code, status)
+            # A snapshot the lean-contract job built is not one a whole contract pass validated.
+            marks = ((None, 1),
+                     ({"sources_hash": current, "snapshot_sha256": hashlib.sha256(self.SNAPSHOT).hexdigest()}, 0),
+                     ({"sources_hash": "0" * 64, "snapshot_sha256": hashlib.sha256(self.SNAPSHOT).hexdigest()}, 1),
+                     ({"sources_hash": current, "snapshot_sha256": "0" * 64}, 1))
+            for mark, status in marks:
+                if mark is not None:
+                    (directory / gate.LEAN_PROOFS_MARK_NAME).write_text(json.dumps(mark))
+                with self.subTest(mark=mark), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_PROOFS_DIR": str(directory)}), \
+                        mock.patch.object(sys, "argv", ["gate.py", "contract-fresh", "--validated"]), \
+                        self.assertRaises(SystemExit) as stop:
+                    gate.main()
+                self.assertEqual(stop.exception.code, status)
+            (directory / gate.LEAN_PROOFS_MARK_NAME).unlink()
             (directory / gate.LEAN_CONTRACT_HASH_NAME).write_text(current + "\n")
             runner_temp = directory / "runner-temp"
             plan = json.dumps({"jobs": ["lean-contract"]})

@@ -169,7 +169,8 @@ structure ChildScopeBinding where
 def auxiliarySourceMatches (collection source purpose : String) : Bool :=
   (collection == "AgentOutputSegment" || collection == "RenderedRequest") &&
     ((source == "title" && purpose == "title-audit") ||
-     (source == "access-review" && purpose == "access-review"))
+     (source == "access-review" && purpose == "access-review") ||
+     (source == "recap" && purpose == "recap"))
 
 def childScopeBindingAllowed (b : ChildScopeBinding) : Bool :=
   let common := b.sessionDoc != "" && b.sessionNode != "" && b.sessionId != "" &&
@@ -261,6 +262,8 @@ def childScopeCases : List ChildScopeCase :=
     { name := "paired_title_capture", binding := { collection := "RenderedRequest" } },
     { name := "paired_review_segment", binding := { source := "access-review", auxiliaryPurpose := "access-review" } },
     { name := "paired_review_capture", binding := { collection := "RenderedRequest", source := "access-review", auxiliaryPurpose := "access-review" } },
+    { name := "paired_recap_segment", binding := { source := "recap", auxiliaryPurpose := "recap" } },
+    { name := "paired_recap_capture", binding := { collection := "RenderedRequest", source := "recap", auxiliaryPurpose := "recap" } },
     { name := "absent_session_requester", binding := { sessionRequester := none, parentRequester := none } },
     { name := "ordinary_same_requester", binding := { source := "ordinary", childRequester := some "user" } },
     { name := "ordinary_foreign_requester", binding := { source := "ordinary" } },
