@@ -1,14 +1,17 @@
 //! Lists which finished sessions of a node retention could delete.
 
+use std::collections::BTreeMap;
+
 use gents_protocol::background_completion::owes_completion_delivery;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::session::{
-    RetentionPlan, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
+    KeepReason, RetentionPlan, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
 };
 use gents_protocol::owed_delivery::{OwedSettlement, OwedSubject};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::session::SessionProvenance;
 use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::tool_names::ASK_TOOL_NAME;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{RapidHashMap, RapidHashSet};
@@ -21,6 +24,7 @@ struct Observed {
     sessions: Vec<Value>,
     live_request: RapidHashSet<String>,
     open_work: RapidHashSet<String>,
+    unknown_open_work: RapidHashSet<String>,
     active_goal: RapidHashSet<String>,
     named_by: Option<RapidHashSet<String>>,
     templated_agents: RapidHashSet<String>,
@@ -46,32 +50,76 @@ pub async fn plan(
             Box::pin(observe(txn, node_did))
         })
         .await
-        .map_err(|error: ConfigClientError| SessionOperationError::passthrough_error(error))?;
+        .map_err(SessionOperationError::passthrough_error)?
+        .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
+            node_did: node_did.to_owned(),
+        })?;
 
-    let facts: Vec<SessionFacts> = observed
-        .sessions
-        .iter()
-        .filter_map(|row| session_facts(row, &observed, input))
-        .collect();
+    let mut facts = Vec::with_capacity(observed.sessions.len());
+    let mut rows = Vec::with_capacity(observed.sessions.len());
+    for row in &observed.sessions {
+        let Some(session_id) = text(row, "session_id") else {
+            continue;
+        };
+        let last_activity_at = last_activity_at(row).map(str::to_owned);
+        let activity = last_activity_at.as_deref().and_then(unix_seconds);
+        facts.push(session_facts(
+            row,
+            &observed,
+            input,
+            session_id.clone(),
+            activity,
+        ));
+        rows.push((
+            activity,
+            RetentionPlanRow {
+                session_id,
+                agent_did: text(row, "agent_did"),
+                title: row.pointer("/title/text").and_then(owned),
+                last_activity_at,
+                delete: false,
+                reason: None,
+            },
+        ));
+    }
     let decisions = retention_plan(&facts);
-    let sessions = observed
-        .sessions
-        .iter()
-        .filter(|row| text(row, "session_id").is_some())
-        .zip(decisions)
-        .map(|(row, (session_id, decision))| RetentionPlanRow {
-            session_id,
-            agent_did: text(row, "agent_did"),
-            title: row.pointer("/title/text").and_then(owned),
-            last_activity_at: last_activity_at(row).map(str::to_owned),
-            delete: decision.delete,
-            reason: decision.reason,
-        })
+    for ((_, row), (_, decision)) in rows.iter_mut().zip(decisions) {
+        row.delete = decision.delete;
+        row.reason = decision.reason;
+    }
+    rows.sort_by(|(left_activity, left), (right_activity, right)| {
+        match (left_activity, right_activity) {
+            (Some(left), Some(right)) => left.cmp(right),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| left.session_id.cmp(&right.session_id))
+    });
+    let would_delete = rows.iter().filter(|(_, row)| row.delete).count();
+    let mut kept: BTreeMap<KeepReason, usize> = BTreeMap::new();
+    for reason in rows.iter().filter_map(|(_, row)| row.reason) {
+        *kept.entry(reason).or_default() += 1;
+    }
+    let sessions = rows
+        .into_iter()
+        .map(|(_, row)| row)
+        .filter(|row| row.delete || input.include_kept)
         .collect();
-    Ok(RetentionPlan { sessions })
+    Ok(RetentionPlan {
+        would_delete,
+        kept,
+        sessions,
+    })
 }
 
-async fn observe(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<Observed, ConfigClientError> {
+async fn observe(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+) -> Result<Option<Observed>, ConfigClientError> {
+    if !txn.caller_holds_node_update(node_did).await? {
+        return Ok(None);
+    }
     let node = format!(
         r#"node_did: {{ _eq: "{}" }}"#,
         escape_graphql_string(node_did)
@@ -81,7 +129,7 @@ async fn observe(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<Observed, C
         templated_agents,
         any_agent_templated,
     } = named(txn, &node).await?;
-    Ok(Observed {
+    Ok(Some(Observed {
         sessions: txn
             .cursor_rows(
                 "AgentSession",
@@ -91,11 +139,12 @@ async fn observe(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<Observed, C
             .await?,
         live_request: live_requests(txn, &node).await?,
         open_work: open_work(txn, &node).await?,
+        unknown_open_work: unknown_open_work(txn, &node).await?,
         active_goal: active_goals(txn, &node).await?,
         named_by,
         templated_agents,
         any_agent_templated,
-    })
+    }))
 }
 
 async fn live_requests(
@@ -179,6 +228,67 @@ async fn open_questions(
         .cursor_rows("Question", "_docID session_id", &filter)
         .await?;
     Ok(session_ids(&rows))
+}
+
+/// A Question is hidden from every caller but the person asked, so a hidden one leaves open work unknown.
+async fn unknown_open_work(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+) -> Result<RapidHashSet<String>, ConfigClientError> {
+    let calls = finished_ask_calls(txn, node).await?;
+    if calls.is_empty() {
+        return Ok(RapidHashSet::default());
+    }
+    let mut visible = visible_questions(txn, node).await?;
+    let mut by_request: RapidHashMap<String, Vec<String>> = RapidHashMap::default();
+    let mut unknown: RapidHashSet<String> = RapidHashSet::default();
+    for (session_id, request_id) in calls {
+        match request_id {
+            Some(request_id) => by_request.entry(request_id).or_default().push(session_id),
+            None => {
+                unknown.insert(session_id);
+            }
+        }
+    }
+    for (request_id, sessions) in by_request {
+        let seen = visible.remove(&request_id).unwrap_or(0);
+        if sessions.len() > seen {
+            unknown.extend(sessions);
+        }
+    }
+    Ok(unknown)
+}
+
+async fn finished_ask_calls(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+) -> Result<Vec<(String, Option<String>)>, ConfigClientError> {
+    let filter = format!(
+        r#"{node}, tool_name: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "{}" }}"#,
+        escape_graphql_string(ASK_TOOL_NAME),
+        ToolCallState::Completed.as_str()
+    );
+    let rows = txn
+        .cursor_rows("AgentToolCall", "_docID session_id request_id", &filter)
+        .await?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| Some((text(row, "session_id")?, text(row, "request_id"))))
+        .collect())
+}
+
+async fn visible_questions(
+    txn: &ConfigApplyTxn<'_>,
+    node: &str,
+) -> Result<RapidHashMap<String, usize>, ConfigClientError> {
+    let rows = txn
+        .cursor_rows("Question", "_docID request_id", node)
+        .await?;
+    let mut counts: RapidHashMap<String, usize> = RapidHashMap::default();
+    for request_id in rows.iter().filter_map(|row| text(row, "request_id")) {
+        *counts.entry(request_id).or_default() += 1;
+    }
+    Ok(counts)
 }
 
 /// A paused or blocked goal can be resumed, so only a finished one lets go.
@@ -358,32 +468,43 @@ fn session_facts(
     row: &Value,
     observed: &Observed,
     input: &RetentionPlanInput,
-) -> Option<SessionFacts> {
-    let session_id = text(row, "session_id")?;
+    session_id: String,
+    last_activity: Option<u64>,
+) -> SessionFacts {
     let starter_is_local =
         text(row, "started_by_node_did").is_none_or(|starter| starter == input.node_did);
-    Some(SessionFacts {
+    SessionFacts {
         started_by: text(row, "started_by_session_id")
             .filter(|_| starter_is_local)
             .or_else(|| fork_source(row)),
         facts: Facts {
             limit: Some(input.older_than_secs),
             live_request: Some(observed.live_request.contains(&session_id)),
-            open_work: Some(observed.open_work.contains(&session_id)),
+            open_work: open_work_fact(&session_id, observed),
             active_goal: Some(observed.active_goal.contains(&session_id)),
             named_by: named_by(&session_id, row, observed),
             kept_parent: None,
-            last_activity: last_activity_at(row).and_then(unix_seconds),
+            last_activity,
             now: input.now,
         },
         session_id,
-    })
+    }
 }
 
 fn fork_source(row: &Value) -> Option<String> {
     let provenance =
         serde_json::from_value::<SessionProvenance>(row.get("provenance")?.clone()).ok()?;
     provenance.fork.map(|fork| fork.source_session_id)
+}
+
+fn open_work_fact(session_id: &str, observed: &Observed) -> Option<bool> {
+    if observed.open_work.contains(session_id) {
+        return Some(true);
+    }
+    if observed.unknown_open_work.contains(session_id) {
+        return None;
+    }
+    Some(false)
 }
 
 fn named_by(session_id: &str, row: &Value, observed: &Observed) -> Option<bool> {

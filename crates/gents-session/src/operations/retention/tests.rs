@@ -25,6 +25,7 @@ fn input(home: &AgentHome) -> RetentionPlanInput {
         node_did: home.node_did().to_owned(),
         older_than_secs: OLDER_THAN,
         now: NOW,
+        include_kept: true,
     }
 }
 

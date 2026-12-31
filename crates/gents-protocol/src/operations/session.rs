@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use serde::{Deserialize, Serialize};
@@ -57,7 +58,7 @@ impl SessionState {
 }
 
 /// Why retention keeps a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeepReason {
     NoLimit,
@@ -76,6 +77,7 @@ pub struct RetentionPlanInput {
     pub older_than_secs: u64,
     /// Unix seconds.
     pub now: u64,
+    pub include_kept: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -90,6 +92,8 @@ pub struct RetentionPlanRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RetentionPlan {
+    pub would_delete: usize,
+    pub kept: BTreeMap<KeepReason, usize>,
     pub sessions: Vec<RetentionPlanRow>,
 }
 
@@ -456,6 +460,10 @@ pub enum SessionOperationError {
     #[error("fork {session_id} has incomplete relationships and its retained creation intent is required to finish it")]
     ForkRecoveryIntentRequired { session_id: String },
     #[error(
+        "the retention list requires the administrator of node {node_did}: other callers do not see every session and what still uses it"
+    )]
+    NodeAdministratorRequired { node_did: String },
+    #[error(
         "session control is supported only on this runtime's own node; {node_did} is another node"
     )]
     RemoteNodeUnsupported { node_did: String },
@@ -512,6 +520,7 @@ impl SessionOperationError {
             Self::ForkRelationshipsIncomplete { .. } => "fork_relationships_incomplete",
             Self::ForkRecoveryIntentRequired { .. } => "fork_recovery_intent_required",
             Self::RemoteNodeUnsupported { .. } => "remote_node_unsupported",
+            Self::NodeAdministratorRequired { .. } => "node_administrator_required",
             Self::ResumeBlocked { .. } => "resume_blocked",
             Self::ProcessOwnershipUnverifiable { .. } => "process_ownership_unverifiable",
             Self::Passthrough(_) => "failed",
@@ -535,6 +544,7 @@ impl SessionOperationError {
             }
             Self::IdentityRequired
             | Self::ForkClientMismatch { .. }
+            | Self::NodeAdministratorRequired { .. }
             | Self::RemoteNodeUnsupported { .. } => NextCall::Inspect { resource: "node" },
             Self::NotFound { .. } | Self::Ambiguous { .. } | Self::RequesterMismatch { .. } => {
                 NextCall::List {

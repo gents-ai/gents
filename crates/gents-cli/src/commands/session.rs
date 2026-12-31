@@ -138,29 +138,13 @@ async fn session_prune(args: SessionPruneArgs) -> Result<()> {
         node_did,
         older_than_secs: args.older_than.as_secs(),
         now: u64::try_from(chrono::Utc::now().timestamp())?,
+        include_kept: args.all,
     };
     let plan = gents_session::operations::retention::plan(&access, &input)
         .await
         .map_err(OperationFailure::from);
     close_offline_access(access).await;
-    let mut sessions = plan?.sessions;
-
-    let would_delete = sessions.iter().filter(|row| row.delete).count();
-    let mut kept = serde_json::Map::new();
-    for reason in sessions.iter().filter_map(|row| row.reason) {
-        let name = serde_json::to_value(reason)?;
-        let count = kept
-            .entry(name.as_str().unwrap_or_default())
-            .or_insert_with(|| json!(0));
-        *count = json!(count.as_u64().unwrap_or_default() + 1);
-    }
-    sessions.retain(|row| row.delete || args.all);
-    sessions.sort_by(|a, b| a.last_activity_at.cmp(&b.last_activity_at));
-    print_json(&json!({
-        "would_delete": would_delete,
-        "kept": kept,
-        "sessions": sessions,
-    }))
+    print_json(&plan?)
 }
 
 async fn session_list(args: SessionListArgs) -> Result<()> {

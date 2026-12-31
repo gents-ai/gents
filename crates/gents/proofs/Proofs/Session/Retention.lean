@@ -2,7 +2,7 @@ import Proofs.Session.Request.State
 
 /-! Session retention: the pure decision whether one agent session may be
 deleted. The decision reads only observed facts — no request is not terminal,
-no background job or tool control is open, no Goal is active, no trigger,
+no background job, tool control or unanswered question is open, no Goal is active, no trigger,
 task, callback or schedule still names the session, no kept session was started
 from it, and its last activity is outside the retention window. A fact that
 was not observed keeps the session: deletion requires every fact known and
