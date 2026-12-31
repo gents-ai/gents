@@ -158,7 +158,7 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     let segment_rows = oversized
         .segments
         .iter()
-        .map(|row| served(serde_json::to_value(row).unwrap()))
+        .map(|row| serde_json::to_value(row).unwrap())
         .collect::<Vec<_>>();
     assert!(oversized.messages.is_empty());
     let response_body =
@@ -347,10 +347,8 @@ async fn session_live_text_reads_the_running_turn_and_ends_with_its_lifecycle() 
         "view_2": [segment_json],
     }});
     body["data"]["view_0"][0]["_docID"] = serde_json::json!("physical");
-    for view in ["view_0", "view_2"] {
-        body["data"][view][0]["filed_under"] =
-            serde_json::json!({"node_did": "node", "session_id": "session"});
-    }
+    body["data"]["view_0"][0]["filed_under"] =
+        serde_json::json!({"node_did": "node", "session_id": "session"});
     let current_body = std::sync::Arc::new(std::sync::Mutex::new(body.clone()));
     let body_handler = current_body.clone();
     let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(

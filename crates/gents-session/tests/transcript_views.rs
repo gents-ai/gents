@@ -19,7 +19,7 @@ use gents_session::views::reductions::ReductionRows;
 use gents_session::views::transcript::{
     CompactionRows, MessageRows, Scope, SegmentRows, SequenceRange, ToolCallRows,
 };
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{count_statements, ConfigAccess};
 use gents_store::identity::{GrantSet, NodeIdentity};
 use serde::{Deserialize, Serialize};
 
@@ -446,8 +446,41 @@ async fn a_source_read_loads_only_its_session_and_its_source() -> anyhow::Result
             let segments = joined_fetches(&plan, true) - joined;
             assert_eq!(segments, matching, "{:?}: {plan}", view.sources);
         }
-        assert_eq!(access.read_view(&view).await?.len() as u64, matching);
+        // The scope's filter holds the rows to the session, so nothing reads it back.
+        let (rows, statements) = count_statements(access.read_view(&view)).await;
+        assert_eq!(rows?.len() as u64, matching);
+        assert_eq!(statements.statements().count(), 1, "{:?}", view.sources);
     }
+    // A row that names this session but is filed under another is not this session's.
+    let other = gents_store::test_support::bare_session(&db.node, node_did, "other-0").await;
+    let spoofed = authored("spoofed");
+    let segment = OutputSegment {
+        node_did: node_did.into(),
+        requester_did: None,
+        session_id: "read-session".into(),
+        request_doc_id: "read-request".into(),
+        source: spoofed.clone(),
+        writer: OutputWriter::RequestExecution {
+            execution_generation: "read-generation".into(),
+        },
+        ordinal: None,
+        runs: Vec::new(),
+        stream_bytes_after: None,
+        payload: String::new(),
+        close: Some(SourceClose::Retracted),
+        created_at: "2026-11-12T00:00:00Z".into(),
+    };
+    let mut variables = output_segment_create_variables(&segment)?;
+    variables["input"]["_filed_underID"] = other.into();
+    access
+        .write_with_variables(
+            "test.transcript_views.spoofed",
+            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+            &variables,
+        )
+        .await?;
+    view.sources = vec![spoofed];
+    assert!(access.read_view(&view).await?.is_empty());
     // The live tail of a session names no source, only the provider's inference turns.
     view.sources.clear();
     view.provider_live_only = true;
