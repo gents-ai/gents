@@ -108,6 +108,20 @@ async fn ran_past(timeout: Duration) -> anyhow::Error {
     anyhow!("it ran past {timeout:?}")
 }
 
+/// What `finishing` gives, unless `limit` resolves first, with why.
+async fn within<T>(
+    limit: impl Future<Output = anyhow::Error>,
+    finishing: impl Future<Output = T>,
+) -> anyhow::Result<T> {
+    // `limit` is looked at first: a command that never stops printing spends the task's whole
+    // budget in `finishing`, and a spent budget refuses a timer that has fired.
+    nuclei::select! {
+        biased;
+        why = limit => Err(why),
+        done = finishing => Ok(done),
+    }
+}
+
 /// The first line `command` prints, without escapes, if it succeeds before `limit` resolves and
 /// `close` is cancelled. Either way everything it started is ended with it. A run cut short also
 /// returns the reap of its killed leader, which is not waited for here; dropped, it leaves the
@@ -126,16 +140,7 @@ async fn run(
     let mut group = Group::of(&child, &Groups::default());
     let mut line = Vec::new();
     let finishing = finish(&mut child, &mut group, &mut line);
-    // `limit` is looked at first: a command that never stops printing spends the task's whole
-    // budget in `finishing`, and a spent budget refuses a timer that has fired.
-    let limited = async {
-        nuclei::select! {
-            biased;
-            why = limit => Err(why),
-            status = finishing => Ok(status),
-        }
-    };
-    let ran = close.run_until_cancelled(limited).await;
+    let ran = close.run_until_cancelled(within(limit, finishing)).await;
     let why = match ran {
         Some(Ok(Ok(status))) if status.success() => {
             return (shown(&line).context("it printed nothing"), None);
@@ -322,6 +327,7 @@ mod tests {
     use gents_shell::keys::KeySet;
     use gents_shell::source::{Connection, Intent};
     use gents_store::test_support::STALL_CEILING;
+    use nuclei::task::coop::BUDGET;
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use serde_json::json;
@@ -511,8 +517,20 @@ mod tests {
     }
 
     #[nuclei::test]
+    async fn the_limit_is_looked_at_before_the_output() {
+        // `first_line` reads 1024 bytes at a time, so this is one read more than a poll's budget:
+        // looked at second, the limit is refused and the output ends on the next poll.
+        let mut flood = nuclei::io::repeat(b'x').take((u64::from(BUDGET) + 1) * 1024);
+        let mut line = Vec::new();
+        let finishing = first_line(&mut flood, &mut line);
+        // A timer of no length has fired by its first poll.
+        let ran = within(ran_past(Duration::ZERO), finishing).await;
+        assert_eq!(ran.unwrap_err().to_string(), "it ran past 0ns");
+    }
+
+    #[nuclei::test]
     async fn a_run_that_never_stops_printing_is_ended_at_its_timeout() {
-        // Several writers, so that the reader never catches up with them.
+        // Several writers, so that the reader seldom waits.
         let flood = "for writer in 1 2 3 4; do cat /dev/zero & done; wait";
         assert_eq!(first_run(flood, Duration::from_secs(1)).await, None);
     }
