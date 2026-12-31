@@ -60,7 +60,7 @@ pub struct KeptRows {
 
 pub fn kept_user_rows<F, E>(cap: usize, rows: &[TaggedMessage], tokens_of: F) -> Result<KeptRows, E>
 where
-    F: Fn(&Message) -> Result<usize, E>,
+    F: Fn(&TaggedMessage) -> Result<usize, E>,
 {
     let mut candidates = Vec::new();
     for (index, row) in rows.iter().enumerate() {
@@ -69,64 +69,53 @@ where
         }
         candidates.push(UserMessage {
             id: index,
-            tokens: tokens_of(&row.message)?,
+            tokens: tokens_of(row)?,
         });
     }
     let mut kept = KeptRows::default();
     for entry in kept_user_messages(cap, &candidates) {
-        let row = &rows[entry.id];
-        let message = if entry.cut {
-            match shortened_message(row, entry.tokens, &tokens_of)? {
-                Some(message) => message,
+        let row = if entry.cut {
+            match shortened(&rows[entry.id], entry.tokens, &tokens_of)? {
+                Some(row) => row,
                 None => continue,
             }
         } else {
-            row.message.clone()
+            rows[entry.id].clone()
         };
-        kept.tokens += tokens_of(&message)?;
-        kept.rows.push(TaggedMessage {
-            message,
-            ..row.clone()
-        });
+        kept.tokens += tokens_of(&row)?;
+        kept.rows.push(row);
     }
     Ok(kept)
 }
 
-fn shortened_message<F, E>(
+/// `None` when none of its text fits: a bare marker tells the model nothing.
+fn shortened<F, E>(
     row: &TaggedMessage,
     allowed: usize,
     tokens_of: &F,
-) -> Result<Option<Message>, E>
+) -> Result<Option<TaggedMessage>, E>
 where
-    F: Fn(&Message) -> Result<usize, E>,
+    F: Fn(&TaggedMessage) -> Result<usize, E>,
 {
     let joined = user_text(&row.message);
-    let fitted = |boundary: usize| Message::User {
-        content: vec![UserContent::text(format!(
-            "{}\n[message shortened]",
-            &joined[..boundary]
-        ))],
+    let fitted = |boundary: usize| TaggedMessage {
+        message: Message::user(format!("{}\n[message shortened]", &joined[..boundary])),
+        ..row.clone()
     };
-    if tokens_of(&fitted(0))? > allowed {
-        return Ok(None);
-    }
-    let mut boundaries: Vec<usize> = joined.char_indices().map(|(index, _)| index).collect();
-    boundaries.push(joined.len());
-    let mut low = 0usize;
-    let mut high = boundaries.len() - 1;
-    let mut best = 0usize;
-    while low <= high {
-        let mid = low + (high - low) / 2;
-        if tokens_of(&fitted(boundaries[mid]))? <= allowed {
-            best = mid;
-            low = mid + 1;
-        } else if mid == 0 {
-            break;
+    let boundaries = joined
+        .char_indices()
+        .map(|(index, character)| index + character.len_utf8())
+        .collect::<Vec<_>>();
+    let (mut fitting, mut above) = (0, boundaries.len());
+    while fitting < above {
+        let middle = fitting + (above - fitting) / 2;
+        if tokens_of(&fitted(boundaries[middle]))? <= allowed {
+            fitting = middle + 1;
         } else {
-            high = mid - 1;
+            above = middle;
         }
     }
-    Ok(Some(fitted(boundaries[best])))
+    Ok(fitting.checked_sub(1).map(|last| fitted(boundaries[last])))
 }
 
 fn user_text(message: &Message) -> String {
@@ -147,8 +136,8 @@ fn user_text(message: &Message) -> String {
 mod tests {
     use super::*;
 
-    fn characters(message: &Message) -> Result<usize, std::convert::Infallible> {
-        Ok(user_text(message).chars().count())
+    fn characters(row: &TaggedMessage) -> Result<usize, std::convert::Infallible> {
+        Ok(user_text(&row.message).chars().count())
     }
 
     fn row(text: &str, request: Option<&str>) -> TaggedMessage {
@@ -202,6 +191,22 @@ mod tests {
         ];
         let kept = kept_user_rows(10, &rows, characters).unwrap();
         assert_eq!(kept.rows, [rows[1].clone()]);
+    }
+
+    #[test]
+    fn a_message_without_text_is_never_reduced_to_a_marker() {
+        let rows = [row("", Some("image"))];
+        let kept = kept_user_rows(100, &rows, |_| Ok::<_, std::convert::Infallible>(101)).unwrap();
+        assert!(kept.rows.is_empty());
+        let kept = kept_user_rows(100, &rows, |row| {
+            Ok::<_, std::convert::Infallible>(if user_text(&row.message).is_empty() {
+                500
+            } else {
+                20
+            })
+        })
+        .unwrap();
+        assert!(kept.rows.is_empty());
     }
 
     #[test]

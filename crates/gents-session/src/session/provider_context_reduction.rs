@@ -2207,8 +2207,8 @@ mod tests {
     fn a_stored_checkpoint_follows_the_lean_model() {
         use gents_lean_vocab::families::compaction_kept_messages_kept_checkpoint as family;
 
-        fn characters(message: &Message) -> Result<usize> {
-            let Message::User { content } = message else {
+        fn characters(row: &TaggedMessage) -> Result<usize> {
+            let Message::User { content } = &row.message else {
                 anyhow::bail!("the fixture holds user messages only");
             };
             Ok(content
@@ -2287,7 +2287,7 @@ mod tests {
                 family::RowOutput {
                     id: user,
                     user: Some(user),
-                    tokens: characters(&row.message).unwrap() as u64,
+                    tokens: characters(row).unwrap() as u64,
                     cut: row.message != tagged(source).message,
                 }
             }));
