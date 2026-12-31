@@ -1085,8 +1085,9 @@ struct Source {
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
     chat_live: RapidHashSet<&'static str>,
-    /// The model calls' feed failed to open, and no call made since was told.
-    calls_unwatched: bool,
+    /// A chat feed failed to open since the last read began: what changed in its collection
+    /// since was told to nobody.
+    feed_failed: bool,
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
@@ -1200,7 +1201,7 @@ impl Source {
             store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
-            calls_unwatched: false,
+            feed_failed: false,
             chatting: false,
             chat_again: None,
             chat_began: nuclei::time::Instant::now(),
@@ -2657,9 +2658,6 @@ impl Source {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
-                if collection == "InferenceCall" {
-                    self.calls_unwatched = false;
-                }
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
@@ -2669,7 +2667,7 @@ impl Source {
                 None
             }
             Err(error) => {
-                self.calls_unwatched |= collection == "InferenceCall";
+                self.feed_failed = true;
                 Some(error)
             }
         }
@@ -2700,10 +2698,11 @@ impl Source {
         }
         self.chatting = true;
         self.chat_began = nuclei::time::Instant::now();
-        // Calls made while their feed was down were told to nobody, so this read, which opens
-        // the feed again, searches every open session for them.
-        if self.calls_unwatched {
+        // This read opens the failed feeds again, so it reads all that they would have told.
+        if std::mem::take(&mut self.feed_failed) {
             self.calls_changed(None);
+            stale.transcripts = true;
+            stale.activities = true;
             stale.context = true;
             stale.all_touched = true;
         }

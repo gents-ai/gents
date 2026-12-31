@@ -790,10 +790,10 @@ impl FakeGraphql {
             client: net::http::Client::new(gents_store::test_support::test_edge()),
             queries: watch::channel(Vec::new()).0,
             streams: Mutex::default(),
+            refused: Mutex::default(),
             held: watch::channel(false).0,
             node_reads_held: watch::channel(false).0,
             held_answers: Mutex::default(),
-            refused: Mutex::default(),
         });
         let app = Router::new().fallback(serve).with_state(shared.clone());
         gents_store::test_support::spawn_test_router_on(listener, app).detach();
@@ -2230,6 +2230,32 @@ async fn a_context_is_read_again_once_its_calls_feed_is_back() {
     fake.chat_changed("AgentMessage");
     shell
         .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
+        .await;
+}
+
+/// What changed while a feed was down is told to nobody, so the read that opens it again reads
+/// every open session, not only those the change that started it names.
+#[nuclei::test]
+async fn a_session_is_read_again_once_a_failed_feed_is_back() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentMessage");
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+    open(&shell, "s1");
+    shell.until(|update| is_opened(update, "s1")).await;
+
+    let node = &fake.node;
+    node.text(&request, 1, MessageRole::Assistant, "missed reply")
+        .await;
+    fake.scope_changed("AgentToolCall", "another", OWNER);
+    shell
+        .until(|update| format!("{update:?}").contains("missed reply"))
         .await;
 }
 
