@@ -13,7 +13,8 @@ use proptest::test_runner::TestRunner;
 use super::test_fixtures::*;
 use super::*;
 
-const TASK: &str = "Report what each file holds.";
+const TASK: &str = "Delete the old module.";
+const STEERING: &str = "Do not delete it, only deprecate it.";
 
 /// One finished tool round: the calls of round `round`, then their results of
 /// `bytes` each.
@@ -78,6 +79,19 @@ fn estimate(messages: &[Message]) -> usize {
         .unwrap()
 }
 
+/// The options of a running request whose authored inputs are `instructions`.
+fn running_request(instructions: &[&str]) -> ReductionOptions {
+    ReductionOptions {
+        close_loop: true,
+        instructions: instructions
+            .iter()
+            .map(|text| text_msg("user", text))
+            .collect(),
+        summary_max_output_tokens: 512,
+        ..Default::default()
+    }
+}
+
 /// Reduces a running request's `messages` to `budget` tokens, `fixed` of which
 /// its other layers take, and returns the reduced history with its checkpoint.
 async fn reduce(
@@ -86,27 +100,47 @@ async fn reduce(
     fixed: usize,
     budget: usize,
 ) -> (ReductionResult, Vec<Message>, String) {
-    let engine =
-        ProviderReductionEngine::new(std::sync::Arc::new(model), scheduled_origin_config());
+    reduce_as(running_request(&[TASK]), model, messages, fixed, budget).await
+}
+
+async fn reduce_as(
+    options: ReductionOptions,
+    model: ScriptedProvider,
+    messages: Vec<Message>,
+    fixed: usize,
+    budget: usize,
+) -> (ReductionResult, Vec<Message>, String) {
+    let engine = engine(model);
     let admission = ReductionAdmission::required(estimate(&messages) + fixed, budget);
     let result = engine
-        .reduce(
-            messages,
-            1_000_000,
-            &ReductionOptions {
-                close_loop: true,
-                original_task: Some(text_msg("user", TASK)),
-                summary_max_output_tokens: 512,
-                ..Default::default()
-            },
-            admission,
-        )
+        .reduce(messages, 1_000_000, &options, admission)
         .await
         .expect("a reducible history is always reduced");
     let exact = required_reduction(&result);
     let checkpoint = exact.checkpoint.to_owned();
     let reduced = exact.checkpoint_messages();
     (result, reduced, checkpoint)
+}
+
+fn engine(model: ScriptedProvider) -> ProviderReductionEngine {
+    ProviderReductionEngine::new(std::sync::Arc::new(model), scheduled_origin_config())
+}
+
+fn answered_summaries() -> ScriptedProvider {
+    mock_summary_model(&valid_summary_json())
+}
+
+/// A summary with every list it renders full of long items.
+fn long_summaries() -> ScriptedProvider {
+    let items = vec!["read on and report what it holds ".repeat(20); 8];
+    mock_summary_model(
+        &serde_json::json!({
+            "goal": "g".repeat(1_000),
+            "completed_work": items,
+            "next_actions": items,
+        })
+        .to_string(),
+    )
 }
 
 /// Nothing retained follows a changed prefix: no model turn and no tool result
@@ -216,6 +250,144 @@ async fn the_replaced_checkpoint_is_not_counted_against_the_summary() {
     .unwrap();
 
     assert!(!result.digest);
+}
+
+#[nuclei::test]
+async fn steering_compacted_out_of_a_closed_loop_is_stated_again() {
+    let mut messages = history(&[(2, 20_000)]);
+    messages.push(text_msg("user", STEERING));
+    messages.extend(round(1, 2, 20_000));
+    messages.extend(round(2, 1, 100));
+    let options = running_request(&[TASK, STEERING]);
+
+    // A summary that leaves the steering out, and a digest with little room.
+    let models: [(fn() -> ScriptedProvider, usize); 2] =
+        [(answered_summaries, 20_000), (refused_summaries, 3_000)];
+    for (model, budget) in models {
+        let (_, mut reduced, checkpoint) =
+            reduce_as(options.clone(), model(), messages.clone(), 1_000, budget).await;
+
+        assert!(estimate(&reduced) + 1_000 <= budget);
+        let restated = checkpoint.split_once("## Original task").expect("task").1;
+        assert!(restated.contains(STEERING), "{checkpoint}");
+
+        // A later reduction no longer holds the steering message itself.
+        reduced.extend(round(3, 2, 20_000 + budget));
+        let (_, _, checkpoint) = reduce_as(options.clone(), model(), reduced, 1_000, budget).await;
+
+        assert_eq!(checkpoint.matches("## Original task").count(), 1);
+        let restated = checkpoint.split_once("## Original task").expect("task").1;
+        assert!(restated.contains(STEERING), "{checkpoint}");
+    }
+}
+
+#[nuclei::test]
+async fn later_instructions_over_the_room_are_cut_and_say_so() {
+    let long = format!("{STEERING} {}", "Keep the history. ".repeat(20_000));
+    let mut messages = history(&[(1, 100)]);
+    messages.push(text_msg("user", &long));
+    messages.extend(round(1, 1, 100));
+
+    let (_, reduced, checkpoint) = reduce_as(
+        running_request(&[TASK, &long]),
+        refused_summaries(),
+        messages,
+        0,
+        8_000,
+    )
+    .await;
+
+    assert!(estimate(&reduced) <= 8_000);
+    let restated = checkpoint
+        .split_once("## Later instructions")
+        .expect("cut")
+        .1;
+    assert!(restated.contains(STEERING), "{checkpoint}");
+    assert!(restated.contains("bytes cut]"), "{checkpoint}");
+}
+
+#[nuclei::test]
+async fn the_runtime_context_of_a_compacted_loop_is_stated_again() {
+    let rule = "Always answer in French.";
+    let context = text_msg("user", &format!("<context>\n{rule}\n</context>"));
+    let mut messages = vec![context.clone()];
+    messages.extend(history(&[(2, 20_000), (1, 100)]));
+    let options = ReductionOptions {
+        request_context: Some(context),
+        ..running_request(&[TASK])
+    };
+
+    for model in [answered_summaries, refused_summaries] {
+        let (_, _, checkpoint) =
+            reduce_as(options.clone(), model(), messages.clone(), 0, 12_000).await;
+
+        assert!(checkpoint.contains(rule), "{checkpoint}");
+    }
+}
+
+#[nuclei::test]
+async fn a_reduction_leaves_headroom_when_one_can_be_reached() {
+    let messages = history(&[(2, 20_000), (1, 100)]);
+    let (whole, _, _) = reduce(long_summaries(), messages.clone(), 0, 100_000).await;
+    assert!(!whole.digest);
+    // The same summary now fits the budget but fills nine tenths of it.
+    let budget = whole.compacted_token_estimate * 10 / 9;
+
+    let (result, reduced, _) = reduce(long_summaries(), messages, 0, budget).await;
+
+    assert!(result.digest);
+    assert!(
+        estimate(&reduced) <= budget * 4 / 5,
+        "{}",
+        estimate(&reduced)
+    );
+}
+
+#[nuclei::test]
+async fn a_reduction_before_a_request_starts_can_keep_an_oversized_summary() {
+    let messages = history(&[(2, 20_000), (1, 100)]);
+    let options = |keep_oversized_summary| ReductionOptions {
+        keep_oversized_summary,
+        keep_recent_tokens: 100,
+        summary_max_output_tokens: 512,
+        ..Default::default()
+    };
+    let (whole, _, _) = reduce_as(
+        options(false),
+        long_summaries(),
+        messages.clone(),
+        0,
+        100_000,
+    )
+    .await;
+    let budget = whole.compacted_token_estimate * 3 / 4;
+
+    let (kept, _, _) =
+        reduce_as(options(true), long_summaries(), messages.clone(), 0, budget).await;
+    let (replaced, reduced, _) =
+        reduce_as(options(false), long_summaries(), messages, 0, budget).await;
+
+    assert!(!kept.digest);
+    assert_eq!(
+        kept.compacted_token_estimate,
+        whole.compacted_token_estimate
+    );
+    assert!(replaced.digest);
+    assert!(estimate(&reduced) <= budget);
+}
+
+#[test]
+fn admission_for_a_stripped_view_counts_the_view_not_what_it_replaced() {
+    let measured = history(&[(1, 40_000)]);
+    let view = history(&[(1, 100)]);
+    let admission = ReductionAdmission::required(estimate(&measured) + 500, 9_000);
+
+    let admission = engine(answered_summaries())
+        .admission_for_view(admission, &measured, &view)
+        .unwrap();
+
+    assert_eq!(admission.input_tokens(), estimate(&view) + 500);
+    assert_eq!(admission.effective_input_budget(), 9_000);
 }
 
 #[nuclei::test]

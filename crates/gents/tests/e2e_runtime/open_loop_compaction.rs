@@ -18,6 +18,9 @@ use gents_inference::test_support::scripted_backend::{
 use gents_protocol::document_query::{
     fields::agent_request as request_fields, Filter, Query, Selection,
 };
+use gents_protocol::request_input::{
+    QueueDelivery, QueuePolicy, QueueSource, RequestInput, RequestQueue,
+};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::collection::Collection;
 use gents_store::test_support::STALL_CEILING;
@@ -90,6 +93,17 @@ fn is_summary_call(body: &Value) -> bool {
 /// interrupted there.
 const INTERRUPT_GATE: &str = "open-loop-interrupt";
 
+/// Held by the second model call while the user steers the request.
+const STEERING_GATE: &str = "open-loop-steering";
+const STEERING: &str = "Do not report the files one by one, only say whether any is unusual.";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Meanwhile {
+    Nothing,
+    Interrupt,
+    Steer,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Summaries {
     Answered,
@@ -98,7 +112,7 @@ enum Summaries {
 
 struct Model {
     summaries_are: Summaries,
-    interrupt: bool,
+    meanwhile: Meanwhile,
     interrupted: AtomicBool,
     /// Notified when the held call arrives.
     reached: Notify,
@@ -108,10 +122,10 @@ struct Model {
 }
 
 impl Model {
-    fn new(summaries_are: Summaries, interrupt: bool) -> Self {
+    fn new(summaries_are: Summaries, meanwhile: Meanwhile) -> Self {
         Self {
             summaries_are,
-            interrupt,
+            meanwhile,
             interrupted: AtomicBool::new(false),
             reached: Notify::new(),
             turn: AtomicUsize::new(0),
@@ -133,7 +147,7 @@ impl Model {
                 ),
             };
         }
-        if self.interrupt
+        if self.meanwhile == Meanwhile::Interrupt
             && self.summaries.load(Ordering::SeqCst) > 0
             && !self.interrupted.swap(true, Ordering::SeqCst)
         {
@@ -142,7 +156,10 @@ impl Model {
         }
         self.turns.lock().unwrap().push(body.clone());
         let turn = self.turn.fetch_add(1, Ordering::SeqCst);
-        if turn < CALLS_PER_TURN.len() {
+        if turn == 1 && self.meanwhile == Meanwhile::Steer {
+            self.reached.notify_one();
+            tool_turn(turn).after(STEERING_GATE)
+        } else if turn < CALLS_PER_TURN.len() {
             tool_turn(turn)
         } else {
             StreamResponse::text("Every file holds nothing unusual.")
@@ -277,6 +294,19 @@ impl Run {
             .count()
     }
 
+    /// No reduction of a running request may drop its task or its context.
+    fn assert_every_call_states_the_request(&self) {
+        for (call, body) in self.turns.iter().enumerate() {
+            // The system prompt names these tags too.
+            let body = body["messages"].to_string();
+            assert!(body.contains(TASK), "call {call} lost the task");
+            assert!(
+                body.contains("<context>"),
+                "call {call} lost the runtime context"
+            );
+        }
+    }
+
     fn assert_completed(&self) {
         assert_eq!(
             self.state,
@@ -346,7 +376,28 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
     let request = home
         .submit_request(&agent_did, "open-loop-request", "open-loop", task)
         .await;
-    if model.interrupt {
+    if model.meanwhile == Meanwhile::Steer {
+        nuclei::time::timeout(STALL_CEILING, model.reached.notified())
+            .await
+            .expect("no second model call");
+        let input = RequestInput {
+            queue: Some(RequestQueue {
+                delivery: QueueDelivery::Steer,
+                policy: QueuePolicy::Append,
+                source: QueueSource::User,
+                position: None,
+                key: None,
+                queued_after_request_id: None,
+                interrupted_request_id: None,
+                background_completion_wake_version: None,
+            }),
+            ..Default::default()
+        };
+        home.submit_request_with_input(&agent_did, "open-loop-steer", "open-loop", STEERING, input)
+            .await;
+        backend.release(STEERING_GATE);
+    }
+    if model.meanwhile == Meanwhile::Interrupt {
         nuclei::time::timeout(STALL_CEILING, model.reached.notified())
             .await
             .expect("no model call followed a reduction");
@@ -375,29 +426,82 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
 
 #[nuclei::test]
 async fn a_thinking_tool_loop_over_the_threshold_compacts_and_completes() {
-    let run = run(Model::new(Summaries::Answered, false), AGENT_PROFILE, TASK).await;
+    let run = run(
+        Model::new(Summaries::Answered, Meanwhile::Nothing),
+        AGENT_PROFILE,
+        TASK,
+    )
+    .await;
     run.assert_completed();
+    run.assert_every_call_states_the_request();
     assert!(run.summaries >= 1, "compacted");
     assert!(run.reductions() >= 1);
 }
 
 #[nuclei::test]
 async fn one_request_reduces_its_open_loop_three_times() {
-    let run = run(Model::new(Summaries::Answered, false), SMALL_PROFILE, TASK).await;
+    let run = run(
+        Model::new(Summaries::Answered, Meanwhile::Nothing),
+        SMALL_PROFILE,
+        TASK,
+    )
+    .await;
     run.assert_completed();
+    run.assert_every_call_states_the_request();
     assert!(run.reductions() >= 3, "{}", run.reductions());
 }
 
 #[nuclei::test]
 async fn refused_summaries_leave_a_digest_the_request_continues_from() {
-    let run = run(Model::new(Summaries::Refused, false), SMALL_PROFILE, TASK).await;
+    let run = run(
+        Model::new(Summaries::Refused, Meanwhile::Nothing),
+        SMALL_PROFILE,
+        TASK,
+    )
+    .await;
     run.assert_completed();
+    run.assert_every_call_states_the_request();
     assert!(run.reductions() >= 3, "{}", run.reductions());
+    assert!(
+        run.summaries < run.reductions(),
+        "a failing summary call was retried at every reduction: {} for {}",
+        run.summaries,
+        run.reductions(),
+    );
+}
+
+#[nuclei::test]
+async fn steering_sent_mid_loop_survives_every_reduction() {
+    let run = run(
+        Model::new(Summaries::Answered, Meanwhile::Steer),
+        SMALL_PROFILE,
+        TASK,
+    )
+    .await;
+    run.assert_completed();
+    run.assert_every_call_states_the_request();
+    assert!(run.reductions() >= 3, "{}", run.reductions());
+    let steered = run
+        .turns
+        .iter()
+        .position(|body| body.to_string().contains(STEERING))
+        .expect("the steering reached the model");
+    for (call, body) in run.turns.iter().enumerate().skip(steered) {
+        assert!(
+            body.to_string().contains(STEERING),
+            "call {call} lost the steering"
+        );
+    }
 }
 
 #[nuclei::test]
 async fn a_request_interrupted_after_a_reduction_resumes_and_reduces_again() {
-    let run = run(Model::new(Summaries::Answered, true), SMALL_PROFILE, TASK).await;
+    let run = run(
+        Model::new(Summaries::Answered, Meanwhile::Interrupt),
+        SMALL_PROFILE,
+        TASK,
+    )
+    .await;
     run.assert_completed();
     assert!(run.reductions() >= 3, "{}", run.reductions());
 }
@@ -407,7 +511,7 @@ async fn a_prompt_over_the_budget_fails_with_the_sizes() {
     // About 80,000 tokens: over the 75,000 the profile budgets, under its window.
     let task = "Report every file. ".repeat(17_000);
     let run = run(
-        Model::new(Summaries::Answered, false),
+        Model::new(Summaries::Answered, Meanwhile::Nothing),
         (100_000, 8_000),
         &task,
     )

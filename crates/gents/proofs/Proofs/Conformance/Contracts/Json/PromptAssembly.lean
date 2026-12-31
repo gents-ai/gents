@@ -1237,6 +1237,7 @@ structure ReductionLadderInput where
   name : String
   summary : Option Nat
   target : Nat
+  roomy : Nat
   hard : Nat
   rungs : List Nat
   deriving Lean.ToJson
@@ -1246,10 +1247,10 @@ is the digest rung, absent when the model's summary is kept. -/
 @[conformance_family]
 def reductionLadder : Family ReductionLadderInput (Option Nat) where
   inputs := Compaction.Ladder.cases.map fun c =>
-    { name := c.name, summary := c.summary, target := c.target, hard := c.hard
-      rungs := c.rungs }
+    { name := c.name, summary := c.summary, target := c.target, roomy := c.roomy
+      hard := c.hard, rungs := c.rungs }
   model := fun i =>
-    match Compaction.Ladder.choose i.summary i.target i.hard i.rungs with
+    match Compaction.Ladder.choose i.summary i.target i.roomy i.hard i.rungs with
     | .summary => none
     | .rung index => some index
 

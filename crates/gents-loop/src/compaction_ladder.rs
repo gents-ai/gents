@@ -11,8 +11,12 @@ use gents_protocol::message::{
 };
 
 use super::history::{floor_char_boundary, output_recovery, tool_call_key, tool_result_key};
+use super::reduction::ReductionOptions;
 
+const CONTEXT_HEADING: &str = "## Request context";
 const ORIGINAL_TASK_HEADING: &str = "## Original task";
+const LATER_HEADING: &str = "## Later instructions\n\nSent after the original task, oldest \
+first. Where one differs from the task or an earlier one, follow the later one.";
 const WHERE_YOU_ARE: &str = "## Where you are\n\nYou are in the middle of a request.";
 const DIGEST_HEAD: &str =
     "Earlier history of this conversation, shortened without a model summary to fit the context window.";
@@ -25,18 +29,21 @@ pub enum LadderChoice<T> {
 }
 
 /// Lean `Compaction.Ladder.choose`. `summary` is the size of the model's
-/// summary, `None` when there is none. `rungs` yields each rung's size and
-/// content, most detailed first, and is read only as far as needed. `None` when
-/// the summary is over `hard` and there is no rung.
+/// summary, `None` when there is none. `roomy` leaves headroom under `hard`.
+/// `rungs` yields each rung's size and content, most detailed first, and is read
+/// only as far as needed. `None` when the summary is over `hard` and there is no
+/// rung.
 pub fn choose_reduction<T, E>(
     summary: Option<usize>,
     target: usize,
+    roomy: usize,
     hard: usize,
     rungs: impl IntoIterator<Item = Result<(usize, T), E>>,
 ) -> Result<Option<LadderChoice<T>>, E> {
-    if summary.is_some_and(|size| size <= hard) {
+    if summary.is_some_and(|size| size <= roomy) {
         return Ok(Some(LadderChoice::Summary));
     }
+    let mut within_roomy = None;
     let mut within_hard = None;
     let mut smallest = None;
     for (index, rung) in rungs.into_iter().enumerate() {
@@ -45,13 +52,18 @@ pub fn choose_reduction<T, E>(
         if size <= target {
             return Ok(Some(choice));
         }
-        if size <= hard && within_hard.is_none() {
+        if size <= roomy && within_roomy.is_none() {
+            within_roomy = Some(choice);
+        } else if size <= hard && within_hard.is_none() {
             within_hard = Some(choice);
         } else {
             smallest = Some(choice);
         }
     }
-    Ok(within_hard.or(smallest))
+    let summary = summary
+        .is_some_and(|size| size <= hard)
+        .then_some(LadderChoice::Summary);
+    Ok(within_roomy.or(summary).or(within_hard).or(smallest))
 }
 
 /// How much of the history a rendering keeps, in bytes per item.
@@ -61,6 +73,8 @@ pub(super) struct Detail {
     said: usize,
     earlier_results: usize,
     latest_results: usize,
+    /// What the later instructions and the request context are cut to.
+    restated: usize,
     /// The newest steps kept.
     steps: usize,
 }
@@ -76,31 +90,32 @@ const ARGUMENT_BYTES: usize = 200;
 /// The ladder's rungs over a history of `steps` steps, most detailed first; the
 /// last holds no history at all.
 pub(super) fn detail_ladder(steps: usize) -> impl Iterator<Item = Detail> {
-    let detail = |prior, said, earlier_results, latest_results, steps| Detail {
+    let detail = |prior, said, earlier_results, latest_results, restated, steps| Detail {
         prior,
         said,
         earlier_results,
         latest_results,
+        restated,
         steps,
     };
     let full = usize::MAX;
     let shrinking = [
-        detail(full, full, full, full, steps),
-        detail(full, 8_000, 16_000, 32_000, steps),
-        detail(full, 4_000, 4_000, 16_000, steps),
-        detail(16_000, 2_000, 1_000, 8_000, steps),
-        detail(16_000, 1_000, 0, 8_000, steps),
+        detail(full, full, full, full, full, steps),
+        detail(full, 8_000, 16_000, 32_000, 64_000, steps),
+        detail(full, 4_000, 4_000, 16_000, 32_000, steps),
+        detail(16_000, 2_000, 1_000, 8_000, 32_000, steps),
+        detail(16_000, 1_000, 0, 8_000, 32_000, steps),
     ];
     let fewer_steps = std::iter::successors(Some(steps / 2), |kept| Some(kept / 2))
         .take_while(|kept| *kept > 1)
-        .map(move |kept| detail(16_000, 1_000, 0, 8_000, kept));
+        .map(move |kept| detail(16_000, 1_000, 0, 8_000, 32_000, kept));
     let last_step = [
-        detail(16_000, 1_000, 0, 8_000, 1),
-        detail(4_000, 1_000, 0, 4_000, 1),
-        detail(0, 500, 0, 1_000, 1),
-        detail(0, 200, 0, 200, 1),
-        detail(0, 0, 0, 0, 1),
-        detail(0, 0, 0, 0, 0),
+        detail(16_000, 1_000, 0, 8_000, 32_000, 1),
+        detail(4_000, 1_000, 0, 4_000, 16_000, 1),
+        detail(0, 500, 0, 1_000, 4_000, 1),
+        detail(0, 200, 0, 200, 1_000, 1),
+        detail(0, 0, 0, 0, 200, 1),
+        detail(0, 0, 0, 0, 0, 0),
     ];
     shrinking.into_iter().chain(fewer_steps).chain(last_step)
 }
@@ -129,30 +144,127 @@ fn carried_over(checkpoint: &str) -> &str {
     checkpoint[..end].trim_end()
 }
 
-/// `task` in words, unless a retained message already holds it.
-pub(super) fn restated_task(task: Option<&Message>, retained: &[Message]) -> Option<String> {
-    let Some(Message::User { content }) = task else {
-        return None;
+/// The running request's own words that a reduction replaces.
+pub(super) struct Restated {
+    context: Option<String>,
+    task: Option<String>,
+    later: Vec<String>,
+}
+
+impl Restated {
+    pub(super) fn of(options: &ReductionOptions, retained: &[Message]) -> Self {
+        let replaced = |message: &Message| {
+            if held(message, retained) {
+                None
+            } else {
+                words(message)
+            }
+        };
+        let mut instructions = options.instructions.iter();
+        Self {
+            context: options.request_context.as_ref().and_then(replaced),
+            task: instructions.next().and_then(replaced),
+            later: instructions.filter_map(replaced).collect(),
+        }
+    }
+
+    /// Whether the reduction interrupts the request working on these words.
+    fn interrupts(&self) -> bool {
+        self.task.is_some() || !self.later.is_empty()
+    }
+
+    /// What follows a summary or a digest: for a request it interrupts
+    /// (`mid_request`), the calls that just ran and where the model stands, then
+    /// the words replaced. The task is stated whole; the context and the later
+    /// instructions are cut to `cap` bytes, the newest instructions first
+    /// served.
+    pub(super) fn sections(
+        &self,
+        mid_request: bool,
+        latest_round: Option<String>,
+        cap: usize,
+    ) -> String {
+        let mut out = String::new();
+        if let Some(round) = latest_round {
+            let _ = write!(out, "## Latest tool results\n\n{round}\n\n");
+        }
+        if mid_request {
+            let _ = write!(
+                out,
+                "{WHERE_YOU_ARE} The tool calls above already ran and these are their results: \
+continue from them, and run one again only for output that was cut.\n\n"
+            );
+        }
+        if let Some(context) = &self.context {
+            let _ = write!(
+                out,
+                "{CONTEXT_HEADING}\n\n{}\n\n",
+                clipped_ends(context, cap)
+            );
+        }
+        if let Some(task) = &self.task {
+            let _ = write!(out, "{ORIGINAL_TASK_HEADING}\n\n{task}\n\n");
+        }
+        if !self.later.is_empty() {
+            let mut room = cap;
+            let mut shown = Vec::new();
+            for instruction in self.later.iter().rev() {
+                if room == 0 {
+                    break;
+                }
+                shown.push(clipped_ends(instruction, room));
+                room = room.saturating_sub(instruction.len());
+            }
+            let _ = write!(out, "{LATER_HEADING}\n\n");
+            let left_out = self.later.len() - shown.len();
+            if left_out > 0 {
+                let _ = write!(
+                    out,
+                    "[{left_out} of them left out for lack of room, the oldest first: they may \
+have changed the task, so check before acting on it]\n\n"
+                );
+            }
+            for (index, instruction) in shown.iter().rev().enumerate() {
+                let _ = write!(out, "### {}\n\n{instruction}\n\n", left_out + index + 1);
+            }
+        }
+        out.truncate(out.trim_end().len());
+        out
+    }
+}
+
+/// Whether a retained message already holds `message`, with or without the time
+/// stamp that precedes a timed one.
+fn held(message: &Message, retained: &[Message]) -> bool {
+    let Message::User { content } = message else {
+        return false;
     };
     let prose = content.iter().find_map(|part| match part {
         UserContent::Text(text) if !text.text.is_empty() => Some(text.text.as_str()),
         _ => None,
     });
-    // A message time stamp precedes the prose of a retained prompt.
-    let held = retained.iter().any(|message| {
+    retained.iter().any(|message| {
         let Message::User { content: held } = message else {
             return false;
         };
         held == content
             || prose.is_some_and(|prose| {
-                held.iter().any(
-                    |part| matches!(part, UserContent::Text(text) if text.text.ends_with(prose)),
-                )
+                held.iter().any(|part| {
+                    let UserContent::Text(text) = part else {
+                        return false;
+                    };
+                    text.text.strip_suffix(prose).is_some_and(|stamp| {
+                        stamp.is_empty() || (stamp.starts_with("[at: ") && stamp.ends_with("]\n"))
+                    })
+                })
             })
-    });
-    if held {
+    })
+}
+
+fn words(message: &Message) -> Option<String> {
+    let Message::User { content } = message else {
         return None;
-    }
+    };
     let parts = content
         .iter()
         .map(|part| match part {
@@ -187,7 +299,7 @@ impl<'a> Digest<'a> {
         let mut prior: Vec<&str> = prior_checkpoint.map(carried_over).into_iter().collect();
         let mut steps: Vec<Step<'a>> = Vec::new();
         for message in messages {
-            // The summarizer reads no runtime context either.
+            // Stated again whole by `Restated`, not as a step.
             if crate::loop_stream::is_request_context_message(message) {
                 continue;
             }
@@ -278,6 +390,14 @@ impl<'a> Digest<'a> {
                 out.push_str("\n\n");
                 out.push_str(&clipped_ends(checkpoint, detail.prior));
             }
+        } else {
+            let left_out = self.prior.iter().map(|text| text.len()).sum::<usize>();
+            if left_out > 0 {
+                let _ = write!(
+                    out,
+                    "\n\n[a summary of earlier work left out for lack of room: {left_out} bytes]"
+                );
+            }
         }
         let dropped = self.steps.len().saturating_sub(detail.steps);
         if dropped > 0 {
@@ -295,33 +415,16 @@ impl<'a> Digest<'a> {
         out
     }
 
-    /// The digest at `detail`. A `task` to restate means it interrupts the
-    /// request working on it.
-    pub(super) fn render(&self, detail: Detail, task: Option<&str>) -> String {
-        let history = self.history(detail);
-        match task {
-            Some(_) => format!("{history}\n\n{}", running_request_sections(None, task)),
-            None => history,
+    /// The digest at `detail`, followed by the request's words it replaces.
+    pub(super) fn render(&self, detail: Detail, restated: &Restated) -> String {
+        let mut out = self.history(detail);
+        let sections = restated.sections(restated.interrupts(), None, detail.restated);
+        if !sections.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&sections);
         }
+        out
     }
-}
-
-/// What follows a summary in a request that is still running: the calls that
-/// just ran, where the model stands, and the request it is working on.
-pub(super) fn running_request_sections(latest_round: Option<String>, task: Option<&str>) -> String {
-    let mut out = String::new();
-    if let Some(round) = latest_round {
-        let _ = write!(out, "## Latest tool results\n\n{round}\n\n");
-    }
-    let _ = write!(
-        out,
-        "{WHERE_YOU_ARE} The tool calls above already ran and these are their results: \
-continue from them, and run one again only for output that was cut."
-    );
-    if let Some(task) = task {
-        let _ = write!(out, "\n\n{ORIGINAL_TASK_HEADING}\n\n{task}");
-    }
-    out
 }
 
 fn clipped(text: &str, cap: usize) -> Cow<'_, str> {
@@ -409,12 +512,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_checkpoint_left_out_of_a_digest_is_named() {
+        let smallest = detail_ladder(0).last().expect("a smallest rung");
+
+        let restated = Restated::of(&ReductionOptions::default(), &[]);
+        let digest = Digest::of(&[], Some("EARLIER WORK")).render(smallest, &restated);
+
+        assert!(digest.contains("earlier work left out"), "{digest}");
+    }
+
+    #[test]
     fn choose_reduction_matches_the_lean_model() {
         gents_lean_vocab::families::contracts_reduction_ladder::replay(|case| {
             let number = |value: u64| usize::try_from(value).expect("size fits");
             let choice = choose_reduction(
                 case.summary.map(number),
                 number(case.target),
+                number(case.roomy),
                 number(case.hard),
                 case.rungs
                     .iter()

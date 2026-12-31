@@ -6,8 +6,7 @@ use gents_protocol::message::Message;
 
 use super::history::{self, extract_file_activity, split_messages_for_summary_with_counter};
 use super::ladder::{
-    choose_reduction, detail_ladder, restated_task, running_request_sections, Digest, LadderChoice,
-    LATEST_RESULT_CAPS,
+    choose_reduction, detail_ladder, Digest, LadderChoice, Restated, LATEST_RESULT_CAPS,
 };
 use super::reduction::ReductionResultState;
 use super::rolling::{
@@ -601,7 +600,7 @@ impl ProviderReductionEngine {
         // Stripping rewrites results a thinking turn was generated after.
         let strips_open_loop = options.close_loop
             && matches!(pre_split_action(options.mode), PreSplitAction::StripAll);
-        let summarized = if strips_open_loop {
+        let summarized = if strips_open_loop || options.skip_summary {
             None
         } else {
             match self
@@ -620,10 +619,17 @@ impl ProviderReductionEngine {
                 Err(error) => return Err(error),
             }
         };
+        // A summary that keeps a recent tail gets its headroom from the
+        // retention target; one that closes the loop is held to it here.
+        let accepted = if options.close_loop {
+            room.roomy
+        } else {
+            room.hard
+        };
         let summarized = match summarized {
             Some(result)
                 if options.keep_oversized_summary
-                    || result.compacted_token_estimate <= room.hard =>
+                    || result.compacted_token_estimate <= accepted =>
             {
                 return Ok(result)
             }
@@ -638,16 +644,21 @@ impl ProviderReductionEngine {
         for split in history::closed_loop_splits(&prepared).into_iter().flatten() {
             let (compacted, retained) = prepared.split_at(split);
             let digest = Digest::of(compacted, options.prior_checkpoint.as_deref());
-            let task = restated_task(options.original_task.as_ref(), retained);
+            let restated = Restated::of(options, retained);
             let rungs = detail_ladder(digest.step_count()).map(|detail| {
-                let text = digest.render(detail, task.as_deref());
+                let text = digest.render(detail, &restated);
                 checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
             });
-            let Some(LadderChoice::Rung { size, value, .. }) =
-                choose_reduction(summary_size, room.target, room.hard, rungs)?
-            else {
-                return Err(ReductionError::CannotFit.into());
-            };
+            let (size, value) =
+                match choose_reduction(summary_size, room.target, room.roomy, room.hard, rungs)? {
+                    Some(LadderChoice::Rung { size, value, .. }) => (size, value),
+                    // No rung leaves headroom either, and the summary fits.
+                    Some(LadderChoice::Summary) => match summarized {
+                        Some(result) => return Ok(result),
+                        None => return Err(ReductionError::CannotFit.into()),
+                    },
+                    None => return Err(ReductionError::CannotFit.into()),
+                };
             chosen = Some((split, size, value));
             if size <= room.hard {
                 break;
@@ -702,11 +713,13 @@ impl ProviderReductionEngine {
 /// The estimate of a request is not exactly the sum of its parts' estimates.
 const ESTIMATE_ROUNDING_TOKENS: usize = 8;
 
-/// What the reduced history may measure: the budget, and the digest's target of
-/// half of it, each less the fixed layers.
+/// What the reduced history may measure: the budget, four fifths of it, which
+/// leaves the next turns room before another reduction, and the digest's target
+/// of half of it, each less the fixed layers.
 #[derive(Clone, Copy)]
 struct Room {
     target: usize,
+    roomy: usize,
     hard: usize,
 }
 
@@ -731,6 +744,7 @@ impl Room {
         let budget = admission.effective_input_budget();
         Ok(Self {
             target: (budget / 2).saturating_sub(fixed),
+            roomy: (budget - budget / 5).saturating_sub(fixed),
             hard: budget.saturating_sub(fixed),
         })
     }
@@ -761,18 +775,20 @@ fn with_running_request(
     room: Room,
 ) -> Result<String> {
     let digest = Digest::of(compacted, None);
-    let task = restated_task(options.original_task.as_ref(), retained);
-    let with = |cap| {
+    let restated = Restated::of(options, retained);
+    let with = |cap: usize| {
+        // The request's own words are cut later than the tool results.
         let text = format!(
             "{summary}\n\n{}",
-            running_request_sections(digest.latest_round(cap), task.as_deref())
+            restated.sections(true, digest.latest_round(cap), cap.saturating_mul(4))
         );
         checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
     };
     let summary_tokens = checkpoint_estimate(counter, &summary, retained)?;
     let choice = choose_reduction(
         None,
-        room.hard.min(summary_tokens.saturating_add(room.hard / 4)),
+        room.roomy.min(summary_tokens.saturating_add(room.hard / 4)),
+        room.roomy,
         room.hard,
         LATEST_RESULT_CAPS.into_iter().map(with),
     )?;

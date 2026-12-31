@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -64,7 +65,13 @@ struct TurnCompaction {
     message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
     prior_file_activity: Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
+    /// Reductions still to make without a summary call, after one failed.
+    summary_cooldown: Arc<AtomicUsize>,
 }
+
+/// How many reductions of a request follow a failed or oversized summary
+/// without asking for another.
+const SUMMARY_COOLDOWN: usize = 2;
 
 type TurnCompactorCallback = Arc<
     dyn Fn(
@@ -114,6 +121,7 @@ fn compact_turn(
         message_time_mode,
         turn_context_window,
         prior_file_activity,
+        summary_cooldown,
     } = compaction;
     Box::pin(async move {
         options.prior_file_activity = prior_file_activity
@@ -177,6 +185,21 @@ fn compact_turn(
             signer.clone(),
         )
         .map_err(compactor_failure)?;
+        // Read now: the user may have steered the request since it was prepared.
+        for input in
+            gents_session::request::lifecycle::queue::load_inputs_folded_into(&access, &request)
+                .await
+                .map_err(compactor_failure)?
+        {
+            options
+                .instructions
+                .push(input.message().map_err(compactor_failure)?);
+        }
+        options.skip_summary = summary_cooldown
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
         let source_boundary =
             gents_session::session::provider_context_reduction::capture_source_boundary(
                 &access,
@@ -205,6 +228,9 @@ fn compact_turn(
         };
         let producer_join = call_admission.current_join();
         let result = result?;
+        if result.digest && !options.skip_summary {
+            summary_cooldown.store(SUMMARY_COOLDOWN, Ordering::SeqCst);
+        }
         let producer_call = producer_join
             .filter(|join| !result.digest && matches!(join.call_kind, CallKind::Compaction))
             .map(
@@ -407,17 +433,9 @@ impl AgentDaemon {
                 .transpose()?,
         );
         turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
-        let mut task = request.input.authored_message(&request.content)?;
-        if let gents_inference::llm::message::Message::User { content } = &mut task {
-            for folded in folded_prompts.iter() {
-                if let gents_inference::llm::message::Message::User { content: more } =
-                    &folded.message
-                {
-                    content.extend(more.iter().cloned());
-                }
-            }
-        }
-        turn_compaction_options.original_task = Some(task);
+        turn_compaction_options.instructions =
+            vec![request.input.authored_message(&request.content)?];
+        turn_compaction_options.request_context = request_context_message.clone();
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
@@ -450,6 +468,7 @@ impl AgentDaemon {
             message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
             prior_file_activity: prior_file_activity.clone(),
+            summary_cooldown: Arc::default(),
         }));
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;

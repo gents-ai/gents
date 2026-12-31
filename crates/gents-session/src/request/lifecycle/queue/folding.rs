@@ -459,9 +459,8 @@ pub(crate) async fn ensure_folded_consumed_in_txn(
     Ok(())
 }
 
-/// Reads as the claimed Agent through `access`, which carries its managed
-/// signer: the arrival read runs in a local write transaction, and a local
-/// non-node transaction without that signer is refused.
+/// The inputs claimed with a user turn or steered into it, which its attempts
+/// publish again.
 pub async fn load_consumed_folded_inputs(
     access: &gents_store::config_client::ConfigAccess,
     head: &AgentRequest,
@@ -469,6 +468,19 @@ pub async fn load_consumed_folded_inputs(
     if !heads_user_turn(head) {
         return Ok(Vec::new());
     }
+    load_inputs_folded_into(access, head).await
+}
+
+/// Every input `head` has absorbed so far, whatever kind of request it is, in
+/// arrival order.
+///
+/// Reads as the claimed Agent through `access`, which carries its managed
+/// signer: the arrival read runs in a local write transaction, and a local
+/// non-node transaction without that signer is refused.
+pub async fn load_inputs_folded_into(
+    access: &gents_store::config_client::ConfigAccess,
+    head: &AgentRequest,
+) -> Result<Vec<FoldedInput>> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };

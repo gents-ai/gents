@@ -68,7 +68,10 @@ pub(crate) use folding::{
     consume_folded_in_txn, ensure_folded_consumed_in_txn, select_fold_in_claim_txn,
     FoldedConsumption,
 };
-pub use folding::{folded_input_key, heads_user_turn, load_consumed_folded_inputs, FoldedInput};
+pub use folding::{
+    folded_input_key, heads_user_turn, load_consumed_folded_inputs, load_inputs_folded_into,
+    FoldedInput,
+};
 pub use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use input::queue_is_automated_wakeup;

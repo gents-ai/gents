@@ -736,8 +736,6 @@ impl AgentDaemon {
             compaction::PreSplitAction::StripAll => provider_view_tagged(history)?,
             compaction::PreSplitAction::KeepToolResults => sanitize_tagged_history(history)?,
         };
-        options.close_loop =
-            crate::runtime::agent::loop_stream::replay_closes_loop(&projected, &replay.required)?;
         let message_time_mode = self.agent_config.message_time_mode;
         let projected_native =
             provider_messages_with_time(provider_profile, message_time_mode, &projected);
