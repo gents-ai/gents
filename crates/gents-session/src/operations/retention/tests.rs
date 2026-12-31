@@ -775,3 +775,133 @@ async fn retention_plan_keeps_sessions_with_an_unanswered_question() {
     );
     assert_eq!(decision(&home, &withdrawn).await, (true, None));
 }
+
+#[nuclei::test]
+async fn retention_plan_keeps_sessions_named_by_a_pending_delivery() {
+    use gents_protocol::owed_delivery::{OwedSettlement, OwedSubject};
+
+    async fn owe(home: &AgentHome, row: gents_protocol::owed_delivery::OwedDeliveryRow) {
+        home.node_access()
+            .transact_write("test.retention.owe", |txn| {
+                let row = row.clone();
+                Box::pin(async move {
+                    txn.owe_delivery(row);
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await
+            .expect("owe delivery");
+    }
+
+    let home = AgentHome::start("retention-plan-delivery").await;
+    let subject_session = create_session(&home, "delivery-subject-session", &old()).await;
+    let subject_request_session = create_session(&home, "delivery-subject-request", &old()).await;
+    let delivered_session = create_session(&home, "delivery-delivered-session", &old()).await;
+
+    let request_doc = file(
+        &home,
+        &subject_request_session,
+        ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+        json!({
+            "request_id": "delivery-request",
+            "purpose": "normal",
+            "node_did": home.node_did(),
+            "requester_did": home.user.did(),
+            "session_id": subject_request_session,
+            "agent_did": home.agent_did(),
+            "content": "completed",
+            "lifecycle_state": "completed",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await;
+    let delivery =
+        |delivery_key: &str,
+         subject_kind: OwedSubject,
+         subject_id: &str,
+         subject_doc_id: &str,
+         settlement: OwedSettlement| gents_protocol::owed_delivery::OwedDeliveryRow {
+            doc_id: None,
+            delivery_key: delivery_key.to_owned(),
+            node_did: home.node_did().to_owned(),
+            point: "request_terminal".into(),
+            plugin: "test-plugin".into(),
+            subject_kind,
+            subject_id: subject_id.to_owned(),
+            subject_doc_id: subject_doc_id.to_owned(),
+            subject_node_did: home.node_did().to_owned(),
+            actor_did: None,
+            runner_did: home.agent_did().to_owned(),
+            terminal_state: None,
+            reason: None,
+            occurred_at: old(),
+            halt_latch: None,
+            attempts: 0,
+            last_error: None,
+            settlement,
+            created_at: old(),
+            updated_at: old(),
+        };
+    let subject_session_doc = session_doc_id(&home, &subject_session).await;
+    let delivered_session_doc = session_doc_id(&home, &delivered_session).await;
+    owe(
+        &home,
+        delivery(
+            "delivery-session",
+            OwedSubject::Session,
+            &subject_session,
+            &subject_session_doc,
+            OwedSettlement::Pending,
+        ),
+    )
+    .await;
+    owe(
+        &home,
+        delivery(
+            "delivery-request",
+            OwedSubject::Request,
+            "delivery-request",
+            &request_doc,
+            OwedSettlement::Pending,
+        ),
+    )
+    .await;
+    owe(
+        &home,
+        delivery(
+            "delivery-delivered",
+            OwedSubject::Session,
+            &delivered_session,
+            &delivered_session_doc,
+            OwedSettlement::Delivered,
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        decision(&home, &subject_session).await,
+        (false, Some(KeepReason::NamedBy))
+    );
+    assert_eq!(
+        decision(&home, &subject_request_session).await,
+        (false, Some(KeepReason::NamedBy))
+    );
+    assert_eq!(decision(&home, &delivered_session).await, (true, None));
+
+    owe(
+        &home,
+        delivery(
+            "delivery-missing",
+            OwedSubject::Request,
+            &delivered_session,
+            "missing-request-doc",
+            OwedSettlement::Pending,
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        decision(&home, &delivered_session).await,
+        (false, Some(KeepReason::Unknown))
+    );
+}
