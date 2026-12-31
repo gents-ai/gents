@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use futures::future::BoxFuture;
 
 use crate::report::{load_report, EvalReport};
 use crate::{
@@ -10,43 +11,50 @@ use crate::{
 use gents_documents::EvalSplit;
 use gents_store::config_client::ConfigAccess;
 
-#[async_trait::async_trait]
 pub trait Recorder: Send + Sync {
-    async fn create_trial(&self, owner: &str, identity: &TrialIdentity) -> Result<()>;
+    fn create_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        identity: &'a TrialIdentity,
+    ) -> BoxFuture<'a, Result<()>>;
 
-    async fn append_verdict(
-        &self,
-        owner: &str,
+    fn append_verdict<'a>(
+        &'a self,
+        owner: &'a str,
         split: EvalSplit,
-        draft: &VerdictDraft,
-    ) -> Result<()>;
+        draft: &'a VerdictDraft,
+    ) -> BoxFuture<'a, Result<()>>;
 
-    async fn complete_trial(
-        &self,
-        owner: &str,
-        trial_id: &str,
-        completion: &TrialCompletion,
-    ) -> Result<()>;
+    fn complete_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        trial_id: &'a str,
+        completion: &'a TrialCompletion,
+    ) -> BoxFuture<'a, Result<()>>;
 
-    async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>>;
+    fn load_trials<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TrialRecord>>>;
 
-    async fn report(
-        &self,
-        _owner: &str,
-        _runs_dir: &Path,
-        _run_id: &str,
-    ) -> Result<Option<EvalReport>> {
-        Ok(None)
+    fn report<'a>(
+        &'a self,
+        _owner: &'a str,
+        _runs_dir: &'a Path,
+        _run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<EvalReport>>> {
+        Box::pin(async move { Ok(None) })
     }
 
-    async fn invalidate_run(
-        &self,
-        _owner: &str,
-        _run_id: &str,
-        _by: &str,
-        _reason: &str,
-    ) -> Result<()> {
-        Ok(())
+    fn invalidate_run<'a>(
+        &'a self,
+        _owner: &'a str,
+        _run_id: &'a str,
+        _by: &'a str,
+        _reason: &'a str,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Ok(()) })
     }
 }
 
@@ -64,57 +72,74 @@ impl<'a> DocumentRecorder<'a> {
     }
 }
 
-#[async_trait::async_trait]
 impl Recorder for DocumentRecorder<'_> {
-    async fn create_trial(&self, owner: &str, identity: &TrialIdentity) -> Result<()> {
-        let _write = self.writes.lock().await;
-        create_trial(self.access, owner, identity).await
+    fn create_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        identity: &'a TrialIdentity,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let _write = self.writes.lock().await;
+            create_trial(self.access, owner, identity).await
+        })
     }
 
-    async fn append_verdict(
-        &self,
-        owner: &str,
+    fn append_verdict<'a>(
+        &'a self,
+        owner: &'a str,
         split: EvalSplit,
-        draft: &VerdictDraft,
-    ) -> Result<()> {
-        let _write = self.writes.lock().await;
-        append_verdict(self.access, owner, split, draft).await
+        draft: &'a VerdictDraft,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let _write = self.writes.lock().await;
+            append_verdict(self.access, owner, split, draft).await
+        })
     }
 
-    async fn complete_trial(
-        &self,
-        owner: &str,
-        trial_id: &str,
-        completion: &TrialCompletion,
-    ) -> Result<()> {
-        let _write = self.writes.lock().await;
-        complete_trial(self.access, owner, trial_id, completion).await
+    fn complete_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        trial_id: &'a str,
+        completion: &'a TrialCompletion,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let _write = self.writes.lock().await;
+            complete_trial(self.access, owner, trial_id, completion).await
+        })
     }
 
-    async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>> {
-        load_trials(self.access, owner, run_id).await
+    fn load_trials<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TrialRecord>>> {
+        Box::pin(async move { load_trials(self.access, owner, run_id).await })
     }
 
-    async fn report(
-        &self,
-        owner: &str,
-        runs_dir: &Path,
-        run_id: &str,
-    ) -> Result<Option<EvalReport>> {
-        load_report(self.access, owner, runs_dir, run_id)
-            .await
-            .map(Some)
+    fn report<'a>(
+        &'a self,
+        owner: &'a str,
+        runs_dir: &'a Path,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<EvalReport>>> {
+        Box::pin(async move {
+            load_report(self.access, owner, runs_dir, run_id)
+                .await
+                .map(Some)
+        })
     }
 
-    async fn invalidate_run(
-        &self,
-        owner: &str,
-        run_id: &str,
-        by: &str,
-        reason: &str,
-    ) -> Result<()> {
-        let _write = self.writes.lock().await;
-        crate::invalidate_run(self.access, owner, run_id, by, reason).await
+    fn invalidate_run<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+        by: &'a str,
+        reason: &'a str,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let _write = self.writes.lock().await;
+            crate::invalidate_run(self.access, owner, run_id, by, reason).await
+        })
     }
 }
 

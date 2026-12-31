@@ -10,7 +10,9 @@ use crate::runtime::status::RuntimeStatusHandle;
 #[derive(Default)]
 struct Lifecycle {
     closing: bool,
+    recovery_fenced: bool,
     stuck_requests: bool,
+    recovering_notified: bool,
     admitted: bool,
     drained: bool,
     store_unwritable: bool,
@@ -48,6 +50,27 @@ impl RuntimeLifecycleCoordinator {
         if stuck_requests {
             self.apply(&lifecycle, ProcessAction::StartupRecover)
                 .await?;
+            lifecycle.recovering_notified = true;
+            self.notify(ProcessLifecycleState::Recovering);
+        }
+        Ok(())
+    }
+
+    /// Enters fenced Recovery Mode: latches admission permanently closed for
+    /// this process, durably publishes `Recovering` if not already published,
+    /// and notifies observers that startup recovery sweeps have completed.
+    pub(super) async fn enter_recovery_mode(&self) -> Result<()> {
+        let mut lifecycle = self.lifecycle.lock().await;
+        if lifecycle.closing {
+            return Ok(());
+        }
+        lifecycle.recovery_fenced = true;
+        self.admission_gate.close().await;
+        if !lifecycle.recovering_notified {
+            lifecycle.stuck_requests = true;
+            self.apply_tolerating_unwritable_store(&mut lifecycle, ProcessAction::StartupRecover)
+                .await?;
+            lifecycle.recovering_notified = true;
             self.notify(ProcessLifecycleState::Recovering);
         }
         Ok(())
@@ -55,7 +78,7 @@ impl RuntimeLifecycleCoordinator {
 
     pub(super) async fn become_ready(&self) -> Result<bool> {
         let mut lifecycle = self.lifecycle.lock().await;
-        if lifecycle.closing {
+        if lifecycle.closing || lifecycle.recovery_fenced {
             return Ok(false);
         }
         let action = if lifecycle.stuck_requests {
@@ -71,11 +94,11 @@ impl RuntimeLifecycleCoordinator {
     }
 
     /// Reopens admission for a restarted router. Taken under the lifecycle lock,
-    /// the same lock `begin_shutdown` holds while it closes the gate, so a
-    /// shutdown that has begun is never reopened.
+    /// the same lock `begin_shutdown` and `enter_recovery_mode` hold while
+    /// closing the gate, so neither shutdown nor Recovery Mode is ever reopened.
     pub(super) async fn reopen_admission_for_router_restart(&self) {
         let lifecycle = self.lifecycle.lock().await;
-        if lifecycle.closing {
+        if lifecycle.closing || lifecycle.recovery_fenced {
             return;
         }
         self.admission_gate.open().await;

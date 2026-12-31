@@ -34,6 +34,7 @@ import {
 import { useApp } from "@/ui/app/AppContext";
 import { useBootstrap, useAccessRequests, useStartup } from "@/ui/hooks/useClient";
 import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { ceilingFromInit } from "@/ui/lib/managedRuntimeAuthority";
 import { shortPath } from "@/ui/lib/paths";
 import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
 import { RuntimeInviteReview } from "@/ui/components/RuntimeInviteReview";
@@ -131,21 +132,6 @@ function runReducer(run: Run, event: RunEvent): Run {
 function shortDid(did: string | null) {
   if (!did) return "a new node identity";
   return did.length > 24 ? `${did.slice(0, 14)}…${did.slice(-6)}` : did;
-}
-
-export function ceilingFromInit(
-  value?: string | null,
-): ManagedServerAuthorityInput["toolCeiling"] {
-  switch (value?.trim().toLowerCase()) {
-    case "meta-only":
-    case "metaonly":
-    case "meta_only":
-      return "meta-only";
-    case "readonly":
-      return "readonly";
-    default:
-      return "readwrite";
-  }
 }
 
 export function OnboardingWizard({

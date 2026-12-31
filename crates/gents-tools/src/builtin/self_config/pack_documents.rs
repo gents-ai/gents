@@ -19,6 +19,11 @@ impl PackInstaller {
             .plan_documents(verb, args, distribution, node_binding.as_ref())
             .await?;
         let (prior, dependencies) = (plan.prior, plan.dependencies);
+        let preview_installed = prior
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?
+            .unwrap_or(Value::Bool(false));
         if !commit && !plan.missing_slots.is_empty() {
             // Incomplete previews still must reject unauthorized supplied bindings.
             // Complete previews and installs retain the prepared-binding fence below.
@@ -32,7 +37,7 @@ impl PackInstaller {
                 "inference": without_nulls(serde_json::to_value(&plan.inspected)?),
                 "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
-                "installed": prior,
+                "installed": preview_installed,
                 "source": distribution.source(), "artifact_digest": distribution.digest(),
             }
             .pretty();
@@ -144,19 +149,27 @@ impl PackInstaller {
             let ready = blockers.is_empty() && classified.blocking.is_empty() && !edited_undecided;
             let mut preview_authority = base_authority;
             preview_authority.extend(authorized_write_collections);
-            return ordered! {
-                "ready": ready, "committed": false,
-                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+            let apply_with = ready.then(|| {
+                pack_installer::pack_apply_call(
                     operation,
                     distribution,
                     args,
                     edited,
                     &classified.movable_tools,
-                )),
-                "next_call": classified.blocking.first().map(|conflict| json!({
+                )
+            });
+            let next_call = classified.blocking.first().map(|conflict| {
+                json!({
                     "argv": ["tools", "get"],
                     "options": {"agent": conflict.agent},
-                })),
+                })
+            });
+            return ordered! {
+                "ready": ready, "committed": false,
+                "installed": preview_installed,
+                "note": ready.then_some("Preview only — no changes are applied until you run apply_with."),
+                "apply_with": apply_with,
+                "next_call": next_call,
                 "installation_blockers": blockers,
                 "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
                 "edited_documents": edited_documents,
@@ -164,7 +177,6 @@ impl PackInstaller {
                 "job_blocks": (!job_blocks.is_empty()).then_some(&job_blocks),
                 "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
-                "installed": prior,
                 "inference": bound_inference(serde_json::to_value(&prepared.inference)?),
                 "dependency_inference": (!prepared.dependency_inference.is_empty()).then_some(&prepared.dependency_inference),
                 "dependencies": (!dependency_receipts.is_empty()).then_some(&dependency_receipts),

@@ -13,6 +13,7 @@ use super::history::Walk;
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
+use super::strip::Unsent;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
 use crate::source::{Agent, Answer, Change, Context, Prompt, Queued};
@@ -213,9 +214,8 @@ pub struct Tab {
     pub running_sel: Option<usize>,
     /// The person's messages the runtime holds in this session, in the order they run.
     pub queued: Vec<Queued>,
-    /// The messages that were not sent, as their requests and texts, oldest first
-    /// (`App::settle`).
-    pub unsent: Vec<(String, String)>,
+    /// The messages that were not sent, oldest first (`App::settle`).
+    pub unsent: Vec<Unsent>,
     /// The queued message the box edits, by its request's document, and the draft set aside
     /// until the edit is saved or dropped.
     pub editing: Option<(String, Lines)>,
@@ -244,6 +244,8 @@ pub struct Tab {
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
+    /// Where the session stands after its last turn, drawn faint after the conversation.
+    pub recap: Option<String>,
     /// While the box runs a shell command: the message draft set aside, which takes each
     /// finished command's badge until the box holds a message again.
     pub shell: Option<Lines>,
@@ -334,6 +336,7 @@ impl Tab {
             open: RapidHashSet::new(),
             walk: None,
             context: None,
+            recap: None,
             shell: None,
             runs: Vec::new(),
             wrapped: Wrapped::default(),
@@ -527,7 +530,7 @@ impl Tab {
     fn stripped(&self, line: &ChatLine) -> bool {
         let request = line.item.as_deref().and_then(|item| item.strip_prefix(OWN));
         request.is_some_and(|request| {
-            self.lists(request) || self.unsent.iter().any(|(unsent, _)| unsent == request)
+            self.lists(request) || self.unsent.iter().any(|unsent| unsent.request == request)
         })
     }
 
@@ -585,6 +588,12 @@ impl Tab {
         rows.extend(cards.flat_map(|(_, card)| card).map(card_row));
         runs.extend(self.runs.iter().filter(|run| !self.anchored(run)));
         run_rows(runs, width, &mut rows);
+        if let Some(recap) = &self.recap {
+            let shown = joined_rows(recap, usize::from(width)).into_iter();
+            rows.extend(
+                shown.map(|(row, join)| (row, Tone::Faint, None, Marks::new(), join, None)),
+            );
+        }
         rows
     }
 

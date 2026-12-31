@@ -476,6 +476,78 @@ async fn an_outage_longer_than_the_wait_stops_the_run_and_resume_continues() {
     );
 }
 
+#[nuclei::test]
+async fn batch_outage_stops_run_without_starting_queued_slots_and_resume_continues() {
+    let (launching, pack) = launching("captured_rows_count").await;
+    let registry = CheckRegistry::builtin();
+    let request = outage_request(&launching, &pack);
+    let executor = ScriptedExecutor::new()
+        .with(key("case-a", 1), provider_unavailable())
+        .with_default(passed())
+        .with_provider_answers([false, false]);
+    let unwaiting = RunOptions {
+        provider_wait_limit: Duration::ZERO,
+        ..options()
+    };
+
+    let mut results = run_batch(
+        &launching.access,
+        std::slice::from_ref(&request),
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        1,
+        &unwaiting,
+    )
+    .await
+    .unwrap();
+    assert_eq!(results.len(), 1);
+    let error = results.pop().unwrap().outcome.unwrap_err();
+    let down = provider_down(&error).unwrap_or_else(|| panic!("expected ProviderDown: {error:#}"));
+    assert_eq!(
+        down.cause,
+        ProviderDownCause::Unanswered {
+            waited: Duration::ZERO
+        }
+    );
+    assert!(!down.outcome.breaker_tripped);
+    let trials = load_trials(&launching.access, launching.owner(), "run-1")
+        .await
+        .unwrap();
+    assert_eq!(
+        trial_keys(&trials),
+        [("base".to_string(), "case-a".to_string(), 0, 1, true)],
+        "queued batch slot must not start once provider outage is suspected"
+    );
+
+    let outcome = resume(
+        &launching.access,
+        RunLocation {
+            owner: launching.owner(),
+            run_id: "run-1",
+            runs_dir: &launching.runs_dir(),
+        },
+        &ScriptedExecutor::new().with_default(passed()),
+        &registry,
+        CancellationToken::new(),
+        &options(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((outcome.completed, outcome.not_evidence), (2, 0));
+    let trials = load_trials(&launching.access, launching.owner(), "run-1")
+        .await
+        .unwrap();
+    assert_eq!(
+        trial_keys(&trials),
+        [
+            ("base".to_string(), "case-a".to_string(), 0, 1, true),
+            ("base".to_string(), "case-a".to_string(), 0, 2, true),
+            ("base".to_string(), "case-b".to_string(), 0, 1, true),
+        ]
+    );
+}
+
 #[test]
 fn retry_and_outage_decisions_match_the_lean_model() {
     use crate::runner::outage::{breaker_step, outage_step, OutageStep};

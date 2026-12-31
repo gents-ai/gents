@@ -78,6 +78,11 @@ export function NavMenu({
   );
 }
 
+/** the way to it from a section's own menu, where it is easier found */
+export const CustomizeItem = () => (
+  <DropdownMenuItem onClick={openCustomizeNav}>Customize sidebar…</DropdownMenuItem>
+);
+
 const ROW = 30;
 
 type Entry = {

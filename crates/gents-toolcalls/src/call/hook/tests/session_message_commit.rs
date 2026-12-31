@@ -301,14 +301,14 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
             agent_signer.did(),
             &caused_row.session_id,
         ),
-        "work in another directory",
+        "work with another skill",
         "interactive",
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
             agent_signer.did(),
         ),
     );
-    incompatible.input.cwd = Some("/different-cwd".to_owned());
+    incompatible.input.selected_skill_ids = vec!["another-skill".to_owned()];
     gents_session::request::admission::sign_agent_request_create(&agent_signer, &mut incompatible)
         .await
         .unwrap();

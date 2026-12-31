@@ -301,6 +301,13 @@ describe("list views read back from storage", () => {
     ).toEqual({
       sessionFilter: emptyFilter,
       recentFilter: recentDefault,
+      navFolded: [],
     });
+  });
+
+  it("keeps the folds this build knows, and drops others", () => {
+    const folds = (navFolded: unknown) => restoreListViews({ navFolded }).navFolded;
+    expect(folds(["recent", "attic"])).toEqual(["recent"]);
+    expect(folds("recent")).toEqual([]);
   });
 });

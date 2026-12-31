@@ -52,6 +52,11 @@ export function reasonText(raw: string | null | undefined): string {
 }
 
 const FAILURES: [RegExp, string][] = [
+  /* first, as the folder's own name could match any of the others */
+  [
+    /workspace placement .* escapes operator tool root/i,
+    "Its folder is outside the one this node's agents may use. Choose another folder, or change the node's access.",
+  ],
   [
     /^no_progress$/,
     "Its last turns repeated the same actions without progress. Say what to try next, or press Resume.",

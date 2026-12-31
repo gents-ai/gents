@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::text::Span;
 
+pub(crate) use output::clean;
 pub use output::Output;
 
 use super::input::{Lines, TAB};

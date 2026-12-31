@@ -76,6 +76,7 @@ impl Names {
         wire: &advance::ObservationWire<RequestLifecycleState>,
     ) -> gents_protocol::session::SessionObservation {
         gents_protocol::session::SessionObservation {
+            recap: None,
             last_activity_at: self.at(wire.activity),
             preview: wire.preview.clone(),
             reply_preview: None,

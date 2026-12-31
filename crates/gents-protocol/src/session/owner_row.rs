@@ -28,6 +28,12 @@ pub enum SessionRowError {
     ArchiveRevisionOutOfRange,
     #[error("session preview exceeds the 240-character bound")]
     PreviewTooLong,
+    #[error("session recap text must be nonblank")]
+    BlankRecap,
+    #[error("session recap request_id must be nonblank")]
+    BlankRecapRequest,
+    #[error("session recap exceeds the 600-character bound")]
+    RecapTooLong,
     #[error("session title text must be nonblank")]
     BlankTitle,
     #[error("AgentSession row omitted _docID")]
@@ -88,6 +94,18 @@ pub fn validate_agent_session(session: &AgentSession) -> Result<(), SessionRowEr
             .is_some_and(|preview| preview.chars().count() > 240)
         {
             return Err(SessionRowError::PreviewTooLong);
+        }
+        if let Some(recap) = observation.recap.as_ref() {
+            timestamp("recap.at", &recap.at)?;
+            if recap.text.trim().is_empty() {
+                return Err(SessionRowError::BlankRecap);
+            }
+            if recap.text.chars().count() > 600 {
+                return Err(SessionRowError::RecapTooLong);
+            }
+            if recap.request_id.trim().is_empty() {
+                return Err(SessionRowError::BlankRecapRequest);
+            }
         }
     }
     if session

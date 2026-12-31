@@ -1,12 +1,15 @@
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
+use gents_store::local::home::StoreRelease;
+use gents_store::test_support::STALL_CEILING;
 use serde::{Deserialize, Serialize};
 
-/// Set in the isolated child process, naming the file it reports to. Thread
-/// and descriptor counts are process-wide, so concurrent tests in the parent
-/// would make them meaningless.
+/// Set in an isolated child process, naming the file it reports to. Thread
+/// and descriptor counts are process-wide, so concurrent tests in the parent,
+/// or another stage in the same process, would make them meaningless.
 const REPORT_ENV: &str = "GENTS_NODE_RELEASE_REPORT";
+const STAGE_ENV: &str = "GENTS_NODE_RELEASE_STAGE";
+const STAGES: [&str; 3] = ["embedded_home", "trial_store", "signed_home"];
 const TEST_NAME: &str =
     "runtime::embedded::node_release_tests::dropped_fixture_nodes_release_threads_and_descriptors";
 const CYCLES: usize = 20;
@@ -26,7 +29,6 @@ struct ProcessResources {
 struct StageReport {
     stage: String,
     cycles: usize,
-    retained_nodes: usize,
     baseline: ProcessResources,
     after: ProcessResources,
 }
@@ -71,95 +73,85 @@ fn sample() -> ProcessResources {
     }
 }
 
-async fn settle_to(baseline: ProcessResources) -> ProcessResources {
-    let deadline = nuclei::time::Instant::now() + Duration::from_secs(20);
-    loop {
-        let now = sample();
-        if (now.threads <= baseline.threads && now.fds <= baseline.fds)
-            || nuclei::time::Instant::now() >= deadline
-        {
-            return now;
-        }
-        nuclei::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-async fn released(node: &Weak<defra_node::Node>) -> bool {
-    let deadline = nuclei::time::Instant::now() + Duration::from_secs(20);
-    while node.strong_count() != 0 {
-        if nuclei::time::Instant::now() >= deadline {
-            return false;
-        }
-        nuclei::time::sleep(Duration::from_millis(20)).await;
-    }
-    true
+/// A dropped fixture's store release is its node's last step: the node's last
+/// owner drops it before the store lock, and the notice follows the lock.
+async fn assert_released(
+    stage: &str,
+    cycle: &str,
+    (node, release): (Weak<defra_node::Node>, StoreRelease),
+) {
+    assert!(
+        nuclei::time::timeout(STALL_CEILING, release.released())
+            .await
+            .is_ok(),
+        "{stage} {cycle}: the dropped fixture never released its store"
+    );
+    assert_eq!(
+        node.strong_count(),
+        0,
+        "{stage} {cycle}: the node outlived its store release"
+    );
 }
 
 /// One warm-up cycle starts process-wide services before the baseline.
 async fn measure<F, Fut>(stage: &str, mut cycle: F) -> StageReport
 where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Weak<defra_node::Node>>,
+    Fut: std::future::Future<Output = (Weak<defra_node::Node>, StoreRelease)>,
 {
-    released(&cycle().await).await;
-    nuclei::time::sleep(Duration::from_secs(2)).await;
+    assert_released(stage, "warm-up", cycle().await).await;
     let baseline = sample();
-    let mut retained_nodes = 0;
-    for _ in 0..CYCLES {
-        if !released(&cycle().await).await {
-            retained_nodes += 1;
-        }
+    for index in 1..=CYCLES {
+        assert_released(stage, &format!("cycle {index} of {CYCLES}"), cycle().await).await;
     }
     StageReport {
         stage: stage.to_owned(),
         cycles: CYCLES,
-        retained_nodes,
         baseline,
-        after: settle_to(baseline).await,
+        after: sample(),
     }
 }
 
-async fn measure_fixtures() -> Vec<StageReport> {
-    vec![
-        measure("embedded_home", || async {
-            let home = crate::runtime::embedded::EmbeddedHome::create_temp("node-release")
-                .await
-                .unwrap();
-            Arc::downgrade(&home.node)
-        })
-        .await,
-        measure("trial_store", || async {
-            let db = crate::support::trial_store("node-release-db").await;
-            Arc::downgrade(&db.node)
-        })
-        .await,
-        measure("signed_home", || async {
-            let db = gents_documents::test_support::SignedHome::enroll(
-                crate::support::trial_store("node-release-signed").await,
-                "node-release-signed",
-            )
-            .await;
-            let _binding = gents_inference::test_support::default_agent(&db).await;
-            Arc::downgrade(&db.node)
-        })
-        .await,
-    ]
-}
-
-#[nuclei::test]
-async fn dropped_fixture_nodes_release_threads_and_descriptors() {
-    if let Some(report) = std::env::var_os(REPORT_ENV) {
-        let reports = measure_fixtures().await;
-        nuclei::fs::write(report, serde_json::to_vec(&reports).unwrap())
+async fn measure_stage(stage: &str) -> StageReport {
+    match stage {
+        "embedded_home" => {
+            measure(stage, || async {
+                let home = crate::runtime::embedded::EmbeddedHome::create_temp("node-release")
+                    .await
+                    .unwrap();
+                (Arc::downgrade(&home.node), home.release_notice().unwrap())
+            })
             .await
-            .unwrap();
-        return;
+        }
+        "trial_store" => {
+            measure(stage, || async {
+                let db = crate::support::trial_store("node-release-db").await;
+                (Arc::downgrade(&db.node), db.release_notice().unwrap())
+            })
+            .await
+        }
+        "signed_home" => {
+            measure(stage, || async {
+                let db = gents_documents::test_support::SignedHome::enroll(
+                    crate::support::trial_store("node-release-signed").await,
+                    "node-release-signed",
+                )
+                .await;
+                let _binding = gents_inference::test_support::default_agent(&db).await;
+                (Arc::downgrade(&db.node), db.release_notice().unwrap())
+            })
+            .await
+        }
+        other => panic!("unknown node release stage {other}"),
     }
-    let dir = tempfile::tempdir().unwrap();
-    let report = dir.path().join("report.json");
+}
+
+async fn isolated_stage(stage: &str, dir: &std::path::Path) -> StageReport {
+    let report = dir.join(format!("{stage}.json"));
     let output = nuclei::process::Command::new(std::env::current_exe().unwrap())
         .args([TEST_NAME, "--exact", "--test-threads=1"])
         .env(REPORT_ENV, &report)
+        .env(STAGE_ENV, stage)
         .kill_on_drop(true)
         .output()
         .await
@@ -167,15 +159,27 @@ async fn dropped_fixture_nodes_release_threads_and_descriptors() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success() && stdout.contains("1 passed"),
-        "isolated measurement failed: {}\n{stdout}\n{}",
+        "isolated measurement of {stage} failed: {}\n{stdout}\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    let reports: Vec<StageReport> =
-        serde_json::from_slice(&nuclei::fs::read(&report).await.unwrap()).unwrap();
-    assert_eq!(reports.len(), 3, "{reports:?}");
+    serde_json::from_slice(&nuclei::fs::read(&report).await.unwrap()).unwrap()
+}
+
+#[nuclei::test]
+async fn dropped_fixture_nodes_release_threads_and_descriptors() {
+    if let Some(report) = std::env::var_os(REPORT_ENV) {
+        let stage = std::env::var(STAGE_ENV).unwrap();
+        let measured = measure_stage(&stage).await;
+        nuclei::fs::write(report, serde_json::to_vec(&measured).unwrap())
+            .await
+            .unwrap();
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let reports =
+        futures::future::join_all(STAGES.map(|stage| isolated_stage(stage, dir.path()))).await;
     for report in &reports {
-        assert_eq!(report.retained_nodes, 0, "{report:?}");
         assert!(
             report.after.threads <= report.baseline.threads + SLACK
                 && report.after.fds <= report.baseline.fds + SLACK,

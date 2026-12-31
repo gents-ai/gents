@@ -1,4 +1,4 @@
-import { dateAndTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
+import { dateAndTime, messageTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
 import {
   ContextReduction,
   TurnTargetItem,
@@ -218,15 +218,6 @@ function keptSendItem({ draft }: TranscriptSend): RenderedTimelineItem {
 /* how far below the view's top a place asked for lands, so the reader sees
    what led up to it */
 const PLACE_OFFSET = 96;
-
-/* the time a message was sent, with its date when that isn't today */
-function messageTime(at: string) {
-  const time = timeOfDay(at, { hour: "2-digit", minute: "2-digit" });
-  const date = new Date(at);
-  return date.toDateString() === new Date().toDateString()
-    ? time
-    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
-}
 
 /* when a message was sent, beside its actions: the time, with the date
    when it isn't today, and the full date and time on hover, with how long

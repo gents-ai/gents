@@ -1453,6 +1453,13 @@ impl PreflightProtectedBackendStore<'_> {
                 .with_document_projector(projection)
                 .with_node_identity_did(self.node_did.clone())
                 .with_node_acp_enabled();
+            let builder = match self.memory.defradb_workers {
+                Some(count) => builder.with_workers(workers::Config {
+                    thread_name: "defra-eval-worker".to_owned(),
+                    ..workers::Config::unplaced(count)
+                }),
+                None => builder,
+            };
             let builder = match self.edge.clone() {
                 Some(edge) => builder.with_edge(edge),
                 None => builder,

@@ -228,8 +228,8 @@ describe("customizing the nav", () => {
 
 const headings = () =>
   screen
-    .queryAllByText(/^(Pinned|Recent)$/, { selector: "p" })
-    .map((p) => p.textContent);
+    .queryAllByTestId(/^nav-section-/)
+    .map((section) => section.getAttribute("aria-label"));
 const sessionLinks = () =>
   screen
     .getAllByRole("link", { hidden: true })

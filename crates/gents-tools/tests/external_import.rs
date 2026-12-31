@@ -4,7 +4,7 @@ use std::path::Path;
 use gents_loop::tool::{ToolCallEnvelope, ToolDyn};
 use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::identity::NodeIdentity as _;
-use gents_tools::external_import::types::{ImportOptions, ImportRoots};
+use gents_tools::external_import::types::{ExternalSource, ImportOptions, ImportRoots};
 use gents_tools::external_import::{
     apply_import, registered_adapters, scan_and_preview, sync_status, ExternalImportTool,
     ImportTarget,
@@ -371,6 +371,61 @@ async fn call_tool(tool: &dyn ToolDyn, args: Value) -> Value {
         .await
         .expect("tool call succeeds");
     serde_json::from_str(&text).expect("tool output is JSON")
+}
+
+#[nuclei::test]
+async fn external_import_distinguishes_omp_subagents_with_the_same_preamble() {
+    let db = AgentHome::start("external-import-omp").await;
+    let temp = tempfile::tempdir().unwrap();
+    let roots = ImportRoots {
+        omp_dir: Some(temp.path().to_owned()),
+        ..Default::default()
+    };
+    let tasks = [("Rev5040r2", "review"), ("CheckBuild", "build")];
+    for (name, id) in tasks {
+        let header = json!({"type":"session", "id":id, "forkTrigger":"task"});
+        let message = json!({
+            "type":"message", "id":"m1",
+            "message":{"role":"user", "content":"Complete assignment thoroughly:\nCheck the release"}
+        });
+        write_file(
+            &temp
+                .path()
+                .join(format!("sessions/project/parent/{name}.jsonl")),
+            &format!("{header}\n{message}\n"),
+        );
+    }
+    let options = ImportOptions {
+        sources: vec![ExternalSource::Omp],
+        include_env: false,
+        include_sidechains: true,
+        ..Default::default()
+    };
+    let node_did = db.node_identity.did().to_owned();
+    let agent_did = db.agent_did().to_owned();
+    let requester = db.home.user.did().to_owned();
+    let target = ImportTarget {
+        node_did: &node_did,
+        agent_did: &agent_did,
+        requester_did: Some(&requester),
+    };
+    let report = apply_import(&db.home.user_access, &target, &roots, &options, None)
+        .await
+        .unwrap();
+    assert_eq!(report.sessions_imported, 2, "{:?}", report.errors);
+    let sessions = build_session_history_tool(
+        db.node.clone(),
+        node_did,
+        identity::Did::new(&agent_did).unwrap(),
+    );
+    for (name, id) in tasks {
+        let result = call_tool(
+            sessions.as_ref(),
+            json!({"argv":["get", format!("ext:omp:{id}")]}),
+        )
+        .await;
+        assert_eq!(result["session"]["title"]["text"], name);
+    }
 }
 
 #[nuclei::test]

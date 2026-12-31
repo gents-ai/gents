@@ -25,14 +25,19 @@ impl SubscribedObservationHook {
 }
 
 #[cfg(test)]
-#[async_trait::async_trait]
 impl crate::runner::embedded::ObservationHook for SubscribedObservationHook {
-    async fn on_state(&self, _state: &str, _session_id: Option<&str>) {
-        if !self
-            .notified
-            .swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
-            self.ready.notify_one();
-        }
+    fn on_state<'a>(
+        &'a self,
+        _state: &'a str,
+        _session_id: Option<&'a str>,
+    ) -> futures::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if !self
+                .notified
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                self.ready.notify_one();
+            }
+        })
     }
 }

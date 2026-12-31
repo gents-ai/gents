@@ -701,30 +701,60 @@ async fn context_details_match_a_call_with_an_image() {
 }
 
 /// How many documents each runtime collection holds for its User, its Agent
-/// and its node together. The search index follows the transcript on its own
-/// time, so it is not counted.
+/// and its node together. The search index and the session recap follow the
+/// transcript on their own time, so neither the index, the recap's request and
+/// the rows naming it, nor the shared capture blocks are counted.
 async fn document_counts(chat: &Chat) -> BTreeMap<&'static str, usize> {
     let readers = [
         chat.home.home.user_access.clone(),
         chat.home.agent_access(),
         chat.home.home.node_access(),
     ];
-    let mut counts = BTreeMap::new();
+    let mut documents = BTreeMap::new();
     for collection in gents_store::schema::catalog::runtime_collection_names()
-        .filter(|name| *name != "SessionSearchChunk")
+        .filter(|name| !["SessionSearchChunk", "RenderedRequestBlock"].contains(name))
     {
-        let mut documents = BTreeSet::new();
+        let owner = match collection {
+            "AgentOutputSegment"
+            | "AgentRequestRetryBudget"
+            | "InferenceCall"
+            | "RenderedRequest" => "request_doc_id",
+            _ => "_docID",
+        };
+        let mut rows = BTreeMap::new();
         for reader in &readers {
             let response = reader
-                .execute(&format!("{{ {collection} {{ _docID }} }}"))
+                .execute(&format!("{{ {collection} {{ _docID {owner} }} }}"))
                 .await
                 .unwrap();
-            let rows = response["data"][collection].as_array().unwrap();
-            documents.extend(rows.iter().map(|row| row["_docID"].to_string()));
+            let found = response["data"][collection].as_array().unwrap();
+            rows.extend(
+                found
+                    .iter()
+                    .map(|row| (row["_docID"].to_string(), row[owner].to_string())),
+            );
         }
-        counts.insert(collection, documents.len());
+        documents.insert(collection, rows);
     }
-    counts
+    let mut recaps = BTreeSet::new();
+    for reader in &readers {
+        let response = reader
+            .execute(r#"{ AgentRequest(filter: { purpose: { _eq: "recap" } }) { _docID } }"#)
+            .await
+            .unwrap();
+        let found = response["data"]["AgentRequest"].as_array().unwrap();
+        recaps.extend(found.iter().map(|row| row["_docID"].to_string()));
+    }
+    documents
+        .into_iter()
+        .map(|(collection, rows)| {
+            let counted = rows
+                .values()
+                .filter(|owner| !recaps.contains(*owner))
+                .count();
+            (collection, counted)
+        })
+        .collect()
 }
 
 #[nuclei::test(threads = 2)]
@@ -752,7 +782,6 @@ async fn a_plain_conversation_is_unchanged() {
             ("GoalObservation", 1),
             ("InferenceCall", 2),
             ("RenderedRequest", 2),
-            ("RenderedRequestBlock", 8),
         ])
     );
     chat.stop().await;
