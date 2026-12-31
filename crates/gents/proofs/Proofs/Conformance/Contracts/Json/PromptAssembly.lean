@@ -5,6 +5,7 @@ import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.Compaction.Executable
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
+import Proofs.Session.PromptAssembly.JsonSyntaxHeal
 
 namespace Conformance.Contracts
 
@@ -790,6 +791,41 @@ def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput whe
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
       strictTools := request.strictTools
       repatchedUnchanged := twice == request }
+
+structure JsonSyntaxParseWire where
+  raw : String
+  accepted : Bool
+  parsed : Lean.Json
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealInput where
+  name : String
+  raw : String
+  parses : List JsonSyntaxParseWire
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealOutput where
+  kind : String
+  healed : Option Lean.Json
+  deriving Lean.ToJson
+
+/-- Top-level malformed-JSON tool-argument syntax healer: production
+`gents_loop::loop_stream::json_syntax_heal::heal_json_object`. -/
+@[conformance_family]
+def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutput where
+  inputs := PromptAssembly.JsonSyntaxHeal.cases.map fun c =>
+    { name := c.name
+      raw := c.raw
+      parses := c.parses.map fun p =>
+        { raw := p.raw
+          accepted := p.parsed.isSome
+          parsed := p.parsed.getD .null } }
+  model := fun i =>
+    let observations := i.parses.map fun p =>
+      { raw := p.raw, parsed := if p.accepted then some p.parsed else none
+        : PromptAssembly.SchemaArgumentRepair.ParseObservation }
+    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
+    { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 
 structure ResponsesEffortInput where
   name : String
