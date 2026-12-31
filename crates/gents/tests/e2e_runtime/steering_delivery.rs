@@ -1140,7 +1140,7 @@ async fn user_messages_outlive_every_summary_of_a_long_run() {
     )
     .expect("start long run backend");
     let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
-    enqueue_owned(
+    let head = enqueue_owned(
         &db,
         &actors.fixture,
         name,
@@ -1197,9 +1197,13 @@ async fn user_messages_outlive_every_summary_of_a_long_run() {
     )
     .await;
     release.notify_one();
+    let ended = wait_for_signed_request_terminal(&actors.fixture.access, "long-run-head").await;
     assert_eq!(
-        wait_for_signed_request_terminal(&actors.fixture.access, "long-run-head").await,
-        "completed"
+        ended,
+        "completed",
+        "after {} provider calls: {}",
+        backend.observed_completion_requests(),
+        row_as(&actors.fixture, &head).await["failure_reason"]
     );
 
     let (summaries, turns): (Vec<_>, Vec<_>) = backend
