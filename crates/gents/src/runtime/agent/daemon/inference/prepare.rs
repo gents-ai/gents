@@ -155,18 +155,16 @@ fn compact_turn(
             message_time_mode,
             &provider_view,
         );
-        let sent_tokens = |row: &gents_loop::loop_stream::TaggedMessage| {
-            crate::runtime::agent::loop_stream::provider_messages_with_time(
+        let sent_tokens = |row: &gents_loop::loop_stream::TaggedMessage| -> Result<usize> {
+            let mut tokens = 0;
+            for message in crate::runtime::agent::loop_stream::provider_messages_with_time(
                 provider_profile,
                 message_time_mode,
                 std::slice::from_ref(row),
-            )
-            .iter()
-            .try_fold(0, |tokens, message| {
-                Ok::<_, gents_inference::compaction::CompactionError>(
-                    tokens + compactor.message_tokens(message)?,
-                )
-            })
+            ) {
+                tokens += compactor.message_tokens(&message)?;
+            }
+            Ok(tokens)
         };
         let kept_room = compactor.kept_messages_room(
             &native_messages,
@@ -175,12 +173,10 @@ fn compact_turn(
             &options,
             turn_context_window,
         )?;
-        options.kept_reserve_tokens = gents_loop::kept_user_messages::kept_user_rows(
-            kept_room,
-            &provider_view,
-            &sent_tokens,
-        )?
-        .tokens;
+        options.kept_reserve_tokens =
+            gents_loop::kept_user_messages::kept_user_rows(kept_room, &provider_view, sent_tokens)
+                .map_err(compactor_failure)?
+                .tokens;
         // Request-local sticky projection, not a
         // session-prefix cursor; the stronger
         // safe_to_reduce gate belongs to session compaction.
@@ -302,8 +298,9 @@ fn compact_turn(
                     turn_context_window,
                 )?,
                 &provider_view[..split],
-                &sent_tokens,
-            )?
+                sent_tokens,
+            )
+            .map_err(compactor_failure)?
         };
         let kept_messages = kept
             .rows
