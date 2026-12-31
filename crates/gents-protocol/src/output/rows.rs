@@ -300,13 +300,7 @@ pub fn is_runtime_context_key(message_key: &str) -> bool {
 }
 
 pub fn folded_request_doc_id(key: &str) -> Option<&str> {
-    let mut parts = key.splitn(2, "folded:");
-    parts.next()?;
-    let after = parts.next()?;
-    if after.is_empty() {
-        return None;
-    }
-    Some(after)
+    key.strip_prefix("folded:").filter(|doc| !doc.is_empty())
 }
 
 pub fn user_request_doc_id(message_key: &str) -> Option<&str> {
