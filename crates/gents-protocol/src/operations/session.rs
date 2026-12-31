@@ -97,6 +97,22 @@ pub struct RetentionPlan {
     pub sessions: Vec<RetentionPlanRow>,
 }
 
+/// Asks for the removal of sessions the caller has closed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionRemovalInput {
+    pub node_did: String,
+    pub older_than_secs: u64,
+    pub session_ids: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRemoval {
+    pub removed: Vec<String>,
+    /// Named, but in use again or still open; the caller opens them again.
+    pub kept: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionListInput {
     pub node_did: Option<String>,
@@ -317,6 +333,7 @@ impl SessionAccessRole {
 
 pub const SESSION_ACCESS_GRANT_PATH: &str = "/sessions/access/grant";
 pub const SESSION_ACCESS_REVOKE_PATH: &str = "/sessions/access/revoke";
+pub const SESSION_REMOVAL_PATH: &str = "/sessions/remove";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

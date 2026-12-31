@@ -5,18 +5,13 @@ use gents_protocol::document_query::Rendered;
 use gents_protocol::graphql::{
     escape_graphql_string, validate_collection_identifier, validate_graphql_name,
 };
-use gents_protocol::operations::session::{RetentionPlanInput, SessionOperationError};
+use gents_protocol::operations::session::{
+    RetentionPlanInput, SessionOperationError, SessionRemoval,
+};
 use gents_protocol::schemas;
 use gents_store::config_client::ConfigAccess;
 
 const BATCH: usize = 200;
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Removal {
-    pub removed: Vec<String>,
-    /// Named, but in use again or still open; the caller opens them again.
-    pub kept: Vec<String>,
-}
 
 /// The collections filed under `parent` and the field that files them there,
 /// read from the SDL so that a new collection cannot be forgotten.
@@ -43,7 +38,7 @@ pub async fn remove_closed(
     node: &ConfigAccess,
     input: &RetentionPlanInput,
     session_ids: &[String],
-) -> Result<Removal, SessionOperationError> {
+) -> Result<SessionRemoval, SessionOperationError> {
     let confirmed = caller
         .transact_readonly("session.confirm_removal", |txn| {
             Box::pin(async move {
@@ -68,7 +63,7 @@ pub async fn remove_closed(
         .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
             node_did: input.node_did.clone(),
         })?;
-    let mut removal = Removal::default();
+    let mut removal = SessionRemoval::default();
     for (doc_id, row, open) in confirmed {
         if open || !row.delete {
             removal.kept.push(row.session_id);

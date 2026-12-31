@@ -44,7 +44,7 @@ pub async fn revoke(
     }
 }
 
-fn operation_access(
+pub(super) fn operation_access(
     state: &RuntimeHttpState,
     identity: &ExtractIdentity,
     headers: &HeaderMap,
@@ -92,7 +92,7 @@ fn operation_access(
         })
 }
 
-fn success<T>(value: T) -> Response
+pub(super) fn success<T>(value: T) -> Response
 where
     T: serde::Serialize,
 {
@@ -104,7 +104,7 @@ where
     response
 }
 
-fn refusal(error: SessionOperationError) -> Response {
+pub(super) fn refusal(error: SessionOperationError) -> Response {
     let status = match &error {
         SessionOperationError::IdentityRequired => StatusCode::UNAUTHORIZED,
         SessionOperationError::NotFound { .. } => StatusCode::NOT_FOUND,
