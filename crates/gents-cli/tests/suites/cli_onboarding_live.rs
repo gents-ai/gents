@@ -894,7 +894,8 @@ mod no_model {
     /// and a concurrent test's spawn copies this process's descriptors into
     /// its child until that child execs (`tla/ScriptFixtureExec.tla`).
     fn reporting_terminal_flags(command: &Command) -> Result<Command> {
-        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/terminal-tools");
+        let directory =
+            gents_store::test_support::manifest_dir().join("tests/fixtures/terminal-tools");
         let inherited = command
             .get_envs()
             .find(|(key, _)| *key == std::ffi::OsStr::new("PATH"))

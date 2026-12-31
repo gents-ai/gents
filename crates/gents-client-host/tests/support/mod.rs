@@ -20,10 +20,17 @@ pub struct Attachment {
     saw_update: bool,
 }
 
+pub fn host_binary() -> PathBuf {
+    PathBuf::from(
+        std::env::var_os("CARGO_BIN_EXE_gents-client-host")
+            .expect("cargo test and nextest set CARGO_BIN_EXE_gents-client-host"),
+    )
+}
+
 pub fn native_binary(name: &str) -> Result<PathBuf> {
     let directory = match std::env::var_os("GENTS_NATIVE_TEST_BIN_DIR") {
         Some(directory) => PathBuf::from(directory),
-        None => Path::new(env!("CARGO_BIN_EXE_gents-client-host"))
+        None => host_binary()
             .parent()
             .context("native binary directory")?
             .to_owned(),

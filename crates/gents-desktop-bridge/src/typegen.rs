@@ -26,7 +26,7 @@ use gents_store::client_error::BridgeErrorCode;
 
 #[cfg(test)]
 fn bindings_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../../packages/gents-desktop-client/src/generated")
 }
 
@@ -162,7 +162,7 @@ fn contract_source_paths() -> Vec<PathBuf> {
         }
     }
 
-    let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let source_root = gents_store::test_support::manifest_dir().join("src");
     let mut paths = vec![
         source_root.join("contract.rs"),
         source_root.join("eval_client.rs"),
@@ -186,7 +186,7 @@ fn contract_source_paths() -> Vec<PathBuf> {
     paths
 }
 
-fn export_all(dir: &Path) -> Result<(), String> {
+fn export_all(crate_dir: &Path, dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
 
     macro_rules! export_types {
@@ -520,7 +520,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         gents_protocol::job::JobUsage,
     );
 
-    commands::export(dir)?;
+    commands::export(crate_dir, dir)?;
     let protocol = format!(
         "// Generated from gents-desktop-bridge::host::protocol. Do not edit.\n\nexport const CLIENT_HOST_VERSION = {};\nexport const EDITOR_STORE_BOOTSTRAP_VERSION = {};\nexport const CLIENT_HOST_MAX_FRAME_BYTES = {};\nexport const CLIENT_HOST_MAX_PENDING_CALLS = {};\nexport const CLIENT_HOST_COMMANDS = {} as const;\n",
         crate::host::protocol::PROTOCOL_VERSION,
@@ -579,7 +579,7 @@ fn list_ts_files(dir: &Path) -> Result<Vec<String>, String> {
 #[test]
 fn ts_rs_exports_tagged_enum_and_camel_case_structs() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    export_all(tmp.path()).expect("export");
+    export_all(&gents_store::test_support::manifest_dir(), tmp.path()).expect("export");
     let commands =
         std::fs::read_to_string(tmp.path().join("DesktopCommands.ts")).expect("DesktopCommands.ts");
     assert!(
@@ -674,7 +674,7 @@ fn ts_rs_exports_tagged_enum_and_camel_case_structs() {
 #[test]
 fn all_bridge_visible_contract_roots_are_generated() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    export_all(tmp.path()).expect("export");
+    export_all(&gents_store::test_support::manifest_dir(), tmp.path()).expect("export");
 
     let files = list_ts_files(tmp.path())
         .expect("list generated")
@@ -800,7 +800,7 @@ fn inventory_wire_tags_survive_type_generation() {
 #[test]
 fn committed_bindings_match_regeneration() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    export_all(tmp.path()).expect("export");
+    export_all(&gents_store::test_support::manifest_dir(), tmp.path()).expect("export");
 
     let expected_files = list_ts_files(tmp.path()).expect("list generated");
     let committed = bindings_dir();
@@ -829,9 +829,9 @@ fn committed_bindings_match_regeneration() {
     }
 }
 
-pub fn write_bindings(dir: &Path) -> Result<(), String> {
+pub fn write_bindings(crate_dir: &Path, dir: &Path) -> Result<(), String> {
     let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
-    export_all(temporary.path())?;
+    export_all(crate_dir, temporary.path())?;
     let expected = list_ts_files(temporary.path())?;
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     for obsolete in list_ts_files(dir)? {

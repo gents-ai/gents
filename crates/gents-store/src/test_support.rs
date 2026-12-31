@@ -1,6 +1,7 @@
 pub mod acp_policies;
 pub mod blocking_steps;
 pub mod bounded_process;
+mod build_paths;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;
@@ -18,6 +19,7 @@ pub mod transport;
 pub mod wire_database;
 pub mod writer_counter;
 
+pub use build_paths::{manifest_dir, target_tmp_dir};
 #[cfg(unix)]
 pub use executable_script::{copy_executable, hold_sibling, write_executable_script, HeldSibling};
 #[cfg(test)]

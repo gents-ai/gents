@@ -4,7 +4,7 @@
 fn a_sandboxed_plugin_frame_cannot_reach_the_ipc() {
     let root = tempfile::tempdir().unwrap();
     let receipt = root.path().join("frame-ipc.json");
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_gents-desktop-tauri"))
+    let status = std::process::Command::new(super::desktop_binary())
         .arg("__verify-frame-ipc")
         .arg(&receipt)
         .status()

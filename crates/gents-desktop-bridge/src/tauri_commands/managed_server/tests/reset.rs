@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn stalled_reset_helper_is_killed_without_retiring_state() {
     let temp = tempfile::tempdir().unwrap();
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let script = gents_store::test_support::manifest_dir()
         .join("src/tauri_commands/managed_server/tests/reset-helper/stalled");
     let home = temp.path().join("home");
     write(&home.join("init.json"), "original state");

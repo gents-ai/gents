@@ -3,9 +3,7 @@
 /// against another checkout, where this crate's compile-time path is absent.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub fn fixture_packs_dir() -> std::path::PathBuf {
-    let manifest_dir = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-    );
+    let manifest_dir = gents_store::test_support::manifest_dir();
     manifest_dir
         .ancestors()
         .map(|ancestor| ancestor.join("crates/gents/tests/fixtures/packs"))

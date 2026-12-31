@@ -5,7 +5,7 @@ fn packaged_host_exposes_the_owned_runtime_cli_without_changing_host_flags() {
     let directory = tempfile::tempdir().unwrap();
     let homes = support::homes::ProcessHomes::under(directory.path());
     for command in ["init", "server", "prepare-runtime"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+        let output = Command::new(crate::support::host_binary())
             .args([command, "--help"])
             .envs(homes.env())
             .output()
@@ -18,7 +18,7 @@ fn packaged_host_exposes_the_owned_runtime_cli_without_changing_host_flags() {
         let help = String::from_utf8(output.stdout).unwrap();
         assert!(help.contains("--home"));
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let output = Command::new(crate::support::host_binary())
         .arg("--describe")
         .envs(homes.env())
         .output()
@@ -52,7 +52,7 @@ async fn packaged_service_pairs_with_the_editor_client_and_retains_provider_setu
     let home = root.path().join("runtime");
     let initial_root = root.path().join("initial-workspace");
     std::fs::create_dir(&initial_root).unwrap();
-    let executable = env!("CARGO_BIN_EXE_gents-client-host");
+    let executable = &crate::support::host_binary();
     let init = Command::new(executable)
         .envs(homes.env())
         .args(["init", "--store-key-custody", "file", "--home"])

@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 const PROVIDER_FIXTURE_ROOT: &str = "tests/fixtures/providers";
 
 pub fn provider_wire_fixtures_do_not_contain_credentials() -> Result<()> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(PROVIDER_FIXTURE_ROOT);
+    let root = gents_store::test_support::manifest_dir().join(PROVIDER_FIXTURE_ROOT);
     if !root.exists() {
         return Ok(());
     }

@@ -36,7 +36,7 @@ pub use waits::{
 pub use waits::{wait_for_completed_inference_agents, wait_for_completed_tool_calls};
 
 pub fn fixture_pack_dir(name: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../gents/tests/fixtures/packs")
         .join(name)
 }

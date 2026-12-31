@@ -141,17 +141,18 @@ mod tests {
     /// pinned toolchain; compiler environment changes stay in its subprocess.
     fn job_fixture_rustflags(root: &Path) -> String {
         let manifest = root.join("plugins/job_fixture/Cargo.toml");
-        let metadata = std::process::Command::new(env!("CARGO"))
-            .args([
-                "metadata",
-                "--format-version",
-                "1",
-                "--locked",
-                "--manifest-path",
-            ])
-            .arg(&manifest)
-            .output()
-            .expect("query job fixture dependencies");
+        let metadata =
+            std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+                .args([
+                    "metadata",
+                    "--format-version",
+                    "1",
+                    "--locked",
+                    "--manifest-path",
+                ])
+                .arg(&manifest)
+                .output()
+                .expect("query job fixture dependencies");
         assert!(
             metadata.status.success(),
             "job fixture metadata: {}",
