@@ -669,3 +669,109 @@ async fn retention_plan_counts_and_orders_the_sessions() {
     assert_eq!(deletable.would_delete, 3);
     assert_eq!(deletable.kept, BTreeMap::from([(KeepReason::Unknown, 1)]));
 }
+
+#[nuclei::test]
+async fn retention_plan_keeps_sessions_with_an_unanswered_question() {
+    let home = AgentHome::start("retention-plan-question").await;
+    let question = || gents_protocol::question::Question {
+        prompt: "Go on?".into(),
+        options: vec![],
+        multi_select: false,
+        allow_free_text: true,
+        optional: false,
+        recommended_order: None,
+    };
+
+    let open = create_session(&home, "question-open", &old()).await;
+    crate::session::question::file(
+        &home.agent_access,
+        crate::session::question::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: home.user.did(),
+            session_id: &open,
+            request_id: "open-question-request",
+            request_doc_id: "open-question-request-doc",
+            title: "Plan",
+            question: &question(),
+            occasion: None,
+        },
+    )
+    .await
+    .expect("file open question");
+
+    let other = create_session(&home, "question-other", &old()).await;
+    let directory = tempfile::tempdir().unwrap();
+    let other_user =
+        KeyIdentity::load_or_create(directory.path().join("question-user.key"), None).unwrap();
+    crate::session::question::file(
+        &home.agent_access,
+        crate::session::question::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: other_user.did(),
+            session_id: &other,
+            request_id: "other-question-request",
+            request_doc_id: "other-question-request-doc",
+            title: "Plan",
+            question: &question(),
+            occasion: None,
+        },
+    )
+    .await
+    .expect("file other question");
+    file(
+        &home,
+        &other,
+        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
+        json!({
+            "tool_call_id": "other-question-call",
+            "request_id": "other-question-request",
+            "message_sequence": 1,
+            "tool_name": gents_protocol::tool_names::ASK_TOOL_NAME,
+            "lifecycle_state": ToolCallState::Completed.as_str(),
+        }),
+    )
+    .await;
+
+    let withdrawn = create_session(&home, "question-withdrawn", &old()).await;
+    let (_, row) = crate::session::question::file(
+        &home.agent_access,
+        crate::session::question::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: home.user.did(),
+            session_id: &withdrawn,
+            request_id: "withdrawn-question-request",
+            request_doc_id: "withdrawn-question-request-doc",
+            title: "Plan",
+            question: &question(),
+            occasion: None,
+        },
+    )
+    .await
+    .expect("file withdrawn question");
+    crate::session::question::withdraw(&home.agent_access, &row.doc_id)
+        .await
+        .expect("withdraw question");
+    file(
+        &home,
+        &withdrawn,
+        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
+        json!({
+            "tool_call_id": "withdrawn-question-call",
+            "request_id": "withdrawn-question-request",
+            "message_sequence": 1,
+            "tool_name": gents_protocol::tool_names::ASK_TOOL_NAME,
+            "lifecycle_state": ToolCallState::Completed.as_str(),
+        }),
+    )
+    .await;
+
+    assert_eq!(
+        decision(&home, &open).await,
+        (false, Some(KeepReason::OpenWork))
+    );
+    assert_eq!(
+        decision(&home, &other).await,
+        (false, Some(KeepReason::Unknown))
+    );
+    assert_eq!(decision(&home, &withdrawn).await, (true, None));
+}
