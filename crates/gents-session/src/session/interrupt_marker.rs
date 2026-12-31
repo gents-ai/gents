@@ -67,13 +67,23 @@ pub async fn create_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<String> {
+    create_at_generation_in_txn(txn, session_doc_id, node_did, session_id, 0).await
+}
+
+async fn create_at_generation_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    node_did: &str,
+    session_id: &str,
+    generation: i64,
+) -> Result<String> {
     let created = txn
         .execute_client_signed_create(
             "mutation($input: AgentSessionInterruptMutationInputArg!) { create_AgentSessionInterrupt(input: $input) { _docID } }",
             &serde_json::json!({"input": {
                 "_filed_underID": session_doc_id,
                 "session_doc_id": session_doc_id, "node_did": node_did,
-                "session_id": session_id, "generation": 0,
+                "session_id": session_id, "generation": generation,
             }}),
             gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
         )
@@ -125,6 +135,32 @@ pub async fn require_in_txn(
             session_id: session_id.to_owned(),
         }
         .into());
+    }
+    Ok(())
+}
+
+/// Closes a finished session for good and returns the generation its marker
+/// had. The caller confirms afterwards that no request slipped in before it.
+pub async fn remove_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<Option<i64>> {
+    let Some(marker) = read_in_txn(txn, session_doc_id).await? else {
+        return Ok(None);
+    };
+    txn.delete_configuration_document(COLLECTION, &marker.doc_id)
+        .await?;
+    Ok(Some(marker.generation))
+}
+
+/// Opens a session again whose removal found a request that slipped in. The
+/// old generation keeps running claims comparable.
+pub async fn restore_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    node_did: &str,
+    session_id: &str,
+    generation: i64,
+) -> Result<()> {
+    if read_in_txn(txn, session_doc_id).await?.is_none() {
+        create_at_generation_in_txn(txn, session_doc_id, node_did, session_id, generation).await?;
     }
     Ok(())
 }
