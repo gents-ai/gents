@@ -4,9 +4,9 @@ use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::{Cell, CellWidth};
 use ratatui::layout::{Position, Size};
 
-/// Ratatui's crossterm backend, drawing the second column of an emoji with U+FE0F before the
-/// emoji. Its diff sends that column afterwards, where crossterm takes it for the next one and
-/// does not move the cursor, so it and the rest of the run land a column right.
+/// Clear the second column before drawing a wide U+FE0F emoji. Ratatui can omit that
+/// clear when the emoji overlaps the tail of a previous wide cell. Sending it afterwards
+/// makes crossterm print the rest of the run one column too far right.
 pub(crate) struct Screen<W>(pub(crate) CrosstermBackend<W>)
 where
     W: Write;
@@ -32,10 +32,11 @@ fn second_column_first<'a>(
         let cell = cells.next()?;
         let (x, y, drawn) = cell;
         if drawn.symbol().contains('\u{FE0F}') && drawn.cell_width() > 1 {
-            if let Some(second) = cells.next_if(|next| next.0 == x + 1 && next.1 == y) {
-                held = Some(cell);
-                return Some(second);
-            }
+            let second = cells
+                .next_if(|next| next.0 == x + 1 && next.1 == y)
+                .unwrap_or((x + 1, y, &Cell::EMPTY));
+            held = Some(cell);
+            return Some(second);
         }
         Some(cell)
     })
@@ -106,7 +107,7 @@ mod tests {
     use alacritty_terminal::term::{Config, Term};
     use alacritty_terminal::vte::ansi::Processor;
     use ratatui::layout::Rect;
-    use ratatui::style::Style;
+    use ratatui::style::{Color, Style};
     use ratatui::{Terminal, TerminalOptions, Viewport};
 
     use super::Screen;
@@ -122,7 +123,9 @@ mod tests {
         for text in frames {
             terminal
                 .draw(|frame| {
-                    frame.buffer_mut().set_string(0, 0, text, Style::new());
+                    frame
+                        .buffer_mut()
+                        .set_string(0, 0, text, Style::new().bg(Color::Black));
                 })
                 .unwrap();
         }
@@ -134,6 +137,11 @@ mod tests {
         let row = &term.grid()[Line(0)];
         let text: String = (0..WIDTH.into()).map(|at| row[Column(at)].c).collect();
         text.trim_end().to_owned()
+    }
+
+    #[test]
+    fn an_emoji_overlapping_a_wide_character_clears_the_old_text() {
+        assert_eq!(shown(&["界abc", "a🗣️ Jody"]), "a🗣  Jody");
     }
 
     #[test]
