@@ -413,10 +413,11 @@ impl View for SegmentRows {
             )),
         };
         if self.provider_live_only {
-            query = query.filter(Filter::like(
-                segment::SOURCE_KEY,
-                "provider_turn:inference.%",
-            ));
+            // The keys that start with `provider_turn:inference.`, `/` sorting right after
+            // `.`. DefraDB narrows the index by a range and not by `_like`.
+            query = query
+                .filter(Filter::ge(segment::SOURCE_KEY, "provider_turn:inference."))
+                .filter(Filter::lt(segment::SOURCE_KEY, "provider_turn:inference/"));
         }
         if let Some(limit) = self.limit {
             query = query.limit(limit);

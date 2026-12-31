@@ -491,9 +491,9 @@ async fn load_page_canonical_dependencies(
         group.include_closure(closure.segment.source.clone(), closure.doc_id.clone());
         insert_exact_segment(&mut records, closure)?;
     }
-    // Query one source per aliased view rather than OR-ing multiple sources in
-    // one filter: DefraDB skips `_or` during index selection and falls back to
-    // a node/request scan instead of `AgentOutputSegment_request_source_key_ordinal`.
+    // Query one source per aliased view rather than naming several in one filter:
+    // DefraDB narrows the index by one `_eq` source, not by `_in`, which reads the
+    // request's range of `AgentOutputSegment_request_source_key_ordinal`.
     // Wave-batching takes at most one source per request per wave and shrinks
     // each subsequent wave's limit by the rows already read for that request,
     // keeping each request's materialized rows bounded by
