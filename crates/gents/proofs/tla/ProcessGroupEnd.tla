@@ -1,0 +1,258 @@
+---- MODULE ProcessGroupEnd ----
+\* lean: none
+\* crates: gents-cli
+(***************************************************************************)
+(* The shell ending a command's process group (`Group`, `shell/bang.rs`)   *)
+(* while its processes fork.                                               *)
+(*                                                                          *)
+(* Actors and their atomic steps, from the code and macOS:                 *)
+(*  - A member of the group: starts a fork (`Fork`), and the child joins   *)
+(*    what a signal can reach only when the fork completes (`Born`). A     *)
+(*    member a signal reached starts no fork, completes the one it is in,  *)
+(*    then dies (`Die`). The leader may exit by itself (`Exit`). With      *)
+(*    `Sleeps`, it may once enter uninterruptible sleep (`Sleep`), where   *)
+(*    it neither forks nor dies until it wakes (`Wake`), if ever.          *)
+(*  - The run: `kill_whole` walks the group as two steps, the list of      *)
+(*    members (`Walk`) and the delivery to those still live (`Deliver`),   *)
+(*    until `Quiet` walks in a row reach nobody; 0 is a single walk. It    *)
+(*    reaps the leader (`Reap`) once it has let the group go. Once reaped  *)
+(*    with no member left, the id may become another process's group       *)
+(*    (`Take`).                                                            *)
+(*  - With `Closing`, `Groups::end_all` kills: it reads the recorded id    *)
+(*    (`Close`) and signals it (`CloseWalk`, `CloseDeliver`), holding the  *)
+(*    lock throughout. The run waits for its leader to exit, then lets the *)
+(*    group go under the same lock (`Release`): once `end_all` kills, it   *)
+(*    ends the group whole first. Without `Closing` the run ends the group *)
+(*    by itself, as a stop or a status run does.                           *)
+(*  - `end_all` gives up on a run that still holds its group once its      *)
+(*    bound passes (`GiveUp`). The run then drops the group, which signals *)
+(*    it once and forgets it (`DropGroup`), and the child (`DropChild`),   *)
+(*    after which its leader is reaped whenever it exits. The run declares *)
+(*    them so that the group is dropped first.                             *)
+(*                                                                          *)
+(* `NothingLeft`: once the run has let go a group it or `end_all` set out  *)
+(* to kill, and was not given up on, no fork is under way and every live   *)
+(* process has been reached.                                               *)
+(* `OnlyOwnGroup`: no signal goes to the id after it became a stranger's.  *)
+(* `Ends`: the run lets the group go.                                      *)
+(*                                                                          *)
+(* The finite process set is the bound on forks; the code bounds the walks *)
+(* by time (`KILL_BOUND`). Three premises: only the leader exits by itself *)
+(* (a chain of members that each fork and exit between two walks outruns   *)
+(* any number of walks); only the leader may outlive its kill; and         *)
+(* `end_all`'s bound outlasts the kill of a leader that does not.          *)
+(*                                                                          *)
+(* GREEN `MCProcessGroupEnd` and `MCProcessGroupEndClosing`. RED, one      *)
+(* safeguard removed each: `OneKill`, `FirstQuiet` (stop at the first walk *)
+(* that reaches nobody: a member reached earlier completes its fork and    *)
+(* dies between list and delivery), `ReapFirst` (the leader reaped on      *)
+(* exit, as a child's `wait` does), `NoHandoff` (a run lets a killed group *)
+(* go on seeing its leader exit), `Unlocked` (`end_all` signals the ids it *)
+(* read after letting the lock go) and `ChildFirst` (a run given up on     *)
+(* drops its child before its group).                                      *)
+(***************************************************************************)
+EXTENDS Naturals
+
+CONSTANTS
+  Quiet,      \* walks in a row that reach nobody before `kill_whole` stops
+  ReapFirst,  \* the leader is reaped on exit, before the group is let go
+  Closing,    \* `end_all` kills the group while the run waits for its leader
+  Handoff,    \* a run letting a group go while `end_all` kills ends it whole
+  Locked,     \* `end_all` signals under the lock the run lets go under
+  Sleeps,     \* the leader may enter uninterruptible sleep, outliving its kill
+  ChildFirst  \* a run given up on drops its child before its group
+
+Procs == 1..3
+Leader == 1
+NoChild == 0
+
+VARIABLES
+  life,     \* "none" | "birth" | "live" | "gone"
+  child,    \* the process each one is forking
+  reached,  \* a fatal signal was delivered to it
+  reaped,   \* the leader was reaped
+  taken,    \* the group id is a stranger's
+  hit,      \* the stranger was signalled
+  whole,    \* the run is ending the group whole
+  walking,  \* between a walk's list and its delivery
+  listed,   \* the members the walk listed
+  quiet,    \* walks in a row that reached nobody
+  done,     \* the run let the group go
+  closer,   \* "idle" | "read" | "listed" | "sent"
+  closing,  \* `end_all` kills
+  closed,   \* the members `end_all`'s signal listed
+  sleep,    \* "not yet" | "asleep" | "woken": the leader's uninterruptible sleep
+  gaveUp,   \* `end_all` gave up on the run
+  dropped   \* the run dropped the child, leaving its reap
+
+procs == <<life, child>>
+walk == <<walking, listed, quiet>>
+close == <<closer, closing, closed>>
+ends == <<sleep, gaveUp, dropped>>
+vars == <<procs, reached, reaped, taken, hit, whole, walk, done, close, ends>>
+
+Init ==
+  /\ life = [p \in Procs |-> IF p = Leader THEN "live" ELSE "none"]
+  /\ child = [p \in Procs |-> NoChild]
+  /\ reached = [p \in Procs |-> FALSE]
+  /\ reaped = FALSE /\ taken = FALSE /\ hit = FALSE
+  /\ whole = ~Closing
+  /\ walking = FALSE /\ listed = {} /\ quiet = 0
+  /\ done = FALSE
+  /\ closer = "idle" /\ closing = FALSE /\ closed = {}
+  /\ sleep = "not yet" /\ gaveUp = FALSE /\ dropped = FALSE
+
+Asleep(p) == p = Leader /\ sleep = "asleep"
+Running(p) == life[p] = "live" /\ child[p] = NoChild /\ ~Asleep(p)
+Live == {p \in Procs : life[p] = "live"}
+Delivered(to) == [p \in Procs |-> reached[p] \/ p \in to \cap Live]
+
+Fork(p) ==
+  /\ Running(p) /\ ~reached[p]
+  /\ \E c \in Procs :
+       /\ life[c] = "none"
+       /\ \A d \in Procs : life[d] = "none" => c <= d
+       /\ child' = [child EXCEPT ![p] = c]
+       /\ life' = [life EXCEPT ![c] = "birth"]
+  /\ UNCHANGED <<reached, reaped, taken, hit, whole, walk, done, close, ends>>
+
+Born(p) ==
+  /\ child[p] # NoChild
+  /\ life' = [life EXCEPT ![child[p]] = "live"]
+  /\ child' = [child EXCEPT ![p] = NoChild]
+  /\ UNCHANGED <<reached, reaped, taken, hit, whole, walk, done, close, ends>>
+
+Die(p) ==
+  /\ Running(p) /\ reached[p]
+  /\ life' = [life EXCEPT ![p] = "gone"]
+  /\ UNCHANGED <<child, reached, reaped, taken, hit, whole, walk, done, close, ends>>
+
+Exit ==
+  /\ Running(Leader) /\ ~reached[Leader]
+  /\ life' = [life EXCEPT ![Leader] = "gone"]
+  /\ UNCHANGED <<child, reached, reaped, taken, hit, whole, walk, done, close, ends>>
+
+Walk ==
+  /\ whole /\ ~walking /\ ~done /\ ~dropped
+  /\ walking' = TRUE
+  /\ listed' = Live
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, quiet, done, close, ends>>
+
+Deliver ==
+  /\ walking
+  /\ LET nobody == IF listed \cap Live = {} THEN quiet + 1 ELSE 0
+     IN /\ quiet' = IF nobody > 2 THEN 2 ELSE nobody
+        /\ done' = (nobody >= Quiet)
+  /\ reached' = Delivered(listed)
+  /\ hit' = (hit \/ taken)
+  /\ walking' = FALSE
+  /\ listed' = {}
+  /\ UNCHANGED <<procs, reaped, taken, whole, close, ends>>
+
+Release ==
+  /\ ~whole /\ ~done /\ ~dropped /\ life[Leader] = "gone"
+  /\ Locked => closer \notin {"read", "listed"}
+  /\ whole' = (Handoff /\ closing)
+  /\ done' = ~(Handoff /\ closing)
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, walk, close, ends>>
+
+Close ==
+  /\ Closing /\ closer = "idle" /\ ~done
+  /\ closer' = "read"
+  /\ closing' = TRUE
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, closed, ends>>
+
+CloseWalk ==
+  /\ closer = "read"
+  /\ closer' = "listed"
+  /\ closed' = Live
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, closing, ends>>
+
+CloseDeliver ==
+  /\ closer = "listed"
+  /\ closer' = "sent"
+  /\ reached' = Delivered(closed)
+  /\ hit' = (hit \/ taken)
+  /\ closed' = {}
+  /\ UNCHANGED <<procs, reaped, taken, whole, walk, done, closing, ends>>
+
+Reap ==
+  /\ life[Leader] = "gone" /\ ~reaped
+  /\ ReapFirst \/ done \/ dropped
+  /\ reaped' = TRUE
+  /\ UNCHANGED <<procs, reached, taken, hit, whole, walk, done, close, ends>>
+
+Take ==
+  /\ reaped /\ ~taken
+  /\ \A p \in Procs : life[p] \notin {"birth", "live"}
+  /\ taken' = TRUE
+  /\ UNCHANGED <<procs, reached, reaped, hit, whole, walk, done, close, ends>>
+
+Sleep ==
+  /\ Sleeps /\ Running(Leader) /\ sleep = "not yet"
+  /\ sleep' = "asleep"
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, close, gaveUp, dropped>>
+
+Wake ==
+  /\ sleep = "asleep"
+  /\ sleep' = "woken"
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, close, gaveUp, dropped>>
+
+GiveUp ==
+  /\ closer = "sent" /\ sleep = "asleep" /\ ~done /\ ~gaveUp
+  /\ gaveUp' = TRUE
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, close, sleep, dropped>>
+
+DropChild ==
+  /\ ChildFirst /\ gaveUp /\ ~done /\ ~dropped
+  /\ dropped' = TRUE
+  /\ UNCHANGED <<procs, reached, reaped, taken, hit, whole, walk, done, close, sleep, gaveUp>>
+
+DropGroup ==
+  /\ gaveUp /\ ~done /\ ~walking /\ (ChildFirst => dropped)
+  /\ reached' = Delivered(Live)
+  /\ hit' = (hit \/ taken)
+  /\ done' = TRUE
+  /\ dropped' = TRUE
+  /\ UNCHANGED <<procs, reaped, taken, whole, walk, close, sleep, gaveUp>>
+
+Next ==
+  \/ \E p \in Procs : Fork(p) \/ Born(p) \/ Die(p)
+  \/ Exit \/ Walk \/ Deliver \/ Release \/ Reap \/ Take
+  \/ Close \/ CloseWalk \/ CloseDeliver
+  \/ Sleep \/ Wake \/ GiveUp \/ DropChild \/ DropGroup
+
+Fairness ==
+  /\ WF_vars(Walk)
+  /\ WF_vars(Deliver)
+  /\ WF_vars(Release)
+  /\ WF_vars(Close)
+  /\ WF_vars(CloseWalk)
+  /\ WF_vars(CloseDeliver)
+  /\ WF_vars(GiveUp)
+  /\ WF_vars(DropChild)
+  /\ WF_vars(DropGroup)
+  /\ \A p \in Procs : WF_vars(Born(p)) /\ WF_vars(Die(p))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+TypeOK ==
+  /\ life \in [Procs -> {"none", "birth", "live", "gone"}]
+  /\ child \in [Procs -> Procs \cup {NoChild}]
+  /\ reached \in [Procs -> BOOLEAN]
+  /\ reaped \in BOOLEAN /\ taken \in BOOLEAN /\ hit \in BOOLEAN
+  /\ whole \in BOOLEAN /\ walking \in BOOLEAN /\ listed \subseteq Procs
+  /\ quiet \in 0..2 /\ done \in BOOLEAN
+  /\ closer \in {"idle", "read", "listed", "sent"}
+  /\ closing \in BOOLEAN /\ closed \subseteq Procs
+  /\ sleep \in {"not yet", "asleep", "woken"}
+  /\ gaveUp \in BOOLEAN /\ dropped \in BOOLEAN
+
+NothingLeft ==
+  done /\ ~dropped /\ (Closing => closing)
+    => \A p \in Procs : life[p] # "birth" /\ (life[p] = "live" => reached[p])
+
+OnlyOwnGroup == ~hit
+
+Ends == <>done
+====
