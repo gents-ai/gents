@@ -166,6 +166,36 @@ theorem a_claim_that_runs_is_covered (read : MarkerRead) (createsSession : Bool)
 theorem an_unreadable_marker_refuses_the_claim (createsSession : Bool) :
     claimRecord .unreadable createsSession = none := rfl
 
+/-- Turns the stored generation of an open marker into that of a closed one
+and back. A session is closed before its removal; closing instead of deleting
+lets it open again, because DefraDB never creates a deleted document again. -/
+def toggleClosed (stored : Int) : Int := -1 - stored
+
+/-- A closed marker reads like one the reader cannot read. -/
+def storedRead (stored : Int) : MarkerRead :=
+  if 0 ≤ stored then .found stored.toNat else .unreadable
+
+theorem closing_twice_reopens (stored : Int) :
+    toggleClosed (toggleClosed stored) = stored := by
+  unfold toggleClosed
+  omega
+
+theorem an_open_marker_reads_its_generation (g : Generation) :
+    storedRead (g : Int) = .found g := by
+  simp [storedRead]
+
+/-- Nothing runs in a closed session. -/
+theorem a_closed_marker_refuses_the_claim (g : Generation) (createsSession : Bool) :
+    claimRecord (storedRead (toggleClosed (g : Int))) createsSession = none := by
+  have h : ¬ (0 ≤ toggleClosed (g : Int)) := by unfold toggleClosed; omega
+  simp [storedRead, h, claimRecord]
+
+/-- A reopened session compares with the generations its claims recorded before. -/
+theorem a_reopened_marker_keeps_its_generation (g : Generation) :
+    storedRead (toggleClosed (toggleClosed (g : Int))) = .found g := by
+  rw [closing_twice_reopens]
+  exact an_open_marker_reads_its_generation g
+
 /-- A request claimed before the interrupt committed was active at the commit,
 so it is interrupted. -/
 theorem claimed_then_interrupted (g : Generation) :

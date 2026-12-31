@@ -93,12 +93,12 @@ pub async fn read_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
 ) -> Result<Option<InterruptMarker>> {
-    Ok(read_any_in_txn(txn, session_doc_id)
+    Ok(read_stored_in_txn(txn, session_doc_id)
         .await?
-        .filter(|marker| marker.generation >= 0))
+        .filter(is_open))
 }
 
-async fn read_any_in_txn(
+async fn read_stored_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
 ) -> Result<Option<InterruptMarker>> {
@@ -138,37 +138,41 @@ pub async fn require_in_txn(
     Ok(())
 }
 
-/// The generation of a closed marker. It is negative, holds the open one, and
-/// turns back into it. A deleted marker could never be created again.
-fn closed(generation: i64) -> i64 {
+fn is_open(marker: &InterruptMarker) -> bool {
+    marker.generation >= 0
+}
+
+/// A closed marker holds its generation as a negative number and turns back
+/// into it (`InterruptGeneration.toggleClosed`). A deleted one never could.
+fn toggle_closed(generation: i64) -> i64 {
     -1 - generation
 }
 
 /// Closes a finished session before its removal. The caller confirms
 /// afterwards that no request slipped in before it. `false`: nothing to close.
 pub async fn close_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
-    let marker = read_any_in_txn(txn, session_doc_id).await?;
-    let Some(marker) = marker.filter(|marker| marker.generation >= 0) else {
+    let marker = read_stored_in_txn(txn, session_doc_id).await?;
+    let Some(marker) = marker.filter(is_open) else {
         return Ok(false);
     };
     write_in_txn(
         txn,
         &marker,
-        serde_json::json!({ "generation": closed(marker.generation) }),
+        serde_json::json!({ "generation": toggle_closed(marker.generation) }),
     )
     .await
 }
 
 /// Opens a session again whose removal found a request that slipped in.
 pub async fn reopen_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
-    let marker = read_any_in_txn(txn, session_doc_id).await?;
-    let Some(marker) = marker.filter(|marker| marker.generation < 0) else {
+    let marker = read_stored_in_txn(txn, session_doc_id).await?;
+    let Some(marker) = marker.filter(|marker| !is_open(marker)) else {
         return Ok(false);
     };
     write_in_txn(
         txn,
         &marker,
-        serde_json::json!({ "generation": closed(marker.generation) }),
+        serde_json::json!({ "generation": toggle_closed(marker.generation) }),
     )
     .await
 }
@@ -464,6 +468,28 @@ mod tests {
         Found,
         NoSession,
         Unreadable,
+    }
+
+    #[test]
+    fn a_closed_marker_refuses_claims_as_lean_decides() {
+        use gents_lean_vocab::families::interrupt_generation_claim_closed_claim as family;
+        family::replay(|input| {
+            let open = i64::try_from(input.generation).expect("small generation");
+            let marker = InterruptMarker {
+                doc_id: "marker".into(),
+                generation: (0..input.toggles).fold(open, |stored, _| super::toggle_closed(stored)),
+                interrupted_at: None,
+            };
+            let read = if super::is_open(&marker) {
+                SessionMarker::Found(marker)
+            } else {
+                SessionMarker::Unreadable
+            };
+            family::Output {
+                recorded: claim_record(&read, false)
+                    .map(|generation| u64::try_from(generation).expect("generations count up")),
+            }
+        });
     }
 
     #[test]

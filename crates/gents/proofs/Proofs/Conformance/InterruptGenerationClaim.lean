@@ -41,4 +41,19 @@ def claim : Family Input Output where
         ({ read, generation, createsSession } : Input)
   model := fun i => { recorded := claimRecord (markerRead i) i.createsSession }
 
+structure ClosedInput where
+  generation : Nat
+  /-- How often the marker was closed or reopened. -/
+  toggles : Nat
+  deriving ToJson
+
+/-- What a claim records from a marker that was closed and reopened. -/
+@[conformance_family]
+def closedClaim : Family ClosedInput Output where
+  inputs :=
+    ([0, 1, 7] : List Nat).flatMap fun generation =>
+      ([0, 1, 2, 3] : List Nat).map fun toggles => ({ generation, toggles } : ClosedInput)
+  model := fun i =>
+    { recorded := claimRecord (storedRead (Nat.repeat toggleClosed i.toggles (i.generation : Int))) false }
+
 end Conformance.InterruptGenerationClaim
