@@ -6,12 +6,16 @@ use gents_protocol::graphql::{
     escape_graphql_string, validate_collection_identifier, validate_graphql_name,
 };
 use gents_protocol::operations::session::{
-    RetentionPlanInput, SessionOperationError, SessionRemoval,
+    RetentionPlanInput, SessionOperationError, SessionRemoval, SessionRemovalInput,
+    SESSION_REMOVAL_PATH,
 };
 use gents_protocol::schemas;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 
 const BATCH: usize = 200;
+/// Sessions closed at a time; an interrupted run leaves at most these closed.
+const GROUP: usize = 20;
+const RESPONSE_LIMIT: usize = 64 * 1024;
 
 /// The collections filed under `parent` and the field that files them there,
 /// read from the SDL so that a new collection cannot be forgotten.
@@ -65,7 +69,8 @@ pub async fn remove_closed(
         })?;
     let mut removal = SessionRemoval::default();
     for (doc_id, row, open) in confirmed {
-        if open || !row.delete {
+        // The caller may see no guard because it may not read it; the node reads every one.
+        if open || !row.delete || open_for_node(node, &doc_id).await? {
             removal.kept.push(row.session_id);
             continue;
         }
@@ -80,6 +85,55 @@ pub async fn remove_closed(
         removal.removed.push(row.session_id);
     }
     Ok(removal)
+}
+
+async fn open_for_node(
+    node: &ConfigAccess,
+    session_doc_id: &str,
+) -> Result<bool, SessionOperationError> {
+    node.transact_readonly("session.confirm_closed", |txn| {
+        Box::pin(async move {
+            let marker = crate::session::interrupt_marker::read_in_txn(txn, session_doc_id).await?;
+            Ok::<_, anyhow::Error>(marker.is_some())
+        })
+    })
+    .await
+    .map_err(SessionOperationError::passthrough)
+}
+
+/// Closes and removes the named sessions through the running node. After an
+/// error the current group stays closed, and the next run removes the rest.
+pub async fn remove(
+    access: &ConfigAccess,
+    endpoint: &GraphqlEndpoint,
+    input: &RetentionPlanInput,
+    session_ids: &[String],
+) -> Result<SessionRemoval, SessionOperationError> {
+    let mut total = SessionRemoval::default();
+    for group in session_ids.chunks(GROUP) {
+        let closed = super::retention::close_finished(access, input, group).await?;
+        let mut answer = SessionRemoval::default();
+        if !closed.is_empty() {
+            let request = SessionRemovalInput {
+                node_did: input.node_did.clone(),
+                older_than_secs: input.older_than_secs,
+                session_ids: closed,
+            };
+            answer = gents_store::config_client::post_runtime_json(
+                endpoint,
+                SESSION_REMOVAL_PATH,
+                &request,
+                RESPONSE_LIMIT,
+            )
+            .await
+            .map_err(SessionOperationError::passthrough_error)?;
+            super::retention::reopen(access, &input.node_did, &answer.kept).await?;
+        }
+        let kept = group.iter().filter(|id| !answer.removed.contains(id));
+        total.kept.extend(kept.cloned());
+        total.removed.extend(answer.removed);
+    }
+    Ok(total)
 }
 
 fn purge_under<'a>(

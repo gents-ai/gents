@@ -107,7 +107,7 @@ pub async fn interrupt_session_in_txn(
 /// reads no such session. External premise: DefraDB omits from its response a
 /// collection the actor may not read at all (`{"data":{}}`), which is a caller
 /// who may not interrupt the session, not a malformed read.
-async fn session_doc_id_in_txn(
+pub(crate) async fn session_doc_id_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
