@@ -248,7 +248,7 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
 }
 
 #[nuclei::test(threads = 2)]
-async fn sessions_prune_lists_and_never_deletes() -> Result<()> {
+async fn sessions_prune_asks_what_to_do_and_a_dry_run_deletes_nothing() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
     let (_mock_endpoint, _node_did) = init_fork_home(&home_dir)?;
@@ -256,7 +256,19 @@ async fn sessions_prune_lists_and_never_deletes() -> Result<()> {
     let stderr = run_cli_failure_stderr(&home_dir, &["sessions", "prune", "--older-than", "7d"])?;
     assert!(
         stderr.contains("--dry-run"),
-        "prune without --dry-run names the flag: {stderr}"
+        "prune without a choice names both flags: {stderr}"
+    );
+    assert!(
+        stderr.contains("--delete"),
+        "prune without a choice names both flags: {stderr}"
+    );
+    let stderr = run_cli_failure_stderr(
+        &home_dir,
+        &["sessions", "prune", "--older-than", "7d", "--delete"],
+    )?;
+    assert!(
+        stderr.contains("needs the running node"),
+        "prune --delete without a node says so: {stderr}"
     );
 
     let before = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
