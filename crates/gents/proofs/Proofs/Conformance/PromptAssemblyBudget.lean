@@ -99,4 +99,36 @@ def keptMessagesCap : Family KeptCapInput Nat where
   model := fun i =>
     PromptAssembly.Budget.keptMessagesCap i.effectiveInputBudget
 
+structure KeptRoomInput where
+  name : String
+  effectiveInputBudget : Nat
+  fixedInput : Nat
+  summaryReserve : Nat
+  retainedTokens : Nat
+  deriving ToJson
+
+/-- Kept messages take only the room the rest of the checkpoint leaves inside
+its recovery band, up to their own cap. -/
+@[conformance_family]
+def keptMessagesRoom : Family KeptRoomInput Nat where
+  inputs :=
+    [ { name := "plenty-of-room", effectiveInputBudget := 200000, fixedInput := 10000
+        summaryReserve := 8000, retainedTokens := 20000 }
+    , { name := "cap-decides", effectiveInputBudget := 100000, fixedInput := 5000
+        summaryReserve := 4000, retainedTokens := 0 }
+    , { name := "room-decides", effectiveInputBudget := 10000, fixedInput := 3000
+        summaryReserve := 2048, retainedTokens := 2000 }
+    , { name := "exactly-no-room", effectiveInputBudget := 10000, fixedInput := 4000
+        summaryReserve := 2000, retainedTokens := 2000 }
+    , { name := "more-than-no-room", effectiveInputBudget := 10000, fixedInput := 9000
+        summaryReserve := 2048, retainedTokens := 4000 }
+    , { name := "small-window", effectiveInputBudget := 6144, fixedInput := 2500
+        summaryReserve := 2048, retainedTokens := 0 }
+    , { name := "zero-budget", effectiveInputBudget := 0, fixedInput := 0
+        summaryReserve := 0, retainedTokens := 0 }
+    ]
+  model := fun i =>
+    PromptAssembly.Budget.keptMessagesRoom i.effectiveInputBudget i.fixedInput
+      i.summaryReserve i.retainedTokens
+
 end Conformance.PromptAssemblyBudget
