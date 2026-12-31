@@ -121,7 +121,8 @@ inductive OffsetRelation where
   deriving DecidableEq, Repr
 
 /-- Relationship between the current source bytes up to the stored cursor offset
-and the stored cursor digest. Decision: a grown file may append incrementally
+and the stored cursor digest, leaving out a slot the source rewrites in place
+(omp's title line). Decision: a grown file may append incrementally
 only when the prefix through the stored offset still hashes to the stored digest;
 otherwise the file was rewritten in place and requires a replacement generation. -/
 inductive PrefixRelation where
