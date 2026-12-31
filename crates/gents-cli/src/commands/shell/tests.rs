@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 
 use super::bang;
 #[cfg(unix)]
-use super::bang::tests::Held;
+use super::bang::tests::{Held, TELLS_ITS_SIGNAL};
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
 use super::work::{self, Work};
@@ -7602,4 +7602,53 @@ async fn closing_the_shell_kills_a_job_that_outlives_its_leader_s_hang_up() {
     "#,
     )
     .await;
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn a_node_switch_stops_a_running_command_on_a_node_and_on_a_lost_one() {
+    let node = ChatNode::new().await;
+    for work in [Ok(node.work()), Err("jobs are off".to_string())] {
+        let held = Held::new();
+        let folder = tempfile::tempdir().unwrap();
+        let groups = bang::Groups::default();
+        let launch = Launch {
+            tree: Some(folder.path().into()),
+            groups: groups.clone(),
+            ..Default::default()
+        };
+        let shell = open_shell_with(work, launch);
+        shell.intend(Intent::RunShell {
+            tab: 0,
+            id: 1,
+            command: format!(
+                "exec perl -e '{TELLS_ITS_SIGNAL}' '{}'",
+                held.path.display()
+            ),
+        });
+        let held = held.forking().await;
+
+        let other = gents_shell::source::NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        };
+        shell.intend(Intent::Act {
+            menu: MenuId::Nodes,
+            act: MenuAct::Node(gents_shell::source::NodeAct::Use {
+                node: other.clone(),
+                confirmed: true,
+            }),
+        });
+        let ceiling = gents_store::test_support::STALL_CEILING;
+        let switched = nuclei::time::timeout(ceiling, shell.source).await;
+        if switched.is_err() {
+            groups.end_all().await;
+        }
+        assert_eq!(switched.ok(), Some(Some(other)), "the switch stops it");
+
+        let (signal, held) = held.line().await;
+        assert_eq!(signal.as_deref(), Some("INT"));
+        held.gone().await;
+    }
 }

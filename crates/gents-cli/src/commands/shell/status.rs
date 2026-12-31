@@ -47,7 +47,7 @@ pub(super) async fn follow(
 ) {
     let mut ending = std::pin::pin!(ending_signal());
     let close = stop.child_token();
-    let once = || run(&status.command, timeout, &close);
+    let once = || run(&status.command, ran_past(timeout), &close);
     let mut running = std::pin::pin!(repeat(once, status.every, &close, &updates));
     let signalled = nuclei::select! {
         () = &mut running => None,
@@ -102,13 +102,19 @@ async fn repeat<R, L>(
     }
 }
 
-/// The first line `command` prints, without escapes, if it succeeds within `timeout` and before
+/// Resolves once a run has had `timeout`, with why it shows nothing.
+async fn ran_past(timeout: Duration) -> anyhow::Error {
+    nuclei::time::sleep(timeout).await;
+    anyhow!("it ran past {timeout:?}")
+}
+
+/// The first line `command` prints, without escapes, if it succeeds before `limit` resolves and
 /// `close` is cancelled. Either way everything it started is ended with it. A run cut short also
 /// returns the reap of its killed leader, which is not waited for here; dropped, it leaves the
 /// reap to nuclei.
 async fn run(
     command: &str,
-    timeout: Duration,
+    limit: impl Future<Output = anyhow::Error>,
     close: &CancellationToken,
 ) -> (anyhow::Result<String>, Option<impl Future<Output = ()>>) {
     let mut child = match spawn(command) {
@@ -119,15 +125,24 @@ async fn run(
     };
     let mut group = Group::of(&child, &Groups::default());
     let mut line = Vec::new();
-    let finishing = nuclei::time::timeout(timeout, finish(&mut child, &mut group, &mut line));
-    let ran = close.run_until_cancelled(finishing).await;
+    let finishing = finish(&mut child, &mut group, &mut line);
+    // `limit` is looked at first: a command that never stops printing spends the task's whole
+    // budget in `finishing`, and a spent budget refuses a timer that has fired.
+    let limited = async {
+        nuclei::select! {
+            biased;
+            why = limit => Err(why),
+            status = finishing => Ok(status),
+        }
+    };
+    let ran = close.run_until_cancelled(limited).await;
     let why = match ran {
         Some(Ok(Ok(status))) if status.success() => {
             return (shown(&line).context("it printed nothing"), None);
         }
         Some(Ok(Ok(status))) => return (Err(anyhow!("it ended with {status}")), None),
         Some(Ok(Err(error))) => anyhow::Error::new(error).context("waiting for it"),
-        Some(Err(_)) => anyhow!("it ran past {timeout:?}"),
+        Some(Err(why)) => why,
         None => anyhow!("the shell closed while it ran"),
     };
     group.end(&mut child).await;
@@ -312,7 +327,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::commands::shell::bang::tests::{Held, FORKING, RUNS};
+    use crate::commands::shell::bang::tests::{outlive_the_reap_bound, Held, FORKING, RUNS};
     use crate::commands::shell::{prefs, SYSTEM_LOG_TARGETS};
 
     /// A wait between runs, or a timeout, that no test reaches.
@@ -477,9 +492,29 @@ mod tests {
     #[nuclei::test]
     async fn a_hung_run_is_ended_with_everything_it_started() {
         let held = Held::new();
-        let command = held.by("echo partial; sleep 1009 & sleep 1009");
-        assert_eq!(first_run(&command, Duration::from_secs(2)).await, None);
-        held.all_gone().await;
+        let command = format!("echo partial; {}", Held::running(&held.path));
+        let (out_of_time, close) = (CancellationToken::new(), CancellationToken::new());
+        let limit = async {
+            out_of_time.cancelled().await;
+            anyhow!("its time ran out")
+        };
+        // Its time runs out once all it starts is running.
+        let running_out = async {
+            let (started, held) = held.line().await;
+            assert!(started.is_some(), "the command opened the pipe");
+            out_of_time.cancel();
+            held
+        };
+        let ((ran, _), held) = nuclei::join!(run(&command, limit, &close), running_out);
+        assert_eq!(ran.unwrap_err().to_string(), "its time ran out");
+        held.gone().await;
+    }
+
+    #[nuclei::test]
+    async fn a_run_that_never_stops_printing_is_ended_at_its_timeout() {
+        // Several writers, so that the reader never catches up with them.
+        let flood = "for writer in 1 2 3 4; do cat /dev/zero & done; wait";
+        assert_eq!(first_run(flood, Duration::from_secs(1)).await, None);
     }
 
     #[nuclei::test]
@@ -507,7 +542,8 @@ mod tests {
                 close.cancel();
                 held
             };
-            let ((ran, _), held) = nuclei::join!(run(&command, NEVER, &close), cutting);
+            let limit = ran_past(NEVER);
+            let ((ran, _), held) = nuclei::join!(run(&command, limit, &close), cutting);
             assert!(ran.is_err(), "{ran:?}");
             held.gone().await;
         }
@@ -619,6 +655,10 @@ mod tests {
         const PIPE: &str = "GENTS_TEST_STATUS_HANGUP_PIPE";
         // The test binary run again stands for the shell the terminal hangs up.
         if let Some(pipe) = std::env::var_os(PIPE) {
+            // It starts ignoring both, as under `nohup`, and the run listens for neither then.
+            for signal in [libc::SIGHUP, libc::SIGTERM] {
+                restore_default(signal);
+            }
             let command = format!(
                 "exec 3>'{}'; echo $$ >&3; {FORKING}",
                 pipe.to_str().unwrap()
@@ -632,6 +672,16 @@ mod tests {
             let held = Held::new();
             let mut shell = run_again("a_hangup_ends_a_running_command_before_it_ends_the_shell");
             shell.env(PIPE, &held.path);
+            // SAFETY: the closure only calls `signal`, which is async-signal-safe.
+            unsafe {
+                use std::os::unix::process::CommandExt;
+                shell.as_std_mut().pre_exec(|| {
+                    for signal in [libc::SIGHUP, libc::SIGTERM] {
+                        libc::signal(signal, libc::SIG_IGN);
+                    }
+                    Ok(())
+                });
+            }
             let mut shell = gents_store::native_spawn::spawn_nuclei(&mut shell).unwrap();
             let held = held.forking().await;
             let pid = i32::try_from(shell.id()).unwrap();
@@ -692,6 +742,7 @@ mod tests {
             let home = tempfile::tempdir().unwrap();
             let opened = json!({"status": {"command": "a"}});
             assert_eq!(prefs::status_in(home.path(), &opened, || {}), None);
+            outlive_the_reap_bound().await;
             assert_eq!(*warned.0.lock().unwrap(), SYSTEM_LOG_TARGETS);
             std::process::exit(PASSED);
         }

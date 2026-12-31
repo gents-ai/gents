@@ -40,6 +40,10 @@ const NO_FOLDER: &str = "no working folder to run it in";
 const OUTLIVED: &str = "it outlived its kill";
 const CLOSING: &str = "the shell is closing";
 
+/// The target of this module's records, which the system log takes: they name process ids, never
+/// a command or its output.
+pub(super) const LOG_TARGET: &str = module_path!();
+
 /// The user's shell, with the flags that run a script after their login setup.
 fn user_shell() -> (OsString, &'static [&'static str]) {
     #[cfg(windows)]
@@ -113,7 +117,7 @@ async fn run_with(
     };
     // `group` is bound after `child`, so dropped before it: a run given up on signals its group
     // while the leader is unreaped.
-    let (mut child, mut group) = match groups.start(|| spawn(shell, flags, tree, command)) {
+    let (mut child, mut group) = match groups.start(|| spawn(shell, flags, tree, command)).await {
         Ok(Some(started)) => started,
         Ok(None) => {
             let why = ShellEnd::Failed(CLOSING.to_string());
@@ -268,6 +272,8 @@ pub(super) struct Groups {
 #[derive(Default)]
 struct Recorded {
     pgids: Vec<i32>,
+    /// The spawns under way, whose groups are not in `pgids` yet.
+    spawning: usize,
     closing: Closing,
 }
 
@@ -277,6 +283,15 @@ impl Recorded {
         let pgid = i32::try_from(child.id()).ok();
         self.pgids.extend(pgid);
         pgid
+    }
+
+    fn forget(&mut self, pgid: i32) {
+        self.pgids.retain(|&running| running != pgid);
+    }
+
+    /// Whether no command runs or is being spawned.
+    fn idle(&self) -> bool {
+        self.pgids.is_empty() && self.spawning == 0
     }
 }
 
@@ -306,32 +321,53 @@ impl Groups {
         self.recorded.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Spawns a command and records its group, or does neither once `end_all` has begun: it
-    /// would not hang up a group recorded after it.
-    fn start(
+    /// Spawns a command and records its group, or does neither once `end_all` has begun. The
+    /// spawn runs unlocked, as one from a dead mount blocks, and `end_all` waits for it: a group
+    /// recorded after `end_all` began is ended whole here.
+    async fn start(
         &self,
         spawn: impl FnOnce() -> io::Result<Child>,
     ) -> io::Result<Option<(Child, Group)>> {
-        // Held across the spawn, so `end_all` cannot begin between it and the record.
         #[cfg(unix)]
-        let mut recorded = self.recorded();
+        {
+            let mut recorded = self.recorded();
+            if recorded.closing != Closing::No {
+                return Ok(None);
+            }
+            recorded.spawning += 1;
+        }
+        let spawned = spawn();
         #[cfg(unix)]
-        if recorded.closing != Closing::No {
+        let (mut child, mut group, late) = {
+            let mut recorded = self.recorded();
+            recorded.spawning -= 1;
+            let child = spawned?;
+            let pgid = recorded.record(&child);
+            let late = recorded.closing != Closing::No;
+            // Under the lock, so the group is signalled even if its run goes no further.
+            if let Some(pgid) = pgid.filter(|_| late) {
+                signal(pgid, libc::SIGKILL);
+            }
+            let group = Group {
+                pgid,
+                groups: self.clone(),
+            };
+            (child, group, late)
+        };
+        #[cfg(unix)]
+        if late {
+            end_running(&mut child, &mut group).await;
             return Ok(None);
         }
-        let child = spawn()?;
-        let group = Group {
-            #[cfg(unix)]
-            pgid: recorded.record(&child),
-            #[cfg(unix)]
-            groups: self.clone(),
-        };
+        #[cfg(not(unix))]
+        let (child, group) = (spawned?, Group {});
         Ok(Some((child, group)))
     }
 
     /// Hangs up every command still running, once, as closing a terminal does. Kills the groups
     /// with a process still running `HANGUP_GRACE` later, their leader or not, and gives up on
-    /// the runs that still have not let their group go twice `KILL_BOUND` after that.
+    /// the runs that still have not let their group go twice `KILL_BOUND` after that. A command
+    /// being spawned is waited for within the same bounds, and ended by its run.
     pub(super) async fn end_all(&self) {
         self.end_all_within(HANGUP_GRACE).await;
     }
@@ -366,29 +402,42 @@ impl Groups {
     #[cfg(unix)]
     async fn emptied(&self, bound: Duration) {
         let deadline = Instant::now() + bound;
-        while !self.recorded().pgids.is_empty() && Instant::now() < deadline {
+        while !self.recorded().idle() && Instant::now() < deadline {
             nuclei::time::sleep(HELD_PAUSE).await;
         }
     }
 
-    /// Forgets `pgid`, unless the close holds it or is killing.
+    /// Forgets `pgid`, unless the close holds it or is killing. `vacated` reads the whole process
+    /// list, so it runs unlocked and off the runtime threads: only this group's run reaps its
+    /// leader, so the id stays this group's meanwhile.
     #[cfg(unix)]
-    fn let_go(&self, pgid: i32) -> LetGo {
-        let mut recorded = self.recorded();
-        match recorded.closing {
-            Closing::Killing => LetGo::Kill,
-            // What a leader leaves running after the hang-up has the rest of the grace.
-            Closing::HungUp if !vacated(pgid) => LetGo::Held,
-            Closing::No | Closing::HungUp => {
-                recorded.pgids.retain(|&running| running != pgid);
-                LetGo::Forgotten
+    async fn let_go(&self, pgid: i32, vacated: impl FnOnce(i32) -> bool + Send + 'static) -> LetGo {
+        {
+            let mut recorded = self.recorded();
+            match recorded.closing {
+                Closing::Killing => return LetGo::Kill,
+                Closing::No => {
+                    recorded.forget(pgid);
+                    return LetGo::Forgotten;
+                }
+                Closing::HungUp => {}
             }
         }
+        // What a leader leaves running after the hang-up has the rest of the grace.
+        if !nuclei::task::spawn_blocking(move || vacated(pgid)).await {
+            return LetGo::Held;
+        }
+        let mut recorded = self.recorded();
+        if recorded.closing == Closing::Killing {
+            return LetGo::Kill;
+        }
+        recorded.forget(pgid);
+        LetGo::Forgotten
     }
 
     #[cfg(unix)]
     fn forget(&self, pgid: i32) {
-        self.recorded().pgids.retain(|&running| running != pgid);
+        self.recorded().forget(pgid);
     }
 }
 
@@ -469,7 +518,7 @@ impl Group {
         #[cfg(unix)]
         if let Some(pgid) = self.pgid {
             loop {
-                match self.groups.let_go(pgid) {
+                match self.groups.let_go(pgid, vacated).await {
                     LetGo::Forgotten => break,
                     LetGo::Held => nuclei::time::sleep(HELD_PAUSE).await,
                     LetGo::Kill => {
@@ -551,6 +600,7 @@ pub(super) mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 
+    use futures_util::FutureExt;
     use gents_store::test_support::STALL_CEILING;
 
     use super::*;
@@ -562,6 +612,16 @@ pub(super) mod tests {
     /// How often a command is ended while it forks. On macOS one signal left a process behind in
     /// most such runs.
     pub(in crate::commands::shell) const RUNS: usize = 16;
+
+    /// A perl script that writes its id and then `go` to the held pipe its argument names, and
+    /// after that the name of the interrupt or hang-up that ends it.
+    pub(in crate::commands::shell) const TELLS_ITS_SIGNAL: &str = r#"
+        open my $out, ">", shift or die;
+        $SIG{INT} = $SIG{HUP} = sub { syswrite $out, "$_[0]\n"; exit };
+        syswrite $out, "$$\ngo\n";
+        my $end = time + 1009;
+        select(undef, undef, undef, 0.01) while time < $end;
+    "#;
 
     /// A named pipe that a command and all it starts hold open as they inherit it.
     pub(in crate::commands::shell) struct Held {
@@ -1003,14 +1063,92 @@ pub(super) mod tests {
         assert_eq!(end, ShellEnd::Failed(OUTLIVED.to_string()));
     }
 
-    #[nuclei::test]
-    async fn a_killed_leader_that_does_not_die_is_waited_for_no_longer_than_the_bound() {
-        // One nothing killed stands for one in uninterruptible sleep.
+    /// Warns as a run does whose killed leader lives on: one nothing killed stands for one in
+    /// uninterruptible sleep.
+    pub(in crate::commands::shell) async fn outlive_the_reap_bound() {
         let root = Path::new("/");
         let mut child = spawn(OsStr::new("/bin/sh"), &["-c"], root, "exec sleep 1009").unwrap();
         nuclei::time::timeout(STALL_CEILING, reap_within(&mut child, Duration::ZERO))
             .await
             .expect("the wait is bounded");
+    }
+
+    #[nuclei::test]
+    async fn a_killed_leader_that_does_not_die_is_waited_for_no_longer_than_the_bound() {
+        outlive_the_reap_bound().await;
+    }
+
+    #[nuclei::test]
+    async fn a_command_spawned_as_the_shell_closes_is_ended_whole() {
+        let held = Held::new();
+        let command = held.by("sleep 1009 & echo go >&3; wait");
+        let groups = Groups::default();
+        let started = groups.start(|| {
+            let child = spawn(OsStr::new("/bin/sh"), &["-c"], Path::new("/"), &command)?;
+            for _ in ["its id", "go"] {
+                held.lines.recv_timeout(STALL_CEILING).expect("it runs");
+            }
+            assert!(groups.recorded.try_lock().is_ok(), "spawned unlocked");
+            // Closing begins while the spawn is still out, and is not done until it is back.
+            assert!(groups.end_all().now_or_never().is_none(), "it waits");
+            Ok(child)
+        });
+        assert!(started.await.unwrap().is_none(), "ended, not run");
+        assert!(groups.recorded().idle(), "forgotten once ended");
+        held.gone().await;
+    }
+
+    #[nuclei::test]
+    async fn a_hung_up_group_is_looked_at_unlocked_off_the_runtime_threads() {
+        // No process: nothing here signals the id.
+        const PGID: i32 = i32::MAX;
+        let groups = Groups::default();
+        {
+            let mut recorded = groups.recorded();
+            recorded.pgids.push(PGID);
+            recorded.closing = Closing::HungUp;
+        }
+        let (looking, here) = (groups.clone(), std::thread::current().id());
+        let let_go = groups.let_go(PGID, move |_| {
+            assert_ne!(std::thread::current().id(), here, "off the runtime thread");
+            // The close starts killing while the process list is looked at.
+            let mut recorded = looking.recorded.try_lock().expect("looked at unlocked");
+            recorded.closing = Closing::Killing;
+            true
+        });
+        assert!(matches!(let_go.await, LetGo::Kill), "asked again");
+        assert_eq!(groups.recorded().pgids, [PGID], "held for its kill");
+    }
+
+    #[nuclei::test]
+    async fn closing_hangs_a_command_up_while_the_status_run_is_still_ending() {
+        let held = Held::new();
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        let (updates, _inputs) = channel();
+        let command = format!(
+            "exec perl -e '{TELLS_ITS_SIGNAL}' '{}'",
+            held.path.display()
+        );
+        let running = run_with(
+            sh_shell(&groups),
+            Some(folder.path()),
+            7,
+            &command,
+            CancellationToken::new(),
+            &updates,
+        );
+        let closing = async {
+            let held = held.forking().await;
+            let mut heard = None;
+            // A status run that ends only once the command has been hung up.
+            let status = async { heard = Some(held.line().await) };
+            crate::commands::shell::end_commands(status, &groups).await;
+            heard.expect("the status run ended")
+        };
+        let ((), (signal, held)) = nuclei::join!(running, closing);
+        assert_eq!(signal.as_deref(), Some("HUP"));
+        held.gone().await;
     }
 
     #[nuclei::test]

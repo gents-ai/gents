@@ -24,6 +24,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 
 pub(crate) use setup::connect_first_sign_in;
@@ -31,8 +32,9 @@ pub(crate) use setup::connect_first_sign_in;
 use anyhow::Context;
 use edge::Edge as Handle;
 
-/// What the system log takes from the shell.
-const SYSTEM_LOG_TARGETS: [&str; 2] = [status::LOG_TARGET, prefs::LOG_TARGET];
+/// What the system log takes from the shell. No record of these holds a `!` command or its
+/// output.
+const SYSTEM_LOG_TARGETS: [&str; 3] = [status::LOG_TARGET, prefs::LOG_TARGET, bang::LOG_TARGET];
 
 /// Runs the shell on `home`'s runtime, over its GraphQL, until the user quits. Its first tab
 /// takes `agent` and sends `prompt`, or opens `session`. Returns the session the center pane
@@ -169,14 +171,21 @@ pub(crate) async fn open(
     })
     .await;
     closing.cancel();
-    if let Some(status) = status {
-        status.await;
-    }
+    let status = async {
+        if let Some(status) = status {
+            status.await;
+        }
+    };
     // The runtime would wait for a `!` command still running, and its children outlive it. The
     // source leaves them to this, so that one hang-up reaches them.
-    groups.end_all().await;
+    end_commands(status, &groups).await;
     source.abort();
     ui.context("running the shell")
+}
+
+/// Waits for the status run to end while it ends the `!` commands, so neither waits for the other.
+async fn end_commands(status: impl Future<Output = ()>, groups: &bang::Groups) {
+    nuclei::join!(status, groups.end_all());
 }
 
 /// The start folder, when it lies inside the tool root: where the shell's messages ask the agent
