@@ -85,6 +85,11 @@ pub enum BackendProtectionError {
     WrongTransportAccount,
     #[error("the shared Vera operator must be the home’s account")]
     WrongVeraAccount,
+    #[error(
+        "a home on another node's Vera home is created with its owner's key, which defines \
+         its built-in collections"
+    )]
+    OwnerKeyRequired,
     #[error("admitted device requires the signed registration returned by admit-device")]
     MissingPublisherNode,
     #[error("the store could not be checked on a copy; the original was not opened")]
@@ -281,7 +286,10 @@ async fn build_configured_within(
         if let Some(record) = record {
             use document_acp::{SharedDevice, VeraConnection};
             match (record.connection, record.transport, record.membership) {
-                (VeraConnection::Solo { .. } | VeraConnection::Client { .. }, None, None) => {}
+                (VeraConnection::Solo { .. }, None, None) => {}
+                (VeraConnection::Client { .. }, None, None) => {
+                    extensions.attach(Arc::new(crate::schema::catalog::OwnerDefines))?;
+                }
                 (
                     VeraConnection::Shared {
                         account,
@@ -653,6 +661,11 @@ impl<'a> FreshBackendStore<'a> {
         if connection.is_creator() && connection.shared_account() != Some(nac_owner) {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
+        if document_acp::defined_by_owner(document_acp, connection)
+            && account_key.as_ref().map(|key| key.did()) != Some(nac_owner.as_str())
+        {
+            return Err(BackendProtectionError::OwnerKeyRequired);
+        }
         with_default_pool_held(
             self.initialize_with_connection_held(
                 key,
@@ -706,6 +719,9 @@ impl<'a> FreshBackendStore<'a> {
             self.shared_sealed_bulletin,
         )
         .await?;
+        let defining_owner = document_acp::defined_by_owner(document_acp, connection)
+            .then(|| account_key.clone())
+            .flatten();
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
             device:
@@ -736,10 +752,21 @@ impl<'a> FreshBackendStore<'a> {
             let ids = document_acp::policy_ids_for_connection(
                 (document_acp == DocumentAcp::Vera).then_some(connection),
             );
-            crate::node_extension::attach_all(
-                &node,
-                &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids))),
-            )?;
+            let mut extensions =
+                crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
+            let owner_delegation = match &defining_owner {
+                Some(owner) => {
+                    extensions.attach(Arc::new(crate::schema::catalog::OwnerDefines))?;
+                    let audience = document_acp::node_delegation_audience(&node)
+                        .ok_or(DocumentAcpError::Unavailable)?;
+                    Some(
+                        crate::config_client::mint_beside_node(owner, &audience)
+                            .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+                    )
+                }
+                None => None,
+            };
+            crate::node_extension::attach_all(&node, &extensions)?;
             crate::subscription_source::attach_local_auth_rev(&node);
             let mut deployment =
                 document_acp::created(&node, document_acp, connection, &self.data, key, new_device)
@@ -825,9 +852,12 @@ impl<'a> FreshBackendStore<'a> {
                     &crate::node_extension::Extensions::of(Arc::new(scope)),
                 )?;
             }
-            crate::schema::ensure_runtime_schemas(&node)
-                .await
-                .map_err(BackendProtectionError::Schema)?;
+            crate::schema::ensure_runtime_schemas_with_owner_delegation(
+                &node,
+                owner_delegation.as_deref(),
+            )
+            .await
+            .map_err(BackendProtectionError::Schema)?;
             validate_binding(&node).await?;
             Ok((deployment, ids))
         }
@@ -1656,6 +1686,9 @@ pub(crate) async fn require_runtime_may_start(node: &defra_node::Node) -> Result
 
 async fn validate_binding(node: &defra_node::Node) -> Result<()> {
     require_runtime_may_start(node).await?;
+    crate::schema::catalog::verify_owner_holds_built_ins(node)
+        .await
+        .map_err(|error| BackendProtectionError::Schema(error.into()))?;
     validate_policy_binding(node, document_acp::node_policy_ids(node)).await
 }
 
