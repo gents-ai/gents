@@ -29,6 +29,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{json, Value};
 
+use super::bang;
+#[cfg(unix)]
+use super::bang::tests::Held;
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
 use super::work::{self, Work};
@@ -1051,6 +1054,7 @@ struct Launch<'a> {
     /// The start folder messages name.
     folder: Option<&'a str>,
     home: Option<std::path::PathBuf>,
+    groups: bang::Groups,
 }
 
 fn open_shell(work: Work) -> Shell {
@@ -1082,7 +1086,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         home,
         tree: launch.tree,
         launch: launch.folder.map(str::to_string),
-        groups: Default::default(),
+        groups: launch.groups,
     };
     let source = nuclei::spawn(async move {
         let mut intended = intended;
@@ -7530,4 +7534,72 @@ async fn voice_off_with_voice_off_says_it_is_already_off() {
             .any(|update| matches!(update, Update::Voice(Some(_)))),
         "{read:?}"
     );
+}
+
+/// Runs the perl `script` as a `!` command of a shell, on a node and then on a lost one, and
+/// closes the shell as `open` does: the source ends as the UI's intents go, beside `end_all`. The
+/// script writes a line and then `go` to the pipe its argument names, and after that what reaches
+/// it, which is to be one hang-up before its kill.
+#[cfg(unix)]
+async fn closing_sends_one_hang_up_then_kills(script: &str) {
+    let node = ChatNode::new().await;
+    for work in [Ok(node.work()), Err("jobs are off".to_string())] {
+        let held = Held::new();
+        let folder = tempfile::tempdir().unwrap();
+        let groups = bang::Groups::default();
+        let launch = Launch {
+            tree: Some(folder.path().into()),
+            groups: groups.clone(),
+            ..Default::default()
+        };
+        let shell = open_shell_with(work, launch);
+        shell.intend(Intent::RunShell {
+            tab: 0,
+            id: 1,
+            command: format!("exec perl -e '{script}' '{}'", held.path.display()),
+        });
+        let held = held.forking().await;
+
+        nuclei::join!(shell.close(), groups.end_all());
+
+        let (signal, held) = held.line().await;
+        assert_eq!(signal.as_deref(), Some("HUP"));
+        held.gone().await;
+    }
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn closing_the_shell_hangs_a_running_command_up_and_never_interrupts_it() {
+    closing_sends_one_hang_up_then_kills(
+        r#"
+        open my $out, ">", shift or die;
+        $SIG{INT} = $SIG{HUP} = sub { syswrite $out, "$_[0]\n" };
+        syswrite $out, "$$\ngo\n";
+        my $end = time + 1009;
+        select(undef, undef, undef, 0.01) while time < $end;
+    "#,
+    )
+    .await;
+}
+
+/// The leader dies of the hang-up. Its job ignores the interrupt, as a shell's `&` job does.
+#[cfg(unix)]
+#[nuclei::test]
+async fn closing_the_shell_kills_a_job_that_outlives_its_leader_s_hang_up() {
+    closing_sends_one_hang_up_then_kills(
+        r#"
+        open my $out, ">", shift or die;
+        if (!fork) {
+            $SIG{INT} = "IGNORE";
+            $SIG{HUP} = sub { syswrite $out, "HUP\n" };
+            syswrite $out, "$$\ngo\n";
+            my $end = time + 1009;
+            select(undef, undef, undef, 0.01) while time < $end;
+            exit;
+        }
+        wait;
+    "#,
+    )
+    .await;
 }

@@ -100,7 +100,8 @@ pub(super) struct Opening {
 /// it before any change read while their reads were out.
 ///
 /// Answers the node a switch names once everything this run started has ended; `None` once
-/// the shell closes.
+/// the shell closes and `Groups::end_all`, which its caller runs beside it, has ended the `!`
+/// commands.
 pub(super) async fn run(
     opening: Opening,
     intents: &mut mpsc::UnboundedReceiver<Intent>,
@@ -228,7 +229,7 @@ pub(super) async fn run(
     if let Some(why) = lost {
         return source.lost_until_switch(why, intents).await;
     }
-    source.stop_shells();
+    source.leave_shells(next.is_some());
     source.tasks.close();
     let _ = source.tasks.drain(std::time::Duration::MAX).await;
     next
@@ -1506,7 +1507,7 @@ impl Source {
                 break;
             }
         }
-        self.stop_shells();
+        self.leave_shells(next.is_some());
         self.tasks.close();
         let _ = self.tasks.drain(std::time::Duration::MAX).await;
         next
@@ -2310,8 +2311,8 @@ impl Source {
         });
     }
 
-    /// One reread at a time, off the chat loop: a change while one is out asks for one more.
-    /// Runs a `!` command as the user in the working tree; the end of the source stops it.
+    /// Runs a `!` command as the user in the working tree. A node switch or a lost node stops
+    /// it; a closing shell leaves it to `Groups::end_all`.
     fn run_shell(&mut self, id: u64, command: String) {
         let stop = CancellationToken::new();
         self.shells.insert(id, stop.clone());
@@ -2335,6 +2336,15 @@ impl Source {
         }
     }
 
+    /// Stops the `!` commands as the source ends for a switch. A closing shell's are hung up by
+    /// `Groups::end_all`, which an interrupt from here would race; off unix it hangs up none.
+    fn leave_shells(&mut self, switching: bool) {
+        if switching || cfg!(not(unix)) {
+            self.stop_shells();
+        }
+    }
+
+    /// One reread at a time, off the chat loop: a change while one is out asks for one more.
     fn reread_work(&mut self) {
         let Ok(work) = &self.work else {
             return;

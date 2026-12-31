@@ -172,7 +172,8 @@ pub(crate) async fn open(
     if let Some(status) = status {
         status.await;
     }
-    // The runtime would wait for a `!` command still running, and its children outlive it.
+    // The runtime would wait for a `!` command still running, and its children outlive it. The
+    // source leaves them to this, so that one hang-up reaches them.
     groups.end_all().await;
     source.abort();
     ui.context("running the shell")

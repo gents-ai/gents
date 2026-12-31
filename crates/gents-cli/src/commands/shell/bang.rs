@@ -10,6 +10,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use gents_session::exec::ownership::group_has_live_member;
 use gents_shell::source::{Input, ShellEnd, Update};
 use nuclei::io::{AsyncRead, AsyncReadExt};
 use nuclei::process::Child;
@@ -28,11 +30,15 @@ const KILL_BOUND: Duration = Duration::from_secs(1);
 /// The pause between two kills of a group, for what the first one reached to exit.
 #[cfg(unix)]
 const KILL_PAUSE: Duration = Duration::from_millis(2);
+/// The pause between two looks at whether a group is still held.
+#[cfg(unix)]
+const HELD_PAUSE: Duration = Duration::from_millis(20);
 /// How long a killed leader has to die before its run stops waiting to reap it.
 const REAP_BOUND: Duration = Duration::from_secs(1);
 const CHUNK: usize = 8 * 1024;
 const NO_FOLDER: &str = "no working folder to run it in";
 const OUTLIVED: &str = "it outlived its kill";
+const CLOSING: &str = "the shell is closing";
 
 /// The user's shell, with the flags that run a script after their login setup.
 fn user_shell() -> (OsString, &'static [&'static str]) {
@@ -105,16 +111,19 @@ async fn run_with(
             Duration::ZERO,
         );
     };
-    let mut child = match spawn(shell, flags, tree, command) {
-        Ok(child) => child,
+    // `group` is bound after `child`, so dropped before it: a run given up on signals its group
+    // while the leader is unreaped.
+    let (mut child, mut group) = match groups.start(|| spawn(shell, flags, tree, command)) {
+        Ok(Some(started)) => started,
+        Ok(None) => {
+            let why = ShellEnd::Failed(CLOSING.to_string());
+            return tell(Some(tree), why, Duration::ZERO);
+        }
         Err(error) => {
             let why = format!("could not start {}: {error}", shell.to_string_lossy());
             return tell(Some(tree), ShellEnd::Failed(why), started.elapsed());
         }
     };
-    // Declared after `child`, so dropped before it: a run given up on signals its group while
-    // the leader is unreaped.
-    let mut group = Group::of(&child, groups);
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let exited = CancellationToken::new();
     let waiting = async {
@@ -259,8 +268,36 @@ pub(super) struct Groups {
 #[derive(Default)]
 struct Recorded {
     pgids: Vec<i32>,
-    /// `end_all` kills: a group is to be ended whole before it is forgotten.
-    killing: bool,
+    closing: Closing,
+}
+
+#[cfg(unix)]
+impl Recorded {
+    fn record(&mut self, child: &Child) -> Option<i32> {
+        let pgid = i32::try_from(child.id()).ok();
+        self.pgids.extend(pgid);
+        pgid
+    }
+}
+
+/// How far `end_all` has gone. Past `No`, no command starts.
+#[cfg(unix)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Closing {
+    #[default]
+    No,
+    /// A group is held while a process of it runs, its leader or not.
+    HungUp,
+    /// A group is to be ended whole before it is forgotten.
+    Killing,
+}
+
+/// What became of a group its run asked to let go.
+#[cfg(unix)]
+enum LetGo {
+    Forgotten,
+    Held,
+    Kill,
 }
 
 impl Groups {
@@ -269,9 +306,32 @@ impl Groups {
         self.recorded.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Hangs up every command still running, as closing a terminal does, kills the groups whose
-    /// leaders still run `HANGUP_GRACE` later, and gives up on the runs that still have not let
-    /// their group go twice `KILL_BOUND` after that.
+    /// Spawns a command and records its group, or does neither once `end_all` has begun: it
+    /// would not hang up a group recorded after it.
+    fn start(
+        &self,
+        spawn: impl FnOnce() -> io::Result<Child>,
+    ) -> io::Result<Option<(Child, Group)>> {
+        // Held across the spawn, so `end_all` cannot begin between it and the record.
+        #[cfg(unix)]
+        let mut recorded = self.recorded();
+        #[cfg(unix)]
+        if recorded.closing != Closing::No {
+            return Ok(None);
+        }
+        let child = spawn()?;
+        let group = Group {
+            #[cfg(unix)]
+            pgid: recorded.record(&child),
+            #[cfg(unix)]
+            groups: self.clone(),
+        };
+        Ok(Some((child, group)))
+    }
+
+    /// Hangs up every command still running, once, as closing a terminal does. Kills the groups
+    /// with a process still running `HANGUP_GRACE` later, their leader or not, and gives up on
+    /// the runs that still have not let their group go twice `KILL_BOUND` after that.
     pub(super) async fn end_all(&self) {
         self.end_all_within(HANGUP_GRACE).await;
     }
@@ -279,9 +339,9 @@ impl Groups {
     async fn end_all_within(&self, grace: Duration) {
         #[cfg(unix)]
         {
-            self.signal_all(libc::SIGHUP);
+            self.signal_all(Closing::HungUp, libc::SIGHUP);
             self.emptied(grace).await;
-            self.signal_all(libc::SIGKILL);
+            self.signal_all(Closing::Killing, libc::SIGKILL);
             // A run sees its leader exit, then ends its group whole, for up to `KILL_BOUND`,
             // before it forgets it.
             self.emptied(KILL_BOUND * 2).await;
@@ -295,9 +355,9 @@ impl Groups {
 
     /// Signals every group recorded, under the lock its run forgets it under, so none is reaped.
     #[cfg(unix)]
-    fn signal_all(&self, number: i32) {
+    fn signal_all(&self, closing: Closing, number: i32) {
         let mut recorded = self.recorded();
-        recorded.killing |= number == libc::SIGKILL;
+        recorded.closing = closing;
         for &pgid in &recorded.pgids {
             signal(pgid, number);
         }
@@ -307,24 +367,36 @@ impl Groups {
     async fn emptied(&self, bound: Duration) {
         let deadline = Instant::now() + bound;
         while !self.recorded().pgids.is_empty() && Instant::now() < deadline {
-            nuclei::time::sleep(Duration::from_millis(20)).await;
+            nuclei::time::sleep(HELD_PAUSE).await;
         }
     }
 
-    /// Forgets `pgid`. False once `end_all` kills: the group is then to be ended whole first.
+    /// Forgets `pgid`, unless the close holds it or is killing.
     #[cfg(unix)]
-    fn let_go(&self, pgid: i32) -> bool {
+    fn let_go(&self, pgid: i32) -> LetGo {
         let mut recorded = self.recorded();
-        if !recorded.killing {
-            recorded.pgids.retain(|&running| running != pgid);
+        match recorded.closing {
+            Closing::Killing => LetGo::Kill,
+            // What a leader leaves running after the hang-up has the rest of the grace.
+            Closing::HungUp if !vacated(pgid) => LetGo::Held,
+            Closing::No | Closing::HungUp => {
+                recorded.pgids.retain(|&running| running != pgid);
+                LetGo::Forgotten
+            }
         }
-        !recorded.killing
     }
 
     #[cfg(unix)]
     fn forget(&self, pgid: i32) {
         self.recorded().pgids.retain(|&running| running != pgid);
     }
+}
+
+/// Whether no process of the group runs, exited ones aside. Read twice: a member may fork and
+/// exit between a read's list of the group and its look at that member.
+#[cfg(unix)]
+fn vacated(pgid: i32) -> bool {
+    (0..2).all(|_| group_has_live_member(pgid) == Some(false))
 }
 
 /// The command's process group, recorded in `Groups` while its leader is unreaped: until then
@@ -341,15 +413,9 @@ impl Group {
     pub(super) fn of(child: &Child, groups: &Groups) -> Group {
         #[cfg(not(unix))]
         let _ = (child, groups);
-        #[cfg(unix)]
-        let pgid = i32::try_from(child.id()).ok();
-        #[cfg(unix)]
-        if let Some(pgid) = pgid {
-            groups.recorded().pgids.push(pgid);
-        }
         Group {
             #[cfg(unix)]
-            pgid,
+            pgid: groups.recorded().record(child),
             #[cfg(unix)]
             groups: groups.clone(),
         }
@@ -397,13 +463,21 @@ impl Group {
     }
 
     /// Forgets the group, which is not signalled after: call it once the leader has exited or
-    /// the group was ended, and before reaping the leader.
+    /// the group was ended, and before reaping the leader. While the shell closes, what the
+    /// leader left running holds the group until it ends or `end_all` kills.
     pub(super) async fn release(&mut self) {
         #[cfg(unix)]
         if let Some(pgid) = self.pgid {
-            if !self.groups.let_go(pgid) {
-                kill_whole(pgid).await;
-                self.groups.forget(pgid);
+            loop {
+                match self.groups.let_go(pgid) {
+                    LetGo::Forgotten => break,
+                    LetGo::Held => nuclei::time::sleep(HELD_PAUSE).await,
+                    LetGo::Kill => {
+                        kill_whole(pgid).await;
+                        self.groups.forget(pgid);
+                        break;
+                    }
+                }
             }
             self.pgid = None;
         }
@@ -791,7 +865,7 @@ pub(super) mod tests {
         $SIG{$name} = sub {};
         if (!fork) {
             my $count = 0;
-            $SIG{$name} = sub { syswrite $heed, "x" unless $count++ };
+            $SIG{$name} = sub { unless ($count++) { syswrite $heed, "x"; print "heard\n" } };
             # Open for both ways, so that no signal can interrupt the open and lose the writer.
             open my $done, "+<", $release or die;
             print "go\n";
@@ -828,24 +902,65 @@ pub(super) mod tests {
                 stop.clone(),
                 &updates,
             );
+            let released = || {
+                let release = release.clone();
+                nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
+            };
             let ending = async {
                 let held = held.forking().await;
-                if closing {
-                    groups.end_all_within(STALL_CEILING).await;
-                } else {
+                if !closing {
                     stop.cancel();
+                    return held;
                 }
+                // The run holds its group for the job, so the job is released while `end_all`
+                // waits for it, which it does no longer than the job takes.
+                let cleaned = async {
+                    let (heard, held) = held.line().await;
+                    assert_eq!(heard.as_deref(), Some("heard"));
+                    released().await.unwrap();
+                    held
+                };
+                let ((), held) = nuclei::join!(groups.end_all_within(STALL_CEILING * 2), cleaned);
                 held
             };
-            let ((), held) = nuclei::join!(running, ending);
-            // The run has sent every signal it sends.
-            nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
+            let both = async { nuclei::join!(running, ending) };
+            let ((), mut held) = nuclei::time::timeout(STALL_CEILING, both)
                 .await
-                .unwrap();
+                .expect("the run ends once the command has");
+            if !closing {
+                // The run has sent every signal it sends.
+                let heard;
+                (heard, held) = held.line().await;
+                assert_eq!(heard.as_deref(), Some("heard"));
+                released().await.unwrap();
+            }
             let (count, held) = held.line().await;
             assert_eq!(count.as_deref(), Some("1"), "SIG{name}");
             held.gone().await;
         }
+    }
+
+    #[nuclei::test]
+    async fn no_command_starts_once_the_shell_closes() {
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        groups.end_all().await;
+        let (updates, inputs) = channel();
+        run_with(
+            sh_shell(&groups),
+            Some(folder.path()),
+            7,
+            "echo > ran",
+            CancellationToken::new(),
+            &updates,
+        )
+        .await;
+        let (_, end) = output_and_end(told(&inputs));
+        let Update::ShellEnded { end, .. } = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(end, ShellEnd::Failed(CLOSING.to_string()));
+        assert!(!folder.path().join("ran").exists());
     }
 
     #[nuclei::test]
