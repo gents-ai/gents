@@ -888,6 +888,25 @@ async fn lease_poll_ownership_loss_does_not_fail_a_running_tool() {
     assert!(row["cancel_cause"].is_null());
 }
 
+fn assert_owner_kept(report: &gents_session::request::lifecycle::RecoveryReport, when: &str) {
+    assert_eq!(
+        report.requests_recovered, 0,
+        "{when} must not steal a silently renewing owner: {report:?}"
+    );
+    assert_eq!(
+        report.requests_awaiting_outcome, 1,
+        "{when} must see the renewing owner's live lease: {report:?}"
+    );
+    assert_eq!(
+        report.requests_failed, 0,
+        "{when} must not fail the renewing owner: {report:?}"
+    );
+    assert_eq!(
+        report.signing_skipped, 0,
+        "{when} must sign as the Agent: {report:?}"
+    );
+}
+
 async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool) {
     let env = LeaseDaemonEnv::new("daemon-lease", |config| {
         // The lease must outlast any one storage step of a saturated host, or the
@@ -901,7 +920,7 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
     let model = non_terminal_provider(empty_forever, None, false);
     let mut daemon = env.daemon(model.clone(), Vec::new());
     let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
-    for _ in 0..8 {
+    for index in 0..8 {
         let request = env.routed_request("lease regression").await;
         let request_doc_id = request.doc_id.clone();
         let session_id = request.session_id.clone();
@@ -941,10 +960,7 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
                         )
                         .await
                         .unwrap();
-                        if !empty_forever
-                            || observed_renewal
-                            || partials_emitted(&model) == partial_before
-                        {
+                        if !empty_forever || observed_renewal {
                             continue;
                         }
                         let result = held_daemon_query(&env.agent_access, &query).await;
@@ -964,7 +980,10 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
                         .unwrap();
                         let (initial_generation, initial_expiry) =
                             initial_owner.get_or_insert_with(|| (generation.to_owned(), expiry));
-                        if chrono::Utc::now() <= *initial_expiry {
+                        let renewed = expiry > *initial_expiry
+                            && partials_emitted(&model) > partial_before;
+                        let outlived = index > 0 || chrono::Utc::now() > *initial_expiry;
+                        if !(renewed && outlived) {
                             continue;
                         }
                         assert_eq!(
@@ -976,9 +995,19 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
                             expiry > *initial_expiry && expiry > chrono::Utc::now(),
                             "silent owner must renew beyond its original stored deadline"
                         );
-                        assert_eq!(
-                            recovered.requests_recovered, 0,
-                            "recovery must not steal a silently renewing owner"
+                        assert_owner_kept(&recovered, "recovery at the current time");
+                        let past_initial_expiry = gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities_at(
+                            &env.node,
+                            &node_did,
+                            std::slice::from_ref(&env.agent_config.agent_identity),
+                            initial_expiry.with_timezone(&chrono::Utc)
+                                + chrono::Duration::milliseconds(1),
+                        )
+                        .await
+                        .unwrap();
+                        assert_owner_kept(
+                            &past_initial_expiry,
+                            "recovery just past the original deadline",
                         );
                         observed_renewal = true;
                         gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(

@@ -820,7 +820,7 @@ pub async fn update_session_recap_with_source(
     let (node_did, session_id) = (turn.node_did.as_str(), turn.session_id.as_str());
     let (requester_did, request_doc_id) = (turn.requester_did.as_deref(), turn.doc_id.as_str());
     access
-        .transact_write("session.update_recap", move |txn| {
+        .transact_signed_conflict_rebuild("session.update_recap", move |txn| {
             let recap = recap.clone();
             Box::pin(async move {
                 let Some(row) =
@@ -857,23 +857,20 @@ pub async fn update_session_title_with_source(
     source: gents_protocol::session::SessionTitleSource,
 ) -> Result<()> {
     let now = chrono::Utc::now().to_rfc3339();
-    chrono::DateTime::parse_from_rfc3339(&now).context("invalid title update timestamp")?;
     access
-        .transact_write("session.update_title", move |txn| {
-            let title = title.to_string();
-            let now = now.clone();
+        .transact_signed_conflict_rebuild("session.update_title", |txn| {
+            let now = &now;
             Box::pin(async move {
                 apply_title_in_txn(
                     txn,
                     node_did,
                     requester_did,
                     session_id,
-                    Some(&title),
+                    Some(title),
                     source,
-                    &now,
+                    now,
                 )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+                .await
             })
         })
         .await
@@ -888,24 +885,15 @@ pub async fn rename_session_on(
     session_id: &str,
     title: &str,
 ) -> Result<()> {
-    let now = chrono::Utc::now().to_rfc3339();
-    access
-        .transact_signed_conflict_rebuild("rename_session", |txn| {
-            let now = &now;
-            Box::pin(async move {
-                apply_title_in_txn(
-                    txn,
-                    node_did,
-                    Some(requester_did),
-                    session_id,
-                    Some(title),
-                    gents_protocol::session::SessionTitleSource::User,
-                    now,
-                )
-                .await
-            })
-        })
-        .await
+    update_session_title_with_source(
+        access,
+        node_did,
+        Some(requester_did),
+        session_id,
+        title,
+        gents_protocol::session::SessionTitleSource::User,
+    )
+    .await
 }
 
 pub async fn apply_title_in_txn(

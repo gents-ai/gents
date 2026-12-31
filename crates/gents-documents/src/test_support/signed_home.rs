@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
+use gents_store::local::ToolSourcePolicy;
 use gents_store::node_extension::Extensions;
 use gents_store::test_support::template_pool::{template_home, TemplateHomePool};
 use gents_store::test_support::{NoToolSources, TestStore};
@@ -52,11 +53,40 @@ impl SignedHome {
         S: Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
         F: AsyncFnOnce(&Self) -> S,
     {
+        Self::start_seeded_with_tool_policy(
+            templates,
+            name,
+            composition,
+            Arc::new(NoToolSources),
+            seed,
+        )
+        .await
+    }
+
+    /// [`Self::start_seeded`] under `tool_policy`. Each `templates` namespace
+    /// must use one tool policy and one seed: a later caller receives a clone
+    /// of what the first one seeded.
+    pub async fn start_seeded_with_tool_policy<S, F>(
+        templates: &TemplateHomePool<S>,
+        name: &str,
+        composition: Extensions,
+        tool_policy: Arc<dyn ToolSourcePolicy>,
+        seed: F,
+    ) -> (Self, S)
+    where
+        S: Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        F: AsyncFnOnce(&Self) -> S,
+    {
+        let template_policy = tool_policy.clone();
         let (lease, template_slot, seeded) = templates
             .checkout(|slot| async move {
-                let store = TestStore::open_at(&template_home(&slot), None, Extensions::none())
-                    .await
-                    .expect("signed template store");
+                let store = TestStore::open_at_with_tool_policy(
+                    &template_home(&slot),
+                    Extensions::none(),
+                    template_policy,
+                )
+                .await
+                .expect("signed template store");
                 let home = Self::enroll(store, "signed-template").await;
                 let seeded = seed(&home).await;
                 let (store, user, _access) = home.into_parts();
@@ -83,7 +113,7 @@ impl SignedHome {
             lease,
             None,
             composition,
-            Arc::new(NoToolSources),
+            tool_policy,
         )
         .await;
         let user_access = store.client_access(&user);
