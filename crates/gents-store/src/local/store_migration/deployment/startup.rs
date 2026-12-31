@@ -25,7 +25,8 @@ impl HomeDeployment {
                 DeploymentMode::SharedVeraActive
                 | DeploymentMode::SharedVeraBackup
                 | DeploymentMode::SharedVeraExternalHost
-                | DeploymentMode::SharedVeraExternalFollower,
+                | DeploymentMode::SharedVeraExternalFollower
+                | DeploymentMode::VeraHomeClient,
             ) => Self::SharedVera,
         }
     }
@@ -277,6 +278,7 @@ pub fn inspect_home_deployment(
 pub fn deployment_mode_of(deployment: &Deployment) -> DeploymentMode {
     match &deployment.connection {
         VeraConnection::Solo { .. } => DeploymentMode::SoloVera,
+        VeraConnection::Client { .. } => DeploymentMode::VeraHomeClient,
         VeraConnection::Shared { device, .. } => match device {
             SharedDevice::Active => DeploymentMode::SharedVeraActive,
             SharedDevice::Backup { .. } => DeploymentMode::SharedVeraBackup,

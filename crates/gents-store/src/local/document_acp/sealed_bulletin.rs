@@ -108,7 +108,7 @@ impl BulletinSetup {
             return Err(BulletinSetupError::Disabled);
         }
         let account = match connection {
-            VeraConnection::Solo { .. } => None,
+            VeraConnection::Solo { .. } | VeraConnection::Client { .. } => None,
             VeraConnection::Shared {
                 account,
                 device: super::SharedDevice::Active,

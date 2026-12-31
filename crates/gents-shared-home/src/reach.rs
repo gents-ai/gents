@@ -69,7 +69,7 @@ pub fn state_reach(data: &Path, own_node: &str, stated: StatedReach) -> Result<(
 fn runs_shared_node(connection: &VeraConnection) -> bool {
     match connection {
         VeraConnection::Shared { device, .. } => !device.is_external(),
-        VeraConnection::Solo { .. } => false,
+        VeraConnection::Solo { .. } | VeraConnection::Client { .. } => false,
     }
 }
 

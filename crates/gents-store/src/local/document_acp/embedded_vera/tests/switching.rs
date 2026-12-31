@@ -114,6 +114,7 @@ async fn start_active(
             root: &directory.join("vera"),
             listen: None,
             dialable: None,
+            rpc_listen: None,
         },
         account,
         false,

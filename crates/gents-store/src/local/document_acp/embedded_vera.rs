@@ -339,6 +339,91 @@ pub(super) struct ExternalVeraTarget<'a> {
     pub finality_transition: Option<&'a super::VeraFinalityCheckpoint>,
 }
 
+/// What the node of a home that hosts no Vera node verifies a deployment's
+/// finality under.
+enum Verified {
+    /// An external cluster's consensus key and, when pinned, its genesis.
+    Cluster {
+        consensus_key: String,
+        genesis_id: Option<[u8; 32]>,
+    },
+    /// The trust root of the embedded home another node hosts.
+    Home(vera::vera_rs::HomeTrust),
+}
+
+/// The provider of a home that hosts no Vera node: it reaches `rpc_url` and
+/// acts as the home's Node, whose worker journal and keyring stay in the
+/// home's own Vera directory.
+fn remote(
+    rpc_url: &str,
+    deployment_id: u64,
+    verified: Verified,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<defra_node::VeraConfig, super::DocumentAcpError> {
+    if !super::signs_for_vera(node.as_ref()) {
+        return Err(super::DocumentAcpError::NodeKeyCannotSign {
+            node: node.did().to_owned(),
+        });
+    }
+    let (consensus_key, genesis_id, home) = match verified {
+        Verified::Cluster {
+            consensus_key,
+            genesis_id,
+        } => (consensus_key, genesis_id, None),
+        Verified::Home(home) => (String::new(), None, Some(home)),
+    };
+    let root = super::vera_dir(data);
+    Ok(defra_node::VeraConfig {
+        rpc_address: rpc_url.to_owned(),
+        consensus_key,
+        deployment_id,
+        genesis_id,
+        actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {
+            node: Arc::clone(node),
+        })),
+        worker_dir: root.join(WORKER_DIR_NAME),
+        keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
+        tuning: vera::AcpTuning::default(),
+        home,
+    })
+}
+
+/// The builder of a client of the embedded home another node hosts and
+/// serves at `rpc_url`. External premise: with a home trust root the
+/// provider verifies under the home's committees from epoch 0 and ignores
+/// the consensus key and the genesis identifier (`defra_node::VeraConfig`).
+pub(super) fn configure_home_client(
+    builder: defra_node::NodeBuilder,
+    rpc_url: &str,
+    deployment_id: u64,
+    home: vera::vera_rs::HomeTrust,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
+    Ok(builder.with_vera(remote(
+        rpc_url,
+        deployment_id,
+        Verified::Home(home),
+        data,
+        key,
+        node,
+    )?))
+}
+
+/// What a client home keeps of the embedded home `node` hosts and serves
+/// over JSON-RPC: none for a node that hosts no home or serves no JSON-RPC.
+pub fn client_connection(node: &defra_node::Node) -> Option<super::VeraConnection> {
+    let trust = node.embedded_vera_trust()?;
+    Some(super::VeraConnection::Client {
+        rpc_url: super::home_client::served_at(node.embedded_vera_rpc_addr()?).ok()?,
+        deployment: trust.chain_id,
+        home: super::VeraHomeTrust::from(&trust.home),
+    })
+}
+
 pub(super) fn configure_external(
     builder: defra_node::NodeBuilder,
     target: ExternalVeraTarget<'_>,
@@ -346,26 +431,18 @@ pub(super) fn configure_external(
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-    if !super::signs_for_vera(node.as_ref()) {
-        return Err(super::DocumentAcpError::NodeKeyCannotSign {
-            node: node.did().to_owned(),
-        });
-    }
-    let consensus_key = super::validate_consensus_key(target.consensus_key)?;
+    let config = remote(
+        target.rpc_url,
+        target.deployment_id,
+        Verified::Cluster {
+            consensus_key: super::validate_consensus_key(target.consensus_key)?,
+            genesis_id: target.genesis_id,
+        },
+        data,
+        key,
+        node,
+    )?;
     let root = super::vera_dir(data);
-    let config = defra_node::VeraConfig {
-        rpc_address: target.rpc_url.to_owned(),
-        consensus_key,
-        deployment_id: target.deployment_id,
-        genesis_id: target.genesis_id,
-        actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {
-            node: Arc::clone(node),
-        })),
-        worker_dir: root.join(WORKER_DIR_NAME),
-        keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
-        tuning: vera::AcpTuning::default(),
-        home: None,
-    };
     Ok(match target.finality_transition {
         Some(pins) => builder.with_vera_transition(
             config,
@@ -384,7 +461,7 @@ pub(super) fn configure_external(
 
 /// Where this device's key, its name among the account's devices, comes
 /// from.
-pub(super) enum Keys {
+pub(crate) enum Keys {
     /// Given to the device as its home is created, and kept by
     /// [`keep_device`] once the node runs.
     New(Box<DeviceKey>),
@@ -395,7 +472,7 @@ pub(super) enum Keys {
 /// The part the embedded node takes in its home. No part holds another
 /// device's key: the node votes under the voter key it generated in its own
 /// directory.
-pub(super) enum Role {
+pub(crate) enum Role {
     /// Validates the home. `record` is the home's genesis record on a device
     /// that joined the home by pairing; the device that created the home
     /// passes none and its node reopens what it created.
@@ -410,18 +487,21 @@ pub(super) enum Role {
 }
 
 /// Where a home's node keeps its state and listens.
-pub(super) struct Place<'a> {
-    pub(super) node_dir: &'a Path,
+pub(crate) struct Place<'a> {
+    pub(crate) node_dir: &'a Path,
     /// The home's Vera directory.
-    pub(super) root: &'a Path,
+    pub(crate) root: &'a Path,
     /// The consensus listener a shared home's device asks for
     /// (`reach::listener`). Without one the node listens on loopback at a
     /// port the system picks.
-    pub(super) listen: Option<SocketAddr>,
+    pub(crate) listen: Option<SocketAddr>,
     /// The address the account's other devices reach this device at, when
     /// it is not the listener's own, as through a forwarder. `None`
     /// announces the listener's address.
-    pub(super) dialable: Option<SocketAddr>,
+    pub(crate) dialable: Option<SocketAddr>,
+    /// Where the node serves its JSON-RPC methods to the clients of its
+    /// home; none for a home no other node verifies against.
+    pub(crate) rpc_listen: Option<SocketAddr>,
 }
 
 /// The address `node`'s consensus listener bound, with the port the system
@@ -549,7 +629,7 @@ pub fn sealed_bulletin(record: &[u8]) -> super::Result<bool> {
 /// while it lists no other device, so a device paired later is admitted
 /// without a restart; a home on one device starts its node without
 /// switching, as a node with no peers.
-pub(super) fn config(
+pub(crate) fn config(
     place: &Place<'_>,
     account: Option<&identity::Did>,
     sealed_bulletin: bool,
@@ -628,7 +708,7 @@ pub(super) fn config(
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {
             node: Arc::clone(node),
         })),
-        rpc_listen: None,
+        rpc_listen: place.rpc_listen,
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::for_home(root, key)),
         tuning: vera::AcpTuning::default(),

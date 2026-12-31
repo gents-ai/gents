@@ -281,7 +281,7 @@ async fn build_configured_within(
         if let Some(record) = record {
             use document_acp::{SharedDevice, VeraConnection};
             match (record.connection, record.transport, record.membership) {
-                (VeraConnection::Solo { .. }, None, None) => {}
+                (VeraConnection::Solo { .. } | VeraConnection::Client { .. }, None, None) => {}
                 (
                     VeraConnection::Shared {
                         account,
@@ -532,6 +532,7 @@ pub struct FreshBackendStore<'a> {
     durability: storage::backends::DurabilityMode,
     shared_sealed_bulletin: bool,
     release_wait: std::time::Duration,
+    edge: Option<edge::Edge>,
 }
 
 impl<'a> FreshBackendStore<'a> {
@@ -551,7 +552,16 @@ impl<'a> FreshBackendStore<'a> {
             durability: storage::backends::DurabilityMode::Immediate,
             shared_sealed_bulletin: false,
             release_wait: super::home::STORE_RELEASE_WAIT,
+            edge: None,
         })
+    }
+
+    /// Run the initializing node's network work on the caller's network
+    /// runtime; without one the node starts its own when it has any.
+    #[must_use]
+    pub fn with_edge(mut self, edge: edge::Edge) -> Self {
+        self.edge = Some(edge);
+        self
     }
 
     #[must_use]
@@ -650,6 +660,10 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
+        let builder = match &self.edge {
+            Some(edge) => builder.with_edge(edge.clone()),
+            None => builder,
+        };
         let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
             builder,
             &self.data,
@@ -706,7 +720,7 @@ impl<'a> FreshBackendStore<'a> {
             {
                 postponed_device_group::admit(&node, &did, &anchor.account, false).await?;
             }
-            if !matches!(connection, document_acp::VeraConnection::Solo { .. }) {
+            if matches!(connection, document_acp::VeraConnection::Shared { .. }) {
                 crate::schema::catalog::ensure_admission_schema(&node)
                     .await
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;

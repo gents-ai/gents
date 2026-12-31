@@ -48,8 +48,10 @@ inductive HomeDeployment where
   Healthy current stores open directly; older stores fail closed until
   User-signed Vera consensus replay is implemented. -/
   | soloVera
-  /-- Multi-device shared Vera home (`VeraConnection::Shared`). Unilateral
-  single-node store migration is forbidden and fails closed. -/
+  /-- A home whose Vera deployment other nodes use too: a multi-device shared
+  home (`VeraConnection::Shared`), or a client of the embedded home another
+  node hosts (`VeraConnection::Client`). Unilateral single-node store
+  migration is forbidden and fails closed. -/
   | sharedVera
   /-- Missing Vera deployment record, unreadable deployment record, or mismatch
   between manifest `document_acp` and deployment record. Fails closed. -/
@@ -65,7 +67,8 @@ def HomeDeployment.ofDeploymentMode : Option Deployment.DeploymentMode → HomeD
   | some .sharedVeraActive
   | some .sharedVeraBackup
   | some .sharedVeraExternalHost
-  | some .sharedVeraExternalFollower => .sharedVera
+  | some .sharedVeraExternalFollower
+  | some .veraHomeClient => .sharedVera
 
 /-- Whether the caller is ordinary startup (`gents` / `gents-host` service
 boot) or an explicit operator migration invocation (`gents migrate`). -/
@@ -846,6 +849,54 @@ theorem shared_deployment_mode_never_mutates_on_startup
       invocation signerReady).mutatesStore = false := by
   rw [shared_deployment_mode_maps_to_shared_vera mode hShared]
   exact shared_vera_never_migrates_or_resumes status journal invocation signerReady
+
+/-- A home that hosts no Vera node (`isExternal`: a device of an external
+cluster, or a client of the embedded home another node hosts) is projected
+with the shared homes although a client joins no account group, so
+`isShared` alone does not cover it. -/
+theorem external_deployment_mode_maps_to_shared_vera (mode : Deployment.DeploymentMode)
+    (hExternal : mode.isExternal = true) :
+    HomeDeployment.ofDeploymentMode (some mode) = .sharedVera := by
+  cases mode <;> simp_all [Deployment.DeploymentMode.isExternal, HomeDeployment.ofDeploymentMode]
+
+theorem external_deployment_mode_never_mutates_on_startup
+    (mode : Deployment.DeploymentMode) (hExternal : mode.isExternal = true)
+    (status : StoreStatus) (journal : JournalState)
+    (invocation : InvocationMode) (signerReady : Bool) :
+    (startupAdmission status journal (HomeDeployment.ofDeploymentMode (some mode))
+      invocation signerReady).mutatesStore = false := by
+  rw [external_deployment_mode_maps_to_shared_vera mode hExternal]
+  exact shared_vera_never_migrates_or_resumes status journal invocation signerReady
+
+theorem external_deployment_mode_never_admits_local_staged_migration
+    (mode : Deployment.DeploymentMode) (requested : AcpProvider)
+    (veraAvailable nodeKeySigns deploymentIntact : Bool)
+    (pendingSwitch : DeviceRole.Pending) (pendingHandover : Bool)
+    (hExternal : mode.isExternal = true) :
+    (Deployment.admitDeploymentMigration mode requested veraAvailable nodeKeySigns
+      deploymentIntact pendingSwitch pendingHandover).admitsLocalStagedExecution = false := by
+  revert hExternal
+  cases mode <;> cases requested <;> cases veraAvailable <;> cases nodeKeySigns <;>
+    cases deploymentIntact <;> cases pendingSwitch <;> cases pendingHandover <;> decide
+
+theorem vera_home_client_is_external_and_joins_no_group :
+    Deployment.DeploymentMode.veraHomeClient.isExternal = true ∧
+      Deployment.DeploymentMode.veraHomeClient.isShared = false := by
+  decide
+
+theorem vera_home_client_never_migrates
+    (requested : AcpProvider) (veraAvailable nodeKeySigns deploymentIntact : Bool)
+    (pendingSwitch : DeviceRole.Pending) (pendingHandover : Bool)
+    (status : StoreStatus) (journal : JournalState)
+    (invocation : InvocationMode) (signerReady : Bool) :
+    (Deployment.admitDeploymentMigration .veraHomeClient requested veraAvailable nodeKeySigns
+      deploymentIntact pendingSwitch pendingHandover).admitsLocalStagedExecution = false ∧
+    (startupAdmission status journal (HomeDeployment.ofDeploymentMode (some .veraHomeClient))
+      invocation signerReady).mutatesStore = false :=
+  ⟨external_deployment_mode_never_admits_local_staged_migration _ requested veraAvailable
+      nodeKeySigns deploymentIntact pendingSwitch pendingHandover (by decide),
+    external_deployment_mode_never_mutates_on_startup _ (by decide) status journal invocation
+      signerReady⟩
 
 theorem admitted_deployment_agrees_with_home_deployment
     (mode : Deployment.DeploymentMode) (requested : AcpProvider)

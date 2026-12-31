@@ -20,6 +20,7 @@ pub mod device_transport;
 pub mod embedded_vera;
 mod enrollment;
 mod external_vera;
+mod home_client;
 #[cfg(feature = "vera")]
 pub mod host_answer;
 #[cfg(feature = "http-server")]
@@ -40,6 +41,7 @@ pub use external_vera::{
     validate_chain_id, validate_consensus_key, SelectedRpcEndpoint, VeraNodeStatus,
     CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
+pub use home_client::VeraHomeTrust;
 #[cfg(feature = "vera")]
 pub use host_answer::HostAnswer;
 #[cfg(feature = "http-server")]
@@ -252,6 +254,17 @@ pub enum VeraConnection {
         account: identity::Did,
         device: SharedDevice,
     },
+    /// A home of its own that hosts no Vera node: its node verifies against
+    /// the embedded home another node hosts and serves at `rpc_url`, whose
+    /// chain is `deployment`, under that home's trust root `home`. It joins
+    /// no account's devices and names the built-in policies by the IDs a
+    /// home on one device does, so its host is seeded as one
+    /// (`embedded_vera::deployment` without an account).
+    Client {
+        rpc_url: String,
+        deployment: u64,
+        home: VeraHomeTrust,
+    },
 }
 
 /// The part a device takes in a shared home when it starts. Every device of
@@ -313,11 +326,14 @@ impl SharedDevice {
 }
 
 impl VeraConnection {
-    /// Whether the home runs on an external cluster, with no node of its own.
+    /// Whether the home hosts no Vera node of its own: it runs on an
+    /// external cluster or verifies against the home another node hosts
+    /// (`StoreMigration.Deployment.DeploymentMode.isExternal`).
     pub fn is_external(&self) -> bool {
         match self {
             Self::Solo { .. } => false,
             Self::Shared { device, .. } => device.is_external(),
+            Self::Client { .. } => true,
         }
     }
 
@@ -337,7 +353,7 @@ impl VeraConnection {
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
             Self::Shared { account, .. } => Some(account),
-            Self::Solo { .. } => None,
+            Self::Solo { .. } | Self::Client { .. } => None,
         }
     }
 
@@ -349,6 +365,7 @@ impl VeraConnection {
                     | SharedDevice::ExternalFollower { rpc_urls, .. },
                 ..
             } => Some(rpc_urls),
+            Self::Client { rpc_url, .. } => Some(std::slice::from_ref(rpc_url)),
             Self::Solo { .. }
             | Self::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
@@ -398,6 +415,11 @@ impl VeraConnection {
                 }
                 Ok(())
             }
+            Self::Client {
+                rpc_url,
+                deployment,
+                home,
+            } => home_client::validate(rpc_url, *deployment, home),
         }
     }
 }
@@ -740,6 +762,12 @@ pub enum DocumentAcpError {
     EmptyRpcUrls,
     #[error("invalid Vera cluster trust: {reason}")]
     InvalidClusterTrust { reason: String },
+    #[error("invalid Vera home trust: its {what} does not verify")]
+    InvalidHomeTrust {
+        what: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     #[error("no healthy external Vera RPC endpoint available: {details}")]
     ExternalEndpointUnavailable { details: String },
 }
@@ -814,6 +842,7 @@ impl DocumentAcpError {
             | Self::InvalidRpcUrl { .. }
             | Self::EmptyRpcUrls
             | Self::InvalidClusterTrust { .. }
+            | Self::InvalidHomeTrust { .. }
             | Self::ExternalEndpointUnavailable { .. } => None,
         }
     }
@@ -1164,7 +1193,9 @@ pub fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
             if !deployment.connection.is_external() && deployment.keys.is_none() {
                 return Err(match deployment.connection {
                     VeraConnection::Solo { .. } => DocumentAcpError::OldEmbeddedHome { path },
-                    VeraConnection::Shared { .. } => DocumentAcpError::KeysMissing,
+                    VeraConnection::Shared { .. } | VeraConnection::Client { .. } => {
+                        DocumentAcpError::KeysMissing
+                    }
                 });
             }
             if matches!(
@@ -1263,7 +1294,9 @@ pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, Strin
             VeraConnection::Shared { ref device, .. } if !device.is_external() => deployment
                 .transport
                 .map(|scope| (scope.account, scope.group)),
-            VeraConnection::Solo { .. } | VeraConnection::Shared { .. } => None,
+            VeraConnection::Solo { .. }
+            | VeraConnection::Shared { .. }
+            | VeraConnection::Client { .. } => None,
         }),
     )
 }
@@ -1280,7 +1313,9 @@ pub(super) fn policy_ids_for_connection(
     use gents_protocol::schemas::HomePolicyIds;
     match connection {
         None => HomePolicyIds::node_store(),
-        Some(VeraConnection::Solo { .. }) => HomePolicyIds::embedded_vera(),
+        Some(VeraConnection::Solo { .. } | VeraConnection::Client { .. }) => {
+            HomePolicyIds::embedded_vera()
+        }
         Some(VeraConnection::Shared { .. }) => HomePolicyIds::embedded_vera_transport_v2(),
     }
 }
@@ -1528,6 +1563,16 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                     audience.genesis_id.is_some() && audience.deployment == *deployment,
                 )
             }
+            VeraConnection::Client {
+                deployment, home, ..
+            } => {
+                use acp::RemotePolicies as _;
+                let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
+                (
+                    Some(home.historical_key.clone()),
+                    audience.genesis_id == Some(home.genesis) && audience.deployment == *deployment,
+                )
+            }
             VeraConnection::Solo { .. }
             | VeraConnection::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
@@ -1654,6 +1699,64 @@ pub(crate) fn admit(
     decide(recorded, requested, available, signs_for_vera(node), || {
         format!("node identity {}", node.did())
     })
+}
+
+/// [`admit`] for the home a serving creates over `connection`: a home on
+/// the node's own store takes no Vera connection.
+#[cfg(feature = "http-server")]
+fn admit_created(
+    data: &Path,
+    requested: DocumentAcp,
+    connection: &VeraConnection,
+    shared_sealed_bulletin: bool,
+    node: &dyn NodeIdentity,
+) -> Result<DocumentAcp> {
+    match admit(data, true, requested, node, cfg!(feature = "vera"))? {
+        DocumentAcp::Local
+            if shared_sealed_bulletin
+                || matches!(
+                    connection,
+                    VeraConnection::Solo {
+                        sealed_bulletin: true
+                    }
+                ) =>
+        {
+            Err(DocumentAcpError::SealedBulletinRequiresVera)
+        }
+        DocumentAcp::Local if !matches!(connection, VeraConnection::Solo { .. }) => {
+            Err(DocumentAcpError::ShareRequiresVera)
+        }
+        admitted => Ok(admitted),
+    }
+}
+
+/// What the home a serving creates must satisfy before anything of it is
+/// written, so a refused home leaves nothing a corrected serving trips on:
+/// its choice is admitted (`DocumentAcpChoice.admit` on a fresh store), its
+/// connection is well formed, and a client of another node's home verifies
+/// that home's trust and reaches the deployment it names.
+#[cfg(feature = "http-server")]
+pub(crate) async fn ensure_creatable(
+    data: &Path,
+    requested: DocumentAcp,
+    connection: &VeraConnection,
+    node: &dyn NodeIdentity,
+) -> Result<()> {
+    if admit_created(data, requested, connection, false, node)? == DocumentAcp::Local {
+        return Ok(());
+    }
+    connection.validate()?;
+    #[cfg(feature = "vera")]
+    if let VeraConnection::Client {
+        rpc_url,
+        deployment,
+        home,
+    } = connection
+    {
+        home.verified()?;
+        home_client::ensure_served(rpc_url, *deployment).await?;
+    }
+    Ok(())
 }
 
 /// [`admit`] for a home's choice as its init config records it, before
@@ -1869,25 +1972,18 @@ async fn apply(
         #[cfg(not(feature = "http-server"))]
         Open::_Marker(never, _) => match never {},
     };
-    match admit(data, fresh, requested, node.as_ref(), available)? {
+    let admitted = match &open {
         #[cfg(feature = "http-server")]
-        DocumentAcp::Local
-            if matches!(
-                open,
-                Open::Fresh(
-                    VeraConnection::Solo {
-                        sealed_bulletin: true
-                    },
-                    _
-                ) | Open::Fresh(_, true)
-            ) =>
-        {
-            Err(DocumentAcpError::SealedBulletinRequiresVera)
-        }
-        #[cfg(feature = "http-server")]
-        DocumentAcp::Local if matches!(open, Open::Fresh(connection, _) if !matches!(connection, VeraConnection::Solo { .. })) => {
-            Err(DocumentAcpError::ShareRequiresVera)
-        }
+        Open::Fresh(connection, shared_sealed_bulletin) => admit_created(
+            data,
+            requested,
+            connection,
+            *shared_sealed_bulletin,
+            node.as_ref(),
+        )?,
+        _ => admit(data, fresh, requested, node.as_ref(), available)?,
+    };
+    match admitted {
         DocumentAcp::Local => Ok((
             builder,
             NewDevice {
@@ -1912,8 +2008,8 @@ async fn apply(
     }
 }
 
-/// The connection of a home on an external cluster, which runs no node of
-/// its own; none for any other home.
+/// The connection of a home that hosts no Vera node of its own; none for
+/// any other home.
 #[cfg(feature = "vera")]
 fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnection>> {
     let connection = match open {
@@ -1930,8 +2026,9 @@ fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnec
     Ok(connection.is_external().then_some(connection))
 }
 
-/// The builder of a home on an external cluster: its node reaches the
-/// healthiest of the cluster's validators it is configured with.
+/// The builder of a home that hosts no Vera node: its node reaches the
+/// healthiest of the external cluster's validators it is configured with,
+/// or the one address the home it verifies against serves.
 #[cfg(feature = "vera")]
 async fn configure_cluster(
     builder: defra_node::NodeBuilder,
@@ -1941,6 +2038,23 @@ async fn configure_cluster(
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
     connection.validate()?;
+    if let VeraConnection::Client {
+        rpc_url,
+        deployment,
+        home,
+    } = connection
+    {
+        home_client::ensure_served(rpc_url, *deployment).await?;
+        return embedded_vera::configure_home_client(
+            builder,
+            rpc_url,
+            *deployment,
+            home.verified()?,
+            data,
+            key,
+            node,
+        );
+    }
     let (rpc_urls, target) = match connection {
         VeraConnection::Shared {
             device:
@@ -1976,6 +2090,7 @@ async fn configure_cluster(
             ),
         ),
         VeraConnection::Solo { .. }
+        | VeraConnection::Client { .. }
         | VeraConnection::Shared {
             device: SharedDevice::Active | SharedDevice::Backup { .. },
             ..
@@ -2137,6 +2252,7 @@ fn vera_config(
     let account = connection.shared_account();
     let sealed_bulletin = match connection {
         VeraConnection::Solo { sealed_bulletin } => *sealed_bulletin,
+        VeraConnection::Client { .. } => return Err(DocumentAcpError::Unavailable),
         VeraConnection::Shared { .. } => match kept.and_then(|kept| kept.membership.as_ref()) {
             Some(membership) => embedded_vera::sealed_bulletin(membership.record.as_bytes())?,
             None => shared_sealed_bulletin,
@@ -2148,6 +2264,7 @@ fn vera_config(
             root: &vera_dir(data),
             listen,
             dialable,
+            rpc_listen: None,
         },
         account,
         sealed_bulletin,
