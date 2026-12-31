@@ -99,6 +99,27 @@ impl SchemaError {
         gents_protocol::error_chain::find_source::<Self>(error)
     }
 
+    /// Whether another identity owns, on the home's ledger, a collection
+    /// object this node would register. External premise: DefraDB refuses to
+    /// define a branchable collection whose object another identity owns
+    /// with `acp::Error::DocumentAlreadyRegistered`
+    /// (`db::collection::acp::collection_to_register`), of which adding a
+    /// collection keeps only the text, in `db::AddCollectionError::Create`.
+    #[cfg(feature = "embedded-node")]
+    pub fn owned_by_another_identity(&self) -> bool {
+        match self {
+            Self::ForeignIdentityCollectionOwner { .. } | Self::ForeignFileImageOwner => true,
+            Self::BaselineRegister { source, .. } | Self::Node(source) => match source.as_ref() {
+                defra_node::Error::Acp(acp::Error::DocumentAlreadyRegistered(_)) => true,
+                defra_node::Error::AddCollection(db::AddCollectionError::Create(refusal)) => {
+                    refusal.starts_with("acp error: document already registered")
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     pub fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
             Self::UnknownLineage { .. } => Some(IncompatibleStoreKind::UnknownLineage),

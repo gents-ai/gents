@@ -258,6 +258,7 @@ impl TestStore {
             edge: Some(super::test_edge()),
             // Fixture scenarios do not exercise `STORE_RELEASE_WAIT` (`tla/WallClockBound.tla`).
             release_wait: super::UNREACHED_DEADLINE,
+            ..HomeServing::default()
         };
         let home =
             super::with_manual_clock(ServedHome::open_at(path.to_path_buf(), serving, projection))
