@@ -382,6 +382,72 @@ pub async fn bump_in_txn(
 mod tests {
     use super::{claim_record, InterruptMarker, SessionMarker};
 
+    #[nuclei::test(threads = 2)]
+    async fn a_removed_marker_closes_the_session_until_it_is_restored() {
+        use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+
+        let home = AgentHome::start("removed-interrupt-marker").await;
+        let first = ClaimedRequest::client_signed(&home, &home.binding)
+            .ids("request-before", "session-removed")
+            .drive(Stage::Submitted)
+            .await;
+        let sessions = home
+            .user_access
+            .execute(r#"{ AgentSession(filter: { session_id: { _eq: "session-removed" } }) { _docID } }"#)
+            .await
+            .unwrap();
+        let session = sessions["data"]["AgentSession"][0]["_docID"]
+            .as_str()
+            .unwrap();
+        let node_did = home.node_did();
+        let removed = |operation| {
+            home.user_access
+                .transact_signed_conflict_rebuild(operation, move |txn| {
+                    Box::pin(super::remove_in_txn(txn, session))
+                })
+        };
+        let required = || {
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.require", move |txn| {
+                    Box::pin(super::require_in_txn(txn, session, "session-removed"))
+                })
+        };
+
+        required().await.unwrap();
+        for round in 0..2 {
+            assert_eq!(
+                removed("test.marker.remove").await.unwrap(),
+                Some(0),
+                "{round}"
+            );
+            assert_eq!(
+                removed("test.marker.remove").await.unwrap(),
+                None,
+                "{round}"
+            );
+            let refused = required().await.unwrap_err().to_string();
+            assert!(refused.contains("takes no new messages"), "{refused}");
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.restore", move |txn| {
+                    Box::pin(super::restore_in_txn(
+                        txn,
+                        session,
+                        node_did,
+                        "session-removed",
+                        0,
+                    ))
+                })
+                .await
+                .unwrap();
+            required().await.unwrap();
+        }
+        let second = ClaimedRequest::client_signed(&home, &home.binding)
+            .ids("request-after", "session-removed")
+            .drive(Stage::Submitted)
+            .await;
+        assert_ne!(first.doc_id, second.doc_id);
+    }
+
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "snake_case")]
     enum Read {
