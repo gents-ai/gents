@@ -29,12 +29,14 @@ import { shortPath } from "@/ui/lib/paths";
 import { Hint } from "@/ui/screens/Hint";
 import {
   ACCESS_MODES,
+  AFTER_FIRST_MESSAGE,
   type AccessChip,
   FULL_ACCESS_WARNING,
   type LocalAccess,
   NOT_SET,
   accessChip,
   accessNote,
+  awaitsFirstMessage,
   canChooseAccess,
   rememberedLine,
   sameEntry,
@@ -190,6 +192,10 @@ function AccessPopover({
   const [picked, setPicked] = useState<LocalAccess | null>(null);
   const confirming = picked && sameEntry(picked, read) ? picked : null;
   const describedBy = useId();
+  const waits = useId();
+  const describedByAll = awaitsFirstMessage(read)
+    ? `${describedBy} ${waits}`
+    : describedBy;
   /* the segment under the pointer or holding focus, described without
      being chosen */
   const [previewed, setPreviewed] = useState<AccessMode | null>(null);
@@ -250,7 +256,7 @@ function AccessPopover({
         ref={popover.popupRef}
         role={popover.open ? "dialog" : "presentation"}
         aria-label={popover.open ? "Permissions" : undefined}
-        aria-describedby={popover.open ? describedBy : undefined}
+        aria-describedby={popover.open ? describedByAll : undefined}
         aria-hidden={popover.open ? undefined : true}
         initialFocus={() =>
           group.current?.querySelector<HTMLElement>(
@@ -364,6 +370,11 @@ function AccessPopover({
             </div>
           </Described>
         </div>
+        {awaitsFirstMessage(read) && (
+          <p id={waits} className="text-muted-foreground">
+            {AFTER_FIRST_MESSAGE}
+          </p>
+        )}
         {access.refusal && (
           <p role="alert" className="text-destructive">
             {access.refusal}

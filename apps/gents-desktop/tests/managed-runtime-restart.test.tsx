@@ -1,12 +1,13 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 import type {
   DesktopApiAdapter,
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { LocalServer } from "@/ui/screens/agent/LocalServer";
+import { SectionedScreen } from "@/ui/screens/SectionedScreen";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 // Match the existing switch-control harness: jsdom has no PointerEvent.
@@ -115,6 +116,84 @@ describe("managed runtime restart settings", () => {
       toolRoot: null,
     });
   });
+  describe("a link to the row for host access", () => {
+    afterEach(() => void vi.useRealTimers());
+
+    let leave = () => {};
+    const arrive = async (status: unknown) => {
+      const app = testApp({ api: { managedServerStatus: async () => status } });
+      const { container, rerender } = renderIn(
+        app,
+        <LocalServer pointedAt="host-access" />,
+      );
+      leave = () => rerender(<LocalServer />);
+      await act(async () => {});
+      return container.querySelector<HTMLElement>("[data-slot=field-row][tabindex]")!;
+    };
+
+    it("leaves no mark behind when the link's target changes early", async () => {
+      const row = await arrive(running("readwrite", "/Users/test", true));
+      expect(row).toHaveClass("bg-accent");
+      leave();
+      expect(row).not.toHaveClass("bg-accent");
+    });
+
+    it("marks the row for a moment and puts focus on its button", async () => {
+      vi.useFakeTimers();
+      const row = await arrive(running("readwrite", "/Users/test", true));
+      expect(row).toHaveTextContent("Host access");
+      expect(row).toHaveClass("bg-accent");
+      expect(screen.getByRole("button", { name: "Change access…" })).toHaveFocus();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(row).not.toHaveClass("bg-accent");
+      expect(screen.queryByLabelText("Tool root")).toBeNull();
+    });
+
+    it("scrolls to the row after the page has gone to its top", async () => {
+      const moves: string[] = [];
+      const stub = (name: "scrollTo" | "scrollIntoView") =>
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          value: () => void moves.push(name),
+        });
+      stub("scrollTo");
+      stub("scrollIntoView");
+      const status = running("readwrite", "/Users/test", true);
+      const app = testApp({ api: { managedServerStatus: async () => status } });
+      /* read before, so the row is ready as the page opens */
+      await app.actions.refreshLocalServer();
+      renderIn(
+        app,
+        <SectionedScreen
+          entries={[]}
+          current="agent"
+          hrefFor={() => ""}
+          onSelect={() => {}}
+          scrollKey="agent"
+          testId="page"
+        >
+          <LocalServer pointedAt="host-access" />
+        </SectionedScreen>,
+      );
+      await waitFor(() => expect(moves).toContain("scrollIntoView"));
+      expect(moves).toEqual(["scrollTo", "scrollIntoView"]);
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    });
+
+    it.each([
+      ["stopped", "Start the node to change it."],
+      ["external", "Started outside this app. Change it there."],
+    ])("says why a node that is %s can't change it here", async (state, why) => {
+      const row = await arrive({
+        ...running("readwrite", "/Users/test", true),
+        state,
+      });
+      expect(row).toHaveTextContent(why);
+      expect(row).toHaveFocus();
+    });
+  });
+
   describe("a changed tool root", () => {
     const nodeDid = deployment.nodeDid;
     const at = (root: string | null, ceiling = "readwrite" as const) => ({
