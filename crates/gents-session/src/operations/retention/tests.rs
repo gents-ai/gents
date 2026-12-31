@@ -905,3 +905,80 @@ async fn retention_plan_keeps_sessions_named_by_a_pending_delivery() {
         (false, Some(KeepReason::Unknown))
     );
 }
+
+#[nuclei::test(threads = 2)]
+async fn a_removal_takes_only_closed_sessions_and_everything_filed_under_them() {
+    let home = AgentHome::start("retention-removal").await;
+    let node = ConfigAccess::local_as(
+        home.store.node.clone(),
+        home.node_did().parse().expect("node DID"),
+    );
+    let input = input(&home);
+    let node_did = home.node_did();
+    for session in ["gone", "open", "unnamed", "busy"] {
+        create_session(&home, session, &old()).await;
+        let doc = session_doc_id(&home, session).await;
+        let doc = doc.as_str();
+        home.agent_access
+            .transact_write("test.retention.marker", |txn| {
+                Box::pin(async move {
+                    crate::session::interrupt_marker::create_in_txn(txn, doc, node_did, session)
+                        .await
+                })
+            })
+            .await
+            .expect("create interrupt marker");
+        for request in 0..3 {
+            file(
+                &home,
+                session,
+                ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+                json!({
+                    "request_id": format!("{session}-{request}"),
+                    "purpose": "normal",
+                    "requester_did": home.user.did(),
+                    "content": "done",
+                    "lifecycle_state": "completed",
+                    "created_at": "2026-01-01T00:00:00Z",
+                }),
+            )
+            .await;
+        }
+    }
+    let named = ["gone", "open", "busy"].map(str::to_owned);
+
+    let closed = super::close_finished(&home.user_access, &input, &["gone".into(), "busy".into()])
+        .await
+        .unwrap();
+    assert_eq!(closed.len(), 2, "{closed:?}");
+    file(
+        &home,
+        "busy",
+        ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+        json!({
+            "request_id": "busy-late",
+            "purpose": "normal",
+            "requester_did": home.user.did(),
+            "content": "late",
+            "lifecycle_state": "pending",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await;
+
+    let mut removal =
+        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
+            .await
+            .unwrap();
+    removal.kept.sort();
+    assert_eq!(removal.removed, ["gone"]);
+    assert_eq!(removal.kept, ["busy", "open"]);
+    assert_eq!(count(&home, "AgentSession").await, 3);
+    assert_eq!(count(&home, "AgentRequest").await, 10);
+    assert_eq!(count(&home, "AgentSessionInterrupt").await, 3);
+
+    let again = crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
+        .await
+        .unwrap();
+    assert!(again.removed.is_empty(), "{again:?}");
+}
