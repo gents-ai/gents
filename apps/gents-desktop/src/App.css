@@ -86,6 +86,9 @@
   direction: ltr;
   unicode-bidi: isolate;
 }
+.prose-app table:dir(rtl) :is(th, td) {
+  text-align: right;
+}
 
 /* a long line in a reply's code block wraps where that is chosen */
 :root[data-wrap-code] .prose-app pre,
