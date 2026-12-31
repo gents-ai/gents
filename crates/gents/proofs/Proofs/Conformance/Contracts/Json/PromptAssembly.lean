@@ -7,6 +7,7 @@ import Proofs.Session.Compaction.Ladder
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
 import Proofs.Session.PromptAssembly.JsonSyntaxHeal
+import Proofs.Session.PromptAssembly.TailDedup
 
 namespace Conformance.Contracts
 
@@ -827,6 +828,71 @@ def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutp
         : PromptAssembly.SchemaArgumentRepair.ParseObservation }
     let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
     { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
+
+structure TailDedupObservationWire where
+  nativeId : String
+  callId : Option String
+  tool : String
+  args : String
+  body : String
+  isRead : Bool
+  hasAttachments : Bool
+  isStubbed : Bool
+  deriving Lean.ToJson
+
+def tailDedupObservationWire (obs : PromptAssembly.TailDedup.CaseObservation) :
+    TailDedupObservationWire :=
+  { nativeId := obs.nativeId
+    callId := obs.callId
+    tool := obs.tool
+    args := obs.args
+    body := obs.body
+    isRead := obs.isRead
+    hasAttachments := obs.hasAttachments
+    isStubbed := obs.isStubbed }
+
+def tailDedupObservationOfWire (responses : Bool) (wire : TailDedupObservationWire) :
+    PromptAssembly.TailDedup.Observation :=
+  PromptAssembly.TailDedup.CaseObservation.toObservation responses
+    { nativeId := wire.nativeId
+      callId := wire.callId
+      tool := wire.tool
+      args := wire.args
+      body := wire.body
+      isRead := wire.isRead
+      hasAttachments := wire.hasAttachments
+      isStubbed := wire.isStubbed }
+
+structure TailDedupInput where
+  name : String
+  responses : Bool
+  history : List TailDedupObservationWire
+  appendSuffix : List TailDedupObservationWire
+  deriving Lean.ToJson
+
+structure TailDedupOutput where
+  prefixRendered : List String
+  combinedRendered : List String
+  prefixPreserved : Bool
+  deriving Lean.ToJson
+
+/-- Deterministic forward deduplication of read-only tool results: production
+`gents_loop::loop_stream::tail_dedup::dedup_projected_messages`. -/
+@[conformance_family]
+def promptAssemblyTailDedup : Family TailDedupInput TailDedupOutput where
+  inputs := PromptAssembly.TailDedup.cases.map fun c =>
+    { name := c.name
+      responses := c.responses
+      history := c.history.map tailDedupObservationWire
+      appendSuffix := c.appendSuffix.map tailDedupObservationWire }
+  model := fun i =>
+    let base := i.history.map (tailDedupObservationOfWire i.responses)
+    let suffix := i.appendSuffix.map (tailDedupObservationOfWire i.responses)
+    let prefixRendered := PromptAssembly.TailDedup.dedup base
+    let combinedRendered := PromptAssembly.TailDedup.dedup (base ++ suffix)
+    { prefixRendered
+      combinedRendered
+      prefixPreserved := combinedRendered.take base.length == prefixRendered }
 
 structure ResponsesEffortInput where
   name : String

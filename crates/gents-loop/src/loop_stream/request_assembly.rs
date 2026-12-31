@@ -447,7 +447,7 @@ pub async fn assemble_provider_request(
     )?;
     (*history, *new_messages) = split_joined(joined, history_len);
     drop_empty_assistants_preserving_prompt(history, new_messages)?;
-    super::replace_core_chat_history(&mut core, config, history, new_messages).await?;
+    super::replace_core_chat_history(&mut core, config, history, new_messages, tools).await?;
     Ok(core)
 }
 

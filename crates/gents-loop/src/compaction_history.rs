@@ -808,7 +808,7 @@ fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<
     (checked(session_value), checked(request_value))
 }
 
-pub(super) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
+pub(crate) fn is_stub_shaped(tool_result: &ToolResult) -> bool {
     parse_stub(tool_result).is_some()
 }
 
