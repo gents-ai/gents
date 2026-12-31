@@ -736,9 +736,7 @@ async fn read_chat(
     let observed = store.snapshot();
     let mut sessions = Vec::with_capacity(asking.len());
     for asked in asking {
-        if stale.concerns(&asked) {
-            sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
-        }
+        sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
     }
     ChatRead {
         changes,
@@ -2689,15 +2687,14 @@ impl Source {
                 scopes,
                 ..Default::default()
             });
-            if !stale.transcripts && !stale.activities && !stale.context {
+            let touched = stale.all_touched || !stale.touched.is_empty();
+            if !touched && !stale.transcripts && !stale.activities && !stale.context {
                 return;
             }
         }
         if self.chatting || self.chat_resting {
             return self.owe(stale);
         }
-        self.chatting = true;
-        self.chat_began = nuclei::time::Instant::now();
         // This read opens the failed feeds again, so it reads all that they would have told.
         if std::mem::take(&mut self.feed_failed) {
             self.calls_changed(None);
@@ -2705,14 +2702,15 @@ impl Source {
             stale.activities = true;
             stale.context = true;
             stale.all_touched = true;
-        }
-        if stale.sessions() {
-            self.read_ended();
+            // A session or request change missed while its feed was down is only in the node's
+            // rows. A pending node read, held back above, reads them.
+            let fed = |collection| self.chat_live.contains(collection);
+            stale.node |= !self.node_waiting && !(fed("AgentSession") && fed("AgentRequest"));
         }
         let subscribe = CHAT
             .into_iter()
             .filter(|collection| !self.chat_live.contains(collection));
-        let subscribe = subscribe.collect();
+        let subscribe: Vec<_> = subscribe.collect();
         let asking = self.chats.iter().map(|(session, chat)| Asking {
             session: session.clone(),
             requester: chat.requester.clone(),
@@ -2723,7 +2721,16 @@ impl Source {
             calls: chat.calls,
             context_read: chat.context_read,
         });
-        let asking = asking.collect();
+        let asking: Vec<_> = asking.filter(|asked| stale.concerns(asked)).collect();
+        // A change to sessions that are not open reads nothing, so no rest may follow it.
+        if subscribe.is_empty() && !stale.sessions() && asking.is_empty() {
+            return;
+        }
+        self.chatting = true;
+        self.chat_began = nuclei::time::Instant::now();
+        if stale.sessions() {
+            self.read_ended();
+        }
         let (node, store) = (self.principal.clone(), self.store.clone());
         let (edits, done) = (self.edits.clone(), self.watching.clone());
         self.spawn(async move {
@@ -4620,17 +4627,40 @@ mod tests {
     #[nuclei::test]
     async fn a_change_reads_only_the_sessions_it_names() {
         let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        source.chat_live.extend(CHAT);
         source.chats.insert("s1".into(), Default::default());
-        for (session, read) in [("s2", 0), ("s1", 1)] {
+        let message = |session: &str| {
             let rows = serde_json::json!([{ "session_id": session }]);
             let change = serde_json::json!({ "data": { "AgentMessage": rows } });
-            source.watched(Watched::Changed(Feed::Chat("AgentMessage"), change));
-            let Some(Watched::Chatted(chatted)) = within(watched.recv()).await else {
-                panic!("a chat read");
-            };
-            assert_eq!(chatted.sessions.len(), read, "a change to {session}");
-            source.watched(Watched::Chatted(chatted));
-        }
+            Watched::Changed(Feed::Chat("AgentMessage"), change)
+        };
+        // A change to a session that is not open starts no read, so no rest holds the next.
+        source.watched(message("s2"));
+        assert!(!source.chatting);
+        source.watched(message("s1"));
+        let Some(Watched::Chatted(chatted)) = within(watched.recv()).await else {
+            panic!("a chat read");
+        };
+        assert_eq!(chatted.sessions.len(), 1);
+    }
+
+    #[nuclei::test]
+    async fn live_text_is_read_while_the_node_read_waits_out_its_back_off() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        source.chat_live.extend(CHAT);
+        source.chats.insert("s1".into(), Default::default());
+        source.node_waiting = true;
+        source.reread_chat(Stale {
+            node: true,
+            touched: ["s1".to_string()].into_iter().collect(),
+            ..Default::default()
+        });
+        let Some(Watched::Chatted(chatted)) = within(watched.recv()).await else {
+            panic!("a chat read");
+        };
+        assert_eq!(chatted.sessions.len(), 1);
+        assert!(chatted.node.is_none(), "the node read waits");
+        assert!(source.chat_again.as_ref().is_some_and(|owed| owed.node));
     }
 
     #[nuclei::test]

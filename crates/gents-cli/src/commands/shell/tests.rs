@@ -2195,18 +2195,19 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
     let found_none = searches();
     assert!(found_none > 0, "{:?}", fake.queries());
     call_changed(&fake, "s2");
+    accounted_call(&fake.node, &request, "c1", 1, 84_312).await;
+    // One feed delivers in order, so the other session's call is heard before this one.
+    call_changed(&fake, "s1");
+    shell
+        .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
+        .await;
+    // A read that tells this message also carried whatever was owed before it.
     fake.node
         .text(&request, 1, MessageRole::Assistant, "done")
         .await;
     fake.chat_changed("AgentMessage");
     shell.until(is_item).await;
-    assert_eq!(searches(), found_none);
-
-    accounted_call(&fake.node, &request, "c1", 1, 84_312).await;
-    call_changed(&fake, "s1");
-    shell
-        .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
-        .await;
+    assert_eq!(searches(), found_none + 1, "one search, for its own call");
 }
 
 /// Calls made while their feed was down are told to nobody, so the read that opens it again
@@ -2256,6 +2257,30 @@ async fn a_session_is_read_again_once_a_failed_feed_is_back() {
     fake.scope_changed("AgentToolCall", "another", OWNER);
     shell
         .until(|update| format!("{update:?}").contains("missed reply"))
+        .await;
+}
+
+/// A rename made while the session feed was down is told to nobody, so the read that opens the
+/// feed again reads the node.
+#[nuclei::test]
+async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentSession");
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    fake.node
+        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
+        .await;
+    fake.scope_changed("AgentToolCall", "another", OWNER);
+    shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
+        })
         .await;
 }
 
