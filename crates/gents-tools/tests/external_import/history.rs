@@ -33,6 +33,7 @@ fn select(session: &SessionRef) -> SessionHistoryInput {
         since: None,
         until: None,
         cursor: None,
+        tool_output: false,
         details: false,
     }
 }
@@ -152,7 +153,30 @@ async fn every_message_of_an_imported_session_is_read_once_and_whole() {
         to_sequence: Some(long),
         ..select(&session)
     };
-    assert_eq!(read_on(owner, alone).await, [(long, said(LONG))]);
+    assert_eq!(read_on(owner, alone.clone()).await, [(long, said(LONG))]);
+    let newest = SessionHistoryInput {
+        tail: true,
+        limit: Some(2),
+        from_sequence: None,
+        ..alone.clone()
+    };
+    let page = history(owner, &newest).await.unwrap();
+    let [before, cut] = &page.messages[..] else {
+        panic!("{page:?}");
+    };
+    assert_eq!(before.text, said(LONG - 1));
+    assert_eq!((cut.sequence, cut.text_complete), (long, Some(false)));
+    let mut rest = SessionHistoryInput {
+        cursor: page.next_cursor.clone(),
+        ..alone
+    };
+    let mut whole = cut.text.clone();
+    while rest.cursor.is_some() {
+        let page = history(owner, &rest).await.unwrap();
+        whole.push_str(&page.messages[0].text);
+        rest.cursor = page.next_cursor;
+    }
+    assert_eq!(whole, said(LONG));
 
     let between = |since: &str, until: &str| SessionHistoryInput {
         since: Some(since.to_owned()),
@@ -171,6 +195,33 @@ async fn every_message_of_an_imported_session_is_read_once_and_whole() {
         assert_eq!(page.messages[0].created_at, at(20));
         assert_eq!(page.next_cursor, None);
     }
+    let paged = SessionHistoryInput {
+        limit: Some(1),
+        ..between(&at(LONG - 1), &at(LONG + 2))
+    };
+    assert_eq!(
+        read_on(owner, paged)
+            .await
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>(),
+        [said(LONG - 1), said(LONG), said(LONG + 1)]
+    );
+    let newest = SessionHistoryInput {
+        tail: true,
+        limit: Some(2),
+        ..between(&at(20), &at(23))
+    };
+    let page = history(owner, &newest).await.unwrap();
+    assert_eq!(texts(&page), [said(21), said(22)]);
+    assert_eq!(page.older_to_sequence, Some(read[20].0));
+    let older = SessionHistoryInput {
+        to_sequence: page.older_to_sequence,
+        ..newest
+    };
+    let page = history(owner, &older).await.unwrap();
+    assert_eq!(texts(&page), [said(20)]);
+    assert!(!page.has_older);
 
     let tool = build_session_history_tool(
         db.node.clone(),
@@ -211,6 +262,18 @@ async fn every_message_of_an_imported_session_is_read_once_and_whole() {
         matches!(refused, Err(SessionOperationError::NotFound { .. })),
         "{refused:?}"
     );
+    let missing = SessionRef {
+        session_id: format!("ext:claude:{}", SESSION.replace('1', "9")),
+        ..session.clone()
+    };
+    let absent = history(&db.client_access(&stranger), &select(&missing)).await;
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        absent
+            .unwrap_err()
+            .to_string()
+            .replace(&missing.session_id, &session.session_id)
+    );
     let refusal = async |input: SessionHistoryInput| match history(owner, &input).await {
         Err(SessionOperationError::HistorySelection(refusal)) => refusal,
         other => panic!("the selection was not refused: {other:?}"),
@@ -224,6 +287,12 @@ async fn every_message_of_an_imported_session_is_read_once_and_whole() {
         refusal(between(&at(1), "tomorrow")).await,
         Refusal::Time { field: "until", .. }
     ));
+    for until in [at(5), at(4)] {
+        assert!(matches!(
+            refusal(between(&at(5), &until)).await,
+            Refusal::Times
+        ));
+    }
     for limit in [0, 51] {
         let refused = refusal(SessionHistoryInput {
             limit: Some(limit),

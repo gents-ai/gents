@@ -224,6 +224,7 @@ async fn session_transcript(args: SessionTranscriptArgs) -> Result<()> {
         since: args.since,
         until: args.until,
         cursor: args.cursor,
+        tool_output: false,
         details: false,
     };
     let page = gents_session::operations::session::history(&access, &input)
@@ -233,13 +234,13 @@ async fn session_transcript(args: SessionTranscriptArgs) -> Result<()> {
     match args.output {
         TextJsonOutputFormat::Json => print_json(&page),
         TextJsonOutputFormat::Text => {
-            print!("{}", transcript_text(&page));
+            print!("{}", transcript_text(&input, &page));
             Ok(())
         }
     }
 }
 
-fn transcript_text(page: &SessionHistoryPage) -> String {
+fn transcript_text(input: &SessionHistoryInput, page: &SessionHistoryPage) -> String {
     let mut text = String::new();
     for message in &page.messages {
         text.push_str(&format!(
@@ -252,20 +253,36 @@ fn transcript_text(page: &SessionHistoryPage) -> String {
                 call["tool"].as_str().unwrap_or("unknown")
             ));
         }
+        for result in &message.tool_results {
+            text.push_str(&format!(
+                "[tool result: {}, {}]\n",
+                result["tool"].as_str().unwrap_or("unknown"),
+                result["status"].as_str().unwrap_or("unknown")
+            ));
+        }
         if !message.text.is_empty() {
-            text.push_str(&message.text);
+            text.push_str(&gents_desktop_core::ansi::strip_ansi(&message.text));
             text.push('\n');
         }
         if message.text_complete == Some(false) {
             text.push_str(&format!(
-                "[cut here; the whole message: --from-sequence {0} --to-sequence {0}]\n",
+                "[cut here; for all of it, read on from: --from-sequence {0} --to-sequence {0}]\n",
                 message.sequence
             ));
         }
         text.push('\n');
     }
     if let Some(older) = page.older_to_sequence {
-        text.push_str(&format!("Older messages: --tail --to-sequence {older}\n"));
+        text.push_str(&format!("Older messages: --tail --to-sequence {older}"));
+        if let Some(from) = input.from_sequence {
+            text.push_str(&format!(" --from-sequence {from}"));
+        }
+        for (flag, time) in [("since", &input.since), ("until", &input.until)] {
+            if let Some(time) = time {
+                text.push_str(&format!(" --{flag} '{time}'"));
+            }
+        }
+        text.push('\n');
     }
     if let Some(cursor) = &page.next_cursor {
         text.push_str(&format!(

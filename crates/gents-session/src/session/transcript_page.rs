@@ -2,14 +2,13 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use gents_protocol::document_query::{
-    fields::agent_message as fields, session_scope, Direction, Filter, Query, Selection,
-};
 use gents_protocol::operations::session::{
     HistorySelectionError, SessionHistoryInput, SessionHistoryMessage, SessionHistoryPage,
 };
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
+use gents_protocol::session::filed_session_scope_filter;
 use gents_store::config_client::ConfigApplyTxn;
+use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -91,6 +90,7 @@ pub struct HistorySelection {
     to_sequence: Option<u32>,
     since: Option<String>,
     until: Option<String>,
+    tool_output: bool,
     details: bool,
 }
 
@@ -111,6 +111,13 @@ impl HistorySelection {
         if input.tail && input.cursor.is_some() {
             return Err(HistorySelectionError::TailWithCursor);
         }
+        let since = time("since", input.since.as_ref())?.map(second);
+        let until = time("until", input.until.as_ref())?.map(second);
+        if let (Some(since), Some(until)) = (&since, &until) {
+            if since >= until {
+                return Err(HistorySelectionError::Times);
+            }
+        }
         let cursor = input
             .cursor
             .as_deref()
@@ -122,8 +129,9 @@ impl HistorySelection {
             tail: input.tail,
             start: start(cursor, input.from_sequence),
             to_sequence: input.to_sequence,
-            since: time("since", input.since.as_ref())?.map(second),
-            until: time("until", input.until.as_ref())?.map(second),
+            since,
+            until,
+            tool_output: input.tool_output,
             details: input.details,
         })
     }
@@ -135,30 +143,37 @@ impl HistorySelection {
         requester_did: Option<&str>,
         session_id: &str,
     ) -> Result<SessionHistoryPage> {
-        let mut query = Query::select(Selection::owned(AGENT_MESSAGE_FIELDS))
-            .filter(session_scope(node_did, session_id, requester_did))
-            .order_by(
-                fields::SEQUENCE,
-                if self.tail {
-                    Direction::Desc
-                } else {
-                    Direction::Asc
-                },
-            )
-            .limit(self.limit as u64 + 1);
-        if self.start.sequence > 0 {
-            query = query.filter(Filter::ge(fields::SEQUENCE, i64::from(self.start.sequence)));
-        }
-        if let Some(to) = self.to_sequence {
-            query = query.filter(Filter::le(fields::SEQUENCE, i64::from(to)));
-        }
-        if let Some(since) = &self.since {
-            query = query.filter(Filter::ge(fields::CREATED_AT, since));
-        }
-        if let Some(until) = &self.until {
-            query = query.filter(Filter::lt(fields::CREATED_AT, until));
-        }
-        let response = txn.run(&query.render()).await?;
+        let mut bounds = String::new();
+        let mut bound = |field: &str, operators: [Option<String>; 2]| {
+            let operators: Vec<_> = operators.into_iter().flatten().collect();
+            if !operators.is_empty() {
+                bounds.push_str(&format!(", {field}: {{{}}}", operators.join(", ")));
+            }
+        };
+        bound(
+            "sequence",
+            [
+                (self.start.sequence > 0).then(|| format!("_ge: {}", self.start.sequence)),
+                self.to_sequence.map(|to| format!("_le: {to}")),
+            ],
+        );
+        let at = |operator: &str, time: &Option<String>| {
+            time.as_deref()
+                .map(|time| format!("{operator}: \"{}\"", escape_graphql_string(time)))
+        };
+        bound(
+            "created_at",
+            [at("_ge", &self.since), at("_lt", &self.until)],
+        );
+        let order = if self.tail { "DESC" } else { "ASC" };
+        let response = txn
+            .execute(&format!(
+                "{{AgentMessage(filter: {{{}{bounds}}},order: {{sequence: {order}}},limit: {}) {{{}}}}}",
+                filed_session_scope_filter(node_did, session_id, requester_did),
+                self.limit + 1,
+                AGENT_MESSAGE_FIELDS
+            ))
+            .await?;
         let mut observed = response["data"]["AgentMessage"]
             .as_array()
             .context("history query omitted AgentMessage")?
@@ -188,24 +203,21 @@ impl HistorySelection {
         let outcomes =
             load_tool_call_outcomes_in_txn(txn, node_did, session_id, requester_did, &tool_calls)
                 .await?;
-        let mut loaded = Vec::with_capacity(observed.len());
-        for row in &observed {
-            loaded.push(reader.load_message(&row.doc_id).await?);
-        }
-        let mut failed_outputs = harvest_page_tool_outputs(&loaded);
         let tools = ToolContext {
             txn,
             agent: node_did,
             requester: requester_did,
             session_id,
             outcomes: &outcomes,
+            output: self.tool_output,
         };
-        let mut messages = Vec::with_capacity(loaded.len());
-        let mut unread = None;
-        for (row, (header, message)) in observed.iter().zip(&loaded) {
-            let presentation = gents_protocol::transcript::present_message(message);
+        let mut loaded = Vec::with_capacity(observed.len());
+        let mut parts = Vec::with_capacity(observed.len());
+        for row in &observed {
+            let (header, message) = reader.load_message(&row.doc_id).await?;
+            let presentation = gents_protocol::transcript::present_message(&message);
             let body = if presentation.has_tool_results {
-                render_transcript_message_body(header, message, session_id, &outcomes)
+                render_transcript_message_body(&tools, &header, &message)
             } else {
                 presentation.body_markdown
             };
@@ -213,14 +225,33 @@ impl HistorySelection {
                 (self.start.sequence == header.sequence).then_some(self.start),
                 Some(header.sequence),
             );
-            let length = body.chars().count();
-            let after = next(read, length, TEXT_PART);
+            let after = next(read, body.chars().count(), TEXT_PART);
             let split = after.sequence == header.sequence;
+            parts.push(Part {
+                role: presentation.role.label().to_owned(),
+                text: body.chars().skip(read.offset).take(TEXT_PART).collect(),
+                offset: (split || read.offset != 0).then_some(read.offset),
+                split,
+                after,
+            });
+            loaded.push((header, message));
+            if split && !self.tail {
+                break;
+            }
+        }
+        let next_cursor = parts
+            .last()
+            .filter(|part| part.split || (!self.tail && more))
+            .map(|part| serde_json::to_string(&part.after))
+            .transpose()?;
+        let mut failed_outputs = harvest_page_tool_outputs(&loaded);
+        let mut messages = Vec::with_capacity(loaded.len());
+        for ((row, (header, message)), part) in observed.iter().zip(&loaded).zip(parts) {
             messages.push(SessionHistoryMessage {
                 sequence: header.sequence,
-                role: presentation.role.label().to_owned(),
+                role: part.role,
                 created_at: header.created_at.clone(),
-                text: body.chars().skip(read.offset).take(TEXT_PART).collect(),
+                text: part.text,
                 tool_calls: transcript_tool_calls(&tools, &mut failed_outputs, &header.blocks)
                     .await?,
                 tool_results: transcript_tool_results(
@@ -230,24 +261,14 @@ impl HistorySelection {
                     message,
                 )
                 .await?,
-                text_offset: (split || read.offset != 0).then_some(read.offset),
-                text_complete: (split || read.offset != 0).then_some(!split),
+                text_offset: part.offset,
+                text_complete: part.offset.map(|_| !part.split),
                 message_doc_id: self.details.then(|| row.doc_id.clone()),
                 payload_references: self
                     .details
                     .then(|| header.payload_references().into_iter().cloned().collect()),
             });
-            unread = Some((split, after));
-            if split && !self.tail {
-                break;
-            }
         }
-        let continues =
-            |split: bool| split || (!self.tail && (more || messages.len() < loaded.len()));
-        let next_cursor = unread
-            .filter(|(split, _)| continues(*split))
-            .map(|(_, after)| serde_json::to_string(&after))
-            .transpose()?;
         let has_older = self.tail && more;
         Ok(SessionHistoryPage {
             session_id: session_id.to_owned(),
@@ -262,19 +283,29 @@ impl HistorySelection {
     }
 }
 
+/// What a page shows of one message.
+struct Part {
+    role: String,
+    text: String,
+    /// Where `text` starts in a message that takes more than one part.
+    offset: Option<usize>,
+    split: bool,
+    after: Position,
+}
+
 struct ToolContext<'a, 'txn> {
     txn: &'a ConfigApplyTxn<'txn>,
     agent: &'a str,
     requester: Option<&'a str>,
     session_id: &'a str,
     outcomes: &'a RapidHashMap<String, ToolCallOutcomeRow>,
+    output: bool,
 }
 
 fn render_transcript_message_body(
+    ctx: &ToolContext<'_, '_>,
     header: &gents_protocol::output::TranscriptMessage,
     message: &gents_protocol::message::Message,
-    session_id: &str,
-    outcomes: &RapidHashMap<String, ToolCallOutcomeRow>,
 ) -> String {
     use gents_protocol::message::{Message, UserContent};
     let Message::User { content } = message else {
@@ -287,7 +318,7 @@ fn render_transcript_message_body(
             UserContent::Text(text) if !text.text.trim().is_empty() => Some(
                 gents_protocol::transcript::normalize_markdown_text(&text.text),
             ),
-            UserContent::ToolResult(tool_result) => {
+            UserContent::ToolResult(tool_result) if ctx.output => {
                 let raw =
                     gents_protocol::transcript::render_message_body_markdown(&Message::User {
                         content: vec![UserContent::ToolResult(tool_result.clone())],
@@ -310,12 +341,17 @@ fn render_transcript_message_body(
                             .unwrap_or(tool_result.id.as_str()),
                     ),
                 };
-                let outcome = doc_id.and_then(|doc_id| outcomes.get(doc_id));
+                let outcome = doc_id.and_then(|doc_id| ctx.outcomes.get(doc_id));
                 let tool_name = outcome
                     .and_then(|row| row.tool_name.as_deref())
                     .unwrap_or("unknown");
-                let formatted =
-                    format_transcript_tool_result(tool_name, call_id, session_id, &raw, outcome);
+                let formatted = format_transcript_tool_result(
+                    tool_name,
+                    call_id,
+                    ctx.session_id,
+                    &raw,
+                    outcome,
+                );
                 (!formatted.trim().is_empty()).then_some(formatted)
             }
             _ => None,
@@ -343,7 +379,7 @@ async fn transcript_tool_calls(
         };
         let call_id = call_id.as_deref().unwrap_or(id.as_str());
         let outcome = ctx.outcomes.get(tool_call_doc_id);
-        if let Some(outcome) = outcome.filter(|row| row.is_failed()) {
+        if let Some(outcome) = outcome.filter(|row| ctx.output && row.is_failed()) {
             let raw_output = cached_failed_tool_output_in_txn(
                 ctx.txn,
                 failed_outputs,
@@ -408,7 +444,7 @@ async fn transcript_tool_results(
         let mut entry = serde_json::Map::new();
         entry.insert("call_id".into(), json!(call_id));
         entry.insert("tool".into(), json!(tool_name));
-        if let Some(outcome) = outcome.filter(|row| row.is_failed()) {
+        if let Some(outcome) = outcome.filter(|row| ctx.output && row.is_failed()) {
             let loaded_output = if inline_output
                 .as_deref()
                 .is_none_or(|text| text.trim().is_empty())
@@ -436,7 +472,10 @@ async fn transcript_tool_results(
                 call_id,
                 effective_output,
             );
-        } else if let Some(status) = outcome.and_then(ToolCallOutcomeRow::effective_status) {
+        } else if let Some(status) = outcome.and_then(|row| {
+            row.effective_status()
+                .or_else(|| row.is_failed().then_some("failed"))
+        }) {
             entry.insert("status".into(), json!(status));
         }
         results.push(Value::Object(entry));

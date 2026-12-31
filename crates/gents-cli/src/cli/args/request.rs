@@ -339,9 +339,17 @@ pub(crate) struct SessionTranscriptArgs {
     pub(crate) from_sequence: Option<u32>,
     #[arg(long, value_name = "SEQUENCE", help = "Last message to read")]
     pub(crate) to_sequence: Option<u32>,
-    #[arg(long, value_name = "rfc3339", help = "Only messages from this time on")]
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only messages from this time on, to the second"
+    )]
     pub(crate) since: Option<String>,
-    #[arg(long, value_name = "rfc3339", help = "Only messages before this time")]
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only messages before this time, to the second"
+    )]
     pub(crate) until: Option<String>,
     #[arg(long, help = "Continue after an earlier page, from its next cursor")]
     pub(crate) cursor: Option<String>,

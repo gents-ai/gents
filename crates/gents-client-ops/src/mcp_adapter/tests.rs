@@ -478,6 +478,27 @@ async fn a_question_is_answered_once_as_it_was_read() {
     assert_eq!(question["session_id"], opened["session_id"], "{asked}");
     let listed = remote.call("status", json!({})).await;
     assert_eq!(listed["questions"], json!([question]), "{listed}");
+    let history = remote
+        .call(
+            "read_history",
+            json!({"session_id": opened["session_id"], "limit": 50}),
+        )
+        .await;
+    let returned: Vec<_> = history["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| !message["tool_results"].is_null())
+        .map(|message| (&message["text"], &message["tool_results"]))
+        .collect();
+    assert_eq!(
+        returned,
+        [(
+            &json!(""),
+            &json!([{"call_id": "ask-1", "tool": "ask", "status": "completed"}])
+        )],
+        "{history}"
+    );
 
     let mut answer = json!({
         "question_id": question["question_id"],

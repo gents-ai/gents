@@ -159,7 +159,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         (
             "read_history",
-            "A session's messages in reading order, imported sessions included. With `tail` the newest ones, else from the start or from what you name. To go back, call again with `tail` and `to_sequence` set to the returned `older_to_sequence`. To go on, pass the returned `next_cursor` as `cursor`, with the same range and without `tail`. A message with `text_complete: false` is cut: read it whole with `from_sequence` and `to_sequence` both set to its `sequence`, following `next_cursor`. For the reply of a running turn use `wait_for_session`.",
+            "A session's messages in reading order, imported sessions included. A tool result is its tool and state, not its output. With `tail` the newest ones, else from the start or from what you name. To go back, call again with `tail` and `to_sequence` set to the returned `older_to_sequence`. To go on, pass the returned `next_cursor` as `cursor`, with the same range and without `tail`. A message with `text_complete: false` is cut: read it whole with `from_sequence` and `to_sequence` both set to its `sequence`, following `next_cursor`. For the reply of a running turn use `wait_for_session`.",
             true,
             json!({
                 "session_id": session_id,
@@ -167,8 +167,8 @@ pub(super) fn tools() -> Vec<Tool> {
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Messages to read (10)."},
                 "from_sequence": {"type": "integer", "minimum": 0, "description": "First message to read."},
                 "to_sequence": {"type": "integer", "minimum": 0, "description": "Last message to read."},
-                "since": {"type": "string", "description": "Only messages from this RFC 3339 time on."},
-                "until": {"type": "string", "description": "Only messages before this RFC 3339 time."},
+                "since": {"type": "string", "description": "Only messages from this RFC 3339 time on, to the second."},
+                "until": {"type": "string", "description": "Only messages before this RFC 3339 time, to the second."},
                 "cursor": {"type": "string", "description": "`next_cursor` of an earlier page, without `tail`."},
             }),
             &["session_id"][..],
@@ -488,6 +488,7 @@ impl Adapter {
                 since: input.since,
                 until: input.until,
                 cursor: input.cursor,
+                tool_output: false,
                 details: false,
             },
         )

@@ -176,6 +176,9 @@ pub struct SessionHistoryInput {
     pub until: Option<String>,
     /// The `next_cursor` of an earlier page.
     pub cursor: Option<String>,
+    /// What tools returned, in the message text; without it a result is its
+    /// tool and state.
+    pub tool_output: bool,
     pub details: bool,
 }
 
@@ -221,6 +224,8 @@ pub enum HistorySelectionError {
     Range { from: u32, to: u32 },
     #[error("{field} must be an RFC 3339 time such as 2026-12-29T09:00:00Z, got {value:?}")]
     Time { field: &'static str, value: String },
+    #[error("since must be at least a second before until")]
+    Times,
     #[error("invalid transcript cursor; pass the next_cursor of an earlier page unchanged")]
     Cursor,
     #[error("tail cannot be combined with cursor; omit cursor to read the latest messages, or pass to_sequence to page earlier")]
