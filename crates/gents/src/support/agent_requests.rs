@@ -455,6 +455,7 @@ impl RequestActors {
         );
         let row = &rows[0];
         let observation = gents_protocol::session::SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: row["created_at"]
                 .as_str()

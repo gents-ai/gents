@@ -116,6 +116,7 @@ async fn terminalizing_an_older_request_preserves_the_latest_projection() {
         .seed_session_observation(
             &session_id,
             &gents_protocol::session::SessionObservation {
+                recap: None,
                 reply_preview: None,
                 last_activity_at: created_at.clone(),
                 preview: Some("newer request".into()),

@@ -22,6 +22,10 @@ fn goal(id: u64) -> String {
     format!("wake-scope-goal-{id}")
 }
 
+static SCOPE_HOMES: gents_store::test_support::template_pool::TemplateHomePool<
+    AgentIdentityBinding,
+> = gents_store::test_support::template_pool::TemplateHomePool::new("wake-input-scope");
+
 struct ScopeFixture {
     db: gents_store::test_support::TestStore,
     user: KeyIdentity,
@@ -32,35 +36,33 @@ struct ScopeFixture {
 
 impl ScopeFixture {
     async fn new(name: &str) -> Self {
-        use gents_store::config_client::NodePermission;
-        let signed_home = gents_documents::test_support::SignedHome::enroll(
-            crate::support::trial_store(name).await,
-            name,
-        )
-        .await;
-        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let (signed_home, binding) =
+            crate::support::trial_signed_home(&SCOPE_HOMES, name, async |home| {
+                use gents_store::config_client::NodePermission;
+                let binding = gents_inference::test_support::default_agent(home).await;
+                let admin = home.node_access();
+                let agent_did = identity::Did::new(&binding.agent_did).unwrap();
+                for permission in [
+                    NodePermission::CollectionGet,
+                    NodePermission::DocumentRead,
+                    NodePermission::DocumentUpdate,
+                    NodePermission::DocumentDelete,
+                    NodePermission::DacRelationAdd,
+                    NodePermission::DacRelationDelete,
+                ] {
+                    admin
+                        .grant_node_permission(&agent_did, permission)
+                        .await
+                        .unwrap();
+                }
+                binding
+            })
+            .await;
         let (db, user, client) = signed_home.into_parts();
         let agent =
             gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding)
                 .unwrap();
-        let admin = ConfigAccess::local_as(
-            db.node.clone(),
-            identity::Did::new(db.node_identity.did()).unwrap(),
-        );
         let agent_did = identity::Did::new(agent.did()).unwrap();
-        for permission in [
-            NodePermission::CollectionGet,
-            NodePermission::DocumentRead,
-            NodePermission::DocumentUpdate,
-            NodePermission::DocumentDelete,
-            NodePermission::DacRelationAdd,
-            NodePermission::DacRelationDelete,
-        ] {
-            admin
-                .grant_node_permission(&agent_did, permission)
-                .await
-                .unwrap();
-        }
         let access =
             ConfigAccess::local_managed_agent(db.node.clone(), agent_did, agent.as_ref()).unwrap();
         Self {

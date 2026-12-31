@@ -56,7 +56,8 @@ def auxiliarySource (kind : AuxiliaryKind) : Source → Bool
   | _ => false
 
 def reservedSource (source : Source) : Bool :=
-  auxiliarySource .title source || auxiliarySource .accessReview source
+  auxiliarySource .title source || auxiliarySource .accessReview source ||
+    auxiliarySource .recap source
 
 def auxiliaryRecord (world : World) (kind : AuxiliaryKind) (record : Segment) : Bool :=
   record.coordinate.request == world.requestId && auxiliarySource kind record.coordinate.source
@@ -118,6 +119,7 @@ def purposeAllows (world : World) (operation : Operation) : Bool :=
   | .normal => normalOperationAllowed world operation
   | .titleAudit => auxiliaryOperationAllowed world .title operation
   | .accessReview => auxiliaryOperationAllowed world .accessReview operation
+  | .recap => auxiliaryOperationAllowed world .recap operation
 
 def evaluateCore (operation : Operation) (world : World) : Except Error World :=
   match operation with

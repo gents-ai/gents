@@ -75,8 +75,6 @@ vi.mock("@/ui/lib/router", async (importOriginal) => ({
   navigate,
 }));
 
-beforeEach(() => {});
-
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));

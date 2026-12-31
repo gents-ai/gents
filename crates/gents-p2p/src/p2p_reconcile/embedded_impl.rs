@@ -140,7 +140,36 @@ impl RemoteP2pAdmin for EmbeddedRemoteP2pAdmin {
     async fn connect(&self, addresses: &[String]) -> RemoteP2pAdminResult<()> {
         let p2p = self.p2p()?;
         for addr in addresses {
-            self.run("connect_peer", p2p.connect_peer(addr)).await?;
+            let parsed_peer = crate::p2p::peer_id_from_addr(addr);
+            let peer_id = parsed_peer.as_deref().unwrap_or("<unparsed>");
+            let started = std::time::Instant::now();
+            tracing::debug!(peer_id, "starting embedded P2P connect_peer dial");
+            match self.run("connect_peer", p2p.connect_peer(addr)).await {
+                Ok(()) => {
+                    let elapsed = started.elapsed();
+                    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+                    if elapsed >= crate::p2p::SLOW_DIAL_WARN_THRESHOLD {
+                        tracing::warn!(
+                            peer_id,
+                            elapsed_ms,
+                            "embedded P2P connect_peer completed slowly"
+                        );
+                    } else {
+                        tracing::debug!(peer_id, elapsed_ms, "embedded P2P connect_peer succeeded");
+                    }
+                }
+                Err(error) => {
+                    let elapsed_ms =
+                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    tracing::warn!(
+                        peer_id,
+                        elapsed_ms,
+                        error = %error,
+                        "embedded P2P connect_peer failed"
+                    );
+                    return Err(error);
+                }
+            }
         }
         Ok(())
     }

@@ -301,6 +301,7 @@ inductive CaptureScopeKind
   | title
   | oneshot
   | accessReview
+  | recap
   deriving Repr, DecidableEq
 
 def CaptureScopeKind.label : CaptureScopeKind → String
@@ -310,6 +311,7 @@ def CaptureScopeKind.label : CaptureScopeKind → String
   | .title => "title"
   | .oneshot => "oneshot"
   | .accessReview => "access_review"
+  | .recap => "recap"
 
 /-- Declaration-order rank across kinds; not a temporal order. -/
 def CaptureScopeKind.rank : CaptureScopeKind → Nat
@@ -319,9 +321,10 @@ def CaptureScopeKind.rank : CaptureScopeKind → Nat
   | .title => 3
   | .oneshot => 4
   | .accessReview => 5
+  | .recap => 6
 
 def allCaptureScopeKinds : List CaptureScopeKind :=
-  [.inference, .compaction, .compactionFallback, .title, .oneshot, .accessReview]
+  [.inference, .compaction, .compactionFallback, .title, .oneshot, .accessReview, .recap]
 
 /-- A string names a scope exactly when it is that scope's `kind.seq` label;
 every other string, a non-canonical number included, is malformed and must be
@@ -479,7 +482,7 @@ def renderedCaptureTransport :
   inputs :=
     ([true, false].flatMap fun mainFamily => [true, false].flatMap fun compactionFamily =>
       ([RenderedCapture.ScopeKind.inference, .compaction, .compactionFallback, .title, .oneshot,
-          .accessReview].map
+          .accessReview, .recap].map
           fun kind => { mainFamily, compactionFamily, sends := [jsonSend kind] })
         ++ [{ mainFamily, compactionFamily
             , sends := [jsonSend .compaction, jsonSend .compactionFallback] }])

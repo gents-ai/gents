@@ -126,6 +126,7 @@ mod tests {
             gents_protocol::request_lifecycle::RequestLifecycleState,
         >(|case| {
             let observation = SessionObservation {
+                recap: None,
                 last_activity_at: "2030-01-01T00:00:00Z".into(),
                 preview: Some("Question".into()),
                 reply_preview: Some("Previous reply".into()),

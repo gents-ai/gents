@@ -155,7 +155,7 @@ structure CompletionInput where
 @[conformance_family]
 def completionAcceptance : Conformance.Family CompletionInput Bool where
   inputs :=
-    ([.normal, .titleAudit, .accessReview] : List RequestPurpose).flatMap fun purpose =>
+    ([.normal, .titleAudit, .accessReview, .recap] : List RequestPurpose).flatMap fun purpose =>
     [false, true].map fun hasTools => { purpose := purpose.toWire, hasTools }
   model := fun i =>
     let purpose := (RequestPurpose.fromWire? i.purpose).getD .normal

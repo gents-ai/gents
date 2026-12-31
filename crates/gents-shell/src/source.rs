@@ -463,6 +463,12 @@ pub enum Update {
         session: String,
         turn: String,
     },
+    /// Where the session stands after its last turn, in a sentence or two; `None` when it
+    /// has none for that turn.
+    Recap {
+        session: String,
+        recap: Option<String>,
+    },
     /// The session's latest model call that stored its context accounting.
     Context {
         session: String,

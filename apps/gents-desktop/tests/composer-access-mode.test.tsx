@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type { AccessModeState } from "@source-inc/gents-desktop-client";
 
@@ -25,8 +25,6 @@ import {
   type AccessModeSeed,
   createAccessModeHarness,
 } from "./ui-harness/accessModeHarness";
-
-beforeEach(() => {});
 
 /* every call the chip makes of the node, so a test waits on the answers
    themselves and not on a clock */

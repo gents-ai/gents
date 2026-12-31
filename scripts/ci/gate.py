@@ -3244,8 +3244,11 @@ def main():
                                                "sanitized artifact name, NUL-separated").add_argument("unit")
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
-    commands.add_parser("contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh") \
-        .add_argument("--prebuilt", action="store_true", help="count only a prebuilt snapshot, which needs no Lean")
+    fresh_cmd = commands.add_parser(
+        "contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh")
+    fresh_cmd.add_argument("--prebuilt", action="store_true", help="count only a prebuilt snapshot, which needs no Lean")
+    fresh_cmd.add_argument("--validated", action="store_true",
+                           help="count only the snapshot a whole contract pass validated (GATE_LEAN_PROOFS_DIR)")
     lean_hash_cmd = commands.add_parser(
         "lean-sources-hash", help="print the SHA-256 fingerprint of Lean sources and root build config"
     )
@@ -3257,6 +3260,8 @@ def main():
     arguments = parser.parse_args()
     if arguments.command == "contract-fresh":
         proofs_dir = ROOT / PROOFS
+        if arguments.validated:
+            sys.exit(0 if validated_proofs_snapshot(proofs_dir) is not None else 1)
         fresh = try_load_prebuilt_contract_snapshot(proofs_dir) is not None or (
             not arguments.prebuilt and contract_cache_fresh(proofs_dir))
         sys.exit(0 if fresh else 1)

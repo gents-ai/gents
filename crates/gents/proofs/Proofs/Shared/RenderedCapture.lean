@@ -1002,6 +1002,7 @@ inductive ScopeKind where
   | title
   | oneshot
   | accessReview
+  | recap
   deriving DecidableEq, Repr
 
 /-- Compaction and its strict-JSON fallback send through a provider client built

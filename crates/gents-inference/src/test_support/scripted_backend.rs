@@ -644,6 +644,8 @@ impl ScriptedBackend {
         self.state.notify.notify_waiters();
     }
 
+    /// Every completion but session recaps: one is queued after each completed
+    /// turn and races whatever follows.
     pub fn observed_completion_bodies(&self) -> Vec<Value> {
         self.state.lock().completion_bodies.clone()
     }
@@ -679,7 +681,7 @@ impl ScriptedBackend {
     pub fn observed_turn_completion_bodies(&self) -> Vec<Value> {
         self.observed_completion_bodies()
             .into_iter()
-            .filter(|body| !body_is_session_title(body))
+            .filter(|body| session_label(body).is_none())
             .collect()
     }
 
@@ -886,10 +888,14 @@ impl StreamingState {
     }
 
     async fn next_response(&self, raw: &str, body: &Value, ordinal: usize) -> StreamResponse {
-        if body_is_session_title(body) {
+        if let Some(label) = session_label(body) {
+            let reply = match label {
+                SessionLabel::Title => "mock-title",
+                SessionLabel::Recap => "mock recap",
+            };
             return self
                 .unscripted_response(
-                    StreamScript::completes("__session_title__", ["mock-title"]),
+                    StreamScript::completes("__session_label__", [reply]),
                     body,
                     ordinal,
                 )
@@ -1038,21 +1044,38 @@ fn error_body(message: &str) -> String {
 }
 
 const SESSION_TITLE_PROMPT: &str = "Generate concise conversation titles.";
+const SESSION_RECAP_PROMPT: &str =
+    "You write the short status line shown under a coding-agent session.";
 
-fn body_is_session_title(body: &Value) -> bool {
-    let system_message = ["messages", "input"]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SessionLabel {
+    Title,
+    Recap,
+}
+
+/// Which session label `body` asks for, or `None` for a request's own
+/// completion.
+fn session_label(body: &Value) -> Option<SessionLabel> {
+    if body.get("tools").is_some() {
+        return None;
+    }
+    let system_messages = ["messages", "input"]
         .into_iter()
         .filter_map(|conversation| body.get(conversation)?.as_array()?.first())
-        .any(|message| {
-            message.get("role").and_then(Value::as_str) == Some("system")
-                && message
-                    .get("content")
-                    .is_some_and(|content| content.to_string().contains(SESSION_TITLE_PROMPT))
-        });
-    let system_field = body
+        .filter(|message| message.get("role").and_then(Value::as_str) == Some("system"))
+        .filter_map(|message| message.get("content"));
+    let system = body
         .get("system")
-        .is_some_and(|system| system.to_string().contains(SESSION_TITLE_PROMPT));
-    body.get("tools").is_none() && (system_message || system_field)
+        .into_iter()
+        .chain(system_messages)
+        .map(Value::to_string)
+        .collect::<String>();
+    [
+        (SESSION_TITLE_PROMPT, SessionLabel::Title),
+        (SESSION_RECAP_PROMPT, SessionLabel::Recap),
+    ]
+    .into_iter()
+    .find_map(|(prompt, label)| system.contains(prompt).then_some(label))
 }
 
 fn current_authored_user_input(body: &Value) -> Result<String, String> {
@@ -1275,11 +1298,13 @@ async fn handle_completion(
     }
     let body =
         serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| json!({ "__unparsed__": raw }));
-    state.record_completion_body(&body);
+    let label = session_label(&body);
+    if label != Some(SessionLabel::Recap) {
+        state.record_completion_body(&body);
+    }
     let in_flight = InFlight::start(&state);
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
-    let title = body_is_session_title(&body);
-    if !title {
+    if label.is_none() {
         for marker in state.enter_holds(&raw) {
             match state.released(&marker).await {
                 Some(Release::Complete) => {}

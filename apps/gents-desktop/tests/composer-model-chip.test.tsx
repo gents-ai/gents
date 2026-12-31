@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type {
   DesktopClientSnapshot,
@@ -18,8 +18,6 @@ import { href } from "@/ui/lib/router";
 import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
-
-beforeEach(() => {});
 
 afterEach(cleanup);
 

@@ -50,26 +50,39 @@ impl PackInstaller {
             let ready = plan.blockers.is_empty()
                 && plan.missing_slots.is_empty()
                 && classified.blocking.is_empty();
-            return Ok(ordered! {
-                "committed": false,
-                "ready": ready,
-                "operation": verb,
-                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+            let apply_with = ready.then(|| {
+                pack_installer::pack_apply_call(
                     operation,
                     distribution,
                     args,
                     EditedDocuments::Refuse,
                     &classified.movable_tools,
-                )),
-                "next_call": classified.blocking.first().map(|conflict| json!({
+                )
+            });
+            let next_call = classified.blocking.first().map(|conflict| {
+                json!({
                     "argv": ["tools", "get"],
                     "options": {"agent": conflict.agent},
-                })),
+                })
+            });
+            let installed = plan
+                .installed
+                .map(serde_json::to_value)
+                .transpose()
+                .map_err(anyhow::Error::from)?
+                .unwrap_or(Value::Bool(false));
+            return Ok(ordered! {
+                "committed": false,
+                "ready": ready,
+                "installed": installed,
+                "note": ready.then_some("Preview only — no changes are applied until you run apply_with."),
+                "operation": verb,
+                "apply_with": apply_with,
+                "next_call": next_call,
                 "operator_action": (!plan.blockers.is_empty()).then_some("Resolve installation_blockers through their existing owners. Plugin authority or increased limits require operator approval of this exact artifact through the plugin grant owner; model input cannot grant it. Repeat this pinned preview after approval."),
                 "installation_blockers": plan.blockers,
                 "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
                 "missing_inference_slots": plan.missing_slots,
-                "installed": plan.installed,
                 "would_grant": plan.authority,
                 "manifest": manifest,
                 "artifact_digest": distribution.digest(),

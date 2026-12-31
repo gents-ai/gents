@@ -25,6 +25,8 @@ use gents_toolcalls::call::hook::FailurePolicy;
 
 use crate::test_support::loop_stream::*;
 
+const CASES_AT_ONCE: usize = 4;
+
 include!("budgeting.rs");
 include!("capture.rs");
 include!("claude.rs");
