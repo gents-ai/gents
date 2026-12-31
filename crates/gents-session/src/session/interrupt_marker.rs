@@ -107,6 +107,28 @@ pub async fn read_in_txn(
     marker_of(&row).map(Some)
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("session {session_id} takes no new messages: it is being removed, or this caller cannot read its interrupt marker; start a new session")]
+pub struct SessionTakesNoRequests {
+    pub session_id: String,
+}
+
+/// Removing a session starts by deleting its marker. Reading it by id here
+/// makes a removal and a new request that run at once exclude each other.
+pub async fn require_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    session_id: &str,
+) -> Result<()> {
+    if read_in_txn(txn, session_doc_id).await?.is_none() {
+        return Err(SessionTakesNoRequests {
+            session_id: session_id.to_owned(),
+        }
+        .into());
+    }
+    Ok(())
+}
+
 /// Reads the marker filed under the session `(node_did, session_id)`, by its
 /// own id. The key and the document it names never change, so the session is
 /// found outside the transaction and no write of it aborts the transaction

@@ -116,6 +116,7 @@ pub async fn stage_runtime_request_in_txn(
         matches!(sessions.as_slice(), [row] if row["_docID"] == session && row["relationships_pending"] == false),
         "runtime request session relationships are incomplete"
     );
+    crate::session::interrupt_marker::require_in_txn(txn, session, &create.session_id).await?;
     let fields = create.graphql_input_fields().map_err(anyhow::Error::msg)?;
     let response = txn.execute(&format!(
         "mutation {{ create_AgentRequest(input: {{ {fields}, relationships_pending: false }}) {{ _docID }} }}"
@@ -211,6 +212,7 @@ async fn stage_client_request_checked_in_txn(
         "client request identity {} is already held",
         create.request_id
     );
+    crate::session::interrupt_marker::require_in_txn(txn, session, &create.session_id).await?;
     crate::session::attachments::stage_attachments_in_txn(
         txn,
         session,
@@ -322,6 +324,8 @@ pub async fn stage_admitted_request_in_txn(
                 .agent_doc_id
                 .as_deref()
                 .context("client Goal request has no physical Agent")?;
+            crate::session::interrupt_marker::require_in_txn(txn, session, &create.session_id)
+                .await?;
             txn.stage_verified_edit_request(create, graph.clone(), session, agent)
                 .await?
         }
