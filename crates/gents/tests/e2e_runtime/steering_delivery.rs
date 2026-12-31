@@ -1115,7 +1115,11 @@ async fn user_messages_outlive_every_summary_of_a_long_run() {
             name,
             vec![
                 StreamChunk::text(format!("round {round} {}", "words ".repeat(2_500))),
-                StreamChunk::tool_call(format!("note-{round}"), "note", r#"{"note":"next"}"#),
+                StreamChunk::tool_call(
+                    format!("note-{round}"),
+                    "note",
+                    format!(r#"{{"note":"{round}"}}"#),
+                ),
             ],
         )
     }));
