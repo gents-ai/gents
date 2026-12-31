@@ -176,6 +176,46 @@ theorem kept_tokens_le_cap (cap : Nat) (messages : List Message) :
   rw [keptTokens_reverse]
   exact walk_tokens_le_cap cap messages.reverse
 
+/-- The walk spends the cap or all the tokens, so the kept total is exactly that minimum. -/
+theorem walk_tokens_eq_min (cap : Nat) (messages : List Message) :
+    keptTokens (walk cap messages) = min cap (tokensOf messages) := by
+  induction messages generalizing cap with
+  | nil => simp [walk, keptTokens, tokensOf]
+  | cons m rest ih =>
+    by_cases h0 : m.tokens = 0
+    · have hw : walk cap (m :: rest) =
+          { id := m.id, tokens := 0, cut := false } :: walk cap rest := by
+        simp [walk, h0]
+      rw [hw]
+      simp [keptTokens, tokensOf, h0, ih cap]
+    · by_cases hle : m.tokens ≤ cap
+      · have hw : walk cap (m :: rest) =
+            { id := m.id, tokens := m.tokens, cut := false } ::
+              walk (cap - m.tokens) rest := by
+          simp [walk, h0, hle]
+        rw [hw]
+        simp [keptTokens, tokensOf, ih (cap - m.tokens)]
+        omega
+      · by_cases hpos : 0 < cap
+        · have hw : walk cap (m :: rest) =
+              [{ id := m.id, tokens := cap, cut := true }] := by
+            simp [walk, h0, hle, hpos]
+          rw [hw]
+          simp [keptTokens, tokensOf]
+          omega
+        · have hw : walk cap (m :: rest) = [] := by
+            simp [walk, h0, hle, hpos]
+          rw [hw]
+          simp [keptTokens, tokensOf]
+          omega
+
+/-- Every user message's tokens are spent in the kept selection or counted against the cap. -/
+theorem keptTokens_keptUserMessages (cap : Nat) (messages : List Message) :
+    keptTokens (keptUserMessages cap messages) = min cap (tokensOf messages) := by
+  unfold keptUserMessages
+  rw [keptTokens_reverse, ← tokensOf_reverse]
+  exact walk_tokens_eq_min cap messages.reverse
+
 theorem walk_of_fits (cap : Nat) (messages : List Message)
     (h : tokensOf messages ≤ cap) :
     walk cap messages =
