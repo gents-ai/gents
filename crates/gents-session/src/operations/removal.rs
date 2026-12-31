@@ -1,7 +1,7 @@
 //! Removes closed sessions with everything filed under them.
 
 use futures::future::BoxFuture;
-use gents_protocol::document_query::{fields, Rendered};
+use gents_protocol::document_query::Rendered;
 use gents_protocol::graphql::{
     escape_graphql_string, validate_collection_identifier, validate_graphql_name,
 };
@@ -144,7 +144,7 @@ async fn filed_ids(
         .ok_or_else(|| anyhow::anyhow!("{collection} answered without rows"))?;
     rows.iter()
         .map(|row| {
-            row[fields::DOC_ID]
+            row["_docID"]
                 .as_str()
                 .map(str::to_owned)
                 .ok_or_else(|| anyhow::anyhow!("{collection} row has no document id"))
