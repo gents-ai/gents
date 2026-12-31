@@ -258,6 +258,10 @@ pub async fn load_sequenced_messages_using(
         let is_runtime_context = gents_protocol::output::rows::is_runtime_context_key(
             &reconstructed.origin.message.message_key,
         );
+        let user_request_doc_id = gents_protocol::output::rows::user_request_doc_id(
+            &reconstructed.origin.message.message_key,
+        )
+        .map(str::to_owned);
         messages.push(SequencedMessage {
             completion_notice: reconstructed.header.message.completion_notice(),
             document_id: reconstructed.header.doc_id,
@@ -268,6 +272,7 @@ pub async fn load_sequenced_messages_using(
             block_indices,
             sequence,
             message: reconstructed.message,
+            user_request_doc_id,
         });
     }
     tracing::Span::current().record("history_message_count", messages.len() as i64);

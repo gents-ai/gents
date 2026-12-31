@@ -185,7 +185,7 @@ impl AgentDaemon {
         new_messages.extend(
             folded_prompts
                 .iter()
-                .map(|folded| TaggedMessage::unassociated(folded.message.clone())),
+                .map(gents_loop::loop_stream::FoldedPrompt::tagged_message),
         );
         let estimated_tools = gents_loop::tool::filter_request_tools(
             self.loop_tools.clone(),

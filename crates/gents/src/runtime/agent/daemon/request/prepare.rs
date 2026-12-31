@@ -1176,6 +1176,7 @@ mod tests {
                     block_indices: Vec::new(),
                     sequence,
                     message,
+                    user_request_doc_id: None,
                 })
                 .collect::<Vec<_>>();
             build_candidate_prune_rows(&rows)

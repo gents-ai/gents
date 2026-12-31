@@ -164,7 +164,7 @@ where
             else {
                 break;
             };
-            let mut tagged = crate::loop_stream::TaggedMessage::unassociated(candidate.message);
+            let mut tagged = candidate.tagged_message();
             if include_time {
                 tagged.message_time = self
                     .stream_writer

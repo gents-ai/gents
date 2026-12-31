@@ -123,6 +123,7 @@ pub(super) fn close_streaming_turn(
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         });
     }
 

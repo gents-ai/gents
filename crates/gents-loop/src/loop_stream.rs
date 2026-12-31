@@ -378,7 +378,7 @@ fn owned_loop_stream(
         let mut new_messages: Vec<TaggedMessage> =
             assemble_new_messages(config.context_message.clone(), prompt);
         if hook.is_none() {
-            new_messages.extend(config.folded_prompts.iter().map(|row| TaggedMessage::unassociated(row.message.clone())));
+            new_messages.extend(config.folded_prompts.iter().map(FoldedPrompt::tagged_message));
         }
         let mut invalid_tool_progress =
             invalid_tool_progress::InvalidToolProgress::new(config.max_invalid_tool_calls);
@@ -2005,6 +2005,7 @@ fn owned_loop_stream(
                                 current_request_context: false,
                                 is_runtime_context: false,
                                 covered_by_prune_cursor: false,
+                                user_request_doc_id: None,
                             });
                         }
                         turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);
@@ -2032,6 +2033,7 @@ fn owned_loop_stream(
                                 current_request_context: false,
                                 is_runtime_context: false,
                                 covered_by_prune_cursor: false,
+                                user_request_doc_id: None,
                             });
                         }
                         turn_progress.record(config.write_within, Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
@@ -2092,6 +2094,7 @@ fn owned_loop_stream(
                                     current_request_context: false,
                                     is_runtime_context: false,
                                     covered_by_prune_cursor: false,
+                                    user_request_doc_id: None,
                                 });
                             }
                             turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);

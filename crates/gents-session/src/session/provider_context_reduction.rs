@@ -71,6 +71,7 @@ impl ReplayRowAssociation {
             current_request_context: self.current_request_context,
             is_runtime_context: self.is_runtime_context,
             covered_by_prune_cursor: self.covered_by_prune_cursor,
+            user_request_doc_id: None,
         }
     }
 }

@@ -299,6 +299,33 @@ pub fn is_runtime_context_key(message_key: &str) -> bool {
     )
 }
 
+pub fn folded_request_doc_id(key: &str) -> Option<&str> {
+    let mut parts = key.splitn(2, "folded:");
+    parts.next()?;
+    let after = parts.next()?;
+    if after.is_empty() {
+        return None;
+    }
+    Some(after)
+}
+
+pub fn user_request_doc_id(message_key: &str) -> Option<&str> {
+    let mut parts = message_key.splitn(3, ':');
+    let prefix = parts.next()?;
+    let request_doc_id = parts.next()?;
+    let kind = parts.next()?;
+    if prefix != "authored" || request_doc_id.is_empty() {
+        return None;
+    }
+    if kind == "prompt" {
+        return Some(request_doc_id);
+    }
+    if let Some(doc) = folded_request_doc_id(kind) {
+        return Some(doc);
+    }
+    None
+}
+
 pub fn output_segment_create_variables(
     segment: &OutputSegment,
 ) -> Result<Value, CanonicalRowError> {

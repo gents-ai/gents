@@ -400,6 +400,7 @@ fn replay_assembly_history(tag: &ReplayTag) -> Vec<TaggedMessage> {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
     ]
 }
@@ -693,6 +694,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage {
             message_time: None,
@@ -714,6 +716,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage::unassociated(Message::user("next")),
     ];
@@ -766,6 +769,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage {
             message_time: None,
@@ -786,6 +790,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage::unassociated(Message::user("status?")),
     ];
@@ -911,6 +916,7 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage::unassociated(Message::user("continue")),
     ];
@@ -1414,6 +1420,7 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
                     current_request_context: false,
                     is_runtime_context: false,
                     covered_by_prune_cursor: false,
+                    user_request_doc_id: None,
                 },
             ];
             let mut new = vec![TaggedMessage::unassociated(Message::user("next"))];
@@ -1652,6 +1659,7 @@ fn source_tagging_matches_the_lean_model() {
                     current_request_context: false,
                     is_runtime_context: false,
                     covered_by_prune_cursor: false,
+                    user_request_doc_id: None,
                 }
             })
             .collect::<Vec<_>>();
@@ -1797,6 +1805,7 @@ async fn responses_wire_skips_canonical_resolver_when_reasoning_is_not_replayabl
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
     ];
     let mut new_messages = vec![TaggedMessage::unassociated(Message::user("follow-up"))];

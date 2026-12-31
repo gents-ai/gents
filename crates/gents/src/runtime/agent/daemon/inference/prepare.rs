@@ -700,7 +700,7 @@ impl AgentDaemon {
                 .into_iter()
                 .map(|row| row.reduction_key)
                 .collect();
-            let entry = super::request_entry(
+            let (entry_history, mut entry_prompt) = super::request_entry(
                 history.to_vec(),
                 &authored_prompt,
                 resume_from_history,
@@ -710,8 +710,10 @@ impl AgentDaemon {
             )?;
             if resume_from_history {
                 loop_config.context_message = None;
+            } else {
+                entry_prompt.user_request_doc_id = Some(request.doc_id.clone());
             }
-            entry
+            (entry_history, entry_prompt)
         };
         Ok((loop_history, loop_prompt))
     }
