@@ -142,3 +142,72 @@ fn user_text(message: &Message) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn characters(message: &Message) -> Result<usize, std::convert::Infallible> {
+        Ok(user_text(message).chars().count())
+    }
+
+    fn row(text: &str, request: Option<&str>) -> TaggedMessage {
+        let mut row = TaggedMessage::unassociated(Message::user(text));
+        row.user_request_doc_id = request.map(str::to_owned);
+        row
+    }
+
+    #[test]
+    fn the_kept_selection_follows_the_lean_model() {
+        use gents_lean_vocab::families::compaction_kept_messages_kept_user_messages as family;
+        family::replay(|input| {
+            let messages = input
+                .messages
+                .iter()
+                .map(|message| UserMessage {
+                    id: message.id,
+                    tokens: message.tokens as usize,
+                })
+                .collect::<Vec<_>>();
+            kept_user_messages(input.cap as usize, &messages)
+                .into_iter()
+                .map(|kept| family::KeptOutput {
+                    id: kept.id,
+                    tokens: kept.tokens as u64,
+                    cut: kept.cut,
+                })
+                .collect::<Vec<_>>()
+        });
+    }
+
+    #[test]
+    fn a_shortened_message_keeps_its_beginning_and_fills_the_room() {
+        let long = "ä".repeat(200);
+        let rows = [row(&long, Some("old")), row("newest", Some("new"))];
+        let kept = kept_user_rows(100, &rows, characters).unwrap();
+        assert_eq!(kept.tokens, 100);
+        assert_eq!(kept.rows.len(), 2);
+        assert_eq!(kept.rows[1], rows[1]);
+        let text = user_text(&kept.rows[0].message);
+        let beginning = text.strip_suffix("\n[message shortened]").unwrap();
+        assert!(!beginning.is_empty() && long.starts_with(beginning));
+        assert_eq!(kept.rows[0].user_request_doc_id.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn a_message_without_room_for_its_marker_is_left_out() {
+        let rows = [
+            row(&"a".repeat(50), Some("old")),
+            row("newest", Some("new")),
+        ];
+        let kept = kept_user_rows(10, &rows, characters).unwrap();
+        assert_eq!(kept.rows, [rows[1].clone()]);
+    }
+
+    #[test]
+    fn only_rows_a_user_wrote_are_kept() {
+        let rows = [row("reminder", None), row("written", Some("request"))];
+        let kept = kept_user_rows(100, &rows, characters).unwrap();
+        assert_eq!(kept.rows, [rows[1].clone()]);
+    }
+}

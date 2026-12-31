@@ -2206,6 +2206,99 @@ mod tests {
         assert!(decode_checkpoint(&mismatched, &suffix, "summary", kept.len()).is_err());
     }
 
+    #[test]
+    fn a_stored_checkpoint_follows_the_lean_model() {
+        use gents_lean_vocab::families::compaction_kept_messages_kept_checkpoint as family;
+
+        fn characters(message: &Message) -> Result<usize> {
+            let Message::User { content } = message else {
+                anyhow::bail!("the fixture holds user messages only");
+            };
+            Ok(content
+                .iter()
+                .map(|item| match item {
+                    UserContent::Text(text) => text.text.chars().count(),
+                    _ => 0,
+                })
+                .sum())
+        }
+        fn request_of(user: u64) -> String {
+            format!("request-{user}")
+        }
+        fn tagged(row: &family::RowInput) -> TaggedMessage {
+            let mut tagged =
+                TaggedMessage::unassociated(Message::user("x".repeat(row.tokens as usize)));
+            tagged.user_request_doc_id = row.user.map(request_of);
+            tagged
+        }
+        fn unchanged(row: &family::RowInput) -> family::RowOutput {
+            family::RowOutput {
+                id: row.id,
+                user: row.user,
+                tokens: row.tokens,
+                cut: row.cut,
+            }
+        }
+
+        family::replay(|input| {
+            let compacted = input.compacted.iter().map(tagged).collect::<Vec<_>>();
+            let retained = input.retained.iter().map(tagged).collect::<Vec<_>>();
+            let summary = input.summary.as_ref().map_or("", |_| "summary");
+            let kept = if summary.is_empty() {
+                Default::default()
+            } else {
+                gents_loop::kept_user_messages::kept_user_rows(
+                    input.cap as usize,
+                    &compacted,
+                    characters,
+                )
+                .unwrap()
+            };
+            let messages = |rows: &[TaggedMessage]| {
+                rows.iter()
+                    .map(|row| row.message.clone())
+                    .collect::<Vec<_>>()
+            };
+            let suffix = messages(&retained);
+            let checkpoint = checkpoint_from_suffix(&messages(&kept.rows), &suffix, summary);
+            let restored = tagged_checkpoint(
+                &serde_json::to_string(&messages(&compacted)).unwrap(),
+                &serde_json::to_string(&suffix).unwrap(),
+                &serde_json::to_string(&ReplayAssociations::from_tagged_split(
+                    Vec::new(),
+                    &compacted,
+                    &retained,
+                    &kept.rows,
+                ))
+                .unwrap(),
+                &encode_checkpoint(&checkpoint, summary, kept.rows.len()).unwrap(),
+                summary,
+                "request-doc",
+            )
+            .unwrap();
+
+            let (before, after) = restored.split_at(restored.len() - retained.len());
+            assert_eq!(after, retained);
+            let mut output = input.summary.iter().map(unchanged).collect::<Vec<_>>();
+            output.extend(before.iter().skip(output.len()).map(|row| {
+                let source = input
+                    .compacted
+                    .iter()
+                    .find(|source| source.user.map(request_of) == row.user_request_doc_id)
+                    .expect("a kept row names a compacted user message");
+                let user = source.user.expect("a kept row has a user");
+                family::RowOutput {
+                    id: user,
+                    user: Some(user),
+                    tokens: characters(&row.message).unwrap() as u64,
+                    cut: row.message != tagged(source).message,
+                }
+            }));
+            output.extend(input.retained.iter().map(unchanged));
+            output
+        });
+    }
+
     #[nuclei::test]
     async fn source_boundary_high_water_matches_the_lean_model() {
         for case in gents_lean_vocab::families::source_boundary_high_water::cases() {
