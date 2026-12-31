@@ -535,7 +535,7 @@ mod tests {
     fn omp_adapter_discovers_skills_transcript_usage_and_subagents() {
         let temp = tempfile::tempdir().expect("tempdir");
         let omp_dir = temp.path().join(".omp/agent");
-        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo = gents_store::test_support::manifest_dir();
         let repo_str = repo.to_string_lossy().into_owned();
 
         let skill_dir = omp_dir.join("skills/omp-release");

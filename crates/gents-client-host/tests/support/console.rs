@@ -204,7 +204,7 @@ async fn console_interrupt_releases_the_native_installation() -> Result<()> {
     let seed_did = seed.node_identity().did().to_owned();
     seed.shutdown().await?;
     drop(seed);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_gents-client-host"));
+    let mut command = Command::new(crate::support::host_binary());
     command
         .envs(super::support::homes::ProcessHomes::under(temp.path()).env())
         .args(["--serve", "--home"])

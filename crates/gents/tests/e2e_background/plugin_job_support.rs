@@ -56,7 +56,7 @@ impl PlanEntry {
 }
 
 fn fixture_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/job_plugin_fixture")
+    gents_store::test_support::manifest_dir().join("tests/fixtures/packs/job_plugin_fixture")
 }
 
 pub(crate) fn guest_pin(handle: &str) -> JobGuestPin {

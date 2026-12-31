@@ -55,7 +55,7 @@ async fn a_full_listener_reports_a_retryable_initialization_failure_without_reti
         assert_eq!(hello["installationBuild"], "busy-build");
         clients.push(client);
     }
-    let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut child = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .args(["--stdio", "--editor-store", "--home"])
         .arg(paths.root())

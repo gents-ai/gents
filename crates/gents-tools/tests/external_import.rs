@@ -38,7 +38,7 @@ fn build_fixture_homes() -> FixtureHomes {
     let temp = tempfile::tempdir().expect("tempdir");
     let base = temp.path();
 
-    let real_repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let real_repo_dir = gents_store::test_support::manifest_dir();
     let real_repo_str = real_repo_dir.to_string_lossy().into_owned();
 
     let claude_dir = base.join("claude");
@@ -1052,7 +1052,7 @@ async fn external_import_real_world_adapter_hygiene() {
     let db = AgentHome::start("external-import-hygiene").await;
     let temp = tempfile::tempdir().expect("tempdir");
     let base = temp.path();
-    let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_dir = gents_store::test_support::manifest_dir();
     let repo_str = repo_dir.to_string_lossy().into_owned();
 
     // A single token keeps the pagination probe out of indexed checkout paths
@@ -1528,7 +1528,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
 
     let temp = tempfile::tempdir().expect("tempdir");
     let base = temp.path();
-    let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_dir = gents_store::test_support::manifest_dir();
     let repo_str = repo_dir.to_string_lossy().into_owned();
 
     // 1. Claude Code: two streaming lines sharing the same message.id must deduplicate to 1 call,

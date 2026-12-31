@@ -2658,7 +2658,10 @@ mod tests {
             let stale = contract_exe_path(&project);
             std::fs::create_dir_all(stale.parent().context("executable directory")?)?;
             std::os::unix::fs::symlink(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fixtures/stale-contracts"),
+                std::path::PathBuf::from(
+                    std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+                )
+                .join("src/fixtures/stale-contracts"),
                 &stale,
             )?;
             let ran_stale = run_contract_generator_unlocked(&project)?;

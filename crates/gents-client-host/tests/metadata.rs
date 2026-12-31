@@ -6,7 +6,7 @@ use crate::support::homes;
 fn artifact_description_does_not_open_a_client_store() {
     let temp = tempfile::tempdir().unwrap();
     let homes = homes::ProcessHomes::under(temp.path());
-    let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let output = Command::new(crate::support::host_binary())
         .arg("--describe")
         .envs(homes.env())
         .current_dir(temp.path())
@@ -42,7 +42,7 @@ fn artifact_description_does_not_open_a_client_store() {
 #[test]
 fn artifact_description_cannot_be_combined_with_a_store_operation() {
     let temp = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let output = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(temp.path()).env())
         .args(["--describe", "--home"])
         .arg(temp.path().join("unopened-client"))
@@ -56,7 +56,7 @@ fn artifact_description_cannot_be_combined_with_a_store_operation() {
 fn runtime_key_unlock_does_not_initialize_a_missing_home() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("missing-runtime");
-    let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let output = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(temp.path()).env())
         .arg("--unlock-runtime-keys")
         .arg(&home)
@@ -72,7 +72,7 @@ fn runtime_key_unlock_cannot_be_combined_with_another_helper_role() {
     let temp = tempfile::tempdir().unwrap();
     let homes = homes::ProcessHomes::under(temp.path());
     for role in ["--serve", "--stdio", "--describe", "--editor-store"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+        let output = Command::new(crate::support::host_binary())
             .envs(homes.env())
             .arg("--unlock-runtime-keys")
             .arg(temp.path().join("missing-runtime"))
@@ -91,7 +91,7 @@ fn runtime_key_unlock_preserves_existing_keys_and_refuses_a_missing_key() {
     let home = temp.path().canonicalize().unwrap();
     let process = tempfile::tempdir().unwrap();
     let homes = homes::ProcessHomes::under(process.path());
-    let executable = env!("CARGO_BIN_EXE_gents-client-host");
+    let executable = &crate::support::host_binary();
     let initialized = Command::new(executable)
         .envs(homes.env())
         .args([
