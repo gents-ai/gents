@@ -364,7 +364,11 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
         ),
         (
             json!({"argv":["enrollment","approve","enroll-x"],"options":{"level":"admin"}}),
-            "use `participant` or `operator`",
+            "use `peer`, `participant` or `operator`",
+        ),
+        (
+            json!({"argv":["enrollment","approve","enroll-x"],"options":{"level":"peer","agents":["worker"]}}),
+            "a peer uses no Agent",
         ),
         (
             json!({"argv":["enrollment","approve","enroll-x"],"options":{"level":"operator","agents":["worker"]}}),
@@ -723,6 +727,33 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
             );
         }
     }
+    // The peer level grants nothing, and is refused to them all the same:
+    // nothing is recorded for the member.
+    for (label, tool) in [
+        ("unrelated", &unrelated_tool),
+        ("runtime_reader", &reader_tool),
+    ] {
+        let err = call_raw(
+            tool,
+            json!({"argv":["enrollment","approve",request1],"options":{"level":"peer"}}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            !err.contains("mutations are disabled"),
+            "{label} peer approval failed for wrong reason: {err}"
+        );
+    }
+    assert_eq!(
+        gents_store::identity::load_enrollment_grant_receipts(
+            &server.node_access(),
+            candidate.node_identity.did(),
+        )
+        .await
+        .unwrap(),
+        [],
+        "a refused peer approval records no receipt"
+    );
     let still_pending = call(&admin_tool, json!({"argv":["enrollment","pending"]})).await;
     assert!(
         still_pending["outcome"]["pending"]
@@ -765,6 +796,10 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
         history["outcome"]["history"][0]["state"], "approved",
         "{history}"
     );
+    assert_eq!(
+        history["outcome"]["history"][0]["level"], "operator",
+        "{history}"
+    );
 
     // An administrator Agent revokes the approved enrollment.
     let revoked = call(
@@ -773,6 +808,13 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
     )
     .await;
     assert_eq!(revoked["outcome"]["state"], "revoked", "{revoked}");
+    let history = call(&admin_tool, json!({"argv":["enrollment","history"]})).await;
+    let ended = &history["outcome"]["history"][0];
+    assert_eq!(
+        (ended["state"].as_str(), ended["level"].as_str()),
+        (Some("revoked"), Some("operator")),
+        "{history}"
+    );
 
     // An administrator Agent denies a fresh pending request.
     let offer2 = call(&admin_tool, json!({"argv":["enrollment","offer"]})).await;
@@ -785,6 +827,132 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
     .await;
     let denied = call(&admin_tool, json!({"argv":["enrollment","deny",request2]})).await;
     assert_eq!(denied["outcome"]["state"], "denied", "{denied}");
+
+    // An administrator Agent admits the revoked member again as a peer, which
+    // joins the network and holds no relation on the Node.
+    let offer3 = call(&admin_tool, json!({"argv":["enrollment","offer"]})).await;
+    let request3 = request_pending(
+        offer3["outcome"]["offer_token"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    )
+    .await;
+    let admitted = call(
+        &admin_tool,
+        json!({"argv":["enrollment","approve",request3],"options":{"level":"peer"}}),
+    )
+    .await;
+    assert_eq!(admitted["outcome"]["state"], "approved", "{admitted}");
+    assert!(!server
+        .user_access
+        .observe_actor_relationship("Node", &node_doc, "administrator", &candidate_did)
+        .await
+        .unwrap());
+    let history = call(&admin_tool, json!({"argv":["enrollment","history"]})).await;
+    let levels: Vec<_> = history["outcome"]["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["request_id"].as_str().unwrap(),
+                entry["state"].as_str().unwrap(),
+                entry["level"].as_str(),
+            )
+        })
+        .collect();
+    assert!(
+        levels.contains(&(request3.as_str(), "approved", Some("peer")))
+            && levels.contains(&(request2.as_str(), "denied", None)),
+        "{history}"
+    );
+    let entry = |history: &Value, request: &str| {
+        history["outcome"]["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["request_id"] == request)
+            .unwrap_or_else(|| panic!("{request} is not in {history}"))
+            .clone()
+    };
+    assert!(
+        entry(&history, &request3).get("agents").is_none(),
+        "a peer names no Agents: {history}"
+    );
+
+    // Widened to a participant, the member's entry names the Agents shared.
+    server
+        .create_agent("Shared", &gents_inference::resolved::ProviderProfilePolicy)
+        .await;
+    let offer4 = call(&admin_tool, json!({"argv":["enrollment","offer"]})).await;
+    let request4 = request_pending(
+        offer4["outcome"]["offer_token"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    )
+    .await;
+    let widened = call(
+        &admin_tool,
+        json!({"argv":["enrollment","approve",request4],"options":{"level":"participant"}}),
+    )
+    .await;
+    assert_eq!(widened["outcome"]["state"], "approved", "{widened}");
+    let history = call(&admin_tool, json!({"argv":["enrollment","history"]})).await;
+    let participant = entry(&history, &request4);
+    let shared: Vec<String> = gents_store::identity::load_enrollment_grant_receipts(
+        &server.node_access(),
+        candidate_did.as_str(),
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .find(|receipt| receipt.request_id == request4)
+    .and_then(|receipt| match receipt.level() {
+        gents_protocol::operations::p2p::EnrollmentLevel::Participant { agents } => Some(agents),
+        _ => None,
+    })
+    .expect("the participant approval recorded its Agents");
+    assert!(!shared.is_empty());
+    assert_eq!(
+        (
+            &participant["state"],
+            &participant["level"],
+            &participant["agents"]
+        ),
+        (&json!("approved"), &json!("participant"), &json!(shared)),
+        "{history}"
+    );
+
+    // An approval the runtime decided without a grant has no receipt, so its
+    // entry reports no level.
+    let offer5 = call(&admin_tool, json!({"argv":["enrollment","offer"]})).await;
+    let request5 = request_pending(
+        offer5["outcome"]["offer_token"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    )
+    .await;
+    gents_p2p::p2p_reconcile::GraphqlEnrollmentStore::new(
+        server.node.clone(),
+        server.node_identity.clone(),
+    )
+    .decide_request_with_lease(
+        &request5,
+        gents_protocol::enrollment::EnrollmentDecisionKind::Approved,
+        std::time::Duration::from_secs(3600),
+    )
+    .await
+    .unwrap();
+    let history = call(&admin_tool, json!({"argv":["enrollment","history"]})).await;
+    let ungranted = entry(&history, &request5);
+    assert_eq!(ungranted["state"], "approved", "{history}");
+    assert!(
+        ungranted.get("level").is_none() && ungranted.get("agents").is_none(),
+        "{history}"
+    );
 }
 
 #[nuclei::test]

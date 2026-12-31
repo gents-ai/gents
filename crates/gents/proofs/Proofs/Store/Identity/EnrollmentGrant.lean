@@ -44,14 +44,27 @@ Decision (gents#3628): the approver names the level; no surface assumes one.
 `participant` may start and use its own sessions with the Agents the approval
 names, through `session_writer` on each and the `participantUser` permissions,
 and holds no relation on the Node document. The Agents are those that existed
-at the approval: one created later is not shared by it. -/
+at the approval: one created later is not shared by it.
+
+Decision: `peer` is network membership alone. Its approval publishes the signed
+enrollment decision, authorization revision and discovery route like any other,
+and derives no relation and no node permission, so a peer that only replicates
+is neither a Node administrator nor a user of an Agent, and admitting one needs
+no shareable Agent.
+
+External premise: DefraDB admits a replicated block by the document policy of
+its collection (`DbBlockReadGate`) and never by a node permission, so
+replication, `@policy` shared collections and pack streams need none of the
+tuples the other levels derive. -/
 inductive Level where
+  | peer
   | participant (agents : List String)
   | operator
   deriving DecidableEq, Repr
 
 /-- Exactly the authority an approval at one level derives. -/
 def Level.tuples : Level → List Tuple
+  | .peer => []
   | .participant agents => agents.map Tuple.agentInvoker ++
       (receives .participantUser).flatMap (·.permissions.map Tuple.permission)
   | .operator => .nodeAdministrator ::
@@ -536,6 +549,7 @@ theorem participant_permissions_are_operator_permissions :
 theorem every_level_is_derivable (level : Level) (t : Tuple) (h : t ∈ level.tuples) :
     derivable t = true := by
   cases level with
+  | peer => simp [Level.tuples] at h
   | operator =>
       cases t with
       | agentInvoker _ => rfl
@@ -790,6 +804,79 @@ theorem admitted_participant_never_grants_node_administrator
       rw [noAdmin] at hc
       exact Bool.false_ne_true hc
 
+/-- The peer level derives no relation and no node permission. -/
+theorem peer_grants_nothing : Level.peer.tuples = [] := rfl
+
+/-- A peer approval issues nothing and records an empty receipt, whatever its
+member already holds. -/
+theorem peer_approval_issues_nothing (s : State) (request member : String)
+    (fresh : s.receipts.any (·.request == request) = false) :
+    (grant s request member Level.peer.tuples).held = s.held ∧
+      ∀ t, accounted (grant s request member Level.peer.tuples) member t = true →
+        accounted s member t = true := by
+  unfold grant
+  split
+  · exact ⟨rfl, fun _ h => h⟩
+  · rw [if_neg (by simp [fresh])]
+    refine ⟨by simp [record, Level.tuples], ?_⟩
+    intro t acc
+    obtain ⟨r, mem, h⟩ := List.any_eq_true.mp acc
+    rcases List.mem_cons.mp mem with rfl | mem
+    · simp [accounts, record, Level.tuples] at h
+    · simp only [takeOver, List.mem_map] at mem
+      obtain ⟨x, hx, rfl⟩ := mem
+      refine List.any_eq_true.mpr ⟨x, hx, ?_⟩
+      split at h <;> simpa [accounts] using h
+
+/-- A fresh peer approval the level check admits records one live receipt that
+names its member and nothing else: no tuple recorded, none requested, nothing
+owed. -/
+theorem peer_approval_records_empty_receipt (s : State) (request member : String)
+    (fresh : s.receipts.any (·.request == request) = false)
+    (admitted : levelStep s request member Level.peer.tuples = .admit) :
+    liveReceipt (grant s request member Level.peer.tuples) request =
+      some ⟨request, member, [], false, false, false, []⟩ := by
+  unfold grant
+  rw [if_neg (by simp [admitted]), if_neg (by simp [fresh])]
+  simp [liveReceipt, record, Level.tuples]
+
+/-- The level a receipt's requested tuples name, as an enrollment's history
+reports it: nothing is a peer, Node administration an operator, and anything
+else a participant of the Agents named. -/
+def Level.named (requested : List Tuple) : Level :=
+  if requested.isEmpty then .peer
+  else if requested.contains .nodeAdministrator then .operator
+  else .participant (requested.filterMap fun
+    | .agentInvoker agent => some agent
+    | _ => none)
+
+/-- A receipt names the level its approval was given. -/
+theorem named_is_the_level_approved (level : Level) : Level.named level.tuples = level := by
+  cases level with
+  | peer => rfl
+  | operator => simp [Level.named, Level.tuples]
+  | participant agents =>
+      have none := participant_contains_no_node_admin agents
+      have some : (Level.participant agents).tuples.isEmpty = false := by
+        have : ((receives .participantUser).flatMap
+            (·.permissions.map Tuple.permission)).isEmpty = false := by decide
+        simp only [Level.tuples, List.isEmpty_eq_false_iff, ne_eq, List.append_eq_nil_iff,
+          not_and] at this ⊢
+        exact fun _ => this
+      have permissions : ((receives .participantUser).flatMap
+          (·.permissions.map Tuple.permission)).filterMap (fun
+            | .agentInvoker agent => Option.some agent
+            | _ => Option.none) = [] := by decide
+      have invokers : ∀ named : List String, (named.map Tuple.agentInvoker).filterMap (fun
+            | .agentInvoker agent => Option.some agent
+            | _ => Option.none) = named := by
+        intro named
+        induction named with
+        | nil => rfl
+        | cons _ _ ih => simp only [List.map_cons, List.filterMap_cons, ih]
+      simp only [Level.named, some, none]
+      simp [Level.tuples, permissions, invokers agents]
+
 /-! ### What a participant may use
 
 Granting `session_writer` makes an Agent's configured authority reachable to
@@ -872,6 +959,7 @@ The two native gates a member passes, over the relations and permissions its
 level derives: its node permissions (NAC) and the Household policy (DAC). -/
 
 inductive Admission where
+  | peer
   | participant
   | operator
   /-- A participant whose enrollment was revoked or expired, as the runtime
@@ -896,6 +984,7 @@ inductive Probe where
   deriving DecidableEq, Repr
 
 def Admission.held : Admission → List Tuple
+  | .peer => Level.peer.tuples
   | .participant => (Level.participant ["shared"]).tuples
   | .operator => Level.operator.tuples
   | .endedParticipant => (Level.participant ["shared"]).tuples.filter Tuple.relation
@@ -953,6 +1042,22 @@ sessions, and nothing else. -/
 theorem a_participant_uses_shared_agents_and_its_own_sessions_only :
     probes.filter (reaches .participant) =
       [.readSharedAgent, .invokeSharedAgent, .readOwnSession, .updateOwnSession] := by
+  native_decide
+
+/-- A peer reaches none of the thirteen probes. It holds no node permission, so
+the node permission gate (NAC) refuses every one of them, including reading and
+updating the session it owns, which the Household policy (DAC) alone admits
+(`a_peers_own_session_is_refused_by_node_permissions_alone`). -/
+theorem a_peer_reaches_nothing :
+    probes.all (fun p => !reaches .peer p) = true := by native_decide
+
+/-- The Household policy admits a peer to the session it owns; only its missing
+node permissions keep it out. -/
+theorem a_peers_own_session_is_refused_by_node_permissions_alone :
+    Household.allowed 8 (admittedState .peer) "member" "sessions" "own" "read" = true ∧
+      Household.allowed 8 (admittedState .peer) "member" "sessions" "own" "update" = true ∧
+      (Admission.held .peer).all (fun t => !t.relation) = true ∧
+      reaches .peer .readOwnSession = false ∧ reaches .peer .updateOwnSession = false := by
   native_decide
 
 theorem an_operator_reaches_everything :
@@ -2236,6 +2341,42 @@ theorem levels_change_only_by_widening_or_ending :
       .settleFirst ∧
     levelStep (revokeMember (grant fresh "1" "member") "member") "2" "member" participant =
       .admit := by native_decide
+
+/-- A peer is widened to a participant or an operator by a later approval, and
+neither is narrowed to a peer while its enrollment is live. -/
+theorem a_peer_widens_and_is_never_narrowed_to :
+    let peer := Level.peer.tuples
+    let participant := (Level.participant ["a"]).tuples
+    levelStep (grant fresh "1" "member" peer) "1" "member" peer = .admit ∧
+    levelStep (grant fresh "1" "member" peer) "2" "member" participant = .admit ∧
+    levelStep (grant fresh "1" "member" peer) "2" "member" derived = .admit ∧
+    levelStep (grant fresh "1" "member" peer) "1" "member" participant = .differs ∧
+    levelStep (grant fresh "1" "member" participant) "2" "member" peer = .revokeFirst ∧
+    levelStep (grant fresh "1" "member") "2" "member" peer = .revokeFirst ∧
+    levelStep (oweRevokeMember (grant fresh "1" "member") "member") "2" "member" peer =
+      .settleFirst ∧
+    levelStep (revokeMember (grant fresh "1" "member") "member") "2" "member" peer =
+      .admit := by native_decide
+
+/-- No approval narrows a member to a peer: while any live receipt of the member
+records a tuple some level derives, a peer approval is not admitted, whatever
+request it names. -/
+theorem never_narrowed_to_peer (s : State) (request member : String) (r : Receipt)
+    (mem : r ∈ s.receipts) (own : r.member = member) (live : r.withdrawn = false)
+    (t : Tuple) (recorded : t ∈ r.tuples) (derives : derivable t = true) :
+    levelStep s request member Level.peer.tuples ≠ .admit := by
+  subst own
+  have notCovered : covers Level.peer.tuples t = false := by
+    cases t <;> simp [covers, Level.tuples]
+  have exceeds : s.receipts.any
+      (fun x => x.member == r.member && x.exceeds (covers Level.peer.tuples)) = true := by
+    refine List.any_eq_true.mpr ⟨r, mem, ?_⟩
+    simp only [Receipt.exceeds, live, beq_self_eq_true, Bool.not_false, Bool.true_and]
+    exact List.any_eq_true.mpr ⟨t, recorded, by simp [derives, notCovered]⟩
+  unfold levelStep
+  repeat' split
+  all_goals first | exact absurd exceeds (by assumption) | simp
+
 /-! ### A withdrawn relation stays withdrawn -/
 
 /-- `member` has no claim on `t`: no live receipt accounts for it, and the
