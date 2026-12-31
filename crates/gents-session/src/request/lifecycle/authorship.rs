@@ -19,6 +19,7 @@ pub async fn written_by_a_user(
             .read(
                 &Query::select(
                     Selection::doc_id()
+                        .field(request::REQUEST_ID)
                         .field(request::INPUT)
                         .field(request::CAUSED_BY_PARENT_REQUEST_DOC_ID)
                         .field(request::CAUSED_BY_PARENT_TOOL_CALL_DOC_ID)
