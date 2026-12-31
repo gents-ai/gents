@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -61,6 +62,27 @@ class ValidatorEndpoints(unittest.TestCase):
             with patch.object(self.network, "client", side_effect=[status, advanced, advanced, advanced]):
                 evidence = self.network.observe_quorum_loss(0, 10)
                 self.assertEqual(evidence["stable_head"], 13)
+
+
+class ExternalHome(unittest.TestCase):
+    def setUp(self):
+        root = TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.home = cluster.GentsHome(Path("gents"), Path(root.name))
+
+    def test_testnet_inherits_policies_but_not_the_embedded_committee(self):
+        seed = self.home.root / "seed/data/vera/node/solo-genesis.json"
+        seed.parent.mkdir(parents=True)
+        template = dict(chain_id=1, timestamp=2, operators={"keys": ["account"]}, placed_policies=[{}])
+        seed.write_text(json.dumps(dict(template, epoch_info="embedded", home_voters=[{}], devices=["device"])))
+        with patch.object(self.home, "init", return_value={"transport_group": {"account": "account"}}):
+            self.assertEqual(json.loads(self.home.template().read_bytes()), template)
+
+    def test_reopen_requires_the_agent_created_by_init(self):
+        self.home.agent = "expected"
+        with patch.object(self.home, "run", return_value={"items": [{"agent_did": "other"}]}):
+            with self.assertRaisesRegex(RuntimeError, "default agent"):
+                self.home.reopen(Mock())
 
 
 if __name__ == "__main__":

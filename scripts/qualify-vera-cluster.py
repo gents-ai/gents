@@ -32,8 +32,8 @@ def report(phase, **evidence):
     print(json.dumps({"phase": phase, **evidence}), flush=True)
 
 
-def command(binary, *args, timeout=OBSERVATION_SECONDS, bls_key=None):
-    env = os.environ.copy()
+def command(binary, *args, timeout=OBSERVATION_SECONDS, bls_key=None, env=None):
+    env = os.environ.copy() if env is None else env.copy()
     for name in ("VERA_KEY", "VERA_BLS_KEY", "http_proxy", "HTTP_PROXY",
                  "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         env.pop(name, None)
@@ -61,10 +61,11 @@ class Cluster:
         self.receipts = {}
         self.genesis = self.nodes[0] / "genesis.json"
 
-    def initialize(self):
+    def initialize(self, template=None):
+        genesis = ["--genesis", template] if template else []
         require_success(command(
             self.binary, "--data-dir", self.root, "testnet", "--nodes",
-            str(NODE_COUNT), "--init-only",
+            str(NODE_COUNT), "--init-only", *genesis,
         ))
         genesis = self.genesis.read_bytes()
         ports = set()
@@ -247,11 +248,78 @@ class Cluster:
                 raise RuntimeError(f"Validator {index} returned allowed={allowed} for {reader}, expected {expected}")
 
 
-def qualify(cluster, check_outage_write):
-    cluster.initialize()
+def extract_trust(gents, genesis, root):
+    profile = next((path for path in gents.parents if path.name == "fast-dev"), None)
+    if profile is None:
+        raise RuntimeError("Use the Vera-enabled Gents binary from its fast-dev build directory")
+    libraries = [profile / "deps", *sorted((profile / "build").glob("*/*/out"))]
+    domains = [file for directory in libraries for file in directory.glob("libvera_domain-*.rlib")]
+    if len(domains) != 1:
+        raise RuntimeError(f"Expected one vera-domain library in {profile}, found {len(domains)}")
+    decoder = root / "genesis-trust"
+    require_success(command(
+        "rustc", "--edition", "2024", Path(__file__).with_name("vera-cluster-trust.rs"),
+        "--extern", f"vera_domain={domains[0]}", "-o", decoder,
+        *(f"-Ldependency={directory}" for directory in libraries),
+    ))
+    trust = root / "trust.json"
+    trust.write_text(require_success(command(decoder, genesis)))
+    return trust
+
+
+class GentsHome:
+    def __init__(self, binary, root):
+        self.binary = binary
+        self.root = root
+        self.home = root / "home"
+
+    def run(self, *args):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root)}
+        return json.loads(require_success(command(self.binary, *args, env=env)))
+
+    def init(self, home, *args):
+        return self.run(
+            "init", "--home", home, "--desktop-home", self.root / "desktop",
+            "--document-acp", "vera", "--store-key-custody", "file",
+            "--inference-url", "http://127.0.0.1:1/v1", "--model-name", "local-fixture", *args,
+        )
+
+    def template(self):
+        seed = self.root / "seed"
+        self.account = self.init(seed, "--shared")["transport_group"]["account"]
+        genesis = json.loads((seed / "data/vera/node/solo-genesis.json").read_bytes())
+        template = self.root / "template.json"
+        fields = ("chain_id", "timestamp", "operators", "placed_policies")
+        template.write_text(json.dumps({field: genesis[field] for field in fields}))
+        return template
+
+    def connect(self, cluster):
+        trust = extract_trust(self.binary, cluster.genesis, self.root)
+        output = self.init(
+            self.home, "--vera-cluster-trust", trust, "--vera-rpc-url", ",".join(cluster.urls),
+        )
+        anchor = output["vera_anchor"]
+        if (anchor["rpc_urls"] != cluster.urls or anchor["deployment"] != cluster.chain
+                or anchor["consensus_key"] != json.loads(trust.read_bytes())["consensus_key"]
+                or anchor["account"] != self.account):
+            raise RuntimeError("Gents exported an anchor for a different Vera deployment")
+        self.agent = output["default_agent_did"]
+        self.reopen(cluster)
+
+    def reopen(self, cluster):
+        agents = self.run("config", "agent", "list", "--home", self.home, "--output", "json")
+        if not any(row["agent_did"] == self.agent for row in agents["items"]):
+            raise RuntimeError("The external home did not return its default agent")
+        report("gents_home", validators=sorted(cluster.children), agent=self.agent)
+
+
+def qualify(cluster, check_outage_write, home=None):
+    cluster.initialize(home.template() if home else None)
     for index in range(NODE_COUNT):
         cluster.start(index)
     cluster.observe_all("four_validators", range(NODE_COUNT))
+    if home:
+        home.connect(cluster)
 
     signer = cluster.client(0, "keys", "generate-bls")["private_key"]
     reader = cluster.client(0, "keys", "generate-actor")["did"]
@@ -270,6 +338,8 @@ def qualify(cluster, check_outage_write):
 
     cluster.stop(0)
     cluster.observe_all("three_validators", [1, 2, 3], height)
+    if home:
+        home.reopen(cluster)
     height, _ = cluster.write(2, signer, "set-relationship", *document, "reader", reader)
     cluster.observe_all("grant_replicated", [3], height)
     if cluster.client(3, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
@@ -306,6 +376,8 @@ def qualify(cluster, check_outage_write):
 
     cluster.start(1)
     cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
+    if home:
+        home.reopen(cluster)
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda index: cluster.check_recovery(index, document, readers), range(NODE_COUNT)))
     report("recovery_verified", validators=list(range(NODE_COUNT)),
@@ -318,6 +390,8 @@ def qualify(cluster, check_outage_write):
 def main():
     parser = argparse.ArgumentParser(description="Qualify four independent loopback Vera validators.")
     parser.add_argument("verad", type=Path, help="verad binary built from the Vera revision in Cargo.lock")
+    parser.add_argument("--gents", type=Path,
+                        help="also qualify a Gents home with the Vera-enabled binary in its fast-dev build directory")
     parser.add_argument("--check-outage-write", action="store_true",
                         help="submit one write without quorum and wait for the Vera receipt timeout before restoring quorum")
     args = parser.parse_args()
@@ -330,7 +404,8 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="gents-vera-cluster-")).resolve()
     cluster = Cluster(binary, root)
     try:
-        qualify(cluster, args.check_outage_write)
+        home = GentsHome(args.gents.resolve(strict=True), root) if args.gents else None
+        qualify(cluster, args.check_outage_write, home)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired, KeyError) as error:
         sys.exit(f"{error}\nValidator logs and testnet data retained at {root}")
     finally:
