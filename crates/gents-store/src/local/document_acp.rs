@@ -28,6 +28,8 @@ mod http_edge;
 mod record;
 #[cfg(feature = "vera")]
 pub mod sealed_bulletin;
+#[cfg(feature = "vera")]
+mod shared_host;
 #[cfg(all(test, feature = "embedded-node"))]
 mod tests;
 
@@ -50,6 +52,8 @@ pub use record::{
     DevicePart, HomeDevice, PairingGrant, PendingHandover, PendingPairingGrant, PendingSwitch,
     RelayedAddress,
 };
+#[cfg(feature = "vera")]
+pub use shared_host::{SharedEmbeddedVeraHost, SharedHostError};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -1351,7 +1355,7 @@ pub(super) fn policy_ids_for_connection(
 
 /// The provider the store at `data` was created with.
 #[cfg(feature = "embedded-node")]
-pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
+pub fn recorded(data: &Path) -> Result<DocumentAcp> {
     Ok(match recorded_deployment(data)? {
         Some(_) => DocumentAcp::Vera,
         None => DocumentAcp::Local,

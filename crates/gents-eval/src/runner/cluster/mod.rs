@@ -14,6 +14,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
+use gents_store::local::document_acp::DocumentAcp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -237,6 +238,11 @@ pub trait NodeControl: Send + Sync {
         None
     }
 
+    /// Where the node decides document access.
+    fn document_acp(&self) -> DocumentAcp {
+        DocumentAcp::Local
+    }
+
     /// Whether the node runtime is currently live.
     fn is_running(&self) -> bool;
 
@@ -457,7 +463,70 @@ pub struct TenantHandle {
     user_identity: Arc<dyn NodeIdentity>,
     signing_capability: ClientSigningCapability,
     access: Vec<ConfigAccess>,
+    nodes: Vec<NodeAccess>,
     workspace_root: PathBuf,
+}
+
+/// How a client of a node authenticates to it.
+#[derive(Clone)]
+enum NodeAccess {
+    /// With an identity token, to a node that decides access in its own
+    /// store.
+    IdentityToken,
+    /// As a client of the runtime `node`, which decides access on Vera: the
+    /// delegation audience is read from the runtime's own status, and the
+    /// actor is the capability's own.
+    Runtime { node: String },
+}
+
+impl NodeAccess {
+    fn of(node: &NodeHandle) -> Self {
+        match node.control().document_acp() {
+            DocumentAcp::Local => Self::IdentityToken,
+            DocumentAcp::Vera => Self::Runtime {
+                node: node.did().to_owned(),
+            },
+        }
+    }
+
+    fn open(
+        &self,
+        url: &str,
+        actor_did: &str,
+        capability: &ClientSigningCapability,
+    ) -> Result<ConfigAccess, ClusterError> {
+        let authentication =
+            |error: gents_store::config_client::ConfigClientError| ClusterError::Authentication {
+                detail: error.to_string(),
+            };
+        let endpoint = match self {
+            Self::IdentityToken => GraphqlEndpoint::as_principal(url, actor_did)
+                .with_client_signing_capability(capability.clone())
+                .map_err(authentication)?,
+            Self::Runtime { node } => {
+                if capability.did() != actor_did {
+                    return Err(ClusterError::Authentication {
+                        detail: format!(
+                            "{actor_did} cannot act on {node} under the signing key of {}",
+                            capability.did()
+                        ),
+                    });
+                }
+                gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                    capability.clone(),
+                )
+                .endpoint(node, url)
+                .map_err(authentication)?
+            }
+        };
+        gents_observe::lifecycle_hooks::compose_endpoint(
+            endpoint.with_client_signed_agent_creates(),
+        )
+        .map(ConfigAccess::Graphql)
+        .map_err(|error| ClusterError::Authentication {
+            detail: error.to_string(),
+        })
+    }
 }
 
 impl TenantHandle {
@@ -467,11 +536,13 @@ impl TenantHandle {
         signing_capability: ClientSigningCapability,
         workspace_root: PathBuf,
     ) -> Result<Self, ClusterError> {
+        let nodes: Vec<NodeAccess> = cluster.nodes().iter().map(NodeAccess::of).collect();
         let access = cluster
             .nodes()
             .iter()
-            .map(|node| {
-                authenticated_graphql_access(
+            .zip(&nodes)
+            .map(|(node, access)| {
+                access.open(
                     &node.graphql_url(),
                     user_identity.did(),
                     &signing_capability,
@@ -483,6 +554,7 @@ impl TenantHandle {
             user_identity,
             signing_capability,
             access,
+            nodes,
             workspace_root,
         })
     }
@@ -535,11 +607,10 @@ impl TenantHandle {
         graphql_url: &str,
     ) -> Result<(), ClusterError> {
         let count = self.access.len();
-        let slot = self
-            .access
-            .get_mut(index)
-            .ok_or(ClusterError::NodeIndexOutOfRange { index, count })?;
-        *slot = authenticated_graphql_access(
+        let (Some(slot), Some(node)) = (self.access.get_mut(index), self.nodes.get(index)) else {
+            return Err(ClusterError::NodeIndexOutOfRange { index, count });
+        };
+        *slot = node.open(
             graphql_url,
             self.user_identity.did(),
             &self.signing_capability,
@@ -554,18 +625,7 @@ pub fn authenticated_graphql_access(
     actor_did: &str,
     capability: &ClientSigningCapability,
 ) -> Result<ConfigAccess, ClusterError> {
-    let endpoint = gents_observe::lifecycle_hooks::compose_endpoint(
-        GraphqlEndpoint::as_principal(url, actor_did)
-            .with_client_signing_capability(capability.clone())
-            .map_err(|error| ClusterError::Authentication {
-                detail: error.to_string(),
-            })?
-            .with_client_signed_agent_creates(),
-    )
-    .map_err(|error| ClusterError::Authentication {
-        detail: error.to_string(),
-    })?;
-    Ok(ConfigAccess::Graphql(endpoint))
+    NodeAccess::IdentityToken.open(url, actor_did, capability)
 }
 
 /// Persisted incremental record of stage-to-request bindings written by the host

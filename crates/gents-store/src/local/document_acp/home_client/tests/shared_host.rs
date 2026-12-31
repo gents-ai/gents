@@ -14,14 +14,16 @@ use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{BackendProtectionError, FreshBackendStore};
 use crate::local::document_acp::{
     node_delegation_audience, node_dir, node_policy_ids, provider_of, recorded_deployment,
-    status_reports, DocumentAcp, DocumentAcpError, VeraConnection,
+    status_reports, DocumentAcp, DocumentAcpError, SharedEmbeddedVeraHost, VeraConnection,
 };
-use crate::local::home::{lock_store, HomeServing, NodeProjection, ServedHome, ServedHomeError};
+use crate::local::home::{
+    adopt_home_owner_key, home_owner_key_file, lock_store, HomeServing, NodeProjection, ServedHome,
+    ServedHomeError,
+};
 use crate::local::store_key::StoreKey;
 use crate::local::store_migration::{read_manifest, write_manifest, StoreMigrationError};
 use crate::node_extension::Extensions;
 use crate::schema::catalog::{ensure, BaselineCollection, Catalog, SchemaError};
-use crate::test_support::shared_vera_host::SharedEmbeddedVeraHost;
 use crate::test_support::{
     observe_until, relationships, test_edge, NoToolSources, STALL_CEILING, UNREACHED_DEADLINE,
 };
@@ -67,7 +69,7 @@ fn notes_sdl(policy: &str) -> String {
 
 /// The key of the owner the home at `home` was created under.
 async fn owner_key(home: &Path) -> anyhow::Result<ClientSigningCapability> {
-    let path = home.join("owner.key");
+    let path = home_owner_key_file(home);
     Ok(
         nuclei::task::spawn_blocking(move || KeyIdentity::load_existing(path, None))
             .await?
@@ -240,7 +242,7 @@ fn nothing_was_created(home: &Path) {
 #[nuclei::test]
 async fn a_home_decides_access_on_the_embedded_vera_home_another_node_hosts() -> anyhow::Result<()>
 {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let a = Client::create(&host).await?;
 
     let household = HomePolicyIds::embedded_vera().id(BuiltInPolicy::Household);
@@ -409,7 +411,7 @@ async fn a_home_decides_access_on_the_embedded_vera_home_another_node_hosts() ->
 
 #[nuclei::test]
 async fn a_refused_client_connection_creates_nothing_of_the_home() -> anyhow::Result<()> {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let directory = tempfile::tempdir()?;
     let home = directory.path();
     let VeraConnection::Client {
@@ -493,7 +495,7 @@ async fn a_refused_client_connection_creates_nothing_of_the_home() -> anyhow::Re
 
 #[nuclei::test]
 async fn an_existing_client_home_opens_only_as_its_store_records() -> anyhow::Result<()> {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let Client {
         home, directory, ..
     } = Client::create(&host).await?;
@@ -590,14 +592,14 @@ async fn holds_policy(node: &defra_node::Node, policy: &str) {
 #[nuclei::test]
 async fn the_homes_of_one_owner_share_the_embedded_vera_home_another_node_hosts(
 ) -> anyhow::Result<()> {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let a = Client::create(&host).await?;
     let directory = tempfile::tempdir()?;
     let (from, to) = (
-        a.directory.path().join("owner.key"),
-        directory.path().join("owner.key"),
+        home_owner_key_file(a.directory.path()),
+        directory.path().to_path_buf(),
     );
-    nuclei::task::spawn_blocking(move || std::fs::copy(from, to)).await?;
+    assert!(nuclei::task::spawn_blocking(move || adopt_home_owner_key(&from, &to)).await?);
     let b = Client::create_in(&host, directory).await?;
 
     let household = HomePolicyIds::embedded_vera().id(BuiltInPolicy::Household);
@@ -820,7 +822,7 @@ async fn the_homes_of_one_owner_share_the_embedded_vera_home_another_node_hosts(
         reopened.push((directory, kept));
     }
     for (directory, (kept, title)) in &reopened {
-        let owner_key = directory.path().join("owner.key");
+        let owner_key = home_owner_key_file(directory.path());
         nuclei::fs::remove_file(&owner_key).await?;
         let home = open(
             directory.path(),
@@ -877,7 +879,7 @@ async fn the_homes_of_one_owner_share_the_embedded_vera_home_another_node_hosts(
 #[nuclei::test]
 async fn a_second_home_with_a_different_owner_is_refused_the_built_in_collections_the_first_owns(
 ) -> anyhow::Result<()> {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let a = Client::create(&host).await?;
 
     let other_owner = tempfile::tempdir()?;
@@ -908,7 +910,7 @@ async fn a_second_home_with_a_different_owner_is_refused_the_built_in_collection
 /// store is started.
 #[nuclei::test]
 async fn a_client_home_is_created_only_with_its_owners_key() -> anyhow::Result<()> {
-    let host = SharedEmbeddedVeraHost::start().await?;
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
     let owner = identity::Did::new(KeyIdentity::generate()?.did())?;
     let another = KeyIdentity::generate()?.client_signing_capability()?;
     for account_key in [None, Some(another)] {

@@ -201,7 +201,7 @@ mod legacy_backend_tests {
                 },
             )
             .await?;
-            let owner_path = home.join("owner.key");
+            let owner_path = crate::local::home::home_owner_key_file(&home);
             let owner = nuclei::task::spawn_blocking(move || -> anyhow::Result<identity::Did> {
                 Ok(identity::Did::new(
                     crate::identity::KeyIdentity::load_or_create(owner_path, None)?.did(),

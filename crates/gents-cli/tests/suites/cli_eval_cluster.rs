@@ -32,9 +32,9 @@ use gents_store::test_support::{test_edge, UNREACHED_DEADLINE};
 use nuclei::sync::{watch, CancellationToken};
 use serde_json::{json, Value};
 
-const MODEL: &str = "cluster-eval-model";
+pub(super) const MODEL: &str = "cluster-eval-model";
 
-fn gents_binary() -> PathBuf {
+pub(super) fn gents_binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_gents"))
 }
 
@@ -65,7 +65,7 @@ async fn apply_docs(
         .unwrap();
 }
 
-fn write_minimal_subject_pack(pack_dir: &Path) -> String {
+pub(super) fn write_minimal_subject_pack(pack_dir: &Path) -> String {
     std::fs::create_dir_all(pack_dir).unwrap();
     let manifest_json = json!({
         "manifest_version": 1,
@@ -117,7 +117,7 @@ fn write_minimal_subject_pack(pack_dir: &Path) -> String {
     .unwrap()
 }
 
-fn frozen_inference_binding(endpoint: &str) -> InferenceBinding {
+pub(super) fn frozen_inference_binding(endpoint: &str) -> InferenceBinding {
     InferenceBinding {
         profile: json!({
             "profile_id": "cluster-profile",
@@ -804,7 +804,7 @@ fn directory_pack_digest(pack_dir: &Path) -> String {
     .unwrap()
 }
 
-fn rows_between(name: &str, min: u64, max: u64) -> Value {
+pub(super) fn rows_between(name: &str, min: u64, max: u64) -> Value {
     json!({
         "check": "captured_rows_count",
         "tier": "acceptance",

@@ -300,9 +300,9 @@ namespace Eval
 
 deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
   TrialTerminationAction, BreakerDelta, NodeOauthFreezeDecision, EvalHostActionDecision,
-  SettleNodeObservation
+  SettleNodeObservation, TrialLedger
 
 attribute [conformance_function] requestBlocksQuiescence trialTerminationAction breakerDelta
-  nodeOauthFreezeDecision evalHostActionDecision settleNodeObservation
+  nodeOauthFreezeDecision evalHostActionDecision settleNodeObservation trialLedger
 
 end Eval

@@ -15,6 +15,9 @@ path = "tests/integration.rs"
 default = ["memory-embed"]
 memory-embed = ["gents/memory-embed", "gents-tools/memory-embed"]
 live-e2e = ["gents/live-e2e"]
+# Hosts one embedded Vera home per multi-node child-process trial, which the
+# trial's nodes share as clients (`SharedLedger`).
+vera = ["gents/vera", "gents-store/vera"]
 test-fixtures = []
 
 [dependencies]

@@ -374,12 +374,15 @@ pub(super) async fn execute_trial(
         TrialTerminationAction::RecordTimeoutNotEvidence => {
             let timeout = trial_timeout.unwrap_or_default();
             let rewritten = host_timeout_evidence(case, locator, executed.evidence, timeout);
-            if rewritten.pooled.is_some() && !spec.trial_dir.as_os_str().is_empty() {
+            if !spec.trial_dir.as_os_str().is_empty() {
                 let path = spec
                     .trial_dir
                     .join(crate::runner::embedded::POOLED_EVIDENCE_FILE);
                 let clone = rewritten.clone();
                 nuclei::task::spawn_blocking(move || {
+                    if !path.exists() {
+                        return;
+                    }
                     if let Err(error) = crate::runner::files::write_json_atomically(&path, &clone) {
                         tracing::warn!(
                             path = %path.display(),

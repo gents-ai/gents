@@ -208,7 +208,7 @@ impl ServedHome {
         if let Some(fresh_store) = fresh_store {
             // A home's NAC is owned by its own owner key, never its Node
             // (`Identity.NodeProvisioning.nacOwner`).
-            let owner_path = path.join("owner.key");
+            let owner_path = super::home_owner_key_file(&path);
             let owner =
                 nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(owner_path, None))
                     .join()

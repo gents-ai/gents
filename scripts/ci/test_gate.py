@@ -1357,7 +1357,7 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(calls[-2:], [
             ("gents-cli (vera)", ["-p", "gents-cli", "--lib", "--features", "vera"], ["--nocapture"]),
             ("gents-cli (vera)", ["-p", "gents-cli", "--test", "integration", "--features", "vera"],
-             ["cli_runtime::cli_home_document_access::", "--nocapture"]),
+             ["cli_runtime::cli_home_document_access::", "cli_seeded::cli_eval_cluster_shared_vera::", "--nocapture"]),
         ])
 
 

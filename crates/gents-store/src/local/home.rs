@@ -365,6 +365,26 @@ const KEYS_DIR_NAME: &str = "keys";
 /// home, which `ServedHome::open_at` creates and `EmbeddedHome::open_retained`
 /// requires. Initialized homes keep theirs under `init.json`'s `key_path`.
 pub const HOME_NODE_KEY_FILE_NAME: &str = "node.key";
+
+/// The key file of a home's owner (`Identity.NodeProvisioning.nacOwner`).
+pub fn home_owner_key_file(home: &Path) -> PathBuf {
+    home.join("owner.key")
+}
+
+/// Gives `home` the owner whose key file is `source`, before its store
+/// exists: the key is published whole, readable by its user alone, and never
+/// replaces one. `Ok(false)` reports a home that already has an owner key.
+pub fn adopt_home_owner_key(
+    source: &Path,
+    home: &Path,
+) -> Result<bool, crate::identity::IdentityError> {
+    let key = zeroize::Zeroizing::new(crate::identity::read_private_key_file(source)?.ok_or_else(
+        || crate::identity::IdentityError::KeyMissing {
+            path: source.to_path_buf(),
+        },
+    )?);
+    crate::identity::publish_private_key_file(&home_owner_key_file(home), &key)
+}
 pub const RUNTIME_STATE_FILE_NAME: &str = "runtime.json";
 /// Durable boot sentinel tracking whether the last runtime instance exited cleanly.
 pub const BOOT_SENTINEL_FILE_NAME: &str = "runtime-boot.json";
