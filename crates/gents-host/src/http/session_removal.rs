@@ -50,3 +50,7 @@ pub async fn remove(
         Err(error) => refusal(error),
     }
 }
+
+#[cfg(test)]
+#[path = "session_removal_tests.rs"]
+mod tests;

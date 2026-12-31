@@ -140,4 +140,4 @@ pub(super) fn refusal(error: SessionOperationError) -> Response {
 
 #[cfg(test)]
 #[path = "session_access_tests.rs"]
-mod tests;
+pub(in crate::http) mod tests;

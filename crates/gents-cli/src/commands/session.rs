@@ -157,9 +157,12 @@ async fn prune_listed(
     access: &gents_store::config_client::ConfigAccess,
     input: &RetentionPlanInput,
 ) -> Result<serde_json::Value> {
-    let endpoint = access.runtime_write_endpoint().context(
-        "deleting sessions needs the running node; start it with `gents runtime server`",
-    )?;
+    // An offline access also has an endpoint, but only a running node serves the removal.
+    let gents_store::config_client::ConfigAccess::Graphql(endpoint) = access else {
+        anyhow::bail!(
+            "deleting sessions needs the running node; start it with `gents runtime server`"
+        );
+    };
     let plan = gents_session::operations::retention::plan(access, input)
         .await
         .map_err(OperationFailure::from)?;
