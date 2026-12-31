@@ -77,10 +77,6 @@ pub fn heads_user_turn(head: &AgentRequest) -> bool {
         && blank(head.caused_by_parent_tool_call_doc_id.as_deref())
 }
 
-pub(crate) fn folded_request_doc_id(key: &str) -> Option<&str> {
-    key.strip_prefix("folded:").filter(|doc| !doc.is_empty())
-}
-
 #[derive(Debug, Clone)]
 #[cfg(feature = "embedded-node")]
 pub struct FoldedConsumption {
@@ -105,7 +101,7 @@ impl FoldedConsumption {
         key: &str,
         selected: &[FoldedInput],
     ) -> Option<Self> {
-        folded_request_doc_id(key).map(|folded| Self {
+        gents_protocol::output::rows::folded_request_doc_id(key).map(|folded| Self {
             folded_request_doc_id: folded.to_owned(),
             head_request_id: head.request_id.clone(),
             head_doc_id: head.doc_id.clone(),

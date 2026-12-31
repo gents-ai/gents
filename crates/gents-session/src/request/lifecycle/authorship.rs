@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use gents_protocol::document_query::fields::request;
+use gents_protocol::document_query::fields::agent_request as request;
 use gents_protocol::document_query::{Filter, Query, Selection};
 use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::ConfigAccess;
@@ -16,7 +16,7 @@ pub async fn written_by_a_user(
     let mut written = RapidHashSet::default();
     for chunk in request_doc_ids.chunks(128) {
         let response = access
-            .execute(
+            .read(
                 &Query::select(
                     Selection::doc_id()
                         .field(request::INPUT)

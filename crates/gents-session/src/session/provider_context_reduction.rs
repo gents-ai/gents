@@ -1168,24 +1168,21 @@ pub fn validate_replay_associations(
             .all(|row| row.user_request_doc_id.is_some()),
         "ProviderContextReduction keeps a row without its user request"
     );
-    let mut kept_request_doc_ids = Vec::new();
-    for row in &associations.kept_rows {
-        if let Some(request_doc_id) = &row.user_request_doc_id {
-            anyhow::ensure!(
-                !kept_request_doc_ids.contains(request_doc_id),
-                "ProviderContextReduction associates a user request twice"
-            );
-            kept_request_doc_ids.push(request_doc_id);
-        }
-    }
+    let kept_request_doc_ids = associations
+        .kept_rows
+        .iter()
+        .filter_map(|row| row.user_request_doc_id.as_deref())
+        .collect::<rapidhash::RapidHashSet<_>>();
+    anyhow::ensure!(
+        kept_request_doc_ids.len() == associations.kept_rows.len(),
+        "ProviderContextReduction associates a user request twice"
+    );
     anyhow::ensure!(
         associations
             .retained_rows
             .iter()
-            .all(|row| match &row.user_request_doc_id {
-                Some(request_doc_id) => !kept_request_doc_ids.contains(request_doc_id),
-                None => true,
-            }),
+            .filter_map(|row| row.user_request_doc_id.as_deref())
+            .all(|request_doc_id| !kept_request_doc_ids.contains(request_doc_id)),
         "ProviderContextReduction keeps and retains the same user request"
     );
     anyhow::ensure!(
@@ -1289,7 +1286,7 @@ fn decode_checkpoint(
     Ok(checkpoint)
 }
 
-fn checkpoint_kept(checkpoint: &[Message], summary: &str, kept: usize) -> &[Message] {
+fn checkpoint_kept<'a>(checkpoint: &'a [Message], summary: &str, kept: usize) -> &'a [Message] {
     let start = usize::from(!summary.trim().is_empty());
     checkpoint.get(start..start + kept).unwrap_or(&[])
 }

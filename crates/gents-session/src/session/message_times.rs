@@ -47,7 +47,7 @@ impl Header {
         let input_key = self
             .message_key
             .strip_prefix(&authored_message_key(owner, ""))?;
-        crate::request::lifecycle::queue::folded_request_doc_id(input_key)
+        gents_protocol::output::rows::folded_request_doc_id(input_key)
     }
 
     fn completion_tool(&self) -> Option<&str> {
