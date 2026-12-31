@@ -35,6 +35,8 @@ import { NO_PARENT } from "@/ui/screens/parentWork";
 import { NO_WORKERS } from "@/ui/screens/workers";
 import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
 import { chatDraftOf, saveChatDraft } from "@/hooks/chatDrafts";
+import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
+import { SLOW_SEND_NOTICE_MS } from "@/hooks/chatDeliveryQuiet";
 import { node, testApp, withApp } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { sessionSnapshot } from "./timeline-fixture";
@@ -47,6 +49,8 @@ afterEach(() => {
 
 const NODE = node().nodeDid;
 const SESSION = "session-open";
+/* a send in flight long enough for the composer to draw it */
+const SLOW_SEND_LEFT_MS = CHAT_SEND_DEADLINE_MS - SLOW_SEND_NOTICE_MS;
 
 function Screen() {
   return (
@@ -99,7 +103,7 @@ function held(failed: boolean) {
             ...draft,
             failure: { message: "The runtime connection was lost", error: null },
           }
-        : { ...draft, pendingUntil: Date.now() + 60_000 },
+        : { ...draft, pendingUntil: Date.now() + SLOW_SEND_LEFT_MS },
     ),
   );
   return app;
@@ -123,7 +127,7 @@ it.each(["apart", "denied"] as const)(
 );
 
 it.each(["apart", "denied"] as const)(
-  "shows a pending send once, by the composer, while the transcript's rows are %s",
+  "shows a slow pending send once, by the composer, while the transcript's rows are %s",
   (mode) => {
     rowsView.mode = mode;
     held(false);

@@ -127,6 +127,15 @@ fn system_log(command: &RuntimeCommand) -> bool {
     }
 }
 
+fn is_eval_store_memory(command: &RuntimeCommand) -> bool {
+    let serve = match command {
+        RuntimeCommand::Server(args) => Some(args.as_ref()),
+        RuntimeCommand::PrepareRuntime(args) => Some(&args.serve),
+        _ => None,
+    };
+    serve.is_some_and(|args| args.store_memory == Some(gents_host::args::StoreMemoryArg::Eval))
+}
+
 fn run_runtime_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Result<()> {
     if let Err(error) = gents_store::local::crdt_extension::compose(crdts) {
         let stderr = gents::runtime::native_logging::Stderr::new(false);
@@ -137,15 +146,22 @@ fn run_runtime_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) ->
     let cli = RuntimeCli::parse();
     let stderr = gents::runtime::native_logging::Stderr::new(system_log(&cli.command));
     stderr.install_panic_hook();
+    let edge_config = if is_eval_store_memory(&cli.command) {
+        gents_store::edge_runtime::gents_eval_edge_config(
+            "gents-runtime-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    } else {
+        gents_store::edge_runtime::gents_edge_config(
+            "gents-runtime-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    };
     std::thread::Builder::new()
         .name("gents-runtime-cli".into())
         .stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .spawn(move || {
-            let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
-                "gents-runtime-cli",
-                gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
-            ))
-            .context("building edge runtime")?;
+            let runtime = edge::EdgeRuntime::start(edge_config).context("building edge runtime")?;
             let edge = runtime.edge().clone();
             gents_protocol::graphql::install_process_edge(edge.clone());
             #[expect(

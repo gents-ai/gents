@@ -96,12 +96,48 @@ fn scoped_request_fact_query(
     requester_scope: Option<Option<&str>>,
 ) -> gents_protocol::document_query::Rendered {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, filed_under_session, Filter, Query,
+        fields::agent_request as fields, filed_under_session, Filter,
     };
+    request_fact_query(
+        node_did,
+        Filter::eq(fields::SESSION_ID, session_id),
+        filed_under_session(node_did, session_id),
+        requester_scope,
+    )
+}
+
+fn scoped_request_sessions_query(
+    node_did: &str,
+    session_ids: &[String],
+    requester_scope: Option<Option<&str>>,
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_sessions, Filter,
+    };
+    request_fact_query(
+        node_did,
+        Filter::any_of(fields::SESSION_ID, session_ids),
+        filed_under_sessions(node_did, session_ids),
+        requester_scope,
+    )
+}
+
+/// The normal requests of the sessions `session_id` and `filed_under` select.
+fn request_fact_query(
+    node_did: &str,
+    session_id: gents_protocol::document_query::Filter<
+        gents_protocol::document_query::fields::agent_request::Doc,
+    >,
+    filed_under: gents_protocol::document_query::Filter<
+        gents_protocol::document_query::fields::agent_request::Doc,
+    >,
+    requester_scope: Option<Option<&str>>,
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{fields::agent_request as fields, Filter, Query};
     let mut query = Query::select(request_fact_selection())
         .filter(Filter::eq(fields::NODE_DID, node_did))
-        .filter(Filter::eq(fields::SESSION_ID, session_id))
-        .filter(filed_under_session(node_did, session_id))
+        .filter(session_id)
+        .filter(filed_under)
         .filter(Filter::eq(fields::PURPOSE, "normal"));
     match requester_scope {
         None => {}
@@ -113,34 +149,6 @@ fn scoped_request_fact_query(
         }
     }
     query.render()
-}
-
-fn scoped_request_sessions_filter(
-    node_did: &str,
-    session_ids: &[String],
-    requester_scope: Option<Option<&str>>,
-) -> String {
-    let node_did = escape_graphql_string(node_did);
-    let session_ids =
-        gents_store::graphql::graphql_string_list_literal(session_ids.iter().map(String::as_str));
-    let requester_filter = requester_filter(requester_scope);
-    format!(
-        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
-    )
-}
-
-fn requester_filter(requester_scope: Option<Option<&str>>) -> String {
-    let requester_filter = if requester_scope.is_none() {
-        String::new()
-    } else if let Some(Some(requester_did)) = requester_scope {
-        format!(
-            r#", requester_did: {{ _eq: "{}" }}"#,
-            escape_graphql_string(requester_did)
-        )
-    } else {
-        r#", requester_did: { _eq: null }"#.to_string()
-    };
-    requester_filter
 }
 
 pub(crate) async fn load_scoped_request_facts_in_txn(
@@ -170,17 +178,6 @@ async fn load_request_facts_in_txn(
     let query = scoped_request_fact_query(node_did, session_id, requester_scope);
     let response = txn.run(&query).await?;
     decode_request_facts(&response)
-}
-
-fn request_fact_query(filter: &str) -> String {
-    format!(
-        r#"{{
-            AgentRequest({filter}) {{
-                _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did agent_did created_at lifecycle_state
-                terminalized_at request_hop
-            }}
-        }}"#
-    )
 }
 
 fn decode_request_facts(response: &serde_json::Value) -> Result<Vec<SessionRequestFact>> {
@@ -348,14 +345,10 @@ pub async fn load_latest_requests_in_txn(
 ) -> Result<BTreeMap<String, SessionRequestFact>> {
     let mut latest_by_session = BTreeMap::new();
     for batch in session_ids.chunks(REQUEST_FACT_SESSION_BATCH_SIZE) {
-        let query = request_fact_query(&scoped_request_sessions_filter(
-            node_did,
-            batch,
-            requester_scope,
-        ));
+        let query = scoped_request_sessions_query(node_did, batch, requester_scope);
         #[cfg(test)]
         record_request_fact_batch_query();
-        let rows = decode_request_facts(&txn.execute(&query).await?)?;
+        let rows = decode_request_facts(&txn.run(&query).await?)?;
         let mut rows_by_session = BTreeMap::<String, Vec<SessionRequestFact>>::new();
         for row in rows {
             rows_by_session
@@ -382,15 +375,11 @@ pub async fn load_latest_requests_per_session(
 ) -> BTreeMap<String, Result<Option<SessionRequestFact>>> {
     let mut latest_by_session = BTreeMap::new();
     for batch in session_ids.chunks(REQUEST_FACT_SESSION_BATCH_SIZE) {
-        let query = request_fact_query(&scoped_request_sessions_filter(
-            node_did,
-            batch,
-            requester_scope,
-        ));
+        let query = scoped_request_sessions_query(node_did, batch, requester_scope);
         #[cfg(test)]
         record_request_fact_batch_query();
         let rows = match access
-            .execute(&query)
+            .execute_with_variables(&query.document, &query.variables)
             .await
             .map_err(anyhow::Error::from)
             .and_then(|response| decode_request_facts(&response))
@@ -579,6 +568,11 @@ async fn advance_observation_in_txn(
     }
     let activity = touch_activity_value(&session, now);
     let observation = gents_protocol::session::SessionObservation {
+        recap: session
+            .session
+            .observation
+            .as_ref()
+            .and_then(|v| v.recap.clone()),
         reply_preview: None,
         last_activity_at: activity.clone(),
         preview: Some(normalize_preview(preview_content)),
@@ -698,6 +692,7 @@ pub async fn refresh_session_request_observation_in_txn(
     }
     let activity = touch_activity_value(&session, now);
     let next = gents_protocol::session::SessionObservation {
+        recap: observation.recap.clone(),
         reply_preview: reply_preview.map_or_else(
             || observation.reply_preview.clone(),
             |reply| super::preview::observe_reply_preview(observation, &current, reply),
@@ -716,6 +711,132 @@ pub async fn refresh_session_request_observation_in_txn(
     Ok(true)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecapNeed {
+    Needed {
+        previous: Option<gents_protocol::session::SessionRecap>,
+    },
+    /// The turn finished without assistant prose, so there is nothing to summarize.
+    NoVisibleReply,
+    /// The session no longer names the turn, or it has not completed.
+    Superseded,
+    SessionUnreadable,
+}
+
+/// Lean: `AgentSession.recapNeed`.
+fn recap_need(
+    observation: Option<&gents_protocol::session::SessionObservation>,
+    request_doc_id: &str,
+    request_id: &str,
+) -> RecapNeed {
+    let Some(observation) = observation else {
+        return RecapNeed::Superseded;
+    };
+    let names_turn = observation.latest_request.as_ref().is_some_and(|latest| {
+        latest.request_doc_id == request_doc_id
+            && latest.request_id == request_id
+            && latest.lifecycle_state
+                == gents_protocol::request_lifecycle::RequestLifecycleState::Completed
+    });
+    if !names_turn {
+        RecapNeed::Superseded
+    } else if observation.reply_preview.is_none() {
+        RecapNeed::NoVisibleReply
+    } else {
+        RecapNeed::Needed {
+            previous: observation.recap.clone(),
+        }
+    }
+}
+
+/// Lean: `AgentSession.observeRecap`. A recap is kept only for the turn the
+/// session still observes as its head.
+fn observe_recap(
+    observation: &gents_protocol::session::SessionObservation,
+    request_doc_id: &str,
+    recap: gents_protocol::session::SessionRecap,
+) -> Option<gents_protocol::session::SessionObservation> {
+    observation
+        .latest_request
+        .as_ref()
+        .is_some_and(|latest| {
+            latest.request_doc_id == request_doc_id && latest.request_id == recap.request_id
+        })
+        .then(|| gents_protocol::session::SessionObservation {
+            recap: Some(recap),
+            ..observation.clone()
+        })
+}
+
+pub async fn session_recap_need(
+    access: &gents_store::config_client::ConfigAccess,
+    turn: &gents_protocol::row::AgentRequest,
+) -> Result<RecapNeed> {
+    let Some(row) = access
+        .transact_readonly("session.needs_recap", |txn| {
+            Box::pin(load_agent_session_row_in_txn(
+                txn,
+                &turn.node_did,
+                &turn.session_id,
+                turn.requester_did.as_deref(),
+            ))
+        })
+        .await?
+    else {
+        return Ok(RecapNeed::SessionUnreadable);
+    };
+    validate_agent_session(&row.session)?;
+    Ok(recap_need(
+        row.session.observation.as_ref(),
+        &turn.doc_id,
+        &turn.request_id,
+    ))
+}
+
+/// Stores the recap of `turn`, only while the session still observes it as its
+/// latest; a session that moved on keeps what it had.
+pub async fn update_session_recap_with_source(
+    access: &gents_store::config_client::ConfigAccess,
+    turn: &gents_protocol::row::AgentRequest,
+    text: &str,
+    at: &str,
+) -> Result<bool> {
+    let recap = gents_protocol::session::SessionRecap {
+        text: text.trim().to_owned(),
+        at: at.to_owned(),
+        request_id: turn.request_id.clone(),
+    };
+    let (node_did, session_id) = (turn.node_did.as_str(), turn.session_id.as_str());
+    let (requester_did, request_doc_id) = (turn.requester_did.as_deref(), turn.doc_id.as_str());
+    access
+        .transact_signed_conflict_rebuild("session.update_recap", move |txn| {
+            let recap = recap.clone();
+            Box::pin(async move {
+                let Some(row) =
+                    load_agent_session_row_in_txn(txn, node_did, session_id, requester_did).await?
+                else {
+                    return Ok(false);
+                };
+                validate_agent_session(&row.session)?;
+                let Some(next) = row
+                    .session
+                    .observation
+                    .as_ref()
+                    .and_then(|observation| observe_recap(observation, request_doc_id, recap))
+                else {
+                    return Ok(false);
+                };
+                let mut check = row.session.clone();
+                check.observation = Some(next.clone());
+                validate_agent_session(&check)?;
+                patch_session_in_txn(txn, &row.doc_id, serde_json::json!({"observation": next}))
+                    .await?;
+                Ok::<_, anyhow::Error>(true)
+            })
+        })
+        .await
+}
+
 pub async fn update_session_title_with_source(
     access: &gents_store::config_client::ConfigAccess,
     node_did: &str,
@@ -725,23 +846,20 @@ pub async fn update_session_title_with_source(
     source: gents_protocol::session::SessionTitleSource,
 ) -> Result<()> {
     let now = chrono::Utc::now().to_rfc3339();
-    chrono::DateTime::parse_from_rfc3339(&now).context("invalid title update timestamp")?;
     access
-        .transact_write("session.update_title", move |txn| {
-            let title = title.to_string();
-            let now = now.clone();
+        .transact_signed_conflict_rebuild("session.update_title", |txn| {
+            let now = &now;
             Box::pin(async move {
                 apply_title_in_txn(
                     txn,
                     node_did,
                     requester_did,
                     session_id,
-                    Some(&title),
+                    Some(title),
                     source,
-                    &now,
+                    now,
                 )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+                .await
             })
         })
         .await
@@ -756,24 +874,15 @@ pub async fn rename_session_on(
     session_id: &str,
     title: &str,
 ) -> Result<()> {
-    let now = chrono::Utc::now().to_rfc3339();
-    access
-        .transact_signed_conflict_rebuild("rename_session", |txn| {
-            let now = &now;
-            Box::pin(async move {
-                apply_title_in_txn(
-                    txn,
-                    node_did,
-                    Some(requester_did),
-                    session_id,
-                    Some(title),
-                    gents_protocol::session::SessionTitleSource::User,
-                    now,
-                )
-                .await
-            })
-        })
-        .await
+    update_session_title_with_source(
+        access,
+        node_did,
+        Some(requester_did),
+        session_id,
+        title,
+        gents_protocol::session::SessionTitleSource::User,
+    )
+    .await
 }
 
 pub async fn apply_title_in_txn(
@@ -950,4 +1059,10 @@ mod observation_conformance_tests;
 mod observation_refresh_tests;
 
 #[cfg(test)]
+mod recap_conformance_tests;
+
+#[cfg(test)]
 mod session_hop_tests;
+
+#[cfg(test)]
+mod session_list_filter_tests;

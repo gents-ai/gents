@@ -17,15 +17,23 @@ export const recentDefault: SessionFilter = {
   sources: ["person", "task"],
 };
 
+/** the parts of the side nav that fold away under their title */
+const NAV_FOLDS = ["pinned", "recent", "node-list"] as const;
+
+export type NavFold = (typeof NAV_FOLDS)[number];
+
 export type ListViews = {
   sessionFilter: SessionFilter;
   /* the side nav's recent sessions narrow on their own */
   recentFilter: SessionFilter;
+  /** the parts of the side nav folded away */
+  navFolded: NavFold[];
 };
 
 const initial = (): ListViews => ({
   sessionFilter: emptyFilter,
   recentFilter: recentDefault,
+  navFolded: [],
 });
 
 export function restoreListViews(stored: unknown): ListViews {
@@ -39,6 +47,9 @@ export function restoreListViews(stored: unknown): ListViews {
       saved.recentFilter === undefined
         ? recentDefault
         : restoreSessionFilter(saved.recentFilter),
+    navFolded: NAV_FOLDS.filter(
+      (fold) => Array.isArray(saved.navFolded) && saved.navFolded.includes(fold),
+    ),
   };
 }
 
@@ -71,6 +82,13 @@ export const listViews = {
 
   setRecentFilter(recentFilter: SessionFilter) {
     store.setState({ recentFilter });
+  },
+
+  foldNav(fold: NavFold, folded: boolean) {
+    store.setState(({ navFolded }) => {
+      const others = navFolded.filter((id) => id !== fold);
+      return { navFolded: folded ? [...others, fold] : others };
+    });
   },
 };
 

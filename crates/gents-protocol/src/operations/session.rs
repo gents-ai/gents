@@ -158,6 +158,80 @@ pub struct SessionRef {
     pub requester_did: Option<String>,
 }
 
+/// Which messages of a session to read. Without `tail` a page runs forward from
+/// the start of the selection, or from `cursor`; with it, the page holds the
+/// selection's newest messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionHistoryInput {
+    pub session: SessionRef,
+    pub limit: Option<u32>,
+    pub tail: bool,
+    /// Inclusive.
+    pub from_sequence: Option<u32>,
+    /// Inclusive.
+    pub to_sequence: Option<u32>,
+    /// Inclusive RFC 3339 time, to the second.
+    pub since: Option<String>,
+    /// Exclusive RFC 3339 time, to the second.
+    pub until: Option<String>,
+    /// The `next_cursor` of an earlier page.
+    pub cursor: Option<String>,
+    /// What tools returned, in the message text; without it a result is its
+    /// tool and state.
+    pub tool_output: bool,
+    pub details: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionHistoryMessage {
+    pub sequence: u32,
+    pub role: String,
+    pub created_at: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_results: Vec<serde_json::Value>,
+    /// Present when `text` is only a part of the message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_offset: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_complete: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_doc_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload_references: Option<Vec<crate::output::PayloadRef>>,
+}
+
+/// Messages in reading order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionHistoryPage {
+    pub messages: Vec<SessionHistoryMessage>,
+    pub session_id: String,
+    pub next_cursor: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_older: bool,
+    /// The `to_sequence` of the page before this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub older_to_sequence: Option<u32>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HistorySelectionError {
+    #[error("limit must be 1 through {longest}, got {limit}")]
+    Limit { limit: u32, longest: u32 },
+    #[error("from_sequence ({from}) must be <= to_sequence ({to})")]
+    Range { from: u32, to: u32 },
+    #[error("{field} must be an RFC 3339 time such as 2026-12-29T09:00:00Z, got {value:?}")]
+    Time { field: &'static str, value: String },
+    #[error("since must be at least a second before until")]
+    Times,
+    #[error("invalid transcript cursor; pass the next_cursor of an earlier page unchanged")]
+    Cursor,
+    #[error("tail cannot be combined with cursor; omit cursor to read the latest messages, or pass to_sequence to page earlier")]
+    TailWithCursor,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRenameInput {
     pub session: SessionRef,
@@ -388,6 +462,8 @@ pub enum SessionOperationError {
         "archive revision {revision} is out of range; read the session for its current revision"
     )]
     RevisionOutOfRange { revision: u64 },
+    #[error(transparent)]
+    HistorySelection(#[from] HistorySelectionError),
     #[error("session {session_id} belongs to another requester than this caller")]
     RequesterMismatch { session_id: String },
     #[error("session {session_id} has an active request and cannot be forked; interrupt it or fork an earlier turn after it settles")]
@@ -464,6 +540,7 @@ impl SessionOperationError {
             Self::InvalidDocument { .. } => "session_invalid_document",
             Self::RequesterMissing { .. } => "session_requester_missing",
             Self::RevisionOutOfRange { .. } => "archive_revision_out_of_range",
+            Self::HistorySelection(_) => "history_selection_invalid",
             Self::RequesterMismatch { .. } => "session_requester_mismatch",
             Self::ForkSourceBusy { .. } => "fork_source_busy",
             Self::ForkTurnOutOfRange { .. } => "fork_turn_out_of_range",
@@ -491,11 +568,12 @@ impl SessionOperationError {
                 resource: "session",
                 verb: "fork",
             },
-            Self::FieldRequired(_) | Self::InvalidDid { .. } | Self::RevisionOutOfRange { .. } => {
-                NextCall::ResourceHelp {
-                    resource: "session",
-                }
-            }
+            Self::FieldRequired(_)
+            | Self::InvalidDid { .. }
+            | Self::RevisionOutOfRange { .. }
+            | Self::HistorySelection(_) => NextCall::ResourceHelp {
+                resource: "session",
+            },
             Self::IdentityRequired
             | Self::ForkClientMismatch { .. }
             | Self::RemoteNodeUnsupported { .. } => NextCall::Inspect { resource: "node" },
@@ -526,5 +604,64 @@ impl SessionOperationError {
             | Self::ProcessOwnershipUnverifiable { source, .. } => Some(source.as_ref()),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod recap_wire_tests {
+    use super::*;
+
+    fn entry(observation: serde_json::Value) -> SessionEntry {
+        let session: AgentSession = serde_json::from_value(serde_json::json!({
+            "session_id": "s1", "node_did": "n", "requester_did": "u", "agent_did": "a",
+            "created_at": "2030-01-01T00:00:00Z", "observation": observation,
+        }))
+        .unwrap();
+        SessionEntry {
+            state: SessionState::of(&session),
+            session,
+            request_count: 1,
+            turn_budget: None,
+            turns_used: None,
+            end_reason: None,
+            outstanding_background_work: Vec::new(),
+            turn_targets: Vec::new(),
+            steers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_sessions_json_carries_its_recap_as_text_at_and_request_id() {
+        let observation = |recap: serde_json::Value| {
+            serde_json::json!({
+                "last_activity_at": "2030-01-01T00:00:00Z",
+                "latest_request": {
+                    "request_doc_id": "bae-1", "request_id": "r1", "lifecycle_state": "completed",
+                },
+                "recap": recap,
+            })
+        };
+        let recap = serde_json::json!({
+            "text": "Parser fixed. Next, say whether to ship.",
+            "at": "2030-01-01T00:00:05Z",
+            "request_id": "r1",
+        });
+
+        let shown = serde_json::to_value(entry(observation(recap.clone()))).unwrap();
+
+        assert_eq!(shown["observation"]["recap"], recap);
+        let without = serde_json::to_value(entry(serde_json::json!({
+            "last_activity_at": "2030-01-01T00:00:00Z",
+        })))
+        .unwrap();
+        assert_eq!(without["observation"]["recap"], serde_json::Value::Null);
+        let extra = serde_json::json!({"text": "t", "at": "2030-01-01T00:00:05Z",
+            "request_id": "r1", "tone": "calm"});
+        assert!(serde_json::from_value::<AgentSession>(serde_json::json!({
+            "session_id": "s1", "node_did": "n", "requester_did": "u", "agent_did": "a",
+            "created_at": "2030-01-01T00:00:00Z",
+            "observation": observation(extra),
+        }))
+        .is_err());
     }
 }

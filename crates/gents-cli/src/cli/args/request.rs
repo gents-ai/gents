@@ -237,6 +237,8 @@ pub(crate) enum SessionCommand {
     List(SessionListArgs),
     #[command(about = "Show an AgentSession document")]
     Show(ConfigShowArgs),
+    #[command(about = "Read a session's messages, native or imported")]
+    Transcript(SessionTranscriptArgs),
     #[command(about = "Fork an existing session at a user-turn boundary")]
     Fork(SessionForkArgs),
     #[command(about = "Build or backfill hybrid BM25 + vector search chunks for native sessions")]
@@ -315,6 +317,44 @@ pub(crate) struct SessionListArgs {
         help = "Maximum sessions to list; 0 for all"
     )]
     pub(crate) limit: u32,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionTranscriptArgs {
+    #[arg(value_name = "SESSION_ID")]
+    pub(crate) session_id: String,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(
+        long,
+        value_name = "n",
+        help = "Messages on this page, up to 50 [default: 10]"
+    )]
+    pub(crate) limit: Option<u32>,
+    #[arg(long, help = "Read the newest messages instead of the first")]
+    pub(crate) tail: bool,
+    #[arg(long, value_name = "SEQUENCE", help = "First message to read")]
+    pub(crate) from_sequence: Option<u32>,
+    #[arg(long, value_name = "SEQUENCE", help = "Last message to read")]
+    pub(crate) to_sequence: Option<u32>,
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only messages from this time on, to the second"
+    )]
+    pub(crate) since: Option<String>,
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only messages before this time, to the second"
+    )]
+    pub(crate) until: Option<String>,
+    #[arg(long, help = "Continue after an earlier page, from its next cursor")]
+    pub(crate) cursor: Option<String>,
+    #[arg(long = "output", value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

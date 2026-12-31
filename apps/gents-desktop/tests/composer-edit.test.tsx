@@ -30,8 +30,6 @@ vi.mock("@/ui/screens/Markdown", () => ({
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-beforeEach(() => {});
-
 const NODE = deployment.nodeDid;
 const entry = (id: string, group: string | null = "same"): PendingQueueEntryView => ({
   requestDocId: `doc-${id}`,

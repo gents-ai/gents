@@ -225,6 +225,7 @@ import Proofs.Pack.BindLiveness
 import Proofs.Session.Request.BacklogStop
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex
+import Proofs.Session.HistoryPaging
 import Proofs.Session.AgentReadTarget
 
 import Proofs.Clients.InstallRepair

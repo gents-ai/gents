@@ -66,6 +66,7 @@ fn session(session_id: &str, lifecycle_state: RequestLifecycleState) -> AgentSes
         tags: Vec::new(),
         provenance: None,
         observation: Some(SessionObservation {
+            recap: None,
             last_activity_at: "2026-10-07T12:00:00Z".into(),
             preview: None,
             reply_preview: None,

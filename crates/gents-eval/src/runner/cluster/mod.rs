@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
 use serde::{Deserialize, Serialize};
@@ -202,7 +202,6 @@ pub fn trial_ceiling_for_nodes(
 }
 
 /// Fault-injection and lifecycle control for one node in an [`EvalCluster`].
-#[async_trait]
 pub trait NodeControl: Send + Sync {
     /// Current GraphQL endpoint URL (may change across restarts on an ephemeral port).
     fn graphql_url(&self) -> String;
@@ -233,20 +232,23 @@ pub trait NodeControl: Send + Sync {
     fn is_running(&self) -> bool;
 
     /// Resolves once the node runtime has exited (gracefully or via crash/SIGKILL).
-    async fn wait_exited(&self);
+    fn wait_exited<'a>(&'a self) -> BoxFuture<'a, ()>;
 
     /// Resolves once the node's event sources have reconciled at least one generation.
-    async fn wait_event_sources_ready(&self, timeout: Duration) -> Result<(), ClusterError>;
+    fn wait_event_sources_ready<'a>(
+        &'a self,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), ClusterError>>;
 
     /// Force-terminates the node (`SIGKILL` for child processes; task abort + close in-process),
     /// retaining its store and DID identity on disk for [`Self::restart`].
-    async fn kill(&self) -> Result<(), ClusterError>;
+    fn kill<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>>;
 
     /// Restarts a killed or stopped node on its retained home, returning its new GraphQL URL.
-    async fn restart(&self) -> Result<String, ClusterError>;
+    fn restart<'a>(&'a self) -> BoxFuture<'a, Result<String, ClusterError>>;
 
     /// Gracefully shuts down the node and reaps its resources.
-    async fn shutdown(&self) -> Result<(), ClusterError>;
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>>;
 }
 
 /// One node in an [`EvalCluster`], pairing its endpoint with its [`NodeControl`].

@@ -83,9 +83,10 @@ const titlesIn = (list: Element | null | undefined) =>
         .map((a) => a.querySelector(".truncate")?.textContent)
     : [];
 /* the titles under a section's heading, in order */
-const recent = () =>
-  titlesIn(screen.queryByText("Recent")?.parentElement?.nextElementSibling);
-const pinned = () => titlesIn(screen.queryByText("Pinned")?.nextElementSibling);
+const listOf = (section: string) =>
+  screen.queryByTestId(`nav-section-${section}`)?.querySelector("ul");
+const recent = () => titlesIn(listOf("recent"));
+const pinned = () => titlesIn(listOf("pinned"));
 
 const itemsOf = (menu: HTMLElement) =>
   within(menu)

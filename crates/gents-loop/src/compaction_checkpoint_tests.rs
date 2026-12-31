@@ -128,7 +128,7 @@ async fn consecutive_session_compactions_roll_state_outside_the_exact_message_ra
         },
         ..Default::default()
     };
-    let admission = ReductionAdmission::required(1, 0);
+    let admission = ReductionAdmission::required(1, 1_000_000);
     let first = engine
         .reduce(
             vec![
@@ -243,7 +243,7 @@ async fn exercise(reject_guidance: bool) {
                     mode: ReductionMode::Summarize,
                     ..Default::default()
                 },
-                ReductionAdmission::required(1, 0),
+                ReductionAdmission::required(1, 1_000_000),
             )
             .await
             .unwrap();

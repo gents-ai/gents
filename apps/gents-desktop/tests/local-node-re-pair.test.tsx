@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type {
   DesktopClientSnapshot,
@@ -14,8 +14,6 @@ import { deployment } from "./config-panel-wiring/fixtures";
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
-
-beforeEach(() => {});
 
 const OLD_NODE_DID = deployment.nodeDid;
 const NEW_NODE_DID = "did:key:z6MkReplacedLocalHome";

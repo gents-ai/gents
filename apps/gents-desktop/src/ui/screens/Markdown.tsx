@@ -1,4 +1,11 @@
-import { isValidElement, memo, useMemo, useRef, type ReactNode } from "react";
+import {
+  isValidElement,
+  memo,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
@@ -62,7 +69,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 function Table({ children }: { children?: ReactNode }) {
   return (
     <div data-slot="reply-table" className="max-w-full overflow-x-auto">
-      <table>{children}</table>
+      <table dir="auto">{children}</table>
     </div>
   );
 }
@@ -160,7 +167,19 @@ const urlTransform = (url: string) => (isAppLink(url) ? url : defaultUrlTransfor
 
 const PLUGINS = [remarkGfm];
 const PLUGINS_WITH_BREAKS = [remarkGfm, remarkSoftBreaks];
-const COMPONENTS = { pre: CodeBlock, table: Table };
+/* a list's marks and indent stand on the side its text starts from */
+const List = ({ className, children }: ComponentProps<"ul">) => (
+  <ul dir="auto" className={className}>
+    {children}
+  </ul>
+);
+const NumberedList = ({ className, start, children }: ComponentProps<"ol">) => (
+  <ol dir="auto" className={className} start={start}>
+    {children}
+  </ol>
+);
+
+const COMPONENTS = { pre: CodeBlock, table: Table, ul: List, ol: NumberedList };
 const COMPONENTS_WITH_DIRECTIVES = { ...COMPONENTS, p: Paragraph };
 
 /* Only restart at a root paragraph that remark already found after a blank

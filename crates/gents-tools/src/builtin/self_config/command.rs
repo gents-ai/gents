@@ -277,15 +277,49 @@ impl ConfigCommandParams {
                 }
                 continue;
             }
-            let values = match value {
-                Value::String(value) => vec![value],
-                Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_string) => {
-                    items
+            let values = if argv.first().map(String::as_str) == Some("pack") && flag == "--var" {
+                match value {
+                    Value::String(value) => vec![value],
+                    Value::Array(items) if items.iter().all(Value::is_string) => items
                         .into_iter()
                         .filter_map(|item| item.as_str().map(ToOwned::to_owned))
-                        .collect()
+                        .collect(),
+                    Value::Object(entries) => {
+                        let mut pairs = Vec::with_capacity(entries.len());
+                        for (key, val) in entries {
+                            anyhow::ensure!(
+                                !key.trim().is_empty() && !key.contains('='),
+                                "invalid options.var key {key:?}; variable names must be non-empty and must not contain '='"
+                            );
+                            let rendered = match val {
+                                Value::String(s) => s,
+                                Value::Number(n) => n.to_string(),
+                                Value::Bool(b) => b.to_string(),
+                                other => bail!(
+                                    "options.var.{key} must be a string/scalar value (got {other}); pass options.var as [\"NAME=VALUE\", ...] or {{\"NAME\": \"VALUE\"}}"
+                                ),
+                            };
+                            pairs.push(format!("{key}={rendered}"));
+                        }
+                        pairs
+                    }
+                    other => bail!(
+                        "options.var must be [\"NAME=VALUE\", ...] or {{\"NAME\": \"VALUE\"}} (got {other})"
+                    ),
                 }
-                value => vec![serde_json::to_string(&value)?],
+            } else {
+                match value {
+                    Value::String(value) => vec![value],
+                    Value::Array(items)
+                        if !items.is_empty() && items.iter().all(Value::is_string) =>
+                    {
+                        items
+                            .into_iter()
+                            .filter_map(|item| item.as_str().map(ToOwned::to_owned))
+                            .collect()
+                    }
+                    value => vec![serde_json::to_string(&value)?],
+                }
             };
             for value in values {
                 argv.extend([flag.clone(), value]);

@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 
 use ratatui::text::Span;
 
+pub(crate) use output::clean;
 pub use output::Output;
 
-use super::input::{Lines, TAB};
+use super::input::Lines;
 use super::markdown::{Look, Marks};
 use super::transcript::{clip, elapsed, Tab, Tool, ToolState};
 use super::{App, Pane};
@@ -80,11 +81,7 @@ impl ShellRun {
         let width = usize::from(width);
         let first = self.command.trim().lines().next().unwrap_or_default();
         let more = self.command.trim().lines().nth(1).is_some();
-        let command = format!(
-            "{}{}",
-            first.replace('\t', TAB),
-            if more { "…" } else { "" }
-        );
+        let command = format!("{}{}", first, if more { "…" } else { "" });
         let head = format!("{SHELL_VERB} {}", clip(&command, width.saturating_sub(2)));
         let mut rows = vec![(head, Tone::Plain, vec![(0..1, Look::toned(Tone::Label))])];
         let recent = self.output.recent();
@@ -96,7 +93,7 @@ impl ShellRun {
             rows.push((row, Tone::Label, Marks::new()));
         }
         for line in recent {
-            let row = format!("  {}", clip(&line.replace('\t', TAB), room));
+            let row = format!("  {}", clip(&line, room));
             rows.push((row, Tone::Label, Marks::new()));
         }
         if let Some((end, ms)) = &self.ended {

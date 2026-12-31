@@ -6,7 +6,21 @@ import { Kbd } from "@gents/ui/components/kbd";
 import { useCommands } from "@/ui/commands/commands";
 import { useChosenKeys } from "@/ui/commands/keys";
 import { nextTip, tipFor, tipShown, useTipsSeen } from "@/ui/commands/keyTips";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { matchesSource } from "@/ui/lib/session-filter";
 import { preferences, usePreferences } from "@/ui/preferences";
+
+/** `KeyTip` for someone who has started a session before: the first screen
+    after setup has enough to read. Settled as the screen opens, so a tip
+    never turns up later under someone typing. */
+export function KeyTipOnReturn() {
+  const [returning] = useState(
+    useFleet(({ sessions }) =>
+      Object.values(sessions).some((session) => matchesSource(session, "person")),
+    ),
+  );
+  return returning ? <KeyTip /> : null;
+}
 
 /** One key worth knowing, on New session, the same for the whole visit. Each is
     shown a few times at most, and never again once its key is used. */

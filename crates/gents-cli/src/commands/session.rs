@@ -1,16 +1,17 @@
 use anyhow::{Context, Result};
 use gents_protocol::operations::session::{
     SessionAccessInput, SessionAccessListInput, SessionAccessRole, SessionEntry,
-    SessionForkBoundary, SessionForkInput, SessionListInput, SessionRef,
+    SessionForkBoundary, SessionForkInput, SessionHistoryInput, SessionHistoryPage,
+    SessionListInput, SessionRef,
 };
 use serde_json::json;
 
 use crate::cli::args::{
     ConfigShowArgs, SessionAccessArgs, SessionAccessCommand, SessionCommand, SessionForkArgs,
-    SessionListArgs, SessionReindexArgs,
+    SessionListArgs, SessionReindexArgs, SessionTranscriptArgs,
 };
 use crate::cli::output_format::{
-    JsonOutputFormat, TableJsonNdjsonOutputFormat, TableJsonOutputFormat,
+    JsonOutputFormat, TableJsonNdjsonOutputFormat, TableJsonOutputFormat, TextJsonOutputFormat,
 };
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::resolve_dual_id;
@@ -21,6 +22,7 @@ pub(crate) async fn dispatch(command: SessionCommand) -> Result<()> {
     match command {
         SessionCommand::List(args) => session_list(args).await,
         SessionCommand::Show(args) => session_show(args).await,
+        SessionCommand::Transcript(args) => session_transcript(args).await,
         SessionCommand::Fork(args) => session_fork(args).await,
         SessionCommand::Reindex(args) => session_reindex(args).await,
         SessionCommand::Access { command } => session_access(command).await,
@@ -188,6 +190,106 @@ async fn session_show(args: ConfigShowArgs) -> Result<()> {
     match args.output {
         JsonOutputFormat::Json => print_json(&entry),
     }
+}
+
+async fn session_transcript(args: SessionTranscriptArgs) -> Result<()> {
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions transcript"),
+    )
+    .await
+    .context("resolving access for session transcript")?;
+    let node_did = super::config::binding::resolve_target_node_did(
+        None,
+        args.graphql
+            .as_ref()
+            .map(|_| crate::cli::ManifestNodeDidBindingArg::Live),
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some(&access),
+    )
+    .await
+    .context("resolving session transcript node")?;
+    let input = SessionHistoryInput {
+        session: SessionRef {
+            node_did,
+            session_id: args.session_id,
+            requester_did: None,
+        },
+        limit: args.limit,
+        tail: args.tail,
+        from_sequence: args.from_sequence,
+        to_sequence: args.to_sequence,
+        since: args.since,
+        until: args.until,
+        cursor: args.cursor,
+        tool_output: false,
+        details: false,
+    };
+    let page = gents_session::operations::session::history(&access, &input)
+        .await
+        .map_err(OperationFailure::from)?;
+    close_offline_access(access).await;
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&page),
+        TextJsonOutputFormat::Text => {
+            print!("{}", transcript_text(&input, &page));
+            Ok(())
+        }
+    }
+}
+
+fn transcript_text(input: &SessionHistoryInput, page: &SessionHistoryPage) -> String {
+    let mut text = String::new();
+    for message in &page.messages {
+        text.push_str(&format!(
+            "#{} {} {}\n",
+            message.sequence, message.role, message.created_at
+        ));
+        for call in &message.tool_calls {
+            text.push_str(&format!(
+                "[tool: {}]\n",
+                call["tool"].as_str().unwrap_or("unknown")
+            ));
+        }
+        for result in &message.tool_results {
+            text.push_str(&format!(
+                "[tool result: {}, {}]\n",
+                result["tool"].as_str().unwrap_or("unknown"),
+                result["status"].as_str().unwrap_or("unknown")
+            ));
+        }
+        if !message.text.is_empty() {
+            text.push_str(&gents_desktop_core::ansi::strip_ansi(&message.text));
+            text.push('\n');
+        }
+        if message.text_complete == Some(false) {
+            text.push_str(&format!(
+                "[cut here; for all of it, read on from: --from-sequence {0} --to-sequence {0}]\n",
+                message.sequence
+            ));
+        }
+        text.push('\n');
+    }
+    if let Some(older) = page.older_to_sequence {
+        text.push_str(&format!("Older messages: --tail --to-sequence {older}"));
+        if let Some(from) = input.from_sequence {
+            text.push_str(&format!(" --from-sequence {from}"));
+        }
+        for (flag, time) in [("since", &input.since), ("until", &input.until)] {
+            if let Some(time) = time {
+                text.push_str(&format!(" --{flag} '{time}'"));
+            }
+        }
+        text.push('\n');
+    }
+    if let Some(cursor) = &page.next_cursor {
+        text.push_str(&format!(
+            "More: the same range without --tail, with --cursor '{cursor}'\n"
+        ));
+    }
+    text
 }
 
 async fn session_fork(args: SessionForkArgs) -> Result<()> {

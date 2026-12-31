@@ -145,6 +145,7 @@ async fn replay(trace: &Trace) {
                                     .seed_session_observation(
                                         SESSION,
                                         &gents_protocol::session::SessionObservation {
+                                            recap: None,
                                             last_activity_at: format!(
                                                 "2099-01-01T00:00:{index:02}Z"
                                             ),

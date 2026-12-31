@@ -51,7 +51,7 @@ pub async fn recover_outcomes_with_access(
             format!(r#", _docID: {{ _nin: [{quoted}] }}"#)
         };
         let query = format!(
-            "{{ TriggerFire(filter: {{ owner_did: {{ _eq: \"{escaped_owner}\" }}, emit_outcome: {{ _eq: true }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID {FIRE_FIELDS} filed_under {{ node_did session_id }} }} }}"
+            "{{ TriggerFire(filter: {{ owner_did: {{ _eq: \"{escaped_owner}\" }}, emit_outcome: {{ _eq: true }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID {FIRE_FIELDS} filed_under_ref: _filed_underID }} }}"
         );
         let response = access.execute(&query).await?;
         let mut raw_rows = response["data"]["TriggerFire"]
@@ -92,7 +92,7 @@ pub async fn recover_outcomes_with_access(
             .join(", ");
         let outcomes_response = access
             .execute(&format!(
-                "{{ FireOutcome(filter: {{ handoff_id: {{ _in: [{outcome_ids}] }} }}) {{ handoff_id filed_under {{ session_id }} }} }}"
+                "{{ FireOutcome(filter: {{ handoff_id: {{ _in: [{outcome_ids}] }} }}) {{ handoff_id filed_under_ref: _filed_underID }} }}"
             ))
             .await?;
         let published_outcomes = outcomes_response["data"]["FireOutcome"]
@@ -125,7 +125,7 @@ pub async fn recover_outcomes_with_access(
                 .join(", ");
             let requests_response = access
                 .execute(&format!(
-                    "{{ AgentRequest(filter: {{ node_did: {{ _eq: \"{escaped_owner}\" }}, request_id: {{ _in: [{request_ids}] }} }}) {{ request_id agent_did lifecycle_state filed_under {{ session_id }} }} }}"
+                    "{{ AgentRequest(filter: {{ node_did: {{ _eq: \"{escaped_owner}\" }}, request_id: {{ _in: [{request_ids}] }} }}) {{ request_id agent_did lifecycle_state filed_under_ref: _filed_underID }} }}"
                 ))
                 .await?;
             let own_requests = requests_response["data"]["AgentRequest"]

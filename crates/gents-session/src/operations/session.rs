@@ -5,8 +5,9 @@ use std::sync::Arc;
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::operations::session::{
     OutstandingBackgroundWork, SessionArchiveInput, SessionEntry, SessionForkBoundary,
-    SessionForkCopied, SessionForkInput, SessionForkReceipt, SessionListInput,
-    SessionOperationError, SessionRef, SessionRenameInput, SessionRenameReceipt, SessionState,
+    SessionForkCopied, SessionForkInput, SessionForkReceipt, SessionHistoryInput,
+    SessionHistoryPage, SessionListInput, SessionOperationError, SessionRef, SessionRenameInput,
+    SessionRenameReceipt, SessionState,
 };
 #[cfg(feature = "embedded-node")]
 use gents_protocol::operations::session::{SessionResumeReceipt, SessionStopReceipt};
@@ -17,7 +18,7 @@ use rapidhash::{HashMapExt, RapidHashMap};
 
 use crate::session::{
     fork_edit_on, fork_on, rename_session_on, set_session_archived_on, ForkBoundary, ForkError,
-    ForkParams,
+    ForkParams, HistorySelection,
 };
 #[cfg(feature = "embedded-node")]
 use crate::session::{
@@ -360,6 +361,41 @@ pub async fn get(
             .await
             .map_err(SessionOperationError::passthrough_error)?;
     Ok(entry)
+}
+
+/// One page of the session's messages, native or imported.
+pub async fn history(
+    access: &ConfigAccess,
+    input: &SessionHistoryInput,
+) -> Result<SessionHistoryPage, SessionOperationError> {
+    require_ref(&input.session)?;
+    let selection = HistorySelection::of(input)?;
+    let reference = &input.session;
+    access
+        .transact_readonly::<_, anyhow::Error, _>("session.history", |txn| {
+            let (selection, reference) = (selection.clone(), reference.clone());
+            Box::pin(async move {
+                let found = txn
+                    .read_view(&crate::views::SessionList {
+                        input: selector(&reference),
+                    })
+                    .await?;
+                let session = match exactly_one(found, &reference) {
+                    Ok(SessionRow { session, .. }) => session,
+                    Err(error) => return Ok(Err(error)),
+                };
+                Ok(Ok(selection
+                    .read_in_txn(
+                        txn,
+                        &session.node_did,
+                        session.requester_did.as_deref(),
+                        &session.session_id,
+                    )
+                    .await?))
+            })
+        })
+        .await
+        .map_err(SessionOperationError::passthrough)?
 }
 
 pub async fn rename(

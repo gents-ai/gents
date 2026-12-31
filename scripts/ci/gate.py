@@ -209,8 +209,15 @@ VERA_TESTS = {
     "gents-toolcalls": {("--lib",): ("call::lifecycle::recovery::vera_tests::",)},
     "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
     "gents-cli": {
-        ("--lib",): (),
-        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+        ("--lib",): (
+            "cli::args::bulletin::",
+            "cli::args::tests::",
+            "cli::tests::",
+            "commands::bulletin::",
+            "commands::docs_bundle::tests::",
+            "commands::p2p::shared_pairing::",
+        ),
+        ("--test", "integration"): ("cli_runtime::cli_home_document_access::vera_tests::",),
     },
 }
 
@@ -1148,7 +1155,6 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # from the minisforums costs more than the tests (1.24 GB: 3.5 min
             # up, 14 min down in dispatch 43775099812).
             single = count == 1
-            groups = host_groups("portable")
             go = bool(AFTERBURNER & set(archived))
             entry = {"archive": ARCHIVE, "run": single, "packages": " ".join(archived),
                      "timeout": 150 if single else 90, "go": go}
@@ -1176,10 +1182,11 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                     })
             else:
                 archives.append({**entry, **placement("portable"), "vera": vera})
-            # Slices alternate between host groups, so one run's slices split across hosts.
+            # Slices compile nothing, so like the partitions they take any free
+            # portable runner instead of waiting for one host group's.
             shards = [] if single else [
                 {"archive": ARCHIVE, "index": index, "count": count, "timeout": 90, "go": go,
-                 **placement("portable", host_group=groups[(index - 1) % len(groups)] if groups else None)}
+                 **placement("portable")}
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:
@@ -3244,8 +3251,11 @@ def main():
                                                "sanitized artifact name, NUL-separated").add_argument("unit")
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
-    commands.add_parser("contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh") \
-        .add_argument("--prebuilt", action="store_true", help="count only a prebuilt snapshot, which needs no Lean")
+    fresh_cmd = commands.add_parser(
+        "contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh")
+    fresh_cmd.add_argument("--prebuilt", action="store_true", help="count only a prebuilt snapshot, which needs no Lean")
+    fresh_cmd.add_argument("--validated", action="store_true",
+                           help="count only the snapshot a whole contract pass validated (GATE_LEAN_PROOFS_DIR)")
     lean_hash_cmd = commands.add_parser(
         "lean-sources-hash", help="print the SHA-256 fingerprint of Lean sources and root build config"
     )
@@ -3257,6 +3267,8 @@ def main():
     arguments = parser.parse_args()
     if arguments.command == "contract-fresh":
         proofs_dir = ROOT / PROOFS
+        if arguments.validated:
+            sys.exit(0 if validated_proofs_snapshot(proofs_dir) is not None else 1)
         fresh = try_load_prebuilt_contract_snapshot(proofs_dir) is not None or (
             not arguments.prebuilt and contract_cache_fresh(proofs_dir))
         sys.exit(0 if fresh else 1)

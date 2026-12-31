@@ -1843,3 +1843,108 @@ async fn storage_full_readiness_writes_do_not_fail_or_stall_shutdown() {
         "the refused readiness writes must leave an observable storage fault"
     );
 }
+
+#[nuclei::test]
+async fn run_agent_in_recovery_mode_fences_admission_and_records_startup_recovery() {
+    let fixture = held_runtime_fixture_with_status(
+        "recovery-mode-fencing",
+        "backend-recovery-mode",
+        "http://127.0.0.1:9/v1",
+        1,
+        "healthy",
+    )
+    .await;
+    let node = fixture.home.store.node.clone();
+    let identity = fixture.home.store.node_identity.clone();
+    let observer = Arc::new(RecordingProcessObserver::default());
+    let agent = crate::Gents::from_default_agent_documents(
+        node.clone(),
+        identity.clone(),
+        crate::runtime::agent::DocumentRuntimeOptions {
+            backend_admission: Some(fixture.home.backend_admission()),
+            tool_ceiling: ToolCeiling::meta_only(),
+            process_state_observer: Some(observer.clone()),
+            recovery_mode: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(agent.is_recovery_mode());
+    let agent_probe = agent.clone();
+
+    let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        fixture.agent.did().parse().unwrap(),
+        fixture.agent.as_ref(),
+    )
+    .unwrap();
+    create_user_agent_session(
+        &fixture.home.user_access,
+        identity.did(),
+        Some(fixture.agent.did()),
+        "session-recovery-fenced",
+        fixture.agent.did(),
+        Some(fixture.agent.did()),
+    )
+    .await;
+    let request_doc_id = create_held_agent_request(
+        &node,
+        identity.did(),
+        fixture.agent.as_ref(),
+        "req-recovery-fenced",
+        "session-recovery-fenced",
+        "must remain pending in recovery mode",
+    )
+    .await;
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
+
+    nuclei::time::timeout(
+        STARTUP_DEADLOCK_GUARD,
+        observer.wait_for(crate::runtime::agent::ProcessLifecycleState::Recovering),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "recovery mode runtime did not notify Recovering; observed: {:?}",
+            observer.states()
+        )
+    });
+
+    assert!(
+        !observer.contains(crate::runtime::agent::ProcessLifecycleState::Ready),
+        "fenced recovery mode must never transition to Ready"
+    );
+    assert!(
+        agent_probe.last_startup_recovery().is_some(),
+        "fenced recovery mode must record the startup recovery report"
+    );
+    let readiness = fetch_node_readiness(node.as_ref(), identity.did()).await;
+    assert_eq!(
+        readiness.process_state,
+        NodeReadinessProcessState::Recovering,
+        "fenced recovery mode must durably publish Recovering readiness"
+    );
+
+    nuclei::task::yield_now().await;
+    wait_for_held_request_state(&agent_access, &request_doc_id, "pending").await;
+
+    let _ = shutdown_tx.send(true);
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
+        .await
+        .expect("recovery mode runtime should shut down cleanly")
+        .expect("recovery mode run should return ok");
+
+    assert_eq!(
+        observer.states(),
+        vec![
+            crate::runtime::agent::ProcessLifecycleState::Recovering,
+            crate::runtime::agent::ProcessLifecycleState::ShuttingDown,
+            crate::runtime::agent::ProcessLifecycleState::Shutdown,
+        ]
+    );
+    let status = fetch_runtime_status(node.as_ref(), identity.did()).await;
+    assert_eq!(status.process_state, "shutdown");
+}

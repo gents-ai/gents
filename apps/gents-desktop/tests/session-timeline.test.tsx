@@ -14,13 +14,14 @@ vi.mock("@/ui/app/AppContext", () => ({
 }));
 const openAt = vi.hoisted(() => vi.fn());
 const written = vi.hoisted(() => vi.fn());
-vi.mock("@source-inc/gents-desktop-ui", async (original) => ({
+vi.mock("@/ui/lib/times", async (original) => ({
   ...(await original<object>()),
-  formatMessageTime: (at: string) => (written(at), `at ${at}`),
+  messageTime: (at: string) => (written(at), `at ${at}`),
 }));
 vi.mock("@/ui/app/messagePlaces", () => ({ openAt }));
 
 import type { OutlineMessage } from "@/ui/lib/sessionOutline";
+import { setTimeFormat } from "@/ui/lib/times";
 import { SessionTimeline } from "@/ui/screens/session/SessionTimeline";
 import { useReplies, type LoadRows } from "@/ui/screens/session/useReplies";
 import { useSessionOutline } from "@/ui/screens/session/useSessionOutline";
@@ -261,6 +262,15 @@ describe("the session timeline", () => {
     expect(written).not.toHaveBeenCalled();
     key("Home");
     expect(new Set(written.mock.calls.flat())).toEqual(new Set(["time 0"]));
+  });
+
+  it("writes the time again once it is written another way", () => {
+    draw(60);
+    key("Home");
+    written.mockClear();
+    act(() => setTimeFormat("24"));
+    expect(written).toHaveBeenCalledWith("time 0");
+    act(() => setTimeFormat("system"));
   });
 
   it("reads one page for messages close together, and none twice", async () => {

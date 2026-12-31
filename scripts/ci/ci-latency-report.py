@@ -71,6 +71,18 @@ def table(samples, last):
         within = sum(row["total_seconds"] <= 45 * 60 for row in gates)
         lines += ["", f"Successful first-attempt PR workflows reaching the gate within 45 minutes "
                   f"of workflow creation (including queue time): {within}/{len(gates)} in this window."]
+        delays = defaultdict(list)
+        for row in sorted(gates, key=lambda s: s["_ts"])[-last:]:
+            for delay in row.get("start_delays", []):
+                delays[delay["job"]].append(delay["seconds"])
+        if delays:
+            lines += ["", "## Slowest job starts", "",
+                      "Job creation to start in recent successful PR runs. Parallel waits overlap.",
+                      "", "| job | samples | mean | max |", "|---|---|---|---|"]
+            for name in sorted(delays, key=lambda job: max(delays[job]), reverse=True)[:10]:
+                values = delays[name]
+                lines.append(f"| `{name}` | {len(values)} | {sum(values)/len(values):.0f}s | "
+                             f"{max(values):.0f}s |")
     return "\n".join(lines)
 
 

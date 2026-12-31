@@ -259,7 +259,7 @@ impl Intent {
             Self::Send { tab, request, .. } => {
                 return Some(Update::StartFailed {
                     tab,
-                    message: NOT_SENT.to_string(),
+                    message: "The runtime source could not take the message.".to_string(),
                     request: Some(request),
                 });
             }
@@ -462,6 +462,12 @@ pub enum Update {
     TurnEnded {
         session: String,
         turn: String,
+    },
+    /// Where the session stands after its last turn, in a sentence or two; `None` when it
+    /// has none for that turn.
+    Recap {
+        session: String,
+        recap: Option<String>,
     },
     /// The session's latest model call that stored its context accounting.
     Context {

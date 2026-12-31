@@ -232,14 +232,39 @@ async fn an_approved_assistant_runs_sessions_until_it_is_revoked() {
         .call("wait_for_session", json!({"session_id": session}))
         .await;
     assert_eq!(reply["reply"], "The Aurora.");
-    let read = remote.call("read", json!({"session_id": session})).await;
-    let told: Vec<_> = read["turns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|turn| turn["reply"].as_str().unwrap())
-        .collect();
-    assert_eq!(told, ["Twelve boats.", "The Aurora."]);
+    let texts = |page: &Value| -> Vec<String> {
+        page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["text"].as_str().unwrap().to_owned())
+            .filter(|text| !text.starts_with("<context>"))
+            .collect()
+    };
+    let read = remote
+        .call("read_history", json!({"session_id": session}))
+        .await;
+    assert_eq!(
+        texts(&read),
+        [OPENING, "Twelve boats.", FOLLOW_UP, "The Aurora."]
+    );
+    let newest = remote
+        .call(
+            "read_history",
+            json!({"session_id": session, "tail": true, "limit": 1}),
+        )
+        .await;
+    assert_eq!(texts(&newest), ["The Aurora."]);
+    let older = remote
+        .call(
+            "read_history",
+            json!({
+                "session_id": session, "tail": true, "limit": 1,
+                "to_sequence": newest["older_to_sequence"],
+            }),
+        )
+        .await;
+    assert_eq!(texts(&older), [FOLLOW_UP]);
 
     let page = remote
         .call("session_events", json!({"cursor": status["cursor"]}))
@@ -294,7 +319,7 @@ async fn an_approved_assistant_runs_sessions_until_it_is_revoked() {
     remote.decide(ClientAccessDecision::Revoke).await;
     for (tool, arguments) in [
         ("status", json!({})),
-        ("read", json!({"session_id": session})),
+        ("read_history", json!({"session_id": session})),
         ("send", json!({"session_id": session, "message": OPENING})),
         (
             "spawn",
@@ -308,6 +333,93 @@ async fn an_approved_assistant_runs_sessions_until_it_is_revoked() {
             "{tool} after revocation: {refused}"
         );
     }
+    remote.stop().await;
+}
+
+#[nuclei::test]
+async fn a_history_read_across_a_running_turn_has_no_gap_or_repeat() {
+    async fn read(remote: &Remote, selection: Value) -> (Vec<(u64, String)>, Value) {
+        let mut selection = selection;
+        let mut seen = Vec::new();
+        let mut first_cursor = Value::Null;
+        loop {
+            let page = remote.call("read_history", selection.clone()).await;
+            for message in page["messages"].as_array().unwrap() {
+                seen.push((
+                    message["sequence"].as_u64().unwrap(),
+                    message["text"].as_str().unwrap().to_owned(),
+                ));
+            }
+            if first_cursor.is_null() {
+                first_cursor = page["next_cursor"].clone();
+            }
+            if page["next_cursor"].is_null() {
+                return (seen, first_cursor);
+            }
+            selection["cursor"] = page["next_cursor"].clone();
+        }
+    }
+
+    let backend = backend();
+    let turn = backend.hold(LONG);
+    let remote = Remote::start(&backend).await;
+    remote.decide(ClientAccessDecision::Approve).await;
+    let opened = remote
+        .call(
+            "spawn",
+            json!({"message": OPENING, "request_id": "opening"}),
+        )
+        .await;
+    let session = &opened["session_id"];
+    remote
+        .call(
+            "wait_for_session",
+            json!({"session_id": session, "request_id": "opening"}),
+        )
+        .await;
+    remote
+        .call(
+            "send",
+            json!({"session_id": session, "message": LONG, "request_id": "long"}),
+        )
+        .await;
+    turn.entered().await;
+
+    let (mut followed, cursor) = read(&remote, json!({"session_id": session, "limit": 1})).await;
+    let first = followed[0].clone();
+    let said = |seen: &[(u64, String)], text: &str| seen.iter().any(|(_, said)| said == text);
+    assert!(said(&followed, LONG), "{followed:?}");
+    assert!(!said(&followed, "Surveyed."), "{followed:?}");
+    assert!(cursor.is_string());
+
+    turn.release();
+    let ended = remote
+        .call(
+            "wait_for_session",
+            json!({"session_id": session, "request_id": "long"}),
+        )
+        .await;
+    assert_eq!(ended["reply"], "Surveyed.");
+
+    let after = followed.last().unwrap().0 + 1;
+    let (rest, _) = read(
+        &remote,
+        json!({"session_id": session, "limit": 1, "from_sequence": after}),
+    )
+    .await;
+    followed.extend(rest);
+    let (whole, _) = read(&remote, json!({"session_id": session})).await;
+    assert!(said(&whole, "Surveyed."), "{whole:?}");
+    assert!(whole.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    assert_eq!(followed, whole);
+
+    let (mut resumed, _) = read(
+        &remote,
+        json!({"session_id": session, "limit": 1, "cursor": cursor}),
+    )
+    .await;
+    resumed.insert(0, first);
+    assert_eq!(resumed, whole);
     remote.stop().await;
 }
 
@@ -366,6 +478,27 @@ async fn a_question_is_answered_once_as_it_was_read() {
     assert_eq!(question["session_id"], opened["session_id"], "{asked}");
     let listed = remote.call("status", json!({})).await;
     assert_eq!(listed["questions"], json!([question]), "{listed}");
+    let history = remote
+        .call(
+            "read_history",
+            json!({"session_id": opened["session_id"], "limit": 50}),
+        )
+        .await;
+    let returned: Vec<_> = history["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| !message["tool_results"].is_null())
+        .map(|message| (&message["text"], &message["tool_results"]))
+        .collect();
+    assert_eq!(
+        returned,
+        [(
+            &json!(""),
+            &json!([{"call_id": "ask-1", "tool": "ask", "status": "completed"}])
+        )],
+        "{history}"
+    );
 
     let mut answer = json!({
         "question_id": question["question_id"],
@@ -448,7 +581,12 @@ async fn only_the_current_token_reaches_the_tools_on_either_protocol() {
         .collect();
     assert_eq!(
         read_only,
-        ["status", "read", "wait_for_session", "session_events"]
+        [
+            "status",
+            "read_history",
+            "wait_for_session",
+            "session_events"
+        ]
     );
     let answer_tool = listed["result"]["tools"]
         .as_array()

@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::escape_graphql_string;
+use gents_store::graphql::{commit_holds_field, escape_graphql_string, FIELD_COMMIT_SELECTION};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestJsonCommit {
@@ -29,7 +29,7 @@ pub async fn field_commit(
     field_name: &str,
 ) -> Result<Option<RequestJsonCommit>> {
     let query = format!(
-        r#"query {{ _commits(docID: "{doc_id}") {{ cid height fieldName }} }}"#,
+        r#"query {{ _commits(docID: "{doc_id}") {{ {FIELD_COMMIT_SELECTION} }} }}"#,
         doc_id = escape_graphql_string(doc_id),
     );
     let response = access
@@ -58,7 +58,7 @@ where
         let mut query = String::from("query {");
         for (index, doc_id) in batch.iter().enumerate() {
             query.push_str(&format!(
-                r#" w{index}: _commits(docID: "{doc_id}") {{ cid height fieldName }}"#,
+                r#" w{index}: _commits(docID: "{doc_id}") {{ {FIELD_COMMIT_SELECTION} }}"#,
                 doc_id = escape_graphql_string(doc_id),
             ));
         }
@@ -152,9 +152,7 @@ fn highest_field_commit(
 ) -> Option<RequestJsonCommit> {
     commits
         .iter()
-        .filter(|commit| {
-            commit.get("fieldName").and_then(serde_json::Value::as_str) == Some(field_name)
-        })
+        .filter(|commit| commit_holds_field(commit, field_name))
         .filter_map(|commit| {
             Some(RequestJsonCommit {
                 cid: commit.get("cid")?.as_str()?.to_string(),
@@ -250,6 +248,53 @@ mod tests {
                 None,
                 None,
             ]
+        );
+    }
+
+    #[test]
+    fn a_shared_immutable_commit_is_selected_only_for_a_field_it_names() {
+        let own = |cid: &str, height: i64| json!({ "cid": cid, "height": height, "fieldName": "payload", "fields": null });
+        let shared = |cid: &str, height: i64, fields: &[&str]| json!({ "cid": cid, "height": height, "fieldName": "_immutable", "fields": fields });
+        let response = json!({
+            "data": {
+                "w0": [shared("bafy-shared", 1, &["content_key", "payload"])],
+                "w1": [shared("bafy-without", 1, &["content_key"])],
+                "w2": [
+                    own("bafy-own", 1),
+                    shared("bafy-shared", 2, &["payload"]),
+                    shared("bafy-without", 3, &["content_key"]),
+                ],
+                "w3": [shared("bafy-shared", 1, &["payload"]), own("bafy-own", 2)],
+            }
+        });
+        let selected = select_batched_field_commits(
+            &response,
+            &batch(&["doc-a", "doc-b", "doc-c", "doc-d"]),
+            "payload",
+        )
+        .unwrap()
+        .into_iter()
+        .map(|commit| commit.map(|commit| commit.cid))
+        .collect::<Vec<_>>();
+        assert_eq!(
+            selected,
+            [
+                Some("bafy-shared".to_string()),
+                None,
+                Some("bafy-shared".to_string()),
+                Some("bafy-own".to_string()),
+            ]
+        );
+
+        let single = json!({
+            "data": { "_commits": [shared("bafy-shared", 1, &["request_json"])] }
+        });
+        assert_eq!(
+            select_request_json_commit(&single).unwrap(),
+            Some(RequestJsonCommit {
+                cid: "bafy-shared".to_string(),
+                height: 1,
+            })
         );
     }
 

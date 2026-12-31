@@ -611,7 +611,7 @@ async fn run_inner(
         )))
     }
     .await;
-    let (received, prepared, stage, planned, root_coordinate, pack_identity) =
+    let (received, prepared, mut stage, planned, root_coordinate, pack_identity) =
         prepare.map_err(failed)??;
     let installed_plugins = stage.installed_plugins().to_vec();
     let materialized = if received.request.explicit {
@@ -702,6 +702,7 @@ async fn run_inner(
     } else {
         Default::default()
     };
+    stage.sync_applied_collections(&applied_schemas);
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
     let schemas = applied_schemas.phase.clone();
     let policy = gents_pack::operations::pack::drift_policy(

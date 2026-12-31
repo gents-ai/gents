@@ -41,12 +41,14 @@ use crate::truncation::{tool_result_truncation_mode, truncate_text, TruncationLi
 mod aggregate_budget;
 mod contract;
 mod invalid_tool_progress;
+pub(crate) mod json_syntax_heal;
 mod one_shot;
 mod parallel;
 mod provider_idle;
 mod repeated_tool_failure;
 mod request_assembly;
 mod schema_argument_repair;
+mod tail_dedup;
 mod tool_dispatch;
 mod turn_progress;
 mod turn_threading;
@@ -87,7 +89,7 @@ pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
     HistoryReader,
 };
-pub use request_assembly::{assemble_provider_request, replay_compaction_prefix_bound};
+pub use request_assembly::{assemble_provider_request, replay_closes_loop, retain_required};
 use tool_dispatch::admit_tool;
 pub use tool_dispatch::tool_effect_dispatcher;
 pub use tool_dispatch::{child_dispatcher_at, child_envelope, dispatch_tool, foreground_envelope};
@@ -1241,6 +1243,23 @@ fn owned_loop_stream(
                         yield OwnedLoopItem::Output(LoopStreamItem::ReasoningDelta { id, reasoning });
                     }
                     StreamedAssistantContent::ToolCall { mut tool_call, internal_call_id } => {
+                        if let serde_json::Value::String(raw) = &tool_call.function.arguments {
+                            let (kind, healed) = json_syntax_heal::heal_json_object(raw);
+                            if let Some(object) = healed {
+                                tool_call.function.arguments = object;
+                                if kind != json_syntax_heal::HealKind::Exact {
+                                    tool_call.raw_arguments = None;
+                                    tracing::info!(
+                                        tool = %tool_call.function.name,
+                                        tool_call_id = %internal_call_id,
+                                        turn = turn_index,
+                                        attempt,
+                                        heal_kind = kind.as_str(),
+                                        "healed malformed top-level JSON tool-call arguments"
+                                    );
+                                }
+                            }
+                        }
                         if let Some(definition) = advertised_tools.iter().find(|tool| tool.name == tool_call.function.name) {
                             let paths = schema_argument_repair::repair_arguments(
                                 &definition.parameters,
@@ -2290,7 +2309,7 @@ pub async fn build_request(
     let tool_defs = tool_definitions(tools, &rag_text, &config.tool_context).await;
 
     Ok(CompletionRequest {
-        chat_history: assemble_chat_history(config, &prompt, history, prior).await?,
+        chat_history: assemble_chat_history(config, &prompt, history, prior, tools).await?,
         tools: tool_defs,
         temperature: config.temperature,
         max_tokens: config.max_tokens,
@@ -2308,6 +2327,7 @@ async fn assemble_chat_history(
     prompt: &Message,
     history: &[Message],
     prior: &[Message],
+    tools: &[Box<dyn ToolDyn>],
 ) -> Result<Vec<Message>, StreamingError> {
     let mut messages = history
         .iter()
@@ -2318,9 +2338,15 @@ async fn assemble_chat_history(
     crate::request_files::restore(config.provider_call.files.as_deref(), &mut messages)
         .await
         .map_err(|error| StreamingError::Completion(CompletionError::RequestError(error.into())))?;
-    let ordered = request_assembly::tagged_history::provider_order(
+    let mut ordered = request_assembly::tagged_history::provider_order(
         config.provider_input_counter.profile(),
         messages,
+    );
+    tail_dedup::dedup_projected_messages(
+        config.provider_input_counter.profile(),
+        tools,
+        &config.tool_context,
+        &mut ordered,
     );
     let mut projected = config
         .preamble
@@ -2345,11 +2371,12 @@ async fn replace_core_chat_history(
     config: &LoopConfig,
     history: &[TaggedMessage],
     new_messages: &[TaggedMessage],
+    tools: &[Box<dyn ToolDyn>],
 ) -> Result<(), StreamingError> {
     let mut prior = request_assembly::provider_rows(config, new_messages);
     let prompt = prior.pop().expect("new messages retain a prompt");
     let history = request_assembly::provider_rows(config, history);
-    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior).await?;
+    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior, tools).await?;
     Ok(())
 }
 

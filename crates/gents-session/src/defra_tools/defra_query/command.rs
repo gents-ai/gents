@@ -167,7 +167,7 @@ pub fn query_help(command: Option<&str>, has_schema: bool, holds_tools: bool) ->
             }
             Ok(text)
         }
-        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types. Omit options.collection to list the collections visible in this agent's query scope.".to_owned()),
+        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available schema field names, types, and indexes (field_count is schema fields, not documents; use count for row totals). Omit options.collection to list the collections visible in this agent's query scope.".to_owned()),
         Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"].".to_owned()),
         Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer.".to_owned()),
         Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page.".to_owned()),
@@ -581,7 +581,7 @@ pub(super) async fn execute_typed_command(
             "application_collections": app,
             "runtime_collections_count": runtime.len(),
             "discovery": true,
-            "count": collections.len(),
+            "collection_count": collections.len(),
             "note": note,
             "next_call": next_call,
         });
@@ -650,7 +650,8 @@ pub(super) async fn execute_typed_command(
             ))
         })?;
     if command == "fields" {
-        return Ok(discovery_payload(&observed));
+        let version = access.collection_version(collection).await?;
+        return Ok(discovery_payload(&observed, version.as_ref()));
     }
     let requested: Vec<String> = if command == "count" {
         vec!["_docID".into()]
@@ -1073,7 +1074,10 @@ pub fn render_result(value: Value) -> Result<String> {
                 "total_count",
                 "collections",
                 "application_collections",
+                "collection_count",
                 "fields",
+                "field_count",
+                "indexes",
                 "truncated_fields",
                 "truncated_relations",
                 "field_recovery",
