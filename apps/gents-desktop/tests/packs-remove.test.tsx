@@ -434,7 +434,8 @@ describe("removing a local pack while a peer is selected", () => {
 
 /* the runtime's words a failure keeps under Details */
 function detailOf(options: unknown) {
-  const description = (options as { description?: ReactElement<{ error: string }> })
-    .description;
-  return description?.props.error;
+  const { description } = options as {
+    description?: ReactElement<{ children: ReactElement<{ error: string }> }>;
+  };
+  return description?.props.children.props.error;
 }

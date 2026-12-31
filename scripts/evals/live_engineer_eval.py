@@ -717,13 +717,15 @@ def run_full_ladder(args, out, home, work, result):
         copy_logs(shard_home, out, f"s{index}-")
     failed = [r for r in rung_rows if r["verdict"] == "fail"]
     short = [r for r in rung_rows if r["verdict"] == "incomplete"]
+    stopped = statuses.count(None)
     crashed = [status for status in statuses if status not in (0, None)]
     graded = [r for r in rung_rows if r["verdict"] in ("pass", "fail")]
-    if failed or short or crashed or not graded or unexpected:
+    if failed or short or stopped or crashed or not graded or unexpected:
         reason = "; ".join([f"{r['rung']} passed {r['passes']} of {r['finished']} finished trials (floor {args.rung_floor:.0%})" for r in failed]
                            + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short if r["finished"] < MIN_FINISHED]
                            + ([f"{len(result['missing_trials'])} missing and {len(result['unexpected_trials'])} unexpected grades"]
                               if missing or unexpected else [])
+                           + (["a ladder launcher stopped at the deadline"] if stopped else [])
                            + [f"a ladder launcher exited {status}" for status in crashed]
                            + ([] if graded else ["no rung was graded"]))
         outcome = "fail"
@@ -732,7 +734,7 @@ def run_full_ladder(args, out, home, work, result):
         outcome = "pass"
     result.update(outcome=outcome, reason=reason, rungs=rung_rows, cases=cases,
                   tokens={side: suites.total_counts(cell[side] for cell in usage) for side in ("input", "output")},
-                  deadline_secs=args.eval_timeout, stopped_at_deadline=sum(s is None for s in statuses))
+                  deadline_secs=args.eval_timeout, stopped_at_deadline=stopped)
 
 
 def run(args):
@@ -820,7 +822,8 @@ def render_summary(result):
         lines += ["- Scope: the ladder's rungs, train and validation cases",
                   f"- Case threshold (recorded, a trend): at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader",
                   f"- Job rule: fails when a rung passes fewer than {result['rung_floor']:.0%} of its finished trials "
-                  f"or finishes fewer than {result['min_finished']}, or any planned grade is missing or duplicated"]
+                  f"or finishes fewer than {result['min_finished']}, any planned grade is missing or duplicated, "
+                  "or a launcher fails or stops at the deadline"]
     lines += [f"- Model: `{result.get('model') or 'unset'}`, Gents `{result.get('gents_revision')}`, "
               f"suites `{result.get('suites_revision')}`, "
               f"sampling: {result.get('sampling')}",
@@ -921,7 +924,7 @@ def smoke_grades(path):
     for suite, case in SMOKE_CASES:
         key = f"{suite}/{case}"
         members = [r for r in rows if (r["suite"], r["case_id"]) == (suite, case)]
-        counts, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
+        counts, _, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
         release_evidence.validate_trial_seeds(members, result["seed_base"], key)
         finished, passes = counts
         if finished != SMOKE_TRIALS or any(suites.count(r["score_bp"]) is None for r in members):

@@ -581,7 +581,7 @@ async fn indivisible_oversized_tool_turn_fails_without_returning_a_partial_check
     ];
 
     let error = compactor
-        .reduce(
+        .reduce_by_summary(
             messages,
             6_000,
             &ReductionOptions {
@@ -934,7 +934,7 @@ async fn transient_compaction_failures_follow_the_internal_immediate_policy() {
 
     let result = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
-        compactor.reduce(
+        compactor.reduce_by_summary(
             summary_worthy_messages(),
             6_000,
             &ReductionOptions {
@@ -962,53 +962,6 @@ async fn transient_compaction_failures_follow_the_internal_immediate_policy() {
         4,
         "transient failures consume exactly the internal ladder: 1 initial + 3 retries"
     );
-}
-
-#[test]
-fn protected_split_does_not_treat_retention_target_as_context_ceiling() {
-    let messages = summary_worthy_messages();
-    let counter = gents_loop::provider_input::ProviderInputCounter::new(
-        crate::backends::provider::BackendProviderKind::OpenAiCompatible,
-        gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
-        "test-model",
-    );
-    let (old, recent) =
-        gents_loop::compaction::history::split_messages_for_summary_with_counter_bounded(
-            messages,
-            0,
-            &counter,
-            Some(1),
-        )
-        .expect("nonempty protected historical prefix is still summarizable");
-    assert_eq!(old.len(), 1);
-    assert_eq!(recent.len(), 23);
-    assert!(counter.estimate_message_request(&recent).unwrap() > 0);
-}
-
-#[nuclei::test]
-async fn protected_zero_prefix_rejects_before_summary_provider_call() {
-    let model = counting_fail_model("transient compaction failure");
-    let calls = model.clone();
-    let compactor = ProviderReductionEngine::new(Arc::new(model), scheduled_origin_config());
-    let error = compactor
-        .reduce(
-            summary_worthy_messages(),
-            6_000,
-            &ReductionOptions {
-                keep_recent_tokens: 50,
-                mode: ReductionMode::Summarize,
-                max_compacted_prefix_messages: Some(0),
-                ..Default::default()
-            },
-            test_reduction_admission(),
-        )
-        .await
-        .expect_err("required first row leaves no summarizable historical prefix");
-    assert!(matches!(
-        error,
-        CompactionError::Reduction(ReductionError::CannotFit)
-    ));
-    assert_eq!(calls.calls(), 0);
 }
 
 #[nuclei::test(start_paused = true)]
@@ -1304,7 +1257,7 @@ async fn invalid_non_guided_fallback_is_a_distinct_bounded_provider_failure() {
         ProviderReductionEngine::new(std::sync::Arc::new(model), scheduled_origin_config());
 
     let error = compactor
-        .reduce(
+        .reduce_by_summary(
             summary_worthy_messages(),
             6_000,
             &ReductionOptions {
@@ -2036,7 +1989,7 @@ async fn summarizer_context_overflow_fails_without_reentering_compaction() {
 
     let error = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
-        compactor.reduce(
+        compactor.reduce_by_summary(
             summary_worthy_messages(),
             6_000,
             &ReductionOptions {
@@ -2117,7 +2070,7 @@ async fn summary_overflow_ends_once_no_smaller_chunk_exists() {
     let compactor = ProviderReductionEngine::new(Arc::new(model.clone()), gate_test_loop_config());
 
     let error = compactor
-        .reduce(
+        .reduce_by_summary(
             rolling_prefix_messages(),
             6_000,
             &ReductionOptions {
@@ -2872,11 +2825,10 @@ fn split_crossing_oversized_tool_pair_preserves_fitting_recent_suffix() {
     // boundary (index 2) and retain `[asst-recent, tool-recent, user]` verbatim.
     let keep_recent = suffix_from_old_result + 1;
     let (old_messages, recent_messages) =
-        gents_loop::compaction::history::split_messages_for_summary_with_counter_bounded(
+        gents_loop::compaction::history::split_messages_for_summary_with_counter(
             messages.clone(),
             keep_recent,
             &counter,
-            None,
         )
         .expect("split succeeds");
 

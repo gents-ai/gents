@@ -727,6 +727,7 @@ impl AgentDaemon {
             self.compaction_provider_params(request).await?,
         );
         options.configuration_guard = inputs.in_flight_selection.configuration_guard();
+        options.keep_oversized_summary = true;
         options.prior_file_activity = prior_file_activity.clone();
         options.prior_checkpoint = (!summaries.is_empty())
             .then(|| gents_loop::prompt::join_compaction_summaries(&summaries));
@@ -735,11 +736,6 @@ impl AgentDaemon {
             compaction::PreSplitAction::StripAll => provider_view_tagged(history)?,
             compaction::PreSplitAction::KeepToolResults => sanitize_tagged_history(history)?,
         };
-        options.max_compacted_prefix_messages =
-            crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
-                &projected,
-                &replay.required,
-            )?;
         let message_time_mode = self.agent_config.message_time_mode;
         let projected_native =
             provider_messages_with_time(provider_profile, message_time_mode, &projected);
@@ -800,6 +796,9 @@ impl AgentDaemon {
                 &request.doc_id,
             )?;
             suffix.to_vec()
+        } else if result.cannot_fit() {
+            // Nothing here to reduce: the loop's own budget check states why.
+            projected
         } else {
             let expected = result.provider_messages()?;
             let (repaired, repaired_native) = match pre_split {
@@ -837,7 +836,15 @@ impl AgentDaemon {
                 prior_provider_prefix,
                 exact,
             )?;
-            if let (true, Some(compacted_through_sequence)) =
+            // A digest is rebuilt from the history when next needed, so it
+            // never becomes the session's checkpoint.
+            if result.digest {
+                tracing::info!(
+                    request_id = %request.request_id,
+                    session_id = %request.session_id,
+                    "using a request-local digest; no summary of this session prefix is stored"
+                );
+            } else if let (true, Some(compacted_through_sequence)) =
                 (compaction_generation_is_latest, compacted_through_sequence)
             {
                 match session::save_exact_compaction_entry(
@@ -901,7 +908,12 @@ impl AgentDaemon {
                     "using request-local compaction for an older background snapshot"
                 );
             }
-            summaries = vec![compaction::bounded_summary(exact.checkpoint.to_owned())];
+            // The digest is already sized to the budget.
+            summaries = vec![if result.digest {
+                exact.checkpoint.to_owned()
+            } else {
+                compaction::bounded_summary(exact.checkpoint.to_owned())
+            }];
         }
 
         let built = self

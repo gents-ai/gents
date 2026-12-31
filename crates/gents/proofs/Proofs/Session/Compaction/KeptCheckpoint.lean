@@ -39,6 +39,13 @@ def checkpoint (cap : Nat) (summary : Option Row) (compacted retained : List Row
   | none => retained
   | some s => s :: (keptRows cap compacted ++ retained)
 
+/-- What the kept messages may take of `room`. The checkpoint that closes a tool
+loop, and the digest that stands in for a summary, end by restating the running
+request. An older message after them would read as the newest instruction, so
+nothing is kept. -/
+def checkpointCap (closesLoop digest : Bool) (room : Nat) : Nat :=
+  if closesLoop || digest then 0 else room
+
 theorem nodup_append_iff {α : Type} : ∀ (a b : List α),
     (a ++ b).Nodup ↔ a.Nodup ∧ b.Nodup ∧ ∀ x, x ∈ a → x ∈ b → False
   | [], b => by simp
@@ -275,5 +282,12 @@ theorem checkpoint_keeps_newest (cap : Nat) (hcap : 0 < cap) (s : Row)
       exact List.mem_append_right (userIds (keptRows cap compacted)) hu
     simp only [checkpoint]
     exact mem_userIds_cons s _ hmem'
+
+/-- Behind a restated request the kept messages take nothing. -/
+theorem restated_request_keeps_no_tokens (closesLoop digest : Bool) (room : Nat)
+    (messages : List Message) (restated : (closesLoop || digest) = true) :
+    keptTokens (keptUserMessages (checkpointCap closesLoop digest room) messages) = 0 := by
+  rw [keptTokens_keptUserMessages]
+  simp [checkpointCap, restated]
 
 end Compaction.KeptCheckpoint

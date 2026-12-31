@@ -3,6 +3,7 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 use ratatui::style::Modifier;
 
+use super::input::expand_tabs;
 use crate::sample::Tone;
 
 /// Leads each item of a list without numbers, in place of its `-`, `*` or `+`.
@@ -67,9 +68,10 @@ pub(crate) struct Table {
 
 /// A reply as the shell shows it: `source` without the markdown delimiters it recognizes, each
 /// bullet as `BULLET`, the byte ranges of that text they styled, its tables and its code blocks.
-/// Control characters but newlines are cut as well, since a row never draws them; every other
-/// byte stays as typed.
+/// Tabs expand before the parser assigns byte ranges. Other control characters except newlines are cut.
 pub(crate) fn render(source: &str) -> (String, Marks, Vec<Table>, Vec<CodeBlock>) {
+    let expanded = expand_tabs(source);
+    let source = expanded.as_ref();
     let mut cuts = Vec::new();
     let mut bullets = Vec::new();
     let mut marks = Vec::new();
@@ -383,6 +385,13 @@ mod tests {
         assert_eq!(
             blocks(source),
             [("let x = 1;\n".to_string(), "rust".to_string())]
+        );
+        assert_eq!(
+            blocks("```rust\n\tlet x = 1;\n\t\tuse_x(x);\n```"),
+            [(
+                "    let x = 1;\n        use_x(x);".to_string(),
+                "rust".to_string()
+            )]
         );
         assert_eq!(render("x\n```\ncode\n```").0, "x\ncode");
         assert_eq!(

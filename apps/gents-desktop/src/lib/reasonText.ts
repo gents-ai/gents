@@ -55,7 +55,7 @@ const FAILURES: [RegExp, string][] = [
   /* first, as the folder's own name could match any of the others */
   [
     /workspace placement .* escapes operator tool root/i,
-    "Its folder is outside the one this node's agents may use. Choose another folder, or change the node's access.",
+    "Its folder is outside the one this node works in. Choose another folder, or change the node's host access.",
   ],
   [
     /^no_progress$/,

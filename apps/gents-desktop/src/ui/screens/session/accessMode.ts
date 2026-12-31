@@ -91,9 +91,17 @@ export function accessNote(
 ): { beside: string } | { instead: string } | null {
   if (!read.support.sessionScoped)
     return { instead: "Update the runtime to choose permissions for this chat." };
-  if (read.scope.kind === "default") return { beside: "set after the first message" };
-  return read.inherited ? { beside: "from the folder default" } : null;
+  const followed = read.scope.kind === "default" ? read.mode !== null : read.inherited;
+  return followed ? { beside: "from the folder default" } : null;
 }
+
+/** Why no mode can be picked yet: the node keeps one for a chat it knows,
+    which its first message starts. That message runs under what is shown. */
+export const awaitsFirstMessage = (read: LocalAccess) =>
+  read.support.sessionScoped && read.scope.kind === "default";
+
+export const AFTER_FIRST_MESSAGE =
+  "You can choose a mode once you’ve sent the first message.";
 
 export const rememberedLine = (count: number) =>
   `${count} remembered command${count === 1 ? "" : "s"}`;

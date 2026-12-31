@@ -52,6 +52,15 @@ where
     kept
 }
 
+/// Modelled by `Compaction.KeptCheckpoint.checkpointCap`.
+pub fn checkpoint_cap(closes_loop: bool, digest: bool, room: usize) -> usize {
+    if closes_loop || digest {
+        0
+    } else {
+        room
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct KeptRows {
     pub rows: Vec<TaggedMessage>,
@@ -166,6 +175,13 @@ mod tests {
                     cut: kept.cut,
                 })
                 .collect::<Vec<_>>()
+        });
+    }
+
+    #[test]
+    fn the_checkpoint_cap_follows_the_lean_model() {
+        gents_lean_vocab::families::compaction_kept_messages_checkpoint_cap::replay(|input| {
+            checkpoint_cap(input.closes_loop, input.digest, input.room as usize) as u64
         });
     }
 

@@ -31,6 +31,8 @@ mod interrupt_latch_contention;
 mod interrupt_partial_output;
 #[path = "e2e_runtime/memory_recall.rs"]
 mod memory_recall;
+#[path = "e2e_runtime/open_loop_compaction.rs"]
+mod open_loop_compaction;
 #[path = "e2e_runtime/own_tools_rebinding.rs"]
 mod own_tools_rebinding;
 #[path = "e2e_runtime/plaintext_reasoning_replay.rs"]

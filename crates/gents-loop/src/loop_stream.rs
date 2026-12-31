@@ -41,6 +41,7 @@ use crate::truncation::{tool_result_truncation_mode, truncate_text, TruncationLi
 mod aggregate_budget;
 mod contract;
 mod invalid_tool_progress;
+pub(crate) mod json_syntax_heal;
 mod one_shot;
 mod parallel;
 mod provider_idle;
@@ -87,7 +88,7 @@ pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
     HistoryReader,
 };
-pub use request_assembly::{assemble_provider_request, replay_compaction_prefix_bound};
+pub use request_assembly::{assemble_provider_request, replay_closes_loop, retain_required};
 use tool_dispatch::admit_tool;
 pub use tool_dispatch::tool_effect_dispatcher;
 pub use tool_dispatch::{child_dispatcher_at, child_envelope, dispatch_tool, foreground_envelope};
@@ -1241,6 +1242,23 @@ fn owned_loop_stream(
                         yield OwnedLoopItem::Output(LoopStreamItem::ReasoningDelta { id, reasoning });
                     }
                     StreamedAssistantContent::ToolCall { mut tool_call, internal_call_id } => {
+                        if let serde_json::Value::String(raw) = &tool_call.function.arguments {
+                            let (kind, healed) = json_syntax_heal::heal_json_object(raw);
+                            if let Some(object) = healed {
+                                tool_call.function.arguments = object;
+                                if kind != json_syntax_heal::HealKind::Exact {
+                                    tool_call.raw_arguments = None;
+                                    tracing::info!(
+                                        tool = %tool_call.function.name,
+                                        tool_call_id = %internal_call_id,
+                                        turn = turn_index,
+                                        attempt,
+                                        heal_kind = kind.as_str(),
+                                        "healed malformed top-level JSON tool-call arguments"
+                                    );
+                                }
+                            }
+                        }
                         if let Some(definition) = advertised_tools.iter().find(|tool| tool.name == tool_call.function.name) {
                             let paths = schema_argument_repair::repair_arguments(
                                 &definition.parameters,

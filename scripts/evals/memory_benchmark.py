@@ -32,6 +32,46 @@ def search_hits(message):
     return result["hits"]
 
 
+def call_evidence(transcript):
+    """Report calls in capture order without exporting any message or tool content."""
+    observations = []
+    previous = None
+    for call in transcript["calls"]:
+        kind, separator, _ = (call["capture_scope"] or "").partition(".")
+        usage = call.get("usage") or {}
+        row = {
+            "kind": kind if separator else None,
+            "turn": call.get("turn_index"),
+            "attempt": call.get("attempt"),
+            "sequence": call.get("call_seq"),
+            "state": call.get("call_state"),
+            "usage": {field: usage.get(field) for field in (
+                "input_tokens", "output_tokens", "cached_input_tokens",
+                "cache_creation_input_tokens", "reasoning_output_tokens",
+            )},
+        }
+        if row["kind"] == "inference":
+            request = call["request"]
+            if previous is not None:
+                old = previous["request"]
+                retained = 0
+                for left, right in zip(old["messages"], request["messages"]):
+                    if left != right:
+                        break
+                    retained += 1
+                row.update(
+                    retained_prefix_messages=retained,
+                    previous_messages=len(old["messages"]),
+                    tools_changed=old.get("tools") != request.get("tools"),
+                    model_changed=previous.get("model_name") != call.get("model_name"),
+                    reduction_changed=previous["reduction_keys"] != call["reduction_keys"],
+                    stubbing_changed=previous.get("history_stubbing") != call.get("history_stubbing"),
+                )
+            previous = call
+        observations.append(row)
+    return observations
+
+
 def score(record):
     if record["redaction"] != "full":
         raise ValueError("use --redaction full")
@@ -52,22 +92,14 @@ def score(record):
     empty = repeated = 0
     tool_calls = []
     results_per_turn = []
-    prefixes, users, cached, reductions = [], [], [], []
-    previous = previous_keys = None
+    users = []
+    evidence_rows = call_evidence(transcript)
+    turns = [row for row in evidence_rows if row["kind"] == "inference"]
     for turn, call in enumerate(calls, 1):
         output = call.get("output") or {}
         tool_calls.append(sum(len(item.get("tool_calls", [])) for item in output.get("wire", [])))
         messages = call["request"]["messages"]
-        retained = 0
-        for old, new in zip(previous or [], messages):
-            if old != new:
-                break
-            retained += 1
-        prefixes.append(None if previous is None else retained)
-        reductions.append(None if previous is None else call["reduction_keys"] != previous_keys)
-        previous, previous_keys = messages, call["reduction_keys"]
         users.append(any(message["role"] == "user" for message in messages))
-        cached.append((call.get("usage") or {}).get("cached_input_tokens"))
         searches = []
         for message in messages:
             if message["role"] == "assistant":
@@ -103,10 +135,11 @@ def score(record):
         "evidence": {"A": NOTES[0] in evidence, "B": NOTES[1] in evidence},
         "first_turn_with_both": first_evidence,
         "tool_calls_per_turn": tool_calls,
-        "retained_prefix_messages": prefixes,
+        "call_evidence": evidence_rows,
+        "retained_prefix_messages": [row.get("retained_prefix_messages") for row in turns],
         "user_message_present": users,
-        "reduction_changed": reductions,
-        "cached_input_tokens_per_turn": cached,
+        "reduction_changed": [row.get("reduction_changed") for row in turns],
+        "cached_input_tokens_per_turn": [row["usage"]["cached_input_tokens"] for row in turns],
         "search_results_per_turn": results_per_turn,
         "distinct_versions": len(versions),
         "empty_searches": empty,

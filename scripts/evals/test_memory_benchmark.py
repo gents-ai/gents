@@ -97,6 +97,29 @@ class MemoryBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["cached_input_tokens_per_turn"], [None, 0, 15])
         self.assertNotIn("private question", json.dumps(result))
 
+    def test_compaction_cost_and_tool_drift_are_visible_even_when_messages_match(self):
+        record = export([[], []], {})
+        calls = record["stages"][0]["transcript"]["calls"]
+        calls[0].update(call_seq=1, call_state="failed", attempt=1)
+        calls[1].update(call_seq=3, attempt=2, history_stubbing={"count": 1},
+                        usage={"input_tokens": 12, "cached_input_tokens": 0})
+        calls[1]["request"]["tools"] = [{"description": "private schema"}]
+        calls.insert(1, {"capture_scope": "compaction.1", "call_seq": 2,
+                         "usage": {"input_tokens": 30, "cache_creation_input_tokens": 4}})
+        result = benchmark.score(record)
+        failed, compact, final = result["call_evidence"]
+        self.assertEqual([row["sequence"] for row in result["call_evidence"]], [1, 2, 3])
+        self.assertEqual(failed["state"], "failed")
+        self.assertIsNone(failed["usage"]["input_tokens"])
+        self.assertEqual(compact["kind"], "compaction")
+        self.assertEqual(compact["usage"]["cache_creation_input_tokens"], 4)
+        self.assertEqual(final["retained_prefix_messages"], final["previous_messages"])
+        self.assertTrue(final["tools_changed"])
+        self.assertTrue(final["stubbing_changed"])
+        self.assertFalse(final["reduction_changed"])
+        self.assertEqual(result["cached_input_tokens_per_turn"], [None, 0])
+        self.assertNotIn("private schema", json.dumps(result))
+
     def test_refuse_redacted_or_partial_history(self):
         record = export([[], []], {})
         record["redaction"] = "public"

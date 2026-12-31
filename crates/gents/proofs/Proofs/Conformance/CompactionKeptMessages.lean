@@ -119,4 +119,17 @@ def keptCheckpoint : Family CheckpointInput (List RowOutput) where
         Compaction.KeptCheckpoint.Row))).map fun r =>
       { id := r.id, user := r.user, tokens := r.tokens, cut := r.cut }
 
+structure CapInput where
+  closesLoop : Bool
+  digest : Bool
+  room : Nat
+  deriving ToJson
+
+/-- Every way a checkpoint comes about, with and without room. -/
+@[conformance_family]
+def checkpointCap : Family CapInput Nat where
+  inputs := [false, true].flatMap fun closesLoop => [false, true].flatMap fun digest =>
+    [0, 100].map fun room => { closesLoop, digest, room }
+  model := fun i => Compaction.KeptCheckpoint.checkpointCap i.closesLoop i.digest i.room
+
 end Conformance.CompactionKeptMessages

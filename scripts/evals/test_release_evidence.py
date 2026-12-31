@@ -79,6 +79,29 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(result["suites"]["first"]["missing_cases"], [("case-b", "validation")])
         self.assertEqual(result["suites"]["first"]["incomplete_cases"], [("case-a", "train")])
 
+    def test_ungraded_observations_are_distinct_from_missing_trials_and_failed_grades(self):
+        key = ("first", "case-a", "train")
+        for contained in (False, True):
+            report = self.report((*key, 1, 0), outcome="fail")
+            case = report["cases"]["first/case-a"]
+            observation = ({"state": "unreadable", "attempts": 2, "class": None} if contained else
+                           {"class": "abandoned", "stages": [{"terminal_state": "cancelled"}]})
+            if contained:
+                report["trials_detail"] = [
+                    dict(suite=key[0], case_id=key[1], split=key[2], trial_index=1, **observation),
+                    dict(suite=key[0], case_id=key[1], split=key[2], state="done", **case.pop("trials")[0]),
+                ]
+            else:
+                case["trials"].append(dict(trial_index=1, **observation))
+            result = check({"first": {key}}, [report], self.configuration, 3, Decimal("0"))
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["suites"]["first"]["graded"], 1)
+            self.assertEqual(result["failed_cases"][0]["trials"], [{"trial_index": 0}])
+            self.assertEqual(result["incomplete_evidence"], [{
+                "suite": key[0], "case_id": key[1], "split": key[2], "planned": 3,
+                "unobserved": 1, "ungraded": [dict(trial_index=1, **observation)],
+            }])
+
     def test_duplicate_incomparable_and_unusable_reports_are_refused(self):
         row = ("first", "case-a", "train", 3, 3)
         for reports, message in (([self.report(row), self.report(row)], "multiple results"),

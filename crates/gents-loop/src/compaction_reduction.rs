@@ -39,7 +39,22 @@ pub struct ReductionOptions {
     /// Tokens of the user messages the checkpoint keeps beside its summary.
     pub kept_reserve_tokens: usize,
     pub mode: ReductionMode,
-    pub max_compacted_prefix_messages: Option<usize>,
+    /// The request has signed thinking to replay, so the reduction compacts its
+    /// open tool loop whole (Lean `Compaction.ReplayShape.closeLoop`).
+    pub close_loop: bool,
+    /// The running request's authored inputs, oldest first: its prompt, then
+    /// what was folded or steered into it. A reduction that interrupts the
+    /// request states the ones it replaces again.
+    pub instructions: Vec<Message>,
+    /// The running request's runtime `<context>` message, which a reduction
+    /// that replaces it states again.
+    pub request_context: Option<Message>,
+    /// A summary of this request's history failed or did not fit a moment ago,
+    /// so this reduction is made without a summary call.
+    pub skip_summary: bool,
+    /// A later reduction fits the request before it is sent, so a summary over
+    /// the budget is kept rather than replaced by a digest.
+    pub keep_oversized_summary: bool,
     pub summary_max_output_tokens: usize,
     pub summary_file_list_max: usize,
     /// Session state outside the canonical partition. Request-local reductions
@@ -74,10 +89,11 @@ impl std::fmt::Debug for ReductionOptions {
             .field("keep_recent_tokens", &self.keep_recent_tokens)
             .field("kept_reserve_tokens", &self.kept_reserve_tokens)
             .field("mode", &self.mode)
-            .field(
-                "max_compacted_prefix_messages",
-                &self.max_compacted_prefix_messages,
-            )
+            .field("close_loop", &self.close_loop)
+            .field("instructions", &self.instructions.len())
+            .field("request_context", &self.request_context.is_some())
+            .field("skip_summary", &self.skip_summary)
+            .field("keep_oversized_summary", &self.keep_oversized_summary)
             .field("summary_max_output_tokens", &self.summary_max_output_tokens)
             .field("summary_file_list_max", &self.summary_file_list_max)
             .field("prior_checkpoint", &self.prior_checkpoint.is_some())
@@ -103,7 +119,11 @@ impl Default for ReductionOptions {
             keep_recent_tokens: 20000,
             kept_reserve_tokens: 0,
             mode: ReductionMode::Summarize,
-            max_compacted_prefix_messages: None,
+            close_loop: false,
+            instructions: Vec::new(),
+            request_context: None,
+            skip_summary: false,
+            keep_oversized_summary: false,
             summary_max_output_tokens: DEFAULT_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
             summary_file_list_max: DEFAULT_COMPACTION_SUMMARY_FILE_LIST_MAX,
             prior_checkpoint: None,
@@ -157,6 +177,13 @@ impl ReductionAdmission {
                 budget::estimator_input_budget(provider_budget, context.ratio_basis_points),
             )
         })
+    }
+
+    pub fn without_input(self, tokens: usize) -> Self {
+        Self {
+            input_tokens: self.input_tokens.saturating_sub(tokens),
+            ..self
+        }
     }
 
     /// Admission when the caller has already decided reduction is required:
@@ -380,6 +407,8 @@ pub struct ReductionResult {
     pub files_read: Vec<String>,
     pub files_modified: Vec<String>,
     pub commands_run: Vec<String>,
+    /// The checkpoint is the ladder's digest, not a model summary.
+    pub digest: bool,
 }
 
 #[derive(Debug, Clone)]
