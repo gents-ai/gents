@@ -461,6 +461,11 @@ async fn a_source_read_loads_only_its_session_and_its_source() -> anyhow::Result
         )
         .await?;
     assert_eq!(joined_fetches(&plan, false), 1, "{plan}");
+    let segments = joined_fetches(&plan, true) - 1;
+    assert_eq!(
+        segments, 2,
+        "the provider's turns alone are fetched: {plan}"
+    );
     assert_eq!(access.read_view(&view).await?.len(), 2);
     db.node.shutdown().await?;
     Ok(())
