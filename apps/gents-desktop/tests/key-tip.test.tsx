@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearCommands, registerCommand } from "@/ui/commands/commands";
 import { dispatchKey } from "@/ui/commands/dispatch";
@@ -18,6 +18,18 @@ const search = () =>
     run: vi.fn(),
   });
 
+let wide = true;
+beforeEach(() => {
+  wide = true;
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    () =>
+      ({
+        matches: wide,
+        addEventListener() {},
+        removeEventListener() {},
+      }) as unknown as MediaQueryList,
+  );
+});
 afterEach(() => {
   cleanup();
   clearCommands();
@@ -76,6 +88,19 @@ describe("a key tip on New session", () => {
     ]);
     act(() => preferences.setKeyTips(true));
     expect(visit()).toBe("finds");
+  });
+
+  it("isn't counted as shown where there is no room for it", () => {
+    search();
+    wide = false;
+    for (let visit = 0; visit < 4; visit++) {
+      const view = render(<KeyTip />);
+      expect(screen.queryByText(/^Tip:/)).toBeNull();
+      view.unmount();
+    }
+    wide = true;
+    render(<KeyTip />);
+    expect(screen.getByText(/^Tip:/)).toBeInTheDocument();
   });
 
   it("is over once its key is used, also after tips are turned on again", () => {

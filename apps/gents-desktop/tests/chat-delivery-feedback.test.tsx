@@ -170,6 +170,16 @@ it("shows a failed message with its cause, and Retry resends the original while 
   expect(f.app.drafts.getState().drafts.newer).toBe("Keep this newer draft");
 });
 
+it("keeps a message sent again in view, though its send isn't slow yet", async () => {
+  const f = await fixture();
+  f.control.mockReturnValue(new Promise(() => {}));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry message" }));
+  await waitFor(() => expect(f.control).toHaveBeenCalledTimes(1));
+  expect(loadChatDrafts().chatDrafts[0]!.pendingUntil).toBeGreaterThan(Date.now());
+  const shown = screen.getByRole("status", { name: "Saved message" });
+  expect(shown.textContent).toContain("Sending the message…");
+});
+
 it("offers no Retry for a send this account isn't allowed to make", async () => {
   await fixture(false, null, [], {
     message:
