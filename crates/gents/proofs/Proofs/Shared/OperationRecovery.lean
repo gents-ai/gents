@@ -667,6 +667,7 @@ inductive SessionError where
   | forkRelationshipsIncomplete
   | forkRecoveryIntentRequired
   | remoteNodeUnsupported
+  | nodeAdministratorRequired
   | resumeBlocked
   | processOwnershipUnverifiable
   | passthrough
@@ -693,6 +694,7 @@ def sessionErrorCode (error : SessionError) : String :=
   | .forkRelationshipsIncomplete => "fork_relationships_incomplete"
   | .forkRecoveryIntentRequired => "fork_recovery_intent_required"
   | .remoteNodeUnsupported => "remote_node_unsupported"
+  | .nodeAdministratorRequired => "node_administrator_required"
   | .resumeBlocked => "resume_blocked"
   | .processOwnershipUnverifiable => "process_ownership_unverifiable"
   | .passthrough => "failed"
@@ -703,8 +705,8 @@ def sessionNextCall (error : SessionError) : Option NextCall :=
   | .forkTurnOutOfRange | .forkMessageNotEditable | .forkChildNotCanonical
   | .crossAgentForkUnavailable => some (NextCall.verbHelp "session" "fork")
   | .fieldRequired | .invalidDid | .revisionOutOfRange => some (NextCall.resourceHelp "session")
-  | .identityRequired | .forkClientMismatch | .remoteNodeUnsupported =>
-      some (NextCall.inspect "node")
+  | .identityRequired | .forkClientMismatch | .remoteNodeUnsupported
+  | .nodeAdministratorRequired => some (NextCall.inspect "node")
   | .notFound | .ambiguous | .requesterMismatch => some (NextCall.list "session")
   | .invalidDocument | .requesterMissing | .forkRelationshipsIncomplete
   | .forkRecoveryIntentRequired => some (NextCall.inspect "session")

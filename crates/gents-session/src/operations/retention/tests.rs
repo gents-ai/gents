@@ -1,8 +1,17 @@
+use std::collections::BTreeMap;
+
 use gents_documents::test_support::AdmitAllProfiles;
-use gents_protocol::operations::session::{KeepReason, RetentionPlanInput, RetentionPlanRow};
+use gents_protocol::background_completion::CompletionDelivery;
+use gents_protocol::goal_status::GoalStatus;
+use gents_protocol::operations::session::{
+    KeepReason, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
+};
+use gents_protocol::session::{SessionFork, SessionProvenance};
+use gents_protocol::tool_call::ToolCallState;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
-use gents_store::identity::NodeIdentity;
+use gents_store::identity::{KeyIdentity, NodeIdentity};
+use gents_store::test_support::grant_operator_user;
 use serde_json::{json, Value};
 
 use crate::test_support::{file_row, AgentHome};
@@ -30,25 +39,28 @@ fn input(home: &AgentHome) -> RetentionPlanInput {
 }
 
 async fn create_session(home: &AgentHome, session_id: &str, last_activity_at: &str) -> String {
-    create_session_started_by(home, session_id, last_activity_at, None).await
+    create_session_started_by(home, session_id, Some(last_activity_at), None, None).await
 }
 
 async fn create_session_started_by(
     home: &AgentHome,
     session_id: &str,
-    last_activity_at: &str,
+    last_activity_at: Option<&str>,
     started_by: Option<&str>,
+    provenance: Option<&SessionProvenance>,
 ) -> String {
     let node_did = home.node_did().to_owned();
     let agent_did = home.agent_did().to_owned();
     let requester = home.user.did().to_owned();
+    let provenance = provenance.map(|value| serde_json::to_value(value).expect("provenance"));
     home.agent_access
         .transact_write("test.retention.create_session", |txn| {
             let node_did = node_did.clone();
             let agent_did = agent_did.clone();
             let requester = requester.clone();
-            let last_activity_at = last_activity_at.to_owned();
+            let last_activity_at = last_activity_at.map(str::to_owned);
             let started_by = started_by.map(str::to_owned);
+            let provenance = provenance.clone();
             Box::pin(async move {
                 let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
                     txn,
@@ -58,6 +70,10 @@ async fn create_session_started_by(
                 )
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("fixture Agent unavailable"))?;
+                let observation = match &last_activity_at {
+                    Some(last_activity_at) => json!({ "last_activity_at": last_activity_at }),
+                    None => json!({}),
+                };
                 let mut fields = json!({
                     "_agentID": agent_doc,
                     "session_id": session_id,
@@ -67,11 +83,14 @@ async fn create_session_started_by(
                     "created_at": "2026-01-01T00:00:00Z",
                     "closed_at": "2026-01-02T00:00:00Z",
                     "relationships_pending": true,
-                    "observation": { "last_activity_at": last_activity_at },
+                    "observation": observation,
                 });
                 if let Some(started_by) = &started_by {
                     fields["started_by_node_did"] = json!(node_did);
                     fields["started_by_session_id"] = json!(started_by);
+                }
+                if let Some(provenance) = &provenance {
+                    fields["provenance"] = provenance.clone();
                 }
                 let created = txn
                     .execute_client_signed_create(
@@ -95,6 +114,21 @@ async fn create_session_started_by(
         .expect("create fixture session");
 
     session_id.to_owned()
+}
+
+async fn session_doc_id(home: &AgentHome, session_id: &str) -> String {
+    let response = home
+        .user_access
+        .execute(&format!(
+            r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(session_id)
+        ))
+        .await
+        .unwrap();
+    response["data"]["AgentSession"][0]["_docID"]
+        .as_str()
+        .expect("session document")
+        .to_owned()
 }
 
 async fn planned(home: &AgentHome) -> Vec<RetentionPlanRow> {
@@ -260,13 +294,14 @@ async fn retention_plan_keeps_sessions_with_live_or_recent_work_and_deletes_idle
         }),
     )
     .await;
+    let with_goal_doc = session_doc_id(&home, &with_goal).await;
     file(
         &home,
         &with_goal,
         ("Goal", gents_protocol::schemas::GOAL),
         json!({
             "goal_id": "active-goal",
-            "session_doc_id": with_goal,
+            "session_doc_id": with_goal_doc,
             "requester_did": home.user.did(),
             "creator_did": home.user.did(),
             "creation_key": "active-goal-key",
@@ -320,7 +355,15 @@ async fn retention_plan_keeps_sessions_named_by_disabled_triggers_and_their_pare
     let home = AgentHome::start("retention-plan-named").await;
     let named = create_session(&home, "named-session", &old()).await;
     let parent = create_session(&home, "parent-session", &old()).await;
-    let child = create_session_started_by(&home, "child-session", &old(), Some(&parent)).await;
+    let child_activity = old();
+    let child = create_session_started_by(
+        &home,
+        "child-session",
+        Some(&child_activity),
+        Some(&parent),
+        None,
+    )
+    .await;
     let other = create_session(&home, "other-session", &old()).await;
 
     create_trigger_and_task(&home, "named-task", "named-trigger", "named-session", false).await;
@@ -374,4 +417,255 @@ async fn retention_plan_treats_every_session_of_a_templated_task_agent_as_unknow
         decision(&home, &plain).await,
         (false, Some(KeepReason::Unknown))
     );
+}
+
+#[nuclei::test]
+async fn retention_plan_keeps_every_kind_of_unfinished_work() {
+    let home = AgentHome::start("retention-plan-unfinished").await;
+    let mut expected: Vec<(String, bool, Option<KeepReason>)> = Vec::new();
+
+    let goals = [
+        (GoalStatus::Active, false, Some(KeepReason::ActiveGoal)),
+        (GoalStatus::Paused, false, Some(KeepReason::ActiveGoal)),
+        (GoalStatus::Blocked, false, Some(KeepReason::ActiveGoal)),
+        (
+            GoalStatus::UsageLimited,
+            false,
+            Some(KeepReason::ActiveGoal),
+        ),
+        (
+            GoalStatus::BudgetLimited,
+            false,
+            Some(KeepReason::ActiveGoal),
+        ),
+        (GoalStatus::Complete, true, None),
+        (GoalStatus::Stopped, true, None),
+    ];
+    for (status, delete, reason) in goals {
+        let session_id = format!("goal-{}", status.as_str());
+        let session = create_session(&home, &session_id, &old()).await;
+        let doc = session_doc_id(&home, &session).await;
+        file(
+            &home,
+            &session,
+            ("Goal", gents_protocol::schemas::GOAL),
+            json!({
+                "goal_id": session_id,
+                "session_doc_id": doc,
+                "requester_did": home.user.did(),
+                "creator_did": home.user.did(),
+                "creation_key": format!("goal-key-{}", status.as_str()),
+                "objective": "keep going",
+                "status": status.as_str(),
+            }),
+        )
+        .await;
+        expected.push((session_id, delete, reason));
+    }
+
+    for (session_id, state, delete, reason) in [
+        (
+            "control-pending",
+            "pending",
+            false,
+            Some(KeepReason::OpenWork),
+        ),
+        ("control-done", "done", true, None),
+    ] {
+        let session = create_session(&home, session_id, &old()).await;
+        let doc = session_doc_id(&home, &session).await;
+        file(
+            &home,
+            &session,
+            (
+                "AgentToolControl",
+                gents_protocol::schemas::AGENT_TOOL_CONTROL,
+            ),
+            json!({
+                "client_did": home.user.did(),
+                "intent_id": format!("{session_id}-intent"),
+                "intent_json": "{}",
+                "agent_did": home.agent_did(),
+                "session_id": session,
+                "session_doc_id": doc,
+                "requester_did": home.user.did(),
+                "request_doc_id": format!("{session_id}-request"),
+                "tool_call_id": format!("{session_id}-call"),
+                "tool_call_doc_id": format!("{session_id}-call-doc"),
+                "action": "run",
+                "state": state,
+                "outcome_json": "{}",
+            }),
+        )
+        .await;
+        expected.push((session_id.to_owned(), delete, reason));
+    }
+
+    let owed = create_session(&home, "call-owed", &old()).await;
+    file(
+        &home,
+        &owed,
+        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
+        json!({
+            "tool_call_id": "call-owed",
+            "request_id": "owed-request",
+            "message_sequence": 1,
+            "tool_name": "agent",
+            "lifecycle_state": ToolCallState::Completed.as_str(),
+            "status": CompletionDelivery::Pending { reason: None }.render(),
+        }),
+    )
+    .await;
+    expected.push(("call-owed".to_owned(), false, Some(KeepReason::OpenWork)));
+
+    let settled = create_session(&home, "call-settled", &old()).await;
+    file(
+        &home,
+        &settled,
+        ("AgentToolCall", gents_protocol::schemas::AGENT_TOOL_CALL),
+        json!({
+            "tool_call_id": "call-settled",
+            "request_id": "settled-request",
+            "message_sequence": 1,
+            "tool_name": "agent",
+            "lifecycle_state": ToolCallState::Completed.as_str(),
+        }),
+    )
+    .await;
+    expected.push(("call-settled".to_owned(), true, None));
+
+    let missing_activity =
+        create_session_started_by(&home, "missing-activity", None, None, None).await;
+    expected.push((missing_activity, false, Some(KeepReason::Unknown)));
+    let bad_activity = create_session(&home, "bad-activity", "not a time").await;
+    expected.push((bad_activity, false, Some(KeepReason::Unknown)));
+
+    for (session_id, delete, reason) in expected {
+        assert_eq!(
+            decision(&home, &session_id).await,
+            (delete, reason),
+            "session {session_id}"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn retention_plan_keeps_the_source_of_a_kept_fork() {
+    let home = AgentHome::start("retention-plan-fork-source").await;
+    let source = create_session(&home, "source", &old()).await;
+    create_session_started_by(
+        &home,
+        "fork",
+        Some(&at(-3600)),
+        None,
+        Some(&fork_provenance(&source)),
+    )
+    .await;
+    let old_source = create_session(&home, "old-source", &old()).await;
+    let old_fork = create_session_started_by(
+        &home,
+        "old-fork",
+        Some(&old()),
+        None,
+        Some(&fork_provenance(&old_source)),
+    )
+    .await;
+
+    assert_eq!(
+        decision(&home, &source).await,
+        (false, Some(KeepReason::KeptParent))
+    );
+    assert_eq!(decision(&home, &old_source).await, (true, None));
+    assert_eq!(decision(&home, &old_fork).await, (true, None));
+}
+
+fn fork_provenance(source_session_id: &str) -> SessionProvenance {
+    SessionProvenance {
+        fork: Some(SessionFork {
+            source_session_id: source_session_id.to_owned(),
+            at_user_turn: 1,
+            before_message_key: None,
+            edit_client_did: None,
+        }),
+        ..SessionProvenance::default()
+    }
+}
+
+#[nuclei::test]
+async fn retention_plan_refuses_a_caller_who_is_not_the_node_administrator() {
+    let home = AgentHome::start("retention-plan-admin").await;
+    create_session(&home, "administrator-session", &old()).await;
+
+    let list = super::plan(&home.user_access, &input(&home)).await.unwrap();
+    assert_eq!(list.sessions.len(), 1);
+
+    let directory = tempfile::tempdir().unwrap();
+    let second_user =
+        KeyIdentity::load_or_create(directory.path().join("second-user.key"), None).unwrap();
+    grant_operator_user(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+        &second_user,
+    )
+    .await;
+    let second_access = home.store.client_access(&second_user);
+    let error = super::plan(&second_access, &input(&home))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            SessionOperationError::NodeAdministratorRequired { node_did } if node_did == home.node_did()
+        ),
+        "unexpected error: {error}"
+    );
+
+    let missing = RetentionPlanInput {
+        node_did: String::new(),
+        ..input(&home)
+    };
+    let error = super::plan(&home.user_access, &missing).await.unwrap_err();
+    assert!(
+        matches!(error, SessionOperationError::FieldRequired("node_did")),
+        "unexpected error: {error}"
+    );
+}
+
+#[nuclei::test]
+async fn retention_plan_counts_and_orders_the_sessions() {
+    let home = AgentHome::start("retention-plan-order").await;
+    create_session(&home, "older-time", "2026-12-01T01:00:00+05:00").await;
+    create_session(&home, "same-b", "2026-11-30T21:00:00Z").await;
+    create_session(&home, "same-a", "2026-11-30T21:00:00Z").await;
+    create_session(&home, "unreadable-time", "not a time").await;
+
+    let full = super::plan(&home.user_access, &input(&home)).await.unwrap();
+    let order: Vec<&str> = full
+        .sessions
+        .iter()
+        .map(|row| row.session_id.as_str())
+        .collect();
+    assert_eq!(
+        order,
+        vec!["older-time", "same-a", "same-b", "unreadable-time"]
+    );
+    assert_eq!(full.would_delete, 3);
+    assert_eq!(full.kept, BTreeMap::from([(KeepReason::Unknown, 1)]));
+
+    let deletable_input = RetentionPlanInput {
+        include_kept: false,
+        ..input(&home)
+    };
+    let deletable = super::plan(&home.user_access, &deletable_input)
+        .await
+        .unwrap();
+    let order: Vec<&str> = deletable
+        .sessions
+        .iter()
+        .map(|row| row.session_id.as_str())
+        .collect();
+    assert_eq!(order, vec!["older-time", "same-a", "same-b"]);
+    assert!(deletable.sessions.iter().all(|row| row.delete));
+    assert_eq!(deletable.would_delete, 3);
+    assert_eq!(deletable.kept, BTreeMap::from([(KeepReason::Unknown, 1)]));
 }
