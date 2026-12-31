@@ -44,7 +44,9 @@ use gents_shell::source::{
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::agent_session::load_agent_session_owner;
-use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
+use gents_store::config_client::{
+    ConfigAccess, ConfigClientError, GraphqlSubscription, SubscriptionEnd,
+};
 use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
 use nuclei::sync::CancellationToken;
@@ -346,6 +348,14 @@ const QUESTIONS_READ: u64 = 200;
 const CHAT_REST: Duration = Duration::from_millis(250);
 const CHAT_REST_MAX: Duration = Duration::from_secs(2);
 
+/// A chat feed renews its bearer without a read, but every this many renewals it is renewed with
+/// one, every five minutes at the default lifetime: the node drops events when a subscriber
+/// falls behind, and only a read finds what a dropped one named.
+const RENEWALS_PER_READ: u32 = 10;
+/// How long a replaced feed is still heard: what the node sent it before the replacement opened
+/// may still be on its way.
+const REPLACED_FEED_HEARD: Duration = Duration::from_secs(1);
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -584,23 +594,92 @@ impl<T> Shown<T> {
 
 /// Ends when the source does, which drops the subscription and its connection.
 async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSender<Watched>) {
-    let ended = loop {
+    loop {
         nuclei::select! {
-            change = changes.recv() => match change {
-                Ok(Some(change)) => {
-                    let _ = watching.send(Watched::Changed(feed, change));
-                }
-                Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
-                    let _ = watching.send(Watched::Renew(feed));
-                    return;
-                }
-                Ok(None) => break None,
-                Err(error) => break Some(format!("{error:#}")),
+            received = changes.recv() => if !heard(&changes, received, feed, &watching) {
+                return;
             },
             () = watching.closed() => return,
         }
+    }
+}
+
+/// Tells what a feed's stream gave; false once it is over.
+fn heard(
+    changes: &Changes,
+    received: std::result::Result<Option<Value>, ConfigClientError>,
+    feed: Feed,
+    watching: &mpsc::UnboundedSender<Watched>,
+) -> bool {
+    let told = match received {
+        Ok(Some(change)) => {
+            let _ = watching.send(Watched::Changed(feed, change));
+            return true;
+        }
+        Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => Watched::Renew(feed),
+        Ok(None) => Watched::Ended(feed, None),
+        Err(error) => Watched::Ended(feed, Some(format!("{error:#}"))),
     };
-    let _ = watching.send(Watched::Ended(feed, ended));
+    let _ = watching.send(told);
+    false
+}
+
+/// [`forward`] for a chat feed. At its renewal the replacement opens while the old stream still
+/// delivers, as the desktop's observer renews its set, so nothing goes unheard and nothing is
+/// read again: a renewal that read would read the whole node, every session, twice a minute.
+/// A replacement that fails leaves the old stream, which the node ends at its bearer's expiry
+/// and which is then renewed with a read.
+async fn forward_chat(
+    work: Work,
+    runtime: Handle,
+    node: String,
+    collection: &'static str,
+    mut changes: Changes,
+    watching: mpsc::UnboundedSender<Watched>,
+) {
+    let feed = Feed::Chat(collection);
+    let document = change_subscription(collection, Some(&node));
+    let mut renewals = 0;
+    while let Some(period) = changes.take_renewal() {
+        renewals += 1;
+        let replacement = async {
+            nuclei::time::sleep(period).await;
+            match renewals < RENEWALS_PER_READ {
+                true => Some(work.access().subscribe(&document).await),
+                false => None,
+            }
+        };
+        let mut replacement = std::pin::pin!(replacement);
+        let replacement = loop {
+            nuclei::select! {
+                received = changes.recv() => if !heard(&changes, received, feed, &watching) {
+                    return;
+                },
+                replacement = &mut replacement => break replacement,
+                () = watching.closed() => return,
+            }
+        };
+        match replacement {
+            Some(Ok(next)) => {
+                let mut replaced = std::mem::replace(&mut changes, next);
+                let watching = watching.clone();
+                runtime.spawn(async move {
+                    let heard = async {
+                        while let Ok(Some(change)) = replaced.recv().await {
+                            let _ = watching.send(Watched::Changed(feed, change));
+                        }
+                    };
+                    let _ = nuclei::time::timeout(REPLACED_FEED_HEARD, heard).await;
+                });
+            }
+            Some(Err(_)) => break,
+            None => {
+                let _ = watching.send(Watched::Renew(feed));
+                return;
+            }
+        }
+    }
+    forward(changes, feed, watching).await;
 }
 
 fn not_live(error: &str) -> String {
@@ -2656,9 +2735,13 @@ impl Source {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
-                let watching = self.watching.clone();
-                self.runtime
-                    .spawn(forward(changes, Feed::Chat(collection), watching));
+                if let Ok(work) = self.work.clone() {
+                    let (runtime, node) = (self.runtime.clone(), self.principal.clone());
+                    let watching = self.watching.clone();
+                    self.runtime.spawn(forward_chat(
+                        work, runtime, node, collection, changes, watching,
+                    ));
+                }
                 if collection == "AgentRequest" {
                     self.reread_replies();
                 }

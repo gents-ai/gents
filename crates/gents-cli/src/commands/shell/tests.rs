@@ -872,7 +872,9 @@ impl FakeGraphql {
         data.insert(collection.to_string(), json!([row]));
         let event = format!("event: next\ndata: {}\n\n", json!({ "data": data }));
         let streams = self.shared.streams.lock().unwrap();
-        for (_, stream) in streams.iter().filter(|(query, _)| query == document) {
+        // A replaced subscription's stream stays listed after the shell closed it.
+        let open = |(query, stream): &&(String, Chunks)| query == document && !stream.is_closed();
+        for (_, stream) in streams.iter().filter(open) {
             stream.send(Ok(Bytes::from(event.clone()))).unwrap();
         }
     }
@@ -2285,6 +2287,36 @@ async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
         .until(|update| {
             matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
         })
+        .await;
+}
+
+/// A renewal opens the new subscription before it drops the old, so it reads nothing: the node's
+/// sessions are read once, and again only when a change asks.
+#[nuclei::test]
+async fn a_renewed_chat_feed_reads_nothing_again() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let mut work = fake.work();
+    work.endpoint = work.endpoint.with_bearer_lifetime(Duration::from_secs(2));
+    let shell = open_shell(work);
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    let sessions = change_subscription("AgentSession", Some(OWNER));
+    let requests = change_subscription("AgentRequest", Some(OWNER));
+    fake.posted(&sessions, 3).await;
+    fake.posted(&requests, 3).await;
+    assert_eq!(fake.node_reads(), 1);
+
+    // A change on a renewed feed is still heard.
+    fake.node.session("s2", "a").await;
+    fake.scope_changed("AgentSession", "s2", OWNER);
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 2))
         .await;
 }
 
