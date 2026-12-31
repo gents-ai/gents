@@ -105,6 +105,14 @@ impl ProviderReductionEngine {
         self
     }
 
+    /// The sooner of the request's deadline and the engine's.
+    fn deadline(&self, options: &ReductionOptions) -> Option<chrono::DateTime<chrono::Utc>> {
+        match (options.deadline, self.config.deadline) {
+            (Some(from_options), Some(from_config)) => Some(from_options.min(from_config)),
+            (from_options, from_config) => from_options.or(from_config),
+        }
+    }
+
     /// The counter of the model whose history is reduced.
     fn source_counter(&self) -> &crate::provider_input::ProviderInputCounter {
         self.source_input_counter
@@ -342,10 +350,7 @@ impl ProviderReductionEngine {
                     .sampling_seed
                     .map(|seed| serde_json::json!({ "seed": seed })),
             );
-            summary_config.deadline = match (options.deadline, summary_config.deadline) {
-                (Some(from_options), Some(from_config)) => Some(from_options.min(from_config)),
-                (from_options, from_config) => from_options.or(from_config),
-            };
+            summary_config.deadline = self.deadline(options);
             let structured_output = crate::loop_stream::StructuredOutputConfig::with_schema::<
                 ContinuationCheckpoint,
             >(super::summary::continuation_checkpoint_schema());
@@ -609,7 +614,10 @@ impl ProviderReductionEngine {
             {
                 Ok(result) if result.cannot_fit() => None,
                 Ok(result) => Some(result),
-                Err(error) if error.reducible_without_summary() => {
+                Err(error)
+                    if error.reducible_without_summary()
+                        && !deadline_elapsed(self.deadline(options), self.now.as_ref()) =>
+                {
                     tracing::warn!(
                         error = %ErrorChain(&error),
                         "no summary of the history; reducing it without one"
@@ -776,11 +784,15 @@ fn with_running_request(
 ) -> Result<String> {
     let digest = Digest::of(compacted, None);
     let restated = Restated::of(options, retained);
-    let with = |cap: usize| {
+    let with = |cap: Option<usize>| {
         // The request's own words are cut later than the tool results.
         let text = format!(
             "{summary}\n\n{}",
-            restated.sections(true, digest.latest_round(cap), cap.saturating_mul(4))
+            restated.sections(
+                true,
+                cap.and_then(|cap| digest.latest_round(cap)),
+                cap.unwrap_or(0).saturating_mul(4),
+            )
         );
         checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
     };
@@ -790,7 +802,12 @@ fn with_running_request(
         room.roomy.min(summary_tokens.saturating_add(room.hard / 4)),
         room.roomy,
         room.hard,
-        LATEST_RESULT_CAPS.into_iter().map(with),
+        // The summary covers the latest round, so it stands without its listing.
+        LATEST_RESULT_CAPS
+            .into_iter()
+            .map(Some)
+            .chain([None])
+            .map(with),
     )?;
     match choice {
         Some(LadderChoice::Rung { value, .. }) => Ok(value),

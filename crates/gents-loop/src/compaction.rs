@@ -153,8 +153,10 @@ impl CompactionError {
         }
         match self {
             Self::Reduction(error) => !matches!(error, ReductionError::DeadlineElapsed),
-            Self::GuidedProviderFailure { .. }
-            | Self::FallbackProviderFailure { .. }
+            Self::GuidedProviderFailure {
+                deadline_context, ..
+            } => deadline_context.is_empty(),
+            Self::FallbackProviderFailure { .. }
             | Self::SummaryContextOverflow { .. }
             | Self::BuildSummaryRequest(_) => true,
             _ => false,

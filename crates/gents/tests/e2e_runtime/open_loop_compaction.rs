@@ -413,7 +413,7 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    drop(runtime);
+    runtime.shutdown().await.unwrap();
     let turns = model.turns.lock().unwrap().clone();
     let summaries = model.summaries.load(Ordering::SeqCst);
     Run {

@@ -125,14 +125,14 @@ def protectedReplayCompaction (c : ProtectedReplayCompactionCase) :
       | some split =>
           let assistants :=
             (msgs.take split |>.filter (fun row => row.role == .assistant)).length
-          let requiredAfter := (c.required.filter fun tag =>
-            (c.rows.drop assistants).any (fun row => row.source == some tag)).length
-          let outcome := match PromptAssembly.ClaudeMap.prepareReplayCheckpoint [] c.rows
+          let retained := c.required.filter fun tag =>
+            (c.rows.drop assistants).any (fun row => row.source == some tag)
+          let outcome := match PromptAssembly.ClaudeMap.prepareReplayCheckpoint retained c.rows
               assistants with
             | .ok _ => "closed"
             | .error error => PromptAssembly.ClaudeMap.errorName error
-          { shapeError := "", shape := "close_loop", split := some split, requiredAfter,
-            outcome }
+          { shapeError := "", shape := "close_loop", split := some split,
+            requiredAfter := retained.length, outcome }
 
 private def protectedTag : PromptAssembly.ClaudeMap.ReplayTag :=
   { request := 7, source := .provider 2 1 0 }

@@ -191,8 +191,8 @@ impl Restated {
         if mid_request {
             let _ = write!(
                 out,
-                "{WHERE_YOU_ARE} The tool calls above already ran and these are their results: \
-continue from them, and run one again only for output that was cut.\n\n"
+                "{WHERE_YOU_ARE} The tool calls so far already ran: continue from their results, \
+and run one again only for output that was cut.\n\n"
             );
         }
         if let Some(context) = &self.context {
@@ -233,32 +233,35 @@ have changed the task, so check before acting on it]\n\n"
     }
 }
 
-/// Whether a retained message already holds `message`, with or without the time
-/// stamp that precedes a timed one.
+/// Whether a retained message already holds all of `message`.
 fn held(message: &Message, retained: &[Message]) -> bool {
     let Message::User { content } = message else {
         return false;
     };
-    let prose = content.iter().find_map(|part| match part {
-        UserContent::Text(text) if !text.text.is_empty() => Some(text.text.as_str()),
-        _ => None,
-    });
-    retained.iter().any(|message| {
-        let Message::User { content: held } = message else {
-            return false;
-        };
-        held == content
-            || prose.is_some_and(|prose| {
-                held.iter().any(|part| {
-                    let UserContent::Text(text) = part else {
-                        return false;
-                    };
-                    text.text.strip_suffix(prose).is_some_and(|stamp| {
-                        stamp.is_empty() || (stamp.starts_with("[at: ") && stamp.ends_with("]\n"))
-                    })
-                })
-            })
-    })
+    retained.iter().any(
+        |message| matches!(message, Message::User { content: held } if sent_as(content, held)),
+    )
+}
+
+/// Whether `held` is `said` as it is sent: unchanged, or timed, with the stamp
+/// joined to its first part or standing before it
+/// (`message_time::project_message`).
+fn sent_as(said: &[UserContent], held: &[UserContent]) -> bool {
+    let is_stamp = |text: &str| text.starts_with("[at: ") && text.ends_with("]\n");
+    if said == held {
+        return true;
+    }
+    match (said, held) {
+        ([UserContent::Text(first), rest @ ..], [UserContent::Text(timed), held_rest @ ..])
+            if rest == held_rest =>
+        {
+            timed.text.strip_suffix(&first.text).is_some_and(is_stamp)
+        }
+        (_, [UserContent::Text(stamp), held_rest @ ..]) => {
+            is_stamp(&stamp.text) && said == held_rest
+        }
+        _ => false,
+    }
 }
 
 fn words(message: &Message) -> Option<String> {
@@ -510,6 +513,39 @@ fn render_step(out: &mut String, step: &Step<'_>, said: usize, results: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_protocol::message::Text;
+
+    #[test]
+    fn a_task_is_held_only_by_a_message_with_all_of_it() {
+        let said = |parts: &[&str]| Message::User {
+            content: parts
+                .iter()
+                .map(|text| {
+                    UserContent::Text(Text {
+                        text: (*text).to_owned(),
+                    })
+                })
+                .collect(),
+        };
+        let task = said(&["ok", "Only touch the parser."]);
+        let stamp = "[at: 2026-01-01T00:00:00Z]\n";
+        let timed = format!("{stamp}ok");
+        let options = ReductionOptions {
+            instructions: vec![task.clone()],
+            ..Default::default()
+        };
+        for (retained, restated) in [
+            (said(&["ok"]), true),
+            (said(&["looks ok", "Only touch the parser."]), true),
+            (task.clone(), false),
+            (said(&[&timed, "Only touch the parser."]), false),
+            (said(&[stamp, "ok", "Only touch the parser."]), false),
+        ] {
+            let interrupts = Restated::of(&options, std::slice::from_ref(&retained)).interrupts();
+
+            assert_eq!(interrupts, restated, "{retained:?}");
+        }
+    }
 
     #[test]
     fn a_checkpoint_left_out_of_a_digest_is_named() {

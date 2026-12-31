@@ -12,6 +12,8 @@ use proptest::test_runner::TestRunner;
 
 use super::test_fixtures::*;
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const TASK: &str = "Delete the old module.";
 const STEERING: &str = "Do not delete it, only deprecate it.";
@@ -374,6 +376,41 @@ async fn a_reduction_before_a_request_starts_can_keep_an_oversized_summary() {
     );
     assert!(replaced.digest);
     assert!(estimate(&reduced) <= budget);
+}
+
+#[nuclei::test]
+async fn a_summary_call_that_outlives_the_deadline_ends_the_reduction() {
+    let start = chrono::Utc::now();
+    let called = Arc::new(AtomicBool::new(false));
+    let calling = called.clone();
+    let model = ScriptedProvider::responding(move |_| {
+        calling.store(true, Ordering::SeqCst);
+        Reply::provider_error("HTTP 400 Bad Request body=too slow")
+    });
+    let engine = engine(model).with_now(Arc::new(move || {
+        let spent = if called.load(Ordering::SeqCst) { 20 } else { 0 };
+        start + chrono::Duration::seconds(spent)
+    }));
+    let options = ReductionOptions {
+        deadline: Some(start + chrono::Duration::seconds(10)),
+        ..running_request(&[TASK])
+    };
+    let messages = history(&[(2, 20_000), (1, 100)]);
+    let admission = ReductionAdmission::required(estimate(&messages), 12_000);
+
+    let result = engine
+        .reduce(messages, 1_000_000, &options, admission)
+        .await;
+
+    assert!(result.is_err(), "reduced past its deadline");
+}
+
+#[nuclei::test]
+async fn a_summary_is_kept_when_the_latest_round_alone_does_not_fit() {
+    let (result, reduced, _) = reduce(answered_summaries(), history(&[(60, 100)]), 0, 1_500).await;
+
+    assert!(!result.digest);
+    assert!(estimate(&reduced) <= 1_500);
 }
 
 #[test]
