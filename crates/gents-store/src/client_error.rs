@@ -506,6 +506,7 @@ pub fn session_operation_failure(
         E::RequesterMismatch { .. } => BridgeErrorCode::SessionNotOwned,
         E::IdentityRequired => BridgeErrorCode::PermissionDenied,
         E::RemoteNodeUnsupported { .. } => BridgeErrorCode::Unsupported,
+        E::NodeAdministratorRequired { .. } => BridgeErrorCode::PermissionDenied,
         E::InvalidDocument { .. }
         | E::ForkRelationshipsIncomplete { .. }
         | E::ForkRecoveryIntentRequired { .. }
