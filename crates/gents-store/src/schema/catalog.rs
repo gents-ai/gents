@@ -6,6 +6,10 @@ use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
 
 mod compatibility;
+#[cfg(feature = "embedded-node")]
+mod definer;
+#[cfg(feature = "embedded-node")]
+pub(crate) use definer::OwnerDefines;
 mod error;
 mod indexes;
 #[cfg(feature = "embedded-node")]
@@ -32,6 +36,8 @@ pub use error::SchemaError;
 pub use indexes::ORDINARY_INDEXES;
 #[cfg(feature = "embedded-node")]
 pub use install::{ensure, ensure_runtime, ensure_runtime_owned, RuntimeSchemaError};
+#[cfg(feature = "embedded-node")]
+pub(crate) use install::{ensure_runtime_with_owner_delegation, verify_owner_holds_built_ins};
 
 #[derive(Debug, Clone, Copy)]
 pub struct BaselineCollection<'a> {

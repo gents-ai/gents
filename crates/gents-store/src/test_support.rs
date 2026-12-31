@@ -10,6 +10,8 @@ pub(crate) mod embedded_vera;
 mod executable_script;
 mod filed_rows;
 pub mod relationships;
+#[cfg(feature = "vera")]
+pub mod shared_vera_host;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;

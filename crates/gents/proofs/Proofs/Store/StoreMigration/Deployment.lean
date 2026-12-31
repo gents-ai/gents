@@ -18,6 +18,9 @@ Shared Vera homes (`Active`, `Backup`, `ExternalHost`, `ExternalFollower`)
 never undergo blind local policy rotation:
 - `ExternalHost` and `ExternalFollower` are governed by the external Vera
   cluster's genesis and validators.
+- A client of another node's embedded home (`VeraConnection::Client`) is
+  governed by that home's genesis in the same way, though it joins no account
+  group.
 - `Backup` holds no consensus authority to create a new deployment and must
   re-pair with a migrated active home.
 - `Active` administers a shared device group under the account key
@@ -41,6 +44,10 @@ inductive DeploymentMode where
   | sharedVeraBackup
   | sharedVeraExternalHost
   | sharedVeraExternalFollower
+  /-- A home that hosts no Vera node and no device group: its node verifies
+  against the embedded Vera home another node hosts, under that home's
+  genesis trust (`VeraConnection::Client`). -/
+  | veraHomeClient
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
 /-- The `StoreMigration.AcpProvider` corresponding to a deployment mode. -/
@@ -50,7 +57,8 @@ def DeploymentMode.provider : DeploymentMode → StoreMigration.AcpProvider
   | .sharedVeraActive
   | .sharedVeraBackup
   | .sharedVeraExternalHost
-  | .sharedVeraExternalFollower => .vera
+  | .sharedVeraExternalFollower
+  | .veraHomeClient => .vera
 
 /-- The `DocumentAcpChoice.Provider` corresponding to a deployment mode. -/
 def DeploymentMode.choiceProvider : DeploymentMode → DocumentAcpChoice.Provider
@@ -59,19 +67,24 @@ def DeploymentMode.choiceProvider : DeploymentMode → DocumentAcpChoice.Provide
   | .sharedVeraActive
   | .sharedVeraBackup
   | .sharedVeraExternalHost
-  | .sharedVeraExternalFollower => .embeddedVera
+  | .sharedVeraExternalFollower
+  | .veraHomeClient => .embeddedVera
 
-/-- Whether the deployment is shared across devices under an account group. -/
+/-- Whether the deployment is shared across devices under an account group.
+A client of another node's home joins no account group. -/
 def DeploymentMode.isShared : DeploymentMode → Bool
-  | .local | .soloVera => false
+  | .local | .soloVera | .veraHomeClient => false
   | .sharedVeraActive
   | .sharedVeraBackup
   | .sharedVeraExternalHost
   | .sharedVeraExternalFollower => true
 
-/-- Whether the deployment runs on an external standalone Vera cluster. -/
+/-- Whether the home hosts no Vera node of its own: it runs on an external
+standalone Vera cluster, or verifies against the embedded home another node
+hosts. Either way the deployment's genesis and validators are not this
+home's to replace. -/
 def DeploymentMode.isExternal : DeploymentMode → Bool
-  | .sharedVeraExternalHost | .sharedVeraExternalFollower => true
+  | .sharedVeraExternalHost | .sharedVeraExternalFollower | .veraHomeClient => true
   | _ => false
 
 /-- Who administers a Vera deployment of this mode, aligned with
@@ -188,8 +201,9 @@ Refusal precedence:
 5. Among intact Vera modes: `.soloVera` fails closed with
    `refuseSoloVeraUnsupported` until User-signed Vera consensus replay is
    implemented; `.sharedVeraActive` and `.sharedVeraBackup` explicitly refuse
-   and direct re-pairing; `.sharedVeraExternalHost` and
-   `.sharedVeraExternalFollower` refuse as external-cluster-governed. -/
+   and direct re-pairing; `.sharedVeraExternalHost`,
+   `.sharedVeraExternalFollower` and `.veraHomeClient` refuse as governed by
+   a deployment they do not host. -/
 def admitDeploymentMigration
     (mode : DeploymentMode)
     (requestedProvider : StoreMigration.AcpProvider)
@@ -218,7 +232,7 @@ def admitDeploymentMigration
       else if !nodeKeySigns then .refuseNodeKeyCannotSign
       else if !deploymentIntact then .refuseDeploymentDamaged
       else .refuseSharedBackupRequiresRePair
-    | .sharedVeraExternalHost | .sharedVeraExternalFollower =>
+    | .sharedVeraExternalHost | .sharedVeraExternalFollower | .veraHomeClient =>
       .refuseExternalClusterGoverned
 
 /-- Explicit shared-home re-pair admission post-condition: after a shared

@@ -395,7 +395,9 @@ async fn pair_device_inner(
             device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
             ..
         } => return Err(DocumentAcpError::OnExternalCluster),
-        VeraConnection::Solo { .. } => return Err(DocumentAcpError::NotShared),
+        VeraConnection::Solo { .. } | VeraConnection::Client { .. } => {
+            return Err(DocumentAcpError::NotShared)
+        }
     };
     let scope = record
         .transport
