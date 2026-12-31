@@ -11,7 +11,6 @@ use super::common::fresh_node;
 use crate::schema::catalog::{ensure_runtime, SchemaError};
 
 const CLIENT_AUTHORED_COLLECTIONS: &[&str] = &[
-    gents_protocol::schemas::PEER_REGISTRY_NAME,
     gents_protocol::schemas::AGENT_REQUEST_NAME,
     gents_protocol::schemas::AGENT_MESSAGE_NAME,
     gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
@@ -27,7 +26,6 @@ const CLIENT_AUTHORED_COLLECTIONS: &[&str] = &[
     gents_protocol::schemas::AGENT_SESSION_GOAL_CONTROL_NAME,
     gents_protocol::schemas::AGENT_SESSION_GOAL_RECEIPT_NAME,
     gents_protocol::schemas::AGENT_TOOL_CONTROL_NAME,
-    gents_protocol::schemas::NODE_DIRECTORY_ENTRY_NAME,
 ];
 
 fn current_sdl(name: &str) -> &'static str {
@@ -173,28 +171,28 @@ async fn identity_policy_catalog_matches_applied_schemas() {
 #[nuclei::test]
 async fn unbound_identity_collection_is_rejected_without_data_changes() {
     use gents_protocol::schemas::{
-        identity_policy_resource, BuiltInPolicy, NODE_NAME, PEER_PAIRING_DESIRED,
-        PEER_PAIRING_DESIRED_NAME,
+        identity_policy_resource, BuiltInPolicy, ENROLLMENT_RENEWAL_POLICY,
+        ENROLLMENT_RENEWAL_POLICY_NAME, NODE_NAME,
     };
 
     let node = fresh_node().await;
-    let resource = identity_policy_resource(PEER_PAIRING_DESIRED_NAME).unwrap();
+    let resource = identity_policy_resource(ENROLLMENT_RENEWAL_POLICY_NAME).unwrap();
     let directive = format!(
         "@policy(id: \"{}\", resource: \"{resource}\") ",
         BuiltInPolicy::Household.placeholder()
     );
-    let unbound = PEER_PAIRING_DESIRED.replace(&directive, "");
-    assert_ne!(unbound, PEER_PAIRING_DESIRED);
+    let unbound = ENROLLMENT_RENEWAL_POLICY.replace(&directive, "");
+    assert_ne!(unbound, ENROLLMENT_RENEWAL_POLICY);
     node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound))
         .await
         .unwrap();
-    let created = node.execute(r#"mutation { create_PeerPairingDesired(input: {peer_id:"retained", collections:["example"], replicator_addresses:["address"]}) {_docID} }"#).await;
+    let created = node.execute(r#"mutation { create_EnrollmentRenewalPolicy(input: {network_id:"retained", enabled:true, lease_seconds:60}) {_docID} }"#).await;
     assert!(!created.has_errors(), "{:?}", created.errors);
-    let query = "{ PeerPairingDesired {_docID peer_id} }";
+    let query = "{ EnrollmentRenewalPolicy {_docID network_id} }";
     let before = node.execute(query).await;
     assert!(matches!(
         ensure_runtime(&node).await.unwrap_err(),
-        SchemaError::IncompatibleIdentityPolicy { ref collection } if collection == PEER_PAIRING_DESIRED_NAME
+        SchemaError::IncompatibleIdentityPolicy { ref collection } if collection == ENROLLMENT_RENEWAL_POLICY_NAME
     ));
     assert_eq!(node.execute(query).await.data, before.data);
     assert!(node.get_collection(NODE_NAME).unwrap().is_none());

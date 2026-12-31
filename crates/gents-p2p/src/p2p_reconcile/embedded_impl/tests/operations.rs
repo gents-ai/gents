@@ -1,88 +1,103 @@
-use gents_protocol::operations::p2p::{RegistryError, RegistryRegistration};
-use gents_store::config_client::ConfigAccess;
+use chrono::{DateTime, Utc};
+use gents_protocol::enrollment::AuthorizationLeaseState;
 
-use super::fixtures::runtime_test_node;
-use super::*;
-use crate::operations::{pairing, registry};
+use crate::operations::peers::{enrolled_members, enrollment_members, network_peers, pairings};
+use crate::operations::replication::PeerReplication;
+use crate::p2p_reconcile::{EnrollmentProjection, ExpiredEnrollment};
+use crate::test_support::enrollment::{active_enrollment, projection_with_active};
 
-#[nuclei::test]
-async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
-    let test = runtime_test_node().await;
-    let access = ConfigAccess::local(Arc::clone(&test.node));
-    let now = chrono::Utc::now();
-    let (peer_id, address) =
-        crate::test_support::enrollment::wait_for_peer_identity(&test.node).await;
-    let registration = RegistryRegistration {
-        peer_id: Some(peer_id.clone()),
-        node_did: "did:key:node-one".to_owned(),
-        listen_addresses: vec![address.clone()],
-        display_name: Some(" Studio ".to_owned()),
-        templates: vec!["machine".to_owned(), "machine".to_owned()],
-        network_id: None,
-    };
+fn at(timestamp: &str) -> DateTime<Utc> {
+    timestamp.parse().expect("timestamp")
+}
 
-    let unknown = registry::register_self(
-        &access,
-        &RegistryRegistration {
-            templates: vec!["no-such-template".to_owned()],
-            ..registration.clone()
-        },
-        now,
-    )
-    .await
-    .expect_err("an unknown template is refused");
-    assert!(
-        matches!(unknown, RegistryError::UnknownTemplate(_)),
-        "{unknown}"
-    );
-    let stopped = registry::register_self(
-        &access,
-        &RegistryRegistration {
-            peer_id: None,
-            ..registration.clone()
-        },
-        now,
-    )
-    .await
-    .expect_err("a runtime that reports no peer ID is refused");
-    assert!(matches!(stopped, RegistryError::PeerIdUnknown), "{stopped}");
+#[test]
+fn a_member_is_listed_with_its_transport_state_until_its_lease_expires() {
+    let expires_at = "2030-02-01T00:00:00Z";
+    let now = at("2030-01-02T00:00:00Z");
+    let mut enrollment = active_enrollment(1, expires_at);
+    enrollment.request.candidate_name = Some("Studio".to_owned());
+    let peer_id = enrollment.request.candidate_peer.clone();
+    let connected = [peer_id.clone()];
+    let replications = [PeerReplication {
+        peer_id: peer_id.clone(),
+        collections: vec!["Recipe".to_owned()],
+        ..PeerReplication::default()
+    }];
 
-    let registered = registry::register_self(&access, &registration, now)
-        .await
-        .expect("register");
-    assert_eq!(registered.templates, ["machine"]);
-    assert_eq!(registered.display_name.as_deref(), Some("Studio"));
-    assert_eq!(registered.addresses, [address]);
-
-    let peers = registry::list_registered_peers(&access, now)
-        .await
-        .expect("list");
-    let [peer] = peers.as_slice() else {
-        panic!("one registered peer, found {peers:?}")
+    let waiting = enrollment_members(&projection_with_active(enrollment.clone()), None, now);
+    let listed = network_peers(&waiting.members, &[]);
+    let [peer] = listed.as_slice() else {
+        panic!("one enrolled peer, found {listed:?}")
     };
     assert_eq!(peer.peer_id, peer_id);
-    assert!(peer.online && !peer.paired, "{peer:?}");
-    let later = now + chrono::Duration::hours(1);
-    let stale = registry::list_registered_peers(&access, later)
-        .await
-        .expect("list later");
-    assert!(!stale[0].online, "{stale:?}");
+    assert_eq!(peer.display_name.as_deref(), Some("Studio"));
+    assert!(!peer.online && !peer.admitted, "{peer:?}");
+    let unadmitted = &pairings(&waiting, &connected, &replications, now)[0];
+    assert!(
+        unadmitted.connected && !unadmitted.admitted && !unadmitted.replicating,
+        "{unadmitted:?}"
+    );
 
-    assert!(pairing::list_pairings(&access, &[], now)
-        .await
-        .expect("pairings")
-        .is_empty());
-    let targets = pairing::pairing_reader_targets(&access)
-        .await
-        .expect("reader targets");
-    assert!(targets.desired.is_empty() && targets.applied.is_empty());
+    enrollment.route_receipt_doc_id = Some("receipt".to_owned());
+    let projection = projection_with_active(enrollment);
+    let members = enrollment_members(&projection, None, now);
+    let peer = &network_peers(&members.members, &connected)[0];
+    assert!(peer.online && peer.admitted, "{peer:?}");
+    let idle = &pairings(&members, &connected, &[], now)[0];
+    assert!(idle.admitted && !idle.replicating, "{idle:?}");
+    let replicating = &pairings(&members, &connected, &replications, now)[0];
+    assert!(replicating.replicating, "{replicating:?}");
+    assert_eq!(replicating.collections, ["Recipe"]);
 
-    let removed = registry::deregister_self(&access, Some(&peer_id))
-        .await
-        .expect("deregister");
-    assert_eq!(removed.removed_count, 1);
-    assert!(registry::list_registered_peers(&access, now)
-        .await
-        .expect("list after removal")
-        .is_empty());
+    assert!(enrolled_members(&projection, None, at(expires_at)).is_empty());
+    let lapsed = &pairings(&members, &connected, &replications, at(expires_at))[0];
+    assert!(!lapsed.admitted && !lapsed.replicating, "{lapsed:?}");
+}
+
+#[test]
+fn an_expired_enrollment_stays_a_pairing_and_is_no_member() {
+    let now = at("2030-02-02T00:00:00Z");
+    let lapsed = active_enrollment(1, "2030-02-01T00:00:00Z");
+    let peer_id = lapsed.request.candidate_peer.clone();
+    let projection = EnrollmentProjection {
+        expired: vec![ExpiredEnrollment {
+            request_doc_id: lapsed.request_doc_id,
+            decision_doc_id: lapsed.decision_doc_id,
+            revision_doc_id: lapsed.revision_doc_id,
+            request: lapsed.request,
+            decision: lapsed.decision,
+            revision: lapsed.revision,
+        }],
+        ..EnrollmentProjection::default()
+    };
+
+    assert!(enrolled_members(&projection, None, now).is_empty());
+    let listed = pairings(&enrollment_members(&projection, None, now), &[], &[], now);
+    let [pairing] = listed.as_slice() else {
+        panic!("one expired pairing, found {listed:?}")
+    };
+    assert_eq!(pairing.peer_id, peer_id);
+    assert_eq!(
+        pairing.authorization_lease.state,
+        AuthorizationLeaseState::Expired
+    );
+    assert!(!pairing.admitted && !pairing.replicating, "{pairing:?}");
+}
+
+#[test]
+fn a_node_is_never_its_own_member() {
+    let now = at("2030-01-02T00:00:00Z");
+    let enrollment = active_enrollment(1, "2030-02-01T00:00:00Z");
+    let own = enrollment.request.candidate_peer.clone();
+    let projection = projection_with_active(enrollment);
+
+    assert_eq!(
+        enrolled_members(&projection, Some("another-peer"), now).len(),
+        1
+    );
+    let listed = enrollment_members(&projection, Some(&own), now);
+    assert!(
+        listed.members.is_empty() && listed.expired.is_empty(),
+        "{listed:?}"
+    );
 }

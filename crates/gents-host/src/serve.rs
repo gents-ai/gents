@@ -843,9 +843,6 @@ async fn serve_foreground(
         http_port
     );
     let advertised_graphql_url = args.advertise_graphql_url.clone();
-    if let Some(url) = &advertised_graphql_url {
-        gents_p2p::p2p_reconcile::endpoint::validate_advertised_graphql_url(url)?;
-    }
     if let (Some(explicit), Some(config)) = (args.node_name.as_deref(), init_config.as_ref()) {
         if explicit != config.node_name {
             anyhow::bail!(
@@ -1319,7 +1316,7 @@ async fn serve_foreground(
                 node_name: &node_name,
                 node_did: identity.did(),
                 p2p_transport,
-                p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(&node),
+                p2p_hub_count: gents_p2p::p2p::hubs::configured_hub_count(&node),
                 p2p_admission: p2p_admission.clone(),
                 p2p_admission_state: p2p_admission_state.clone(),
                 effective_tool_ceiling,
@@ -1367,7 +1364,6 @@ async fn serve_foreground(
                 backend_admission: Some(backend_admission),
                 mcp_pool: Some(McpPool::with_edge(executor.clone())),
                 local_hostname: Some(local_hostname),
-                advertised_graphql_url,
                 tool_ceiling,
                 plugin_home: Some(home_dir.clone()),
                 native_executables: gents_tools::native::NativeExecutables {
@@ -1378,7 +1374,6 @@ async fn serve_foreground(
                 backend_health: Some(backend_health.clone()),
                 oauth_broker,
                 p2p_intervals: p2p_intervals(&args),
-                p2p_network_id: args.p2p_network_id.clone(),
                 system_log: args.system_log,
                 registry_url: Some(gents_pack::pack::registry::resolve_registry_url_for_home(
                     args.registry.as_deref(),
@@ -1531,7 +1526,7 @@ async fn serve_foreground(
                             })
                             .unwrap_or_default(),
                         p2p_admission: p2p_admission_state,
-                        p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(
+                        p2p_hub_count: gents_p2p::p2p::hubs::configured_hub_count(
                             &node,
                         ),
                     },
@@ -1809,7 +1804,7 @@ async fn serve_foreground(
                         })
                         .unwrap_or_default(),
                     p2p_admission: p2p_admission_state,
-                    p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(&node),
+                    p2p_hub_count: gents_p2p::p2p::hubs::configured_hub_count(&node),
                 },
             )?;
             if let Some((expected, updated)) = startup.as_ref().and_then(|startup| startup.pending_config.as_ref()) {
@@ -2974,13 +2969,7 @@ fn resolve_default_tool_root(explicit: Option<&Path>) -> Result<PathBuf> {
 }
 
 fn p2p_intervals(args: &ServeArgs) -> P2pIntervals {
-    let millis = |value: Option<u64>| value.map(Duration::from_millis);
-    P2pIntervals::with_overrides(
-        millis(args.p2p_registry_heartbeat_ms),
-        millis(args.p2p_pairing_sweep_ms),
-        millis(args.p2p_endpoint_heartbeat_ms),
-        millis(args.p2p_registry_stale_ms),
-    )
+    P2pIntervals::with_overrides(args.p2p_sweep_ms.map(Duration::from_millis))
 }
 
 fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
@@ -3119,29 +3108,45 @@ mod server_key_tests {
     }
 
     #[test]
-    fn p2p_flags_default_derive_and_refuse_zero_or_blank() {
+    fn the_p2p_sweep_flag_defaults_overrides_and_refuses_zero() {
         assert_eq!(p2p_intervals(&parse_server(&[])), P2pIntervals::default());
-        let overridden = p2p_intervals(&parse_server(&[
-            "--p2p-registry-heartbeat-ms",
-            "1000",
-            "--p2p-pairing-sweep-ms",
-            "500",
-        ]));
-        assert_eq!(overridden.pairing_sweep, Duration::from_millis(500));
-        assert_eq!(overridden.endpoint_heartbeat, Duration::from_millis(1000));
-        assert_eq!(overridden.registry_stale_after, Duration::from_millis(3000));
         assert_eq!(
-            parse_server(&["--p2p-network-id", " lab "]).p2p_network_id,
-            Some("lab".to_string())
+            p2p_intervals(&parse_server(&["--p2p-sweep-ms", "500"])).sweep,
+            Duration::from_millis(500)
         );
-        for refused in [
-            ["--p2p-pairing-sweep-ms", "0"],
-            ["--p2p-registry-stale-ms", "0"],
-            ["--p2p-network-id", " "],
+        assert!(Cli::try_parse_from(["gents", "server", "--p2p-sweep-ms", "0"]).is_err());
+    }
+
+    #[test]
+    fn an_advertised_graphql_url_must_be_reachable_from_another_device() {
+        for url in [
+            "https://runtime.example/api/v0/graphql",
+            "https://runtime.example/runtime/api/v0/graphql",
+            "http://192.168.1.2:9191/api/v0/graphql",
         ] {
-            let mut argv = vec!["gents", "server"];
-            argv.extend(refused);
-            assert!(Cli::try_parse_from(argv).is_err(), "{refused:?}");
+            assert_eq!(
+                parse_server(&["--advertise-graphql-url", url])
+                    .advertise_graphql_url
+                    .as_deref(),
+                Some(url)
+            );
+        }
+        for url in [
+            "http://127.0.0.1:9191/api/v0/graphql",
+            "http://[::1]/api/v0/graphql",
+            "http://0.0.0.0/api/v0/graphql",
+            "http://localhost/api/v0/graphql",
+            "https://user:secret@runtime.example/api/v0/graphql",
+            "https://runtime.example/api/v0/graphql?token=secret",
+            "https://runtime.example/status",
+            "https://runtime.example/graphql",
+            "https://runtime.example/api/v1/graphql",
+            "https://runtime.example/api/v0/graphql/extra",
+        ] {
+            assert!(
+                Cli::try_parse_from(["gents", "server", "--advertise-graphql-url", url]).is_err(),
+                "{url}"
+            );
         }
     }
 

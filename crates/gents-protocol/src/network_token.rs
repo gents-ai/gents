@@ -26,34 +26,13 @@ pub struct NetworkRecord {
     pub sig: Vec<u8>,
 }
 
-/// Canonical signing form of a transport endpoint observation.
-/// The operator supplies the routable GraphQL URL explicitly. Its inclusion in
-/// these signed bytes binds HTTP discovery to the node DID; it grants no access.
-/// Consumers verify the signature and authenticate with their own caller key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EndpointRecord {
-    pub did: String,
-    pub node_id: String,
-    pub address: String,
-    pub graphql_url: Option<String>,
-    pub updated_at: String,
-    pub sig: Vec<u8>,
+impl NetworkRecord {
+    pub fn signing_payload(&self) -> Vec<u8> {
+        let mut unsigned = self.clone();
+        unsigned.sig = Vec::new();
+        let mut bytes = Vec::new();
+        ciborium::ser::into_writer(&unsigned, &mut bytes)
+            .expect("CBOR serialisation of signing payload is infallible");
+        bytes
+    }
 }
-
-macro_rules! signing_payload_impl {
-    ($t:ty) => {
-        impl $t {
-            pub fn signing_payload(&self) -> Vec<u8> {
-                let mut unsigned = self.clone();
-                unsigned.sig = Vec::new();
-                let mut bytes = Vec::new();
-                ciborium::ser::into_writer(&unsigned, &mut bytes)
-                    .expect("CBOR serialisation of signing payload is infallible");
-                bytes
-            }
-        }
-    };
-}
-
-signing_payload_impl!(NetworkRecord);
-signing_payload_impl!(EndpointRecord);

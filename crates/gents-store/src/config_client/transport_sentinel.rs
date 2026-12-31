@@ -360,7 +360,7 @@ mod tests {
             },
             issued_at: 1000,
         };
-        let approval = prepare(&account, &audience, "PeerRegistry", "node-a").unwrap();
+        let approval = prepare(&account, &audience, "Network", "node-a").unwrap();
         let claims = vera_crypto::jwt::verify_bearer_token(&approval.token).unwrap();
         assert_eq!(claims.iss, account.did());
         assert_eq!(claims.sub, audience.audience.worker);
@@ -370,21 +370,21 @@ mod tests {
         assert_eq!(
             request.digest,
             vera_delegation::request_digest(
-                &command("PeerRegistry", &parent_relationship("node-a")).unwrap()
-            )
-            .unwrap()
-        );
-        assert_ne!(
-            request.digest,
-            vera_delegation::request_digest(
-                &command("PeerRegistry", &parent_relationship("node-b")).unwrap()
-            )
-            .unwrap()
-        );
-        assert_ne!(
-            request.digest,
-            vera_delegation::request_digest(
                 &command("Network", &parent_relationship("node-a")).unwrap()
+            )
+            .unwrap()
+        );
+        assert_ne!(
+            request.digest,
+            vera_delegation::request_digest(
+                &command("Network", &parent_relationship("node-b")).unwrap()
+            )
+            .unwrap()
+        );
+        assert_ne!(
+            request.digest,
+            vera_delegation::request_digest(
+                &command("NetworkEnrollmentRequest", &parent_relationship("node-a")).unwrap()
             )
             .unwrap()
         );

@@ -231,8 +231,6 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
         (schemas::ENROLLMENT_OPERATOR_NONCE_NAME, "parent_linked"),
         (schemas::ENROLLMENT_RENEWAL_POLICY_NAME, "parent_linked"),
         (schemas::NETWORK_ADMIN_PIN_NAME, "parent_linked"),
-        (schemas::PEER_PAIRING_APPLIED_NAME, "parent_linked"),
-        (schemas::PEER_PAIRING_DESIRED_NAME, "parent_linked"),
         (schemas::AGENT_TOOL_CONTROL_CLAIM_NAME, "settled"),
         (schemas::AGENT_TOOL_CALL_NAME, "has_job_pin"),
     ] {

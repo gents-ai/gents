@@ -19,7 +19,7 @@ use crate::p2p_reconcile::enrollment_reconcile::{
     EnrollmentAuthorityOwner, EnrollmentProjectionReader,
 };
 use crate::p2p_reconcile::enrollment_store::{
-    ActiveEnrollment, EnrollmentProjection, RevokedEnrollment,
+    ActiveEnrollment, EnrollmentProjection, ExpiredEnrollment, RevokedEnrollment,
 };
 use crate::p2p_reconcile::GraphqlEnrollmentStore;
 
@@ -119,6 +119,8 @@ pub fn active_enrollment(sequence: u64, expires_at: &str) -> ActiveEnrollment {
         decision,
         revision,
         route_receipt: None,
+        consent_since: sequence,
+        consent_receipted: false,
     }
 }
 
@@ -142,6 +144,22 @@ pub fn projection_with_revoked(active: &ActiveEnrollment) -> EnrollmentProjectio
             request: active.request.clone(),
             decision: active.decision.clone(),
             revision,
+        }],
+        ..EnrollmentProjection::default()
+    }
+}
+
+/// The projection once `active`'s lease ran out with no revocation.
+pub fn projection_with_expired(active: &ActiveEnrollment) -> EnrollmentProjection {
+    EnrollmentProjection {
+        network_id: Some(active.request.network_id.clone()),
+        expired: vec![ExpiredEnrollment {
+            request_doc_id: active.request_doc_id.clone(),
+            decision_doc_id: active.decision_doc_id.clone(),
+            revision_doc_id: active.revision_doc_id.clone(),
+            request: active.request.clone(),
+            decision: active.decision.clone(),
+            revision: active.revision.clone(),
         }],
         ..EnrollmentProjection::default()
     }
@@ -305,7 +323,7 @@ pub async fn signed_enrollment_offer(
         profile: "client".to_string(),
         schema_fingerprint: enrollment_schema_fingerprint(),
         live_schema_digest: gents_protocol::peer_schema::replicated_schema_digest(
-            crate::p2p_reconcile::CLIENT_COLLECTIONS,
+            gents_protocol::schemas::REPLICATED_PROTOCOL_COLLECTION_NAMES,
             &crate::p2p_reconcile::read_client_replicated_schema(node.clone())
                 .await
                 .unwrap(),

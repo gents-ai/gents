@@ -57,8 +57,6 @@ pub const FK_EDGES: &[FkEdge] = &[
     p2(C::NetworkAdminPin, "node_doc_id", C::Node),
     p2(C::NetworkEnrollmentGrant, "node_doc_id", C::Node),
     acp(C::OauthCredential, "_nodeID", C::Node),
-    p2(C::PeerPairingApplied, "node_doc_id", C::Node),
-    p2(C::PeerPairingDesired, "node_doc_id", C::Node),
     acp(C::Tenant, "_nodeID", C::Node),
     p1(C::WorkspaceRoot, "node_doc_id", C::Node),
     acp(C::AgentMemoryAlias, "_agentID", C::Agent),

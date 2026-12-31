@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 
 use crate::cli::output_format::TableJsonOutputFormat;
 
@@ -13,10 +13,10 @@ pub(crate) enum P2pCommand {
     #[command(about = "Run P2P HTTP endpoint diagnostics")]
     Diagnose(P2pAccessArgs),
     #[command(
-        about = "Inspect authenticated enrollment-owned P2P pairings",
+        about = "Inspect enrolled peers' leases, sessions and replicated collections",
         after_help = "\
-Pairing documents are authored only by authenticated enrollment. This command \
-is observational and cannot grant, replace, or revoke enrollment authority."
+A pairing is an authenticated enrollment with its live transport state. This \
+command is observational and cannot grant, replace, or revoke enrollment authority."
     )]
     Pairings {
         #[command(subcommand)]
@@ -31,14 +31,10 @@ is observational and cannot grant, replace, or revoke enrollment authority."
         command: P2pEnrollmentCommand,
     },
     #[command(
-        about = "Register into and inspect the peer discovery registry",
+        about = "Inspect the peers enrolled in this node's network",
         after_help = "\
-The peer registry (PeerRegistry collection) is informational discovery metadata. \
-It cannot authorize enrollment or materialize P2P routes.\n\
-\n\
-`p2p network register` — write this node's row (idempotent / upsert).\n\
-`p2p network list`     — read all PeerRegistry rows with liveness and pairing annotations.\n\
-`p2p network rm`       — deregister this node (delete its PeerRegistry row)."
+A node joins a network by enrolling: `p2p enrollment offer` on the offering \
+node, then `p2p enrollment request` on the joining one."
     )]
     Network {
         #[command(subcommand)]
@@ -56,30 +52,12 @@ and one-off document fetches. Authenticated enrollment is the sole route authori
         #[command(subcommand)]
         command: P2pAdminCommand,
     },
-    #[command(
-        about = "Inspect the built-in scope-template catalog",
-        after_help = "\
-Scope templates are named pairing intents that bundle a fixed collection set, \
-a per-collection scoping policy, and a delivery \
-mode (push or replicate). Enrollment approvals select the authoritative route scope."
-    )]
-    Templates {
-        #[command(subcommand)]
-        command: P2pTemplatesCommand,
-    },
 }
 
 #[derive(Subcommand)]
 pub(crate) enum P2pNetworkCommand {
-    #[command(about = "Register this node into the peer discovery registry (idempotent upsert)")]
-    Register(P2pNetworkRegisterArgs),
-    #[command(about = "List PeerRegistry rows with liveness and pairing annotations")]
+    #[command(about = "List the enrolled peers and whether each is connected")]
     List(P2pNetworkListArgs),
-    #[command(
-        name = "rm",
-        about = "Deregister this node from the peer discovery registry"
-    )]
-    Rm(P2pAccessArgs),
 }
 
 #[derive(Subcommand)]
@@ -255,30 +233,6 @@ pub(crate) struct P2pEnrollmentGrantArgs {
 }
 
 #[derive(clap::Args)]
-pub(crate) struct P2pNetworkRegisterArgs {
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) graphql: Option<String>,
-    /// Human-readable display name for this node in the registry.
-    #[arg(long, value_name = "NAME")]
-    pub(crate) display_name: Option<String>,
-    /// Scope template this node offers (repeatable). A node advertises the
-    /// templates it is willing to replicate; a discovering peer materializes a
-    /// scoped pairing from one of them. Defaults to `conversation` (filtered
-    /// push of the peer's session slice) when none are given.
-    #[arg(long = "template", value_name = "TEMPLATE")]
-    pub(crate) templates: Vec<String>,
-    /// Network / fleet id. Defaults to "default".
-    #[arg(
-        long,
-        value_name = "NETWORK_ID",
-        value_parser = gents_host::args::parse_network_id
-    )]
-    pub(crate) network_id: Option<String>,
-}
-
-#[derive(clap::Args)]
 pub(crate) struct P2pNetworkListArgs {
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
@@ -299,18 +253,6 @@ pub(crate) struct P2pEnrollmentDecisionArgs {
     /// Approval lease in seconds; ignored for deny/revoke.
     #[arg(long, default_value_t = gents_protocol::enrollment::DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS)]
     pub(crate) lease_seconds: u64,
-}
-
-#[derive(Subcommand)]
-pub(crate) enum P2pTemplatesCommand {
-    #[command(about = "List all built-in scope templates")]
-    List(P2pTemplatesListArgs),
-}
-
-#[derive(clap::Args)]
-pub(crate) struct P2pTemplatesListArgs {
-    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
-    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -346,50 +288,16 @@ pub(crate) struct P2pConnectArgs {
 pub(crate) enum P2pReplicatorsCommand {
     #[command(about = "List configured P2P replicators")]
     List(P2pAccessArgs),
-    #[command(about = "Configure a peer replicator for collections or profiles")]
+    #[command(about = "Configure a peer replicator for collections")]
     Add(P2pReplicatorAddArgs),
-    #[command(about = "Remove a peer replicator for collections or profiles")]
+    #[command(about = "Remove a peer replicator for collections")]
     Remove(P2pReplicatorRemoveArgs),
 }
 
 #[derive(Subcommand)]
 pub(crate) enum P2pPairingsCommand {
-    #[command(about = "List enrollment-owned pairings annotated with live health")]
+    #[command(about = "List enrolled peers with their lease and live replication")]
     List(P2pPairingsListArgs),
-    #[command(about = "List visible pairing document IDs for reader grants")]
-    ReaderTargets(P2pAccessArgs),
-    #[command(about = "Grant an Agent read access to one pairing observation")]
-    GrantReader(P2pPairingsReaderArgs),
-    #[command(about = "Revoke one reason an Agent can read a pairing observation")]
-    RevokeReader(P2pPairingsReaderArgs),
-}
-
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub(crate) enum PairingObservationArg {
-    Desired,
-    Applied,
-}
-
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub(crate) enum PairingReadReasonArg {
-    RouteAdmission,
-    ToolView,
-}
-
-#[derive(clap::Args)]
-pub(crate) struct P2pPairingsReaderArgs {
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum)]
-    pub(crate) observation: PairingObservationArg,
-    #[arg(long, help = "Physical document ID of the pairing observation")]
-    pub(crate) doc_id: String,
-    #[arg(long, value_enum)]
-    pub(crate) reason: PairingReadReasonArg,
-    #[arg(long)]
-    pub(crate) agent_did: String,
 }
 
 #[derive(clap::Args)]
@@ -410,13 +318,11 @@ pub(crate) struct P2pReplicatorAddArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) peer: String,
-    #[arg(long = "collection", value_name = "COLLECTION")]
+    #[arg(long = "collection", value_name = "COLLECTION", required = true)]
     pub(crate) collections: Vec<String>,
-    #[arg(long = "profile", value_enum, value_name = "PROFILE")]
-    pub(crate) profiles: Vec<P2pCollectionProfileArg>,
     /// Per-collection field-equality filter for filtered replication (repeatable).
     /// Format: `<collection>:<field>=<value>`, e.g.
-    /// `AgentRequest:node_did=did:key:alice`. Forwarded to the node as the
+    /// `NetworkEnrollmentRequest:network_id=net-example`. Forwarded to the node as the
     /// replicator's `Filters`, which installs a filtered (push-only) replicator
     /// that sends only matching documents. The filter field must be `@immutable`.
     #[arg(long = "filter", value_name = "COLLECTION:FIELD=VALUE")]
@@ -431,13 +337,6 @@ pub(crate) struct P2pReplicatorRemoveArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) peer: String,
-    #[arg(long = "collection", value_name = "COLLECTION")]
+    #[arg(long = "collection", value_name = "COLLECTION", required = true)]
     pub(crate) collections: Vec<String>,
-    #[arg(long = "profile", value_enum, value_name = "PROFILE")]
-    pub(crate) profiles: Vec<P2pCollectionProfileArg>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum P2pCollectionProfileArg {
-    Discovery,
 }

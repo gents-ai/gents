@@ -154,13 +154,11 @@ pub struct DocumentRuntimeOptions {
     pub mcp_pool: Option<McpPool>,
     pub local_hostname: Option<String>,
     pub local_subnet: Option<String>,
-    pub advertised_graphql_url: Option<String>,
     pub retry_policy: RetryPolicy,
     pub hook_failure_policy: FailurePolicy,
     pub health_checker_options: HealthCheckerOptions,
     pub backend_prober_options: BackendProberOptions,
     pub p2p_intervals: gents_p2p::p2p_reconcile::intervals::P2pIntervals,
-    pub p2p_network_id: Option<String>,
     /// The host sends tracing to the system log (`gents server --system-log`),
     /// so operator-local startup diagnostics are mirrored to stderr.
     pub system_log: bool,
@@ -238,7 +236,6 @@ pub struct Gents {
     mcp_pool: McpPool,
     local_hostname: String,
     local_subnet: Option<String>,
-    advertised_graphql_url: Option<String>,
     retry_policy: RetryPolicy,
     hook_failure_policy: FailurePolicy,
     background_execution_registry: BackgroundExecutionRegistry,
@@ -246,7 +243,6 @@ pub struct Gents {
     health_checker_options: HealthCheckerOptions,
     backend_prober_options: BackendProberOptions,
     p2p_intervals: gents_p2p::p2p_reconcile::intervals::P2pIntervals,
-    p2p_network_id: String,
     system_log: bool,
     registry_url: Option<String>,
     backend_health: BackendHealthMap,
@@ -313,9 +309,6 @@ impl Gents {
             anyhow::bail!(
                 "Gents runtime requires an EmbeddedNode configured with a node signing DID"
             );
-        }
-        if let Some(url) = &options.advertised_graphql_url {
-            gents_p2p::p2p_reconcile::endpoint::validate_advertised_graphql_url(url)?;
         }
         let backend_admission = options
             .backend_admission
@@ -411,7 +404,6 @@ impl Gents {
                 .local_hostname
                 .unwrap_or_else(runtime::default_hostname),
             local_subnet: options.local_subnet,
-            advertised_graphql_url: options.advertised_graphql_url,
             retry_policy: options.retry_policy,
             hook_failure_policy: options.hook_failure_policy,
             background_execution_registry: BackgroundExecutionRegistry::default()
@@ -420,9 +412,6 @@ impl Gents {
             health_checker_options: options.health_checker_options,
             backend_prober_options: options.backend_prober_options,
             p2p_intervals: options.p2p_intervals,
-            p2p_network_id: options
-                .p2p_network_id
-                .unwrap_or_else(|| gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned()),
             system_log: options.system_log,
             registry_url: options.registry_url,
             backend_health,
@@ -484,6 +473,17 @@ impl Gents {
         &self,
     ) -> Option<gents_protocol::startup_recovery::StartupRecoveryReport> {
         self.startup_recovery
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    /// The enrollment authority the running runtime publishes, `None` until it
+    /// starts.
+    pub fn enrollment_authority(
+        &self,
+    ) -> Option<gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle> {
+        self.enrollment_authority
             .read()
             .ok()
             .and_then(|guard| guard.clone())

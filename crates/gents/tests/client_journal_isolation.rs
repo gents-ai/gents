@@ -262,15 +262,14 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
         .unwrap();
     let source_admin = EmbeddedRemoteP2pAdmin::new(source.clone());
     let receiver_admin = EmbeddedRemoteP2pAdmin::new(receiver.clone());
-    let public = actor
-        .write(
-            "test.private_journal.public_probe",
-            r#"mutation { create_PeerRegistry(input: {peer_id: "journal-public-probe", node_did: "did:key:probe", addresses: ["probe"]}) { _docID } }"#,
-        )
-        .await
-        .unwrap();
-    let public_id = gents_store::graphql::created_doc_id(&public, "PeerRegistry").unwrap();
-    let public_id_escaped = escape_graphql_string(&public_id);
+    let addressed_id = crate::support::publish_enrollment_request_to(
+        source,
+        other.did(),
+        "journal-addressed-probe",
+        "probe",
+    )
+    .await;
+    let addressed_id_escaped = escape_graphql_string(&addressed_id);
     let (_, source_address) =
         gents_p2p::test_support::enrollment::wait_for_peer_identity(source).await;
     let (_, receiver_address) =
@@ -282,7 +281,7 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
     source_admin
         .add_replicator(
             &receiver_addresses,
-            &["PeerRegistry".into()],
+            &["NetworkEnrollmentRequest".into()],
             &PairingFilters::default(),
         )
         .await
@@ -290,21 +289,21 @@ async fn private_client_journal_obeys_native_policy_and_refuses_exact_peer_pull(
     gents_store::node_access::operations(receiver)
         .unwrap()
         .sync_documents(
-            "PeerRegistry",
-            vec![public_id.clone()],
+            "NetworkEnrollmentRequest",
+            vec![addressed_id.clone()],
             Some(Duration::from_secs(5)),
         )
         .await
         .unwrap();
-    let public_on_receiver = ConfigAccess::local_as(receiver.clone(), other.did().parse().unwrap())
+    let addressed_on_receiver = ConfigAccess::local_as(receiver.clone(), other.did().parse().unwrap())
         .execute(&format!(
-            r#"{{ PeerRegistry(filter: {{_docID: {{_eq: "{public_id_escaped}"}}}}) {{ peer_id }} }}"#
+            r#"{{ NetworkEnrollmentRequest(filter: {{_docID: {{_eq: "{addressed_id_escaped}"}}}}) {{ request_id }} }}"#
         ))
         .await
         .unwrap();
     assert_eq!(
-        public_on_receiver["data"]["PeerRegistry"][0]["peer_id"],
-        "journal-public-probe"
+        addressed_on_receiver["data"]["NetworkEnrollmentRequest"][0]["request_id"],
+        "journal-addressed-probe"
     );
     let pull = gents_store::node_access::operations(receiver)
         .unwrap()

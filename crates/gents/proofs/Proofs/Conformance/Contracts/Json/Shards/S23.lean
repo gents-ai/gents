@@ -15,9 +15,7 @@ import Proofs.Conformance.OpenOutputShape
 import Proofs.Conformance.PluginEffects
 import Proofs.Conformance.ReasoningAudit
 import Proofs.Conformance.RepeatedFailureIdentity
-import Proofs.Conformance.ScopeCollectionRules
 import Proofs.Conformance.ToolCallTimeoutAfterSweep
-import Proofs.Documents.ScopeTemplates.Derivation
 
 namespace Conformance.Contracts.Shards.S23
 

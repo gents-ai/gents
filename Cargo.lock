@@ -5863,7 +5863,6 @@ dependencies = [
  "crypto",
  "ctor 0.2.9",
  "db",
- "defra-core",
  "defra-http",
  "defra-node",
  "defra-p2p-adapter",

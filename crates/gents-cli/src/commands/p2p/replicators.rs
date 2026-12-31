@@ -1,52 +1,46 @@
+use std::collections::BTreeSet;
+
 use anyhow::{Context, Result};
-use gents_p2p::p2p_reconcile::templates::{
+use gents_p2p::p2p_reconcile::{
     combine_filters, equality_filter, to_replication_filters, PairingFilters,
 };
-use gents_p2p::p2p_reconcile::{expand_p2p_collection_profile_ids, P2pCollectionProfile};
 use serde_json::{json, Value};
 
-use crate::cli::args::{
-    P2pAccessArgs, P2pCollectionProfileArg, P2pReplicatorAddArgs, P2pReplicatorRemoveArgs,
-};
+use crate::cli::args::{P2pAccessArgs, P2pReplicatorAddArgs, P2pReplicatorRemoveArgs};
 use crate::print_json;
 use crate::shared::{P2pReplicatorDeleteRequest, P2pReplicatorRequest};
 use gents_host::http_client::endpoint_send;
-use gents_host::p2p_status::P2pReplicatorRow;
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
 
 use gents_host::p2p_status::fetch_live_http_p2p_status;
+use gents_host::p2p_status::fetch_replicators;
 use gents_host::p2p_status::flatten_p2p_fields;
-use gents_host::p2p_status::load_collection_name_by_id;
 use gents_host::p2p_status::p2p_http_client;
-use gents_host::p2p_status::p2p_replicator_rows;
 
-fn expand_p2p_collection_args(
-    explicit_collections: &[String],
-    profiles: &[P2pCollectionProfileArg],
-) -> Result<Vec<String>> {
-    let profile_ids = profiles.iter().map(|profile| match profile {
-        P2pCollectionProfileArg::Discovery => P2pCollectionProfile::Discovery.id(),
-    });
-    let collections = expand_p2p_collection_profile_ids(
-        explicit_collections.iter().map(String::as_str),
-        profile_ids,
-    )?;
+fn replicated_collections(explicit: &[String]) -> Result<Vec<String>> {
+    let collections = explicit
+        .iter()
+        .map(|collection| collection.trim())
+        .filter(|collection| !collection.is_empty())
+        .map(ToOwned::to_owned)
+        .collect::<BTreeSet<_>>();
+    if collections.is_empty() {
+        anyhow::bail!("provide at least one --collection");
+    }
+    for collection in &collections {
+        if !gents_protocol::schemas::is_replicated_protocol_collection(collection) {
+            anyhow::bail!(
+                "collection {collection:?} is runtime-local; use authenticated GraphQL access"
+            );
+        }
+    }
     Ok(collections.into_iter().collect())
 }
 
 pub(super) async fn p2p_replicators_list(args: P2pAccessArgs) -> Result<()> {
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
-    let client = p2p_http_client()?;
-    let api_base = crate::graphql_access::graphql_api_base(graphql.url())?;
-    let url = format!("{api_base}/p2p/replicators");
-    let raw_replicators: Vec<P2pReplicatorRow> =
-        gents_host::http_client::endpoint_get_json(&graphql, &|graphql| {
-            graphql.authorize(client.get(&url))
-        })
-        .await?;
-    let collection_names_by_id = load_collection_name_by_id(&graphql, &api_base).await;
-    let replicators = p2p_replicator_rows(raw_replicators, &collection_names_by_id);
+    let replicators = fetch_replicators(&graphql).await?;
     let count = replicators.len();
     let home_dir = resolve_home_dir(args.home.as_deref());
     print_json(&json!({
@@ -60,7 +54,7 @@ pub(super) async fn p2p_replicators_list(args: P2pAccessArgs) -> Result<()> {
 }
 
 pub(super) async fn p2p_replicators_add(args: P2pReplicatorAddArgs) -> Result<()> {
-    let collections = expand_p2p_collection_args(&args.collections, &args.profiles)?;
+    let collections = replicated_collections(&args.collections)?;
     let filters = parse_replicator_filters(&args.filters)
         .context("parsing --filter arguments for p2p admin replicators add")?;
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
@@ -150,7 +144,7 @@ pub(super) fn parse_replicator_filters(filters: &[String]) -> Result<PairingFilt
 }
 
 pub(super) async fn p2p_replicators_remove(args: P2pReplicatorRemoveArgs) -> Result<()> {
-    let collections = expand_p2p_collection_args(&args.collections, &args.profiles)?;
+    let collections = replicated_collections(&args.collections)?;
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
     let client = p2p_http_client()?;
     let api_base = crate::graphql_access::graphql_api_base(graphql.url())?;

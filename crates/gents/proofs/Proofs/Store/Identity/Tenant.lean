@@ -312,25 +312,12 @@ def tenantPolicy : List ResourceDefinition :=
         , permission "update" [] []
         , permission "delete" [] [] ]
       create := some ("parent", "attest") }
-  , { name := "pairing_observations"
-      relations :=
-        [ ⟨"parent", ["nodes"], []⟩
-        , ⟨"route_reader", ["actor"], []⟩
-        , ⟨"tool_reader", ["actor"], []⟩
-        , ⟨"reader_manager", ["actor"], ["route_reader", "tool_reader"]⟩ ]
-      permissions :=
-        [ permission "read" ["route_reader", "tool_reader"] [("parent", "read")]
-        , permission "update" [] []
-        , permission "delete" [] [] ]
-      create := some ("parent", "update") }
   , { name := "device_groups"
       relations := [⟨"member", ["actor"], []⟩]
       permissions :=
         [ permission "read" ["member"] []
         , permission "update" [] []
         , permission "delete" [] [] ] }
-  , transportResource "discovery"
-  , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
   , { name := "session_access_grants"
       relations := [⟨"session", ["sessions"], []⟩, ⟨"reader", ["actor"], []⟩,
@@ -502,7 +489,7 @@ def tenantPolicy : List ResourceDefinition :=
 inductive Collection where
   | node | tenant | tenantRegistration | inferenceBackendMetadata | nodeSecretCredential
   | blobCache | toolServiceRegistry | nodeAdminTools | nodeCommandTask
-  | peer | enrollment | nodeRuntime
+  | enrollment | nodeRuntime
   | owedDelivery | commandTaskRun
   | agent | tools | agentContext | agentTarget | task | trigger | eventSource
   | schedule | datastoreToolSurface | page | skill | sourceWorkspace | sourceFile | sourceReceipt
@@ -522,7 +509,6 @@ def Collection.policyResource : Collection → String
   | .nodeSecretCredential => "secret_configuration"
   | .blobCache => "blob_cache"
   | .toolServiceRegistry | .nodeAdminTools => "tool_service_registries"
-  | .peer => "discovery"
   | .enrollment => "enrollment_records"
   | .nodeRuntime => "operations"
   | .owedDelivery => "owed_deliveries"
@@ -1965,7 +1951,6 @@ theorem every_tenant_child_resource_has_create_gate :
 /-- **Complete Policy Create-Gate Audit (`every_parented_resource_has_create_gate`):**
 EVERY resource in `tenantPolicy` that declares a `"parent"` relation (including
 all Node-tier operational/transport resources: `operations`, `owed_deliveries`,
-`pairing_observations`, `discovery`, `scoped_discovery`,
 `enrollment_records`, `command_task_runs`, `tenant_registrations`,
 `shared_inference_backends`, `blob_cache`, `tool_service_registries`, `tenants`,
 and every tenant-tier & lineage resource) has an explicit `create` gate on its
@@ -5499,17 +5484,14 @@ theorem source_workspace_and_suspension_primitives_witness :
 
 /-! ## Theorem 4 (`single_tenant_refines_household`) -/
 
-/-- Canonical single-user household under `Household.policy` covering ALL 28
-resource definitions of `Household.policy`! -/
+/-- Canonical single-user household under `Household.policy` covering every
+legacy resource of `Household.policy`! -/
 def singleHouseholdState : State :=
   { objects :=
       [ ⟨"nodes", "node", "user"⟩
       , ⟨"operations", "op-row", "runtime"⟩
       , ⟨"owed_deliveries", "owed", "runtime"⟩
-      , ⟨"pairing_observations", "pobs", "runtime"⟩
       , ⟨"device_groups", "dgrp", "user"⟩
-      , ⟨"discovery", "disc", "runtime"⟩
-      , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
       , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
@@ -5540,9 +5522,6 @@ def singleHouseholdState : State :=
       , ⟨"nodes", "node", "attestor", .actor "runtime"⟩
       , ⟨"operations", "op-row", "parent", .object "nodes" "node"⟩
       , ⟨"owed_deliveries", "owed", "parent", .object "nodes" "node"⟩
-      , ⟨"pairing_observations", "pobs", "parent", .object "nodes" "node"⟩
-      , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
-      , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
       , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
@@ -5583,10 +5562,7 @@ def singleTenantState : State :=
       , ⟨"tenant_registrations", "default-tenant", "user"⟩
       , ⟨"operations", "op-row", "runtime"⟩
       , ⟨"owed_deliveries", "owed", "runtime"⟩
-      , ⟨"pairing_observations", "pobs", "runtime"⟩
       , ⟨"device_groups", "dgrp", "user"⟩
-      , ⟨"discovery", "disc", "runtime"⟩
-      , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
       , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
@@ -5621,9 +5597,6 @@ def singleTenantState : State :=
       , ⟨"tenant_registrations", "default-tenant", "parent", .object "nodes" "node"⟩
       , ⟨"operations", "op-row", "parent", .object "nodes" "node"⟩
       , ⟨"owed_deliveries", "owed", "parent", .object "nodes" "node"⟩
-      , ⟨"pairing_observations", "pobs", "parent", .object "nodes" "node"⟩
-      , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
-      , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
       , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
@@ -5684,10 +5657,7 @@ def householdRefinementMatrix : List (String × String × List String) :=
   [ ("nodes", "node", ["read", "update", "delete", "manage_agents", "attest"])
   , ("operations", "op-row", ["read", "update", "delete"])
   , ("owed_deliveries", "owed", ["read", "update", "delete"])
-  , ("pairing_observations", "pobs", ["read", "update", "delete"])
   , ("device_groups", "dgrp", ["read", "update", "delete"])
-  , ("discovery", "disc", ["read", "update", "delete"])
-  , ("scoped_discovery", "sdisc", ["read", "update", "delete"])
   , ("enrollment_records", "enr", ["read", "update", "delete"])
   , ("session_access_grants", "share", ["read", "update", "delete"])
   , ("command_task_runs", "cmd-run", ["read", "update", "delete"])
@@ -5714,7 +5684,7 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("source_files", "sfile", ["read", "update", "delete"])
   , ("source_receipts", "srcpt", ["read", "update", "delete"]) ]
 
-/-- Multi-tenant resources introduced into `Household.policy` alongside the 31
+/-- Multi-tenant resources introduced into `Household.policy` alongside the
 legacy single-tenant resources. Each has its own dedicated multi-tenant policy
 definition in `tenantPolicy` and is verified by `multi_tenant_isolation_holds`,
 `tenant_secret_runtime_custody_holds`, and `shared_inference_backend_acl_holds`
@@ -5739,7 +5709,7 @@ them. -/
 def recipientOnlyResources : List String :=
   [ "questions", "question_answers" ]
 
-/-- `Household.policy` partitions cleanly into the 31 legacy resources verified
+/-- `Household.policy` partitions cleanly into the legacy resources verified
 by `single_tenant_refines_household`, the 10 explicit multi-tenant resources
 verified by the multi-tenant isolation theorems (and every one of those 10 is
 present in `tenantPolicy` and disjoint from `householdRefinementMatrix`), and
@@ -5758,16 +5728,16 @@ theorem refinement_matrix_covers_all_household_resources :
       !householdRefinementMatrix.any (fun entry => entry.1 == name)) = true := by
   decide
 
-/-- **Theorem 4 (`single_tenant_refines_household`):** Across ALL 31 resource
+/-- **Theorem 4 (`single_tenant_refines_household`):** Across all legacy resource
 families of `Household.policy` (proven exhaustive by
 `refinement_matrix_covers_all_household_resources`), using custodian ownership
 for tenant objects and `"runtime"` custody for `"sec"`:
-1. On all 30 non-secret resource families, `"user"`, `"worker"`, and `"stranger"`
+1. On all non-secret resource families, `"user"`, `"worker"`, and `"stranger"`
    reproduce `Household.policy` permissions bit-for-bit (modulo `agent_children`
    and agent-level `session_read`/`memory_read`), and `"runtime"` matches
    bit-for-bit on all node-tier resources while strictly tightening tenant
    source/config reads.
-2. Across ALL 5 canonical roles and ALL 31 families, `tenantPolicy` is a strict
+2. Across ALL 5 canonical roles and ALL legacy families, `tenantPolicy` is a strict
    security refinement (`tenantAllowed = true → householdAllowed = true` on
    non-runtime-custody rows) AND specifically enforces runtime-only secret read
    (`"runtime"` reads `"sec"`, while `"user"` and `"admin-eng"` cannot) and

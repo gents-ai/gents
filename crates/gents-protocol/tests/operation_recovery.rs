@@ -13,7 +13,6 @@ use gents_protocol::operations::inference::{
 };
 use gents_protocol::operations::install_repair::{Blocker, IncompatibleStoreKind};
 use gents_protocol::operations::mcp_service::McpServiceOperationError;
-use gents_protocol::operations::p2p::RegistryError;
 use gents_protocol::operations::pack::{PackOperation, PackOperationError};
 use gents_protocol::operations::permission::AgentPermissionError;
 use gents_protocol::operations::question::QuestionOperationError;
@@ -477,24 +476,6 @@ fn mcp_service_operation_recovery_matches_lean() {
         |input| {
             to_family_next_call!(
                 operation_recovery_mcp_service_recovery,
-                input.error.into_prod().recovery()
-            )
-        },
-    );
-}
-
-lean_map!(LeanRegistryError => RegistryError {
-    PeerIdUnknown => RegistryError::PeerIdUnknown,
-    UnknownTemplate => RegistryError::UnknownTemplate("tmpl".into()),
-    Passthrough => RegistryError::Passthrough(passthrough()),
-});
-
-#[test]
-fn registry_error_recovery_matches_lean() {
-    families::operation_recovery_registry_recovery::replay::<NextCallKind, LeanRegistryError>(
-        |input| {
-            to_family_next_call!(
-                operation_recovery_registry_recovery,
                 input.error.into_prod().recovery()
             )
         },

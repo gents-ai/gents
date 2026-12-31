@@ -253,7 +253,7 @@ async fn fetch_doc_patch_unknown_collection_errors() {
 }
 
 #[test]
-fn doc_patch_support_excludes_pairing_control_collections() {
+fn doc_patch_support_excludes_enrollment_control_collections() {
     assert!(supports_doc_patch_collection(INFERENCE_BACKEND_NAME));
     assert!(supports_doc_patch_collection(TOOL_SERVICE_REGISTRY_NAME));
     for collection in [
@@ -267,7 +267,7 @@ fn doc_patch_support_excludes_pairing_control_collections() {
     ] {
         assert!(supports_doc_patch_collection(collection), "{collection}");
     }
-    assert!(!supports_doc_patch_collection("PeerPairingApplied"));
+    assert!(!supports_doc_patch_collection("NetworkAdminPin"));
     assert!(!supports_doc_patch_collection("SessionHydrationRequest"));
 }
 

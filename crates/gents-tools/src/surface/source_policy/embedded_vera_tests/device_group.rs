@@ -120,8 +120,7 @@ async fn the_account_signs_device_admission_and_revocation() -> anyhow::Result<(
 }
 
 #[nuclei::test]
-async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
-) -> anyhow::Result<()> {
+async fn a_vera_home_registers_a_foreign_network_and_preserves_its_writer() -> anyhow::Result<()> {
     use crate::test_support::vera_test_home::SETTLE_CEILING;
     use anyhow::Context;
 
@@ -142,7 +141,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     }
     let source = peer().await?;
     let receiver = peer().await?;
-    let collection = "PeerRegistry";
+    let collection = "Network";
     let admin = |home: &Household| -> anyhow::Result<_> {
         let caller =
             defra_core::RequestContext::default().with_identity(Some(home.user_did.to_string()));
@@ -169,9 +168,9 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
 
     let row = source
         .as_node()
-        .transact_write("test.registry.create", |txn| {
+        .transact_write("test.network.create", |txn| {
             let mutation = format!(
-                r#"mutation {{ create_PeerRegistry(input: {{peer_id:"foreign",node_did:"{}",addresses:["local"]}}) {{_docID}} }}"#,
+                r#"mutation {{ create_Network(input: {{network_id:"foreign",admin_did:"{}",display_name:"created"}}) {{_docID}} }}"#,
                 source.node_did
             );
             Box::pin(async move { txn.execute(&mutation).await })
@@ -187,19 +186,21 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     let provider = receiver.node.document_acp();
     nuclei::time::timeout(SETTLE_CEILING, async {
         loop {
-            let owner = provider.get_doc_owner(policy, "discovery", &id).await?;
+            let owner = provider
+                .get_doc_owner(policy, "enrollment_records", &id)
+                .await?;
             if owner.as_ref() == Some(&receiver.node_did)
                 && receiver
-                    .holds(&source.node_did, "update", "discovery", &id)
+                    .holds(&source.node_did, "update", "enrollment_records", &id)
                     .await?
                 && receiver
-                    .holds(&source.node_did, "delete", "discovery", &id)
+                    .holds(&source.node_did, "delete", "enrollment_records", &id)
                     .await?
             {
                 return Ok::<_, anyhow::Error>(());
             }
             if changes.recv().await.is_none() {
-                anyhow::bail!("PeerRegistry subscription closed before replica grants arrived");
+                anyhow::bail!("Network subscription closed before replica grants arrived");
             }
         }
     })
@@ -212,24 +213,24 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     check_group_manages_readers(&source, &id, &receiver.user_did).await?;
     assert!(
         !receiver
-            .holds(&source.user_did, "update", "discovery", &id)
+            .holds(&source.user_did, "update", "enrollment_records", &id)
             .await?
     );
-    let query = format!(r#"{{ PeerRegistry(docID:"{id}") {{_docID status}} }}"#);
+    let query = format!(r#"{{ Network(docID:"{id}") {{_docID display_name}} }}"#);
     let origin_before = source.as_node().execute(&query).await?;
     anyhow::ensure!(
         gents_protocol::graphql::graphql_rows_from_response(&origin_before, collection).len() == 1,
-        "origin registry missing: {origin_before}"
+        "origin network missing: {origin_before}"
     );
     let receiver_before = receiver.as_node().execute(&query).await?;
-    source.as_node().write("test.registry.update", &format!(
-        r#"mutation {{ update_PeerRegistry(docID:"{id}",input:{{status:"updated"}}) {{_docID}} }}"#
+    source.as_node().write("test.network.update", &format!(
+        r#"mutation {{ update_Network(docID:"{id}",input:{{display_name:"updated"}}) {{_docID}} }}"#
     )).await?;
     let origin = source.as_node().execute(&query).await?;
     anyhow::ensure!(
         gents_protocol::graphql::graphql_rows_from_response(&origin, collection)
             .first()
-            .and_then(|row| row["status"].as_str())
+            .and_then(|row| row["display_name"].as_str())
             == Some("updated"),
         "origin did not apply the update: {origin}"
     );
@@ -247,7 +248,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
                     .map_err(|err| format!("{err:#}"))?;
                 if gents_protocol::graphql::graphql_rows_from_response(&row, collection)
                     .first()
-                    .and_then(|row| row["status"].as_str())
+                    .and_then(|row| row["display_name"].as_str())
                     == Some("updated")
                 {
                     Ok(())
@@ -262,18 +263,16 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     let deletion = source
         .as_node()
         .write(
-            "test.registry.delete",
-            &format!(r#"mutation {{ delete_PeerRegistry(docID:"{id}") {{_docID _deleted}} }}"#),
+            "test.network.delete",
+            &format!(r#"mutation {{ delete_Network(docID:"{id}") {{_docID _deleted}} }}"#),
         )
         .await?;
-    let deleted =
-        gents_protocol::graphql::graphql_rows_from_response(&deletion, "delete_PeerRegistry");
+    let deleted = gents_protocol::graphql::graphql_rows_from_response(&deletion, "delete_Network");
     anyhow::ensure!(
         deleted.len() == 1 && deleted[0]["_docID"] == id && deleted[0]["_deleted"] == true,
-        "origin did not delete the registry row: {deletion}"
+        "origin did not delete the network row: {deletion}"
     );
-    let tombstone =
-        format!(r#"{{ PeerRegistry(docID:"{id}",showDeleted:true) {{_docID _deleted}} }}"#);
+    let tombstone = format!(r#"{{ Network(docID:"{id}",showDeleted:true) {{_docID _deleted}} }}"#);
     nuclei::time::timeout(
         SETTLE_CEILING,
         gents_store::test_support::read_when_changed(
@@ -299,7 +298,7 @@ async fn a_vera_home_registers_a_foreign_peer_registry_and_preserves_its_writer(
     .context("foreign creator's tombstone did not reach the receiver")?;
     assert_eq!(
         provider
-            .get_doc_owner(policy, "discovery", &id)
+            .get_doc_owner(policy, "enrollment_records", &id)
             .await?
             .as_ref(),
         Some(&receiver.node_did)
@@ -324,9 +323,9 @@ async fn check_group_manages_readers(
     let manager_did = identity::Did::new(manager.did())?;
     let manager_access = home.as_client(&manager)?;
     let denied = manager_access
-        .add_actor_relationship("PeerRegistry", id, "reader", recipient)
+        .add_actor_relationship("Network", id, "reader", recipient)
         .await
-        .expect_err("unadmitted client managed registry readers");
+        .expect_err("unadmitted client managed network readers");
     assert!(
         matches!(&denied, ConfigClientError::DocumentRelationshipStatus { status, .. } if status.is_client_error()),
         "{denied}"
@@ -334,7 +333,7 @@ async fn check_group_manages_readers(
     assert!(
         !home
             .as_node()
-            .observe_actor_relationship("PeerRegistry", id, "reader", recipient)
+            .observe_actor_relationship("Network", id, "reader", recipient)
             .await?
     );
     home.as_user()?
@@ -342,13 +341,13 @@ async fn check_group_manages_readers(
         .await?;
     home.settled(&home.user_did, "manager admission").await?;
     manager_access
-        .add_actor_relationship("PeerRegistry", id, "reader", recipient)
+        .add_actor_relationship("Network", id, "reader", recipient)
         .await?;
     home.settled(&manager_did, "device group reader grant")
         .await?;
     assert!(
         home.as_node()
-            .observe_actor_relationship("PeerRegistry", id, "reader", recipient)
+            .observe_actor_relationship("Network", id, "reader", recipient)
             .await?
     );
     Ok(())

@@ -130,7 +130,7 @@ impl EnrollmentOfferIssuer {
             .await
             .context("reading live replicated schema for enrollment offer")?;
         let live_schema_digest = gents_protocol::peer_schema::replicated_schema_digest(
-            super::CLIENT_COLLECTIONS,
+            gents_protocol::schemas::REPLICATED_PROTOCOL_COLLECTION_NAMES,
             &schema,
         )
         .context("digesting live replicated schema for enrollment offer")?;

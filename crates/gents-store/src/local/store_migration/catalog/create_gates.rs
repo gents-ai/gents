@@ -156,9 +156,6 @@ pub fn resource_stage(resource: &str) -> Option<MigrationStage> {
         | "default_agent_selections"
         | "workspace_roots"
         | "operations"
-        | "pairing_observations"
-        | "discovery"
-        | "scoped_discovery"
         | "enrollment_records" => Some(MigrationStage::Stage1NodeChildren),
         "workspaces"
         | "tenant_default_agent_selections"

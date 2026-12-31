@@ -1,16 +1,17 @@
 import Proofs.P2P.Operations
+import Proofs.P2P.PeerAdmission
 import Proofs.Conformance.Family
 
 namespace PeerOperations
 
-deriving instance Lean.ToJson for RegistryRefusal, RegistryRecovery
-
-attribute [conformance_function]
-  peerOnline
-  peerRowVisible
-  pairingReplicating
-  pairingSubscribed
-  pairingConnected
-  RegistryRefusal.recovery
+attribute [conformance_function] pairingReplicating
 
 end PeerOperations
+
+namespace PeerAdmission
+
+deriving instance Lean.ToJson for Standing, Admission, Predecessor, Session, Action
+
+attribute [conformance_function] decide recordsReceipt continuesGeneration
+
+end PeerAdmission

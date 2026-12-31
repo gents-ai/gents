@@ -20,12 +20,10 @@ pub const TOOL_FILE_CHANGE_POLICY_RESOURCE: &str = "file_images";
 pub const CLIENT_JOURNAL_POLICY: &str = include_str!("../schemas/agent/client_journal_policy.yaml");
 pub const CLIENT_JOURNAL_POLICY_RESOURCE: &str = "journals";
 
-/// The discovery and enrollment documents Gents' own routes carry across a
+/// The enrollment documents Gents' own routes carry across a
 /// runtime boundary. Application data crosses only on a node's explicit pairing,
 /// never on these routes.
 pub const REPLICATED_PROTOCOL_COLLECTION_NAMES: &[&str] = &[
-    PEER_REGISTRY_NAME,
-    NODE_DIRECTORY_ENTRY_NAME,
     NETWORK_NAME,
     NETWORK_ENROLLMENT_REQUEST_NAME,
     NETWORK_ENROLLMENT_DECISION_NAME,

@@ -362,8 +362,6 @@ def SessionWrapper.wrap : SessionWrapper → Failure → Error
 
 /-- `gents-p2p`. -/
 inductive P2pWrapper where
-  | endpointErrorAccess
-  | pairingReadErrorAccess
   | appCollectionAdmissionErrorUnreadable
   deriving DecidableEq, Repr
 
@@ -773,7 +771,6 @@ inductive PassthroughWrapper where
   | documentDeleteErrorPassthrough
   | goalOperationErrorPassthrough
   | inferenceOperationErrorPassthrough
-  | registryErrorPassthrough
   | packOperationErrorPassthrough
   | agentPermissionErrorPassthrough
   | questionOperationErrorPassthrough

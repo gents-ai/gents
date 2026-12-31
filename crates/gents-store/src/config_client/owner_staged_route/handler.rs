@@ -214,11 +214,7 @@ async fn decide_seed_event_cursor(
         Ok(admitted) => admitted,
         Err(response) => return *response,
     };
-    match admitted
-        .access
-        .verified_client_may_seed_event_cursor()
-        .await
-    {
+    match admitted.access.verified_client_holds_node_update().await {
         Ok(true) => {}
         Ok(false) => return denied(),
         Err(error) => {

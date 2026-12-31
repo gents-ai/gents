@@ -5,7 +5,7 @@ The desktop's "Change access" review for the OS-managed local node
 (`LocalServer`, `authorityRestartPlan` in the desktop's
 `lib/managedRuntimeAuthority.ts`). A restart applies the reviewed tool ceiling
 and root. The restarted runtime admits only a published root
-(`PeerRegistryDiscovery.RootAdmission`), so a reviewed root that differs from
+(`RootAdmission`), so a reviewed root that differs from
 the runtime-confirmed one is published for the node's Engineer through the
 running runtime first. Publishing needs the node and an agent to publish for;
 without either, the change is refused before any write and the refusal names

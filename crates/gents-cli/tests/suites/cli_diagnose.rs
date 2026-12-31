@@ -298,9 +298,9 @@ async fn diagnose_with_explicit_graphql_does_not_reuse_unrelated_local_p2p_state
     assert!(output.get("p2p_peer_id").is_none_or(Value::is_null));
     assert!(
         output
-            .get("p2p_broadcast_state")
+            .get("p2p_replicator_count")
             .is_some_and(Value::is_null),
-        "unreachable explicit graphql must not fabricate broadcast state: {output}"
+        "unreachable explicit graphql must not fabricate live counts: {output}"
     );
     assert!(
         output

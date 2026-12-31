@@ -12,7 +12,6 @@ import Proofs.Conformance.RequestBacklogStop
 import Proofs.Conformance.LineageReturn
 import Proofs.Conformance.Question
 import Proofs.Conformance.QuestionClaim
-import Proofs.Conformance.PairingSweepScheduling
 import Proofs.Conformance.RequestTransition
 import Proofs.Conformance.RootCandidates.CompletionParameters
 import Proofs.Conformance.SessionObservation

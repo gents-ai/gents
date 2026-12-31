@@ -1,13 +1,13 @@
 //! Renewal is a superseding re-enrollment of the same member: a fresh offer,
 //! a request the member signs and an approval at the member's next sequence.
-//! The runtime must swap the materialized route to the new generation in place
-//! and keep the lease, principal and template otherwise unchanged.
+//! The runtime must keep the member admitted, record a route receipt for the new
+//! generation and keep the principal and profile otherwise unchanged.
 
 use nuclei::time::Instant;
 use std::time::Duration;
 
 use gents_p2p::p2p_reconcile::{
-    enrollment_authority_channel, run_enrollment_reconciler, run_pairing_reconciler,
+    enrollment_authority_channel, run_enrollment_reconciler, run_peer_admission,
     GraphqlEnrollmentStore,
 };
 use gents_protocol::enrollment::{
@@ -29,12 +29,9 @@ use gents_store::test_support::STALL_CEILING;
 const INITIAL_LEASE: Duration = Duration::from_secs(30);
 
 fn fast_sweeps() -> gents_p2p::p2p_reconcile::intervals::P2pIntervals {
-    gents_p2p::p2p_reconcile::intervals::P2pIntervals::with_overrides(
-        None,
-        Some(Duration::from_millis(200)),
-        None,
-        None,
-    )
+    gents_p2p::p2p_reconcile::intervals::P2pIntervals::with_overrides(Some(Duration::from_millis(
+        200,
+    )))
 }
 
 struct Stop(CancellationToken);
@@ -44,40 +41,38 @@ impl Drop for Stop {
     }
 }
 
-fn enrollment_route_query(peer: &str) -> String {
+fn route_receipt_query(peer: &str, sequence: i64) -> String {
     format!(
-        r#"{{ PeerPairingDesired(filter: {{ peer_id: {{ _eq: "{}" }}, source: {{ _eq: "enrollment" }} }}) {{
-            template enrollment_request_digest enrollment_authorization_sequence
-            enrollment_authorization_expires_at
+        r#"{{ NetworkEnrollmentRouteReceipt(filter: {{ member_peer: {{ _eq: "{}" }}, authorization_sequence: {{ _eq: {sequence} }} }}) {{
+            request_digest authorization_expires_at
         }} }}"#,
         escape_graphql_string(peer)
     )
 }
 
-async fn enrollment_route(db: &TestStore, peer: &str) -> Vec<serde_json::Value> {
-    ConfigAccess::local(db.node.clone())
-        .execute(&enrollment_route_query(peer))
-        .await
-        .unwrap()["data"]["PeerPairingDesired"]
-        .as_array()
-        .unwrap()
-        .clone()
+fn assert_receipt_expires_with(receipt: &serde_json::Value, expires_at: &str) {
+    let instant = |value: &str| chrono::DateTime::parse_from_rfc3339(value).unwrap();
+    assert_eq!(
+        instant(receipt["authorization_expires_at"].as_str().unwrap()),
+        instant(expires_at)
+    );
 }
 
-async fn wait_for_route_sequence(db: &TestStore, peer: &str, sequence: i64) -> serde_json::Value {
+/// The one receipt the server signs once the member of generation `sequence`
+/// is admitted and connected.
+async fn wait_for_route_receipt(db: &TestStore, peer: &str, sequence: i64) -> serde_json::Value {
     let rows = rows_when(
         &ConfigAccess::local(db.node.clone()),
-        "PeerPairingDesired",
-        &enrollment_route_query(peer),
+        "NetworkEnrollmentRouteReceipt",
+        &route_receipt_query(peer, sequence),
         |data| {
-            matches!(
-                data["PeerPairingDesired"].as_array().map(Vec::as_slice),
-                Some([row]) if row["enrollment_authorization_sequence"].as_i64() == Some(sequence)
-            )
+            data["NetworkEnrollmentRouteReceipt"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == 1)
         },
     )
     .await;
-    rows["PeerPairingDesired"][0].clone()
+    rows["NetworkEnrollmentRouteReceipt"][0].clone()
 }
 
 #[nuclei::test]
@@ -209,7 +204,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         fast_sweeps(),
         cancel.clone(),
     ));
-    let pairing_task = nuclei::spawn(run_pairing_reconciler(
+    let admission_task = nuclei::spawn(run_peer_admission(
         server.node.clone(),
         server.node_identity.clone(),
         server_authority,
@@ -338,7 +333,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
     cancel.cancel();
     server_task.await.unwrap();
     member_task.await.unwrap();
-    pairing_task.await.unwrap();
+    admission_task.await.unwrap();
     offered.insert(
         "wrong_transport",
         renewal_from_restarted_member(&store, &member, &first).await,
@@ -462,6 +457,14 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
         cancel.clone(),
     ));
 
+    let admission_task = nuclei::spawn(run_peer_admission(
+        server.node.clone(),
+        server.node_identity.clone(),
+        authority.clone(),
+        gents_p2p::p2p_reconcile::intervals::P2pIntervals::default(),
+        cancel.clone(),
+    ));
+
     // The original enrollment, on a lease that is already inside the window.
     let original = authorize_enrollment_generation(
         server.node.clone(),
@@ -486,11 +489,8 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
     assert_eq!(first.request_id, original.request_id);
     let first_lease = AuthorizationLease::at(&first.authorization_expires_at, chrono::Utc::now());
     assert_eq!(first_lease.state, AuthorizationLeaseState::RenewalDue);
-    let first_route = wait_for_route_sequence(&server, &peer, 1).await;
-    assert_eq!(
-        first_route["enrollment_authorization_expires_at"].as_str(),
-        Some(first.authorization_expires_at.as_str())
-    );
+    let first_receipt = wait_for_route_receipt(&server, &peer, 1).await;
+    assert_receipt_expires_with(&first_receipt, &first.authorization_expires_at);
 
     // Renewal: the same member, peer and network re-enroll with a fresh offer.
     let renewal = authorize_enrollment_generation(
@@ -560,17 +560,13 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
         Some(2)
     );
 
-    // The one enrollment route is rewritten in place to the renewed generation.
-    let route = wait_for_route_sequence(&server, &peer, 2).await;
-    assert_eq!(route["template"].as_str(), Some("client"));
+    // The renewed generation gets its own receipt.
+    let receipt = wait_for_route_receipt(&server, &peer, 2).await;
     assert_eq!(
-        route["enrollment_request_digest"].as_str(),
+        receipt["request_digest"].as_str(),
         Some(renewal.request_digest.as_str())
     );
-    assert_eq!(
-        route["enrollment_authorization_expires_at"].as_str(),
-        Some(renewed.authorization_expires_at.as_str())
-    );
+    assert_receipt_expires_with(&receipt, &renewed.authorization_expires_at);
 
     // Approving the renewal again is idempotent: it reports the existing
     // approval and signs no further generation.
@@ -591,8 +587,19 @@ async fn re_enrolling_an_active_member_renews_its_lease_in_place() {
         .unwrap()
         .unwrap();
     assert_eq!(after, renewed);
-    assert_eq!(enrollment_route(&server, &peer).await.len(), 1);
+    let receipts = ConfigAccess::local(server.node.clone())
+        .execute(&route_receipt_query(&peer, 2))
+        .await
+        .unwrap();
+    assert_eq!(
+        receipts["data"]["NetworkEnrollmentRouteReceipt"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 
     cancel.cancel();
     enrollment_task.await.unwrap();
+    admission_task.await.unwrap();
 }

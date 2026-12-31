@@ -30,7 +30,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
 {
     use anyhow::Context;
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
-    let receiver_cases = gents_lean_vocab::families::identity_receiver_grant::cases();
     let directory = tempfile::tempdir()?;
     let candidate_path = directory.path().join("candidate");
     let admin_path = directory.path().join("admin");
@@ -57,7 +56,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     .await;
     let candidate_node = &candidate_test.node;
     let admin_node = &admin_test.node;
-    let schema = gents_protocol::schemas::NETWORK_ENROLLMENT_REQUEST;
     for (node, actor) in [(candidate_node, &candidate), (admin_node, &admin)] {
         node.add_dac_policy_with_counter_as(
             &defra_core::RequestContext::default().with_identity(Some(actor.did().to_owned())),
@@ -65,13 +63,20 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
             0,
         )
         .await?;
-        node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(schema))
+        for schema in [
+            gents_protocol::schemas::NETWORK,
+            gents_protocol::schemas::NETWORK_ENROLLMENT_REQUEST,
+            gents_protocol::schemas::NETWORK_ENROLLMENT_DECISION,
+            gents_protocol::schemas::NETWORK_AUTHORIZATION_REVISION,
+            gents_protocol::schemas::NETWORK_ENROLLMENT_ROUTE_RECEIPT,
+            gents_protocol::schemas::ENROLLMENT_RENEWAL_INTENT,
+            gents_protocol::schemas::ENROLLMENT_RENEWAL_OFFER,
+        ] {
+            node.add_collection(
+                &gents_protocol::schemas::HomePolicyIds::node_store().render(schema),
+            )
             .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::NETWORK_ENROLLMENT_DECISION),
-        )
-        .await?;
+        }
     }
     for node in [candidate_node, admin_node] {
         node.add_collection(
@@ -82,11 +87,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         node.add_collection(
             &gents_protocol::schemas::HomePolicyIds::node_store()
                 .render(gents_protocol::schemas::AGENT_SESSION),
-        )
-        .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::PEER_REGISTRY),
         )
         .await?;
     }
@@ -386,8 +386,8 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         &candidate,
         &offer_b.offer,
         &offer_b.token,
-        candidate_peer.clone(),
-        candidate_ticket.clone(),
+        candidate_peer,
+        candidate_ticket,
     )
     .await?;
     let input_b =
@@ -484,7 +484,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         );
         embedded_sees
     };
-    for receiver_case in &receiver_cases {
+    for receiver_case in gents_lean_vocab::families::identity_receiver_grant::cases() {
         assert!(
             receiver_case.input.receiver_hosts_node,
             "the observed receiver is the receiving node's own key"
@@ -701,188 +701,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     };
     let before_reopen = observe_revoked(admin_node, admin_address).await?;
 
-    let public_mutation = format!(
-        r#"mutation {{ create_PeerRegistry(input:{{peer_id:"{}",node_did:"{}",addresses:["{}"]}}) {{_docID}} }}"#,
-        escape_graphql_string(&candidate_peer),
-        escape_graphql_string(candidate.did()),
-        escape_graphql_string(&candidate_ticket),
-    );
-    let public_doc = candidate_local
-        .transact_write("test.transport.public_registry", |txn| {
-            let public_mutation = &public_mutation;
-            Box::pin(async move {
-                let response = txn.execute(public_mutation).await?;
-                let doc =
-                    gents_protocol::graphql::extract_mutation_doc_id(&response, "PeerRegistry")?;
-                txn.add_actor_relationship(
-                    "PeerRegistry",
-                    &doc,
-                    "reader",
-                    &identity::Did::wildcard(),
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(doc)
-            })
-        })
-        .await?;
-    let mut public_arrivals =
-        gents_store::subscription_source::subscribe_collections(admin_node, ["PeerRegistry"])?;
-    candidate_admin
-        .add_replicator(
-            &addresses,
-            &["PeerRegistry".to_owned()],
-            &Default::default(),
-        )
-        .await?;
-    push_documents_to_peer(
-        candidate_node,
-        &peer,
-        vec![P2pDocumentRequest {
-            collection: "PeerRegistry".into(),
-            doc_id: public_doc.clone(),
-        }],
-    )
-    .await?;
-    nuclei::time::timeout(Duration::from_secs(20), public_arrivals.recv())
-        .await?
-        .context("replicated public registry notification closed")?;
-    http(admin_address, &candidate)?
-        .write(
-            "test.transport.publish_registry",
-            &format!(r#"mutation {{ update_PeerRegistry(docID:"{}",input:{{status:"published"}}) {{_docID}} }}"#, escape_graphql_string(&public_doc)),
-        )
-        .await?;
-    let public_query = format!(
-        r#"{{ PeerRegistry(filter: {{_docID: {{_eq: "{}"}}}}) {{peer_id addresses}} }}"#,
-        escape_graphql_string(&public_doc)
-    );
-    let public = http(admin_address, &outsider)?
-        .execute(&public_query)
-        .await?;
-    let mut discovery = std::collections::BTreeMap::new();
-    let mut writers = std::collections::BTreeMap::new();
-    discovery.insert(
-        "outsider-read",
-        !gents_protocol::graphql::graphql_rows_from_response(&public, "PeerRegistry").is_empty(),
-    );
-    assert_eq!(public["data"]["PeerRegistry"][0]["peer_id"], candidate_peer);
-    let runtime_registry = admin_local.write(
-        "test.transport.runtime_registry",
-        &format!(r#"mutation {{ create_PeerRegistry(input: {{peer_id:"runtime-owned",node_did:"{}",addresses:["local"]}}) {{_docID}} }}"#, escape_graphql_string(admin.did())),
-    ).await?;
-    let runtime_registry =
-        gents_protocol::graphql::extract_mutation_doc_id(&runtime_registry, "PeerRegistry")?;
-    let registry_mutation = |id: &str| {
-        format!(
-            r#"mutation {{ update_PeerRegistry(docID:"{}",input:{{status:"updated"}}) {{_docID}} }}"#,
-            escape_graphql_string(id)
-        )
-    };
-    let user_write = http(admin_address, &user)?
-        .write(
-            "test.transport.user_registry",
-            &registry_mutation(&runtime_registry),
-        )
-        .await;
-    let user_wrote = user_write.as_ref().is_ok_and(|value| {
-        gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-    });
-    discovery.insert("local-user-write", user_wrote);
-    writers.insert("runtime-owner", user_wrote.then(|| "user".to_owned()));
-
-    let user_registry = http(admin_address, &user)?.write(
-        "test.transport.user_registry_create",
-        &format!(r#"mutation {{ create_PeerRegistry(input: {{peer_id:"user-owned",node_did:"{}",addresses:["local"]}}) {{_docID}} }}"#, escape_graphql_string(admin.did())),
-    ).await?;
-    let user_registry =
-        gents_protocol::graphql::extract_mutation_doc_id(&user_registry, "PeerRegistry")?;
-    let runtime_write = admin_local
-        .write(
-            "test.transport.runtime_registry_update",
-            &registry_mutation(&user_registry),
-        )
-        .await;
-    writers.insert(
-        "user-owner",
-        runtime_write
-            .as_ref()
-            .is_ok_and(|value| {
-                gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-            })
-            .then(|| "runtime".to_owned()),
-    );
-    let other_node_registry = http(admin_address, &user)?.write(
-        "test.transport.other_node_registry_create",
-        &format!(r#"mutation {{ create_PeerRegistry(input: {{peer_id:"other-node",node_did:"{}",addresses:["remote"]}}) {{_docID}} }}"#, escape_graphql_string(candidate.did())),
-    ).await?;
-    let other_node_registry =
-        gents_protocol::graphql::extract_mutation_doc_id(&other_node_registry, "PeerRegistry")?;
-    let other_node_write = admin_local
-        .write(
-            "test.transport.other_node_registry_update",
-            &registry_mutation(&other_node_registry),
-        )
-        .await;
-    writers.insert(
-        "other-node",
-        other_node_write
-            .as_ref()
-            .is_ok_and(|value| {
-                gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-            })
-            .then(|| "runtime".to_owned()),
-    );
-    let foreign_write = http(admin_address, &user)?
-        .write(
-            "test.transport.foreign_registry_update",
-            &registry_mutation(&public_doc),
-        )
-        .await;
-    writers.insert(
-        "foreign-owner",
-        foreign_write
-            .as_ref()
-            .is_ok_and(|value| {
-                gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-            })
-            .then(|| "user".to_owned()),
-    );
-    let outsider_write = http(admin_address, &outsider)?
-        .write(
-            "test.transport.outsider_registry_update",
-            &registry_mutation(&public_doc),
-        )
-        .await;
-    discovery.insert(
-        "outsider-write",
-        outsider_write.as_ref().is_ok_and(|value| {
-            gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-        }),
-    );
-    admin_local
-        .delete_actor_relationship(
-            "PeerRegistry",
-            &runtime_registry,
-            "writer",
-            &identity::Did::new(user.did())?,
-        )
-        .await?;
-    admin_local
-        .write(
-            "test.transport.revisit_registry",
-            &registry_mutation(&runtime_registry),
-        )
-        .await?;
-    let revoked_write = http(admin_address, &user)?
-        .write(
-            "test.transport.revoked_registry_update",
-            &registry_mutation(&runtime_registry),
-        )
-        .await;
-    let revoked_wrote = revoked_write.as_ref().is_ok_and(|value| {
-        gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-    });
-
     candidate_local
         .delete_actor_relationship("NetworkEnrollmentRequest", &doc, "reader", &reader)
         .await?;
@@ -900,7 +718,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         receiving_admin,
         issuer,
         arrivals,
-        public_arrivals,
     ));
     let super::fixtures::TestNode {
         node: admin_handle,
@@ -935,20 +752,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         repaired.user_read,
         "a restart must not change the user's read of the repaired request"
     );
-    let reopened_write = http(reopened_address, &user)?
-        .write(
-            "test.transport.revoked_registry_after_restart",
-            &registry_mutation(&runtime_registry),
-        )
-        .await;
-    assert_eq!(
-        reopened_write.as_ref().is_ok_and(|value| {
-            gents_protocol::graphql::extract_mutation_doc_id(value, "PeerRegistry").is_ok()
-        }),
-        revoked_wrote,
-        "a restart must not change the revoked writer's access"
-    );
-    discovery.insert("revoked-user-write", revoked_wrote);
     assert_eq!(
         !gents_protocol::graphql::graphql_rows_from_response(
             &http(reopened_address, &admin)?
@@ -991,30 +794,6 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     assert!(
         enrollment.is_empty(),
         "unmodeled enrollment observations: {enrollment:?}"
-    );
-    for case in gents_lean_vocab::families::identity_operations_discovery::cases() {
-        let allowed = discovery
-            .remove(case.input.name.as_str())
-            .unwrap_or_else(|| panic!("the registry scenario never reached {}", case.input.name));
-        case.check(gents_lean_vocab::families::identity_operations_discovery::Allowed { allowed });
-    }
-    assert!(
-        discovery.is_empty(),
-        "unmodeled discovery observations: {discovery:?}"
-    );
-    for case in gents_lean_vocab::families::identity_operations_registry_writer_scenario::cases() {
-        let writer = writers
-            .remove(case.input.name.as_str())
-            .unwrap_or_else(|| panic!("the registry scenario never reached {}", case.input.name));
-        case.check(
-            gents_lean_vocab::families::identity_operations_registry_writer_scenario::Writer {
-                writer,
-            },
-        );
-    }
-    assert!(
-        writers.is_empty(),
-        "unmodeled registry writer observations: {writers:?}"
     );
     Ok(())
 }
@@ -1071,11 +850,8 @@ async fn collection_name_resolution_accepts_names_and_ids() {
     );
 }
 
-/// Every builtin template's filter fields must be `@immutable` in the
-/// target collection's schema, or `add_replicator` rejects the install at
-/// pairing time.
 #[nuclei::test]
-async fn embedded_all_builtin_template_filters_pass_replicator_validation() {
+async fn embedded_replicator_of_a_protocol_collection_is_listed_by_its_collection_id() {
     let local_test = runtime_test_node().await;
     let remote_test = runtime_test_node().await;
     let local = Arc::clone(&local_test.node);
@@ -1090,88 +866,8 @@ async fn embedded_all_builtin_template_filters_pass_replicator_validation() {
     wait_for_active_peer(&local_admin).await;
     wait_for_active_peer(&remote_admin).await;
 
-    for template in crate::p2p_reconcile::templates::builtin_templates() {
-        if template.collections.is_empty() {
-            continue;
-        }
-        let filters = match &template.scope {
-            Scope::ClientRoute => crate::p2p_reconcile::policy::resolve_template_filters(
-                template,
-                crate::p2p_reconcile::policy::PairingDirection::ClientToRuntime,
-                "did:key:z6MkPeerForFilterValidation",
-                "did:key:z6MkSelfForFilterValidation",
-            ),
-            _ => crate::p2p_reconcile::templates::scope_filter(
-                &template.scope,
-                "did:key:z6MkSelfForFilterValidation",
-            ),
-        };
-        match &template.scope {
-            Scope::PerCollection(rules) => {
-                let filter_collections =
-                    filters.keys().map(String::as_str).collect::<BTreeSet<_>>();
-                let scoped_collections = rules
-                    .iter()
-                    .map(|rule| rule.collection)
-                    .collect::<BTreeSet<_>>();
-                assert_eq!(
-                    filter_collections, scoped_collections,
-                    "per-collection template '{}' must filter every scoped collection",
-                    template.id
-                );
-            }
-            Scope::ClientRoute => assert!(!filters.is_empty()),
-        }
-        // Register the same collection set production installs: a client
-        // route carries a direction-specific set, not the template's.
-        let outbound_collections = match &template.scope {
-            Scope::ClientRoute => crate::p2p_reconcile::policy::client_route_collections(
-                crate::p2p_reconcile::policy::PairingDirection::ClientToRuntime,
-            ),
-            _ => template.collections,
-        };
-        local_admin
-            .add_replicator(
-                &remote_addresses,
-                &outbound_collections
-                    .iter()
-                    .map(|c| (*c).to_string())
-                    .collect::<Vec<_>>(),
-                &filters,
-            )
-            .await
-            .unwrap_or_else(|error| {
-                panic!(
-                    "template '{}' filter set rejected by add_replicator: {error:#}",
-                    template.id
-                )
-            });
-        if matches!(&template.scope, Scope::ClientRoute) {
-            let returning = crate::p2p_reconcile::policy::resolve_template_filters(
-                template,
-                crate::p2p_reconcile::policy::PairingDirection::RuntimeToClient,
-                "did:key:z6MkPeerForFilterValidation",
-                "did:key:z6MkSelfForFilterValidation",
-            );
-            local_admin
-                .add_replicator(
-                    &remote_addresses,
-                    &crate::p2p_reconcile::policy::client_route_collections(
-                        crate::p2p_reconcile::policy::PairingDirection::RuntimeToClient,
-                    )
-                    .iter()
-                    .map(|c| (*c).to_string())
-                    .collect::<Vec<_>>(),
-                    &returning,
-                )
-                .await
-                .expect("client return route filters must pass replicator validation");
-        }
-    }
-
-    let collection_name = gents_protocol::schemas::NODE_DIRECTORY_ENTRY_NAME.to_string();
-    let expected_collection_id =
-        collection_id(&local, gents_protocol::schemas::NODE_DIRECTORY_ENTRY_NAME);
+    let collection_name = gents_protocol::schemas::NETWORK_NAME.to_string();
+    let expected_collection_id = collection_id(&local, &collection_name);
     local_admin
         .add_replicator(
             &remote_addresses,
@@ -1251,9 +947,9 @@ async fn embedded_p2p_refuses_runtime_local_and_app_collections_before_transport
         (
             &receiver_admin,
             &sender_addresses,
-            vec!["PeerPairingApplied".to_string()],
+            vec!["NetworkEnrollmentGrant".to_string()],
             &PairingFilters::default(),
-            "PeerPairingApplied",
+            "NetworkEnrollmentGrant",
         ),
     ] {
         let refused = admin

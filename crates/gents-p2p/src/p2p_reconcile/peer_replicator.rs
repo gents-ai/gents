@@ -8,7 +8,7 @@ use rapidhash::RapidHashMap;
 /// The one owner of writes to each peer's replicator on a node. The transport
 /// holds one replicator per peer and an add replaces what it carries, so a
 /// writer holds the peer from its read of the live replicator to its write
-/// (TLA+ `NativeReplicationRevocation`, `Serialized`).
+/// (TLA+ `NativeReplicationRevocation`, `Holders`).
 #[derive(Default)]
 pub struct PeerReplicators(StdMutex<RapidHashMap<String, Arc<Mutex<()>>>>);
 

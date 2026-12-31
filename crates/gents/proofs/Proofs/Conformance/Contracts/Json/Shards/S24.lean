@@ -5,7 +5,6 @@ import Proofs.Conformance.ClaudePromptAssembly
 import Proofs.Conformance.ClientShell.Contracts.Json
 import Proofs.Conformance.ContractCases.RollingCompaction
 import Proofs.Conformance.Contracts.Json.RequestInput
-import Proofs.Conformance.FileReviewRoutes
 import Proofs.Conformance.HookPersistence
 import Proofs.Conformance.BackgroundAdmission
 import Proofs.Conformance.ToolDispatchPersistence
@@ -14,7 +13,6 @@ import Proofs.Conformance.Identity.HouseholdCDocuments
 import Proofs.Conformance.Identity.NodeProvisioning
 import Proofs.Conformance.InferenceRegistry
 import Proofs.Conformance.OperationRecovery
-import Proofs.Conformance.PairingDataPlane
 import Proofs.Conformance.RepairBackups
 import Proofs.Conformance.RepeatedToolFailure
 import Proofs.Conformance.RequestAssembly

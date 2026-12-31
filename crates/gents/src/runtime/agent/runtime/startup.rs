@@ -38,13 +38,10 @@ enum BackgroundTaskResult {
     Control(Result<()>),
     BackgroundCompletion(Result<()>),
     SessionSearchIndexer(Result<()>),
-    PairingReconcile(Result<()>),
+    PeerAdmission(Result<()>),
     EnrollmentReconcile(Result<()>),
-    RegistryHeartbeat(Result<()>),
-    EndpointHeartbeat(Result<()>),
     SessionCommandReconcile(Result<()>),
     ToolControlReconcile(Result<()>),
-    DirectoryProjection(Result<()>),
     PackActors(Result<()>),
     PackServices(Result<()>),
 }
@@ -58,15 +55,12 @@ impl BackgroundTaskResult {
             Self::Control(result) => result.context("control watcher task"),
             Self::BackgroundCompletion(result) => result.context("background completion task"),
             Self::SessionSearchIndexer(result) => result.context("session search indexer task"),
-            Self::PairingReconcile(result) => result.context("pairing reconcile task"),
+            Self::PeerAdmission(result) => result.context("peer admission task"),
             Self::EnrollmentReconcile(result) => result.context("enrollment reconcile task"),
-            Self::RegistryHeartbeat(result) => result.context("registry heartbeat task"),
-            Self::EndpointHeartbeat(result) => result.context("endpoint heartbeat task"),
             Self::SessionCommandReconcile(result) => {
                 result.context("session command reconcile task")
             }
             Self::ToolControlReconcile(result) => result.context("tool control reconcile task"),
-            Self::DirectoryProjection(result) => result.context("directory projection task"),
             Self::PackActors(result) => result.context("pack actors task"),
             Self::PackServices(result) => result.context("pack services reconcile task"),
         }

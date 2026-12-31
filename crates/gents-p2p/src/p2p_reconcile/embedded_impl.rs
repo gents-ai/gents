@@ -8,7 +8,7 @@ use nuclei::time::timeout;
 
 use defra_node::Node as EmbeddedNode;
 
-use super::templates::{to_replication_filters, PairingFilters};
+use super::collections::{to_replication_filters, PairingFilters};
 use super::{
     resolve_embedded_collection_id, CollectionNameCache, PeerReplicators, RemoteP2pAdmin,
     RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
@@ -77,11 +77,11 @@ impl EmbeddedRemoteP2pAdmin {
         if application.is_empty() {
             return Ok(());
         }
-        match super::templates::admit_app_collections(self.node.clone(), &application).await {
+        match super::collections::admit_app_collections(self.node.clone(), &application).await {
             Ok(_) => Ok(()),
             Err(
-                super::templates::AppCollectionAdmissionError::Refused { collection, .. }
-                | super::templates::AppCollectionAdmissionError::NotRegistered { collection },
+                super::collections::AppCollectionAdmissionError::Refused { collection, .. }
+                | super::collections::AppCollectionAdmissionError::NotRegistered { collection },
             ) => Err(RemoteP2pAdminError::RuntimeLocalCollection(collection)),
             Err(error) => Err(RemoteP2pAdminError::LocalError(error.to_string())),
         }

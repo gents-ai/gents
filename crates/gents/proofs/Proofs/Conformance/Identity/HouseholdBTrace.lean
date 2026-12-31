@@ -179,8 +179,7 @@ def policyTrace : Family PolicyTraceInput (List (Option Bool)) where
   inputs := [traceInput "user-node-agents-mixed-session-ownership-policy-followup"
       HouseholdFixture.initial householdActions,
     traceInput "operations-parent-publication" OperationsFixture.initial OperationsFixture.actions,
-    configurationTrace, foreignReplicaTrace, transportGroupTrace "discovery",
-    transportGroupTrace "scoped_discovery", transportGroupTrace "enrollment_records",
+    configurationTrace, foreignReplicaTrace, transportGroupTrace "enrollment_records",
     traceInput "secret-configuration-publication" SecretConfigurationFixture.initial
       SecretConfigurationFixture.actions]
   model := PolicyTraceInput.outcomes

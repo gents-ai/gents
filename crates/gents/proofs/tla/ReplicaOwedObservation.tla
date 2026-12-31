@@ -3,8 +3,8 @@
 \* crates: gents-store, gents-tools
 (***************************************************************************)
 (* Observing settlement of replica ACP entries staged without an explicit  *)
-(* transaction handle (`a_vera_home_registers_a_foreign_peer_registry_     *)
-(* and_preserves_its_writer` and `Household::owed_until`).                 *)
+(* transaction handle, by a Vera home that registers a foreign node's       *)
+(* document and preserves its writer (`Household::owed_until`).             *)
 (*                                                                          *)
 (* Actors and real atomic steps.                                            *)
 (* 1. Receiver merge (`ExternalDocumentAcp::record_replica_unit` in         *)

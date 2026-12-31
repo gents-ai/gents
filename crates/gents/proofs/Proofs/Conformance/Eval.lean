@@ -46,7 +46,7 @@ def captureFilter (filterFields : List String) (nested : Bool) : String :=
 @[conformance_family]
 def documentCapture : Conformance.Family CaptureInput Bool where
   inputs :=
-    (["Task", "Agent"] ++ ScopeTemplates.credentialCollections).flatMap fun collection =>
+    (["Task", "Agent"] ++ CollectionAdmission.credentialCollections).flatMap fun collection =>
       [[], ["backend_id"], ["backend_id", "endpoint", "enabled", "max_concurrent"],
         ["auth"], ["backend_id", "auth"], ["credential_id"], ["access_token"],
         ["refresh_token"], ["id_token"]].flatMap fun fields =>

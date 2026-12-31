@@ -31,8 +31,6 @@ it may itself update. -/
 def mayRequest (state : State) (requester resource id : String) : Bool :=
   allowed 5 state requester resource id "update"
 
-def pairingResource : String := "pairing_observations"
-
 /-- Which subjects an operation may grant (revocations only narrow access and
 are not constrained). `controlledAgent`: an Agent identity the runtime
 controls (`derivedAgents`); an event cursor's writer is the Agent selected to
@@ -40,18 +38,15 @@ consume it. `declared`: a subject the document's own declaration names
 (`DeclaredAccess`); a placement's readers are its declared `readers`.
 `boundCallback`: the `reader` entity set of a Callback whose own
 configuration selects the Agent (its handler's workspace Agents, read by the
-workspace-selection owner); a workspace selection names such a callback.
-`any`: an operator-named subject, for pairing readers, whose requester already
-holds `update` on the runtime's own Node. -/
+workspace-selection owner); a workspace selection names such a callback. -/
 inductive Target where
   | controlledAgent
   | declared (subjects : List DID)
   | boundCallback (callbacks : List String)
-  | any
   deriving Repr
 
 /-- What the requester must natively hold before the owner stages a change for
-it, and which targets it may grant. Both authorities require `update` on the
+it, and which targets it may grant. The authority requires `update` on the
 runtime's own Node row, the single Node the runtime reads for its own
 `node_did` in the same transaction (`none` when it reads no row or several);
 the requester's view never chooses it. `configuration`: the changed relations
@@ -62,26 +57,20 @@ from `writer` (or `agents.config_writer`), and a writer could otherwise have
 the runtime hand `writer` to any DID or revoke the selected one
 (`Automation.rebindEventCursor`: only the cursor's creator rebinds it; the
 runtime creates the cursor for the configuring User, who holds Node
-authority). `pairingNode`: only for a relation on a pairing observation, which
-has no reader manager before its Node parent link. Native DefraDB keeps
+authority). Native DefraDB keeps
 `node_did @index(unique: true)` against every live document on a local write,
 whatever the writer may read, but a replicated merge can keep a second,
 unindexed row, so a duplicate refuses rather than picks one. -/
 inductive Authority where
   | configuration (node : Option String) (target : Target)
-  | pairingNode (node : Option String)
   deriving Repr
 
 def Authority.target : Authority → Target
   | .configuration _ target => target
-  | .pairingNode _ => .any
 
-def authorized (state : State) (requester : DID) (relation : Relation) : Authority → Bool
+def authorized (state : State) (requester : DID) : Authority → Bool
   | .configuration none _ => false
   | .configuration (some node) _ => allowed 5 state requester "nodes" node "update"
-  | .pairingNode none => false
-  | .pairingNode (some node) =>
-      relation.resource == pairingResource && allowed 5 state requester "nodes" node "update"
 
 /-- The registered native owner of a live document that `reader` may read in
 this transaction; none for a missing document or one it cannot read (native
@@ -101,8 +90,7 @@ def foundOwner (state : State) (runtime requester resource id : String) : Option
   | none => observedOwner state runtime resource id
 
 /-- The owners the runtime stages as. An embedded configuration transaction
-acts as the runtime or one of its Agents, so it may sign only as those; the
-pairing authority stages only for observations the runtime itself owns.
+acts as the runtime or one of its Agents, so it may sign only as those.
 `agentsOf runtime` is the set of Agent identities the runtime can prove it
 controls: an Agent row configured on its Node, read as the runtime in the same
 transaction, counts only when the DID it names derives from the runtime key
@@ -110,9 +98,8 @@ and the row's creation nonce (`derivedAgents`). A row's `agent_did` is written
 unverified by anyone who may create Agent rows, so a row alone never makes its
 DID an owner the runtime acts as. The requester's read access never decides
 whether an owner is one of the runtime's Agents. -/
-def stagesAs (runtime : DID) (agentsOf : DID → List DID) (owner : DID) : Authority → Bool
-  | .configuration _ _ => owner == runtime || (agentsOf runtime).contains owner
-  | .pairingNode _ => owner == runtime
+def stagesAs (runtime : DID) (agentsOf : DID → List DID) (owner : DID) : Bool :=
+  owner == runtime || (agentsOf runtime).contains owner
 
 /-- An Agent row on a runtime's Node: the DID it names and its creation nonce. -/
 structure AgentRow where
@@ -203,18 +190,17 @@ def Outcome.name : Outcome → String
 owns the document changes it itself and native ACP decides. -/
 def outcome (state : State) (runtime : DID) (agentsOf : DID → List DID) (requester : DID)
     (authority : Authority) (relation : Relation) : Outcome :=
-  if !authorized state requester relation authority then .denied
+  if !authorized state requester authority then .denied
   else match foundOwner state runtime requester relation.resource relation.id with
     | none => .unmanaged
     | some owner =>
       if owner == requester then .direct
-      else if stagesAs runtime agentsOf owner authority then .staged owner
+      else if stagesAs runtime agentsOf owner then .staged owner
       else .unmanaged
 
 /-- Whether a grant names a target its operation admits. -/
 def admitsTarget (runtime : DID) (agentsOf : DID → List DID) (relation : Relation) :
     Target → Bool
-  | .any => true
   | .controlledAgent => match relation.subject with
     | .actor did => (agentsOf runtime).contains did
     | _ => false
@@ -229,7 +215,7 @@ def admitsTarget (runtime : DID) (agentsOf : DID → List DID) (relation : Relat
 nothing more), then the grant's target kind, then the owner. -/
 def decision (state : State) (runtime : DID) (agentsOf : DID → List DID) (requester : DID)
     (authority : Authority) (relation : Relation) (grant : Bool) : Outcome :=
-  if !authorized state requester relation authority then .denied
+  if !authorized state requester authority then .denied
   else if grant && !admitsTarget runtime agentsOf relation authority.target then .outOfKind
   else outcome state runtime agentsOf requester authority relation
 
@@ -238,7 +224,7 @@ theorem revocation_decision_is_the_outcome (state : State) (runtime : DID)
     decision state runtime agentsOf requester authority relation false =
       outcome state runtime agentsOf requester authority relation := by
   unfold decision outcome
-  cases authorized state requester relation authority <;> simp
+  cases authorized state requester authority <;> simp
 
 /-- A grant whose target its operation does not admit is never staged or
 applied, whoever owns the document. -/
@@ -248,7 +234,7 @@ theorem out_of_kind_grant_is_refused (state : State) (runtime : DID)
     decision state runtime agentsOf requester authority relation true = .denied ∨
       decision state runtime agentsOf requester authority relation true = .outOfKind := by
   unfold decision
-  cases authorized state requester relation authority <;> simp [outside]
+  cases authorized state requester authority <;> simp [outside]
 
 def request (state : State) (runtime : DID) (agentsOf : DID → List DID) (requester : DID)
     (authority : Authority) (relation : Relation) (grant : Bool) : State :=
@@ -260,9 +246,9 @@ def request (state : State) (runtime : DID) (agentsOf : DID → List DID) (reque
 theorem staged_only_when_authorized (state : State) (runtime : DID) (agentsOf : DID → List DID)
     (requester : DID) (authority : Authority) (relation : Relation) (owner : DID)
     (h : outcome state runtime agentsOf requester authority relation = .staged owner) :
-    authorized state requester relation authority = true := by
+    authorized state requester authority = true := by
   unfold outcome at h
-  cases hAuth : authorized state requester relation authority <;> simp_all
+  cases hAuth : authorized state requester authority <;> simp_all
 
 theorem staged_owner_is_runtime_or_its_agent (state : State) (runtime : DID)
     (agentsOf : DID → List DID) (requester : DID) (authority : Authority) (relation : Relation)
@@ -279,7 +265,7 @@ theorem staged_owner_is_runtime_or_its_agent (state : State) (runtime : DID)
       · split at h
         · rename_i managed
           cases h
-          cases authority <;> simp_all [stagesAs]
+          simp_all [stagesAs]
         · cases h
 
 /-- A DID that only a forged Agent row names (no row naming it derives from the
@@ -325,34 +311,14 @@ theorem duplicated_row_names_no_agent (derive : DID → String → DID)
   rw [once] at duplicated
   cases duplicated
 
-/-- The pairing authority stages only on a pairing observation the runtime owns,
-through the runtime's own Node row. -/
-theorem pairing_stages_only_runtime_owned_pairing_observations (state : State) (runtime : DID)
-    (agentsOf : DID → List DID) (requester : DID) (node : Option String) (relation : Relation)
-    (owner : DID)
-    (h : outcome state runtime agentsOf requester (.pairingNode node) relation = .staged owner) :
-    owner = runtime ∧ relation.resource = pairingResource ∧ node.isSome := by
-  have hAuth := staged_only_when_authorized state runtime agentsOf requester _ relation owner h
-  unfold outcome at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-          cases node <;> simp_all [authorized, stagesAs]
-        · cases h
-
 /-- Non-interference: an unauthorized requester is refused before any owner is
 found, so whether the document exists and who owns it change neither the
 outcome nor the state. -/
 theorem unauthorized_refusal_independent_of_document (state state' : State) (runtime : DID)
     (agentsOf : DID → List DID) (requester : DID) (authority : Authority) (relation : Relation)
     (grant : Bool)
-    (refused : authorized state requester relation authority = false)
-    (refused' : authorized state' requester relation authority = false) :
+    (refused : authorized state requester authority = false)
+    (refused' : authorized state' requester authority = false) :
     outcome state runtime agentsOf requester authority relation =
         outcome state' runtime agentsOf requester authority relation ∧
       outcome state runtime agentsOf requester authority relation = .denied ∧
@@ -457,7 +423,7 @@ def seedCursorDecision (state : State) (runtime : DID) (agentsOf : DID → List 
   else if requester == runtime then .direct
   else
     let grantRel : Relation := ⟨"configuration", "cursor", "writer", .actor writer⟩
-    if authorized state requester grantRel authority then
+    if authorized state requester authority then
       if !admitsTarget runtime agentsOf grantRel authority.target then .outOfKind
       else .staged runtime
     else if (agentsOf runtime).contains requester then .direct
@@ -488,8 +454,7 @@ theorem seed_cursor_unauthorized_creates_nothing (state : State) (runtime : DID)
     (agentsOf : DID → List DID) (requester cursor node writer : DID) (authority : Authority)
     (notRuntime : requester ≠ runtime)
     (notAgent : (agentsOf runtime).contains requester = false)
-    (refused : authorized state requester
-      ⟨"configuration", "cursor", "writer", .actor writer⟩ authority = false) :
+    (refused : authorized state requester authority = false) :
     seedCursorDecision state runtime agentsOf requester authority writer false = .denied ∧
       seedCursor state runtime agentsOf requester cursor node writer authority false = state := by
   have hneq : (requester == runtime) = false := beq_false_of_ne notRuntime
@@ -520,7 +485,7 @@ theorem seed_cursor_out_of_kind_writer_creates_nothing (state : State) (runtime 
         seedCursorDecision state runtime agentsOf requester authority writer false = .outOfKind := by
     unfold seedCursorDecision
     simp only [Bool.false_eq_true, ↓reduceIte, hneq]
-    cases authorized state requester ⟨"configuration", "cursor", "writer", .actor writer⟩ authority <;>
+    cases authorized state requester authority <;>
       simp [outside, hnotmem]
   refine ⟨hdec, ?_⟩
   unfold seedCursor
@@ -680,6 +645,60 @@ theorem runtime_grants_its_configuration_reader_for_the_configuring_user :
       [true, true, false, false] := by
   native_decide
 
+/-! ### Readers of runtime-owned configuration
+
+`managed` is a document the runtime owns without a Node parent, so nobody but
+the runtime manages or inherits anything on it. The runtime grants its reader
+for an actor that may update the runtime's own Node. That authority reaches
+only documents the runtime or one of its Agents owns: a missing document, one
+another actor owns and an administrator of a different Node are refused. -/
+
+def managedConfiguration : State :=
+  { objects := [⟨"configuration", "managed", "runtime"⟩,
+      ⟨"configuration", "foreign", "stranger"⟩,
+      ⟨"nodes", "node", "user"⟩, ⟨"nodes", "other-node", "other-user"⟩],
+    relations := [⟨"nodes", "node", "administrator", .actor "admin"⟩,
+      ⟨"nodes", "other-node", "administrator", .actor "other-admin"⟩,
+      ⟨"configuration", "foreign", "reader", .actor "runtime"⟩],
+    enrolled := [] }
+
+def readerOn (document : String) : Relation :=
+  ⟨"configuration", document, "reader", .actor "agent"⟩
+
+def managedReader : Relation := readerOn "managed"
+
+def readerGranted (requester : String) : State :=
+  request managedConfiguration "runtime" agentsOf requester readerAuthority managedReader true
+
+def managedReadable (state : State) : Bool :=
+  allowed 5 state "agent" "configuration" "managed" "read"
+
+theorem node_operators_cannot_grant_managed_readers_directly :
+    [managedReadable (apply managedConfiguration (.grantAs "user" managedReader)),
+     managedReadable (apply managedConfiguration (.grantAs "admin" managedReader))] =
+      [false, false] := by
+  native_decide
+
+theorem runtime_grants_managed_readers_for_node_operators :
+    [managedReadable (readerGranted "user"), managedReadable (readerGranted "admin"),
+     managedReadable (readerGranted "outsider")] = [true, true, false] := by native_decide
+
+def readerOutcome (requester document : String) : Outcome :=
+  decision managedConfiguration "runtime" agentsOf requester readerAuthority (readerOn document) true
+
+theorem reader_authority_reaches_only_managed_documents :
+    [readerOutcome "admin" "missing", readerOutcome "admin" "foreign",
+     readerOutcome "other-admin" "managed",
+     decision managedConfiguration "runtime" agentsOf "admin"
+       (.configuration none .controlledAgent) managedReader true] =
+    [.unmanaged, .unmanaged, .denied, .denied] := by native_decide
+
+theorem reader_refusal_ignores_the_document :
+    [readerOutcome "outsider" "missing", readerOutcome "outsider" "managed",
+     readerOutcome "outsider" "foreign", readerOutcome "other-admin" "missing",
+     readerOutcome "other-admin" "foreign"] =
+    [.denied, .denied, .denied, .denied, .denied] := by native_decide
+
 /-- How a configuration actor issues a change of a relation only the document's
 owner manages, on a home whose document access runs on `provider`. -/
 inductive Route where
@@ -729,7 +748,7 @@ theorem a_vera_home_grants_configuration_only_as_its_owner (state : State) (runt
     authority relation owner⟩
   intro direct
   unfold outcome at direct
-  cases hA : authorized state requester relation authority <;>
+  cases hA : authorized state requester authority <;>
     cases hF : foundOwner state runtime requester relation.resource relation.id <;>
     simp only [hA, hF, Bool.not_false, Bool.not_true, ite_true, ite_false, reduceCtorEq,
       Bool.false_eq_true] at direct
@@ -738,7 +757,7 @@ theorem a_vera_home_grants_configuration_only_as_its_owner (state : State) (runt
   · simp [same]
   · have differs : (found == requester) = false := by simpa using same
     simp only [differs] at direct
-    by_cases staged : stagesAs runtime agentsOf found authority = true <;>
+    by_cases staged : stagesAs runtime agentsOf found = true <;>
       simp [staged] at direct
 
 /-- A document owned by neither the runtime nor one of its Agents is never
@@ -792,65 +811,6 @@ theorem out_of_kind_targets_are_refused :
     decision runtimeCursor "runtime" agentsOf "agent" cursorAuthority
         ⟨"configuration", "cursor", "writer", .actor "outsider"⟩ true = .denied := by
   native_decide
-
-/-! ### Pairing readers (`Operations.pairingReaderFixture`)
-
-Before its Node parent link a pairing observation has no reader manager, and
-an enrolled administrator is never one. The runtime owns the observation and
-grants its readers for an actor that may update the runtime's own Node, as
-other client-requested runtime operations are authorized. That authority
-reaches only pairing observations the runtime owns: a missing observation, one
-another actor owns, an administrator of a different Node and any other
-collection are refused. -/
-
-def unlinkedPairing : State :=
-  { objects := [⟨"pairing_observations", "route", "runtime"⟩,
-      ⟨"pairing_observations", "foreign", "stranger"⟩,
-      ⟨"nodes", "node", "user"⟩, ⟨"nodes", "other-node", "other-user"⟩],
-    relations := [⟨"nodes", "node", "administrator", .actor "admin"⟩,
-      ⟨"nodes", "other-node", "administrator", .actor "other-admin"⟩,
-      ⟨"pairing_observations", "foreign", "route_reader", .actor "runtime"⟩],
-    enrolled := [] }
-
-/-- The runtime's own Node row, as it reads it for its `node_did`. -/
-def runtimeNode : Authority := .pairingNode (some "node")
-
-def readerOn (document : String) : Relation :=
-  ⟨"pairing_observations", document, "route_reader", .actor "agent"⟩
-
-def routeReader : Relation := readerOn "route"
-
-def pairingGranted (requester : String) : State :=
-  request unlinkedPairing "runtime" agentsOf requester runtimeNode routeReader true
-
-def pairingReadable (state : State) : Bool :=
-  allowed 5 state "agent" "pairing_observations" "route" "read"
-
-theorem node_operators_cannot_grant_unlinked_pairing_readers_directly :
-    [pairingReadable (apply unlinkedPairing (.grantAs "user" routeReader)),
-     pairingReadable (apply unlinkedPairing (.grantAs "admin" routeReader))] = [false, false] := by
-  native_decide
-
-theorem runtime_grants_pairing_readers_for_node_operators :
-    [pairingReadable (pairingGranted "user"), pairingReadable (pairingGranted "admin"),
-     pairingReadable (pairingGranted "outsider")] = [true, true, false] := by native_decide
-
-def pairingOutcome (requester document : String) : Outcome :=
-  outcome unlinkedPairing "runtime" agentsOf requester runtimeNode (readerOn document)
-
-theorem pairing_authority_reaches_only_runtime_owned_observations :
-    [pairingOutcome "admin" "missing", pairingOutcome "admin" "foreign",
-     pairingOutcome "other-admin" "route",
-     outcome unlinkedPairing "runtime" agentsOf "admin" runtimeNode
-       ⟨"configuration", "route", "writer", .actor "agent"⟩,
-     outcome unlinkedPairing "runtime" agentsOf "admin" (.pairingNode none) routeReader] =
-    [.unmanaged, .unmanaged, .denied, .denied, .denied] := by native_decide
-
-theorem pairing_refusal_ignores_the_observation :
-    [pairingOutcome "outsider" "missing", pairingOutcome "outsider" "route",
-     pairingOutcome "outsider" "foreign", pairingOutcome "other-admin" "missing",
-     pairingOutcome "other-admin" "foreign"] =
-    [.denied, .denied, .denied, .denied, .denied] := by native_decide
 
 /-! ### Embedded applies by the host
 
@@ -937,37 +897,38 @@ request the change gets the same `denied` whether the document exists and
 whoever owns it. -/
 theorem route_refusal_independent_of_document (state state' : State) (runtime : DID)
     (agentsOf : DID → List DID) (requester : DID) (authority : Authority) (relation : Relation)
-    (refused : authorized state requester relation authority = false)
-    (refused' : authorized state' requester relation authority = false) :
+    (refused : authorized state requester authority = false)
+    (refused' : authorized state' requester authority = false) :
     overHttp true (some requester) requester true state runtime agentsOf authority relation =
         overHttp true (some requester) requester true state' runtime agentsOf authority relation ∧
       overHttp true (some requester) requester true state runtime agentsOf authority relation =
         .decided .denied := by
   simp [outcome_is_transport_independent, outcome, refused, refused']
 
-def pairingRequesters : List String := ["user", "admin", "outsider", "other-admin"]
-def pairingDocuments : List String := ["route", "missing", "foreign"]
+def readerRequesters : List String := ["user", "admin", "outsider", "other-admin"]
+def readerDocuments : List String := ["managed", "missing", "foreign"]
 
-def pairingHttp (requester document : String) : RouteResponse :=
-  overHttp true (some requester) requester true unlinkedPairing "runtime" agentsOf
-    runtimeNode (readerOn document)
+def readerHttp (requester document : String) : RouteResponse :=
+  overHttp true (some requester) requester true managedConfiguration "runtime" agentsOf
+    readerAuthority (readerOn document)
 
-theorem pairing_fixture_agrees_across_transports :
-    (pairingRequesters.all fun requester => pairingDocuments.all fun document =>
-      pairingHttp requester document == .decided (pairingOutcome requester document)) = true := by
+theorem reader_fixture_agrees_across_transports :
+    (readerRequesters.all fun requester => readerDocuments.all fun document =>
+      readerHttp requester document == .decided (readerOutcome requester document)) = true := by
   native_decide
 
 /-- Route refusals precede the document: a bearer that is not the signer, an
 anonymous caller and an invalid signature are refused for the Node owner too,
 and a command addressed to another endpoint is misdirected. -/
 theorem route_refuses_unauthenticated_commands :
-    [overHttp true (some "admin") "user" true unlinkedPairing "runtime" agentsOf
-        runtimeNode routeReader,
-     overHttp true none "user" true unlinkedPairing "runtime" agentsOf runtimeNode routeReader,
-     overHttp true (some "user") "user" false unlinkedPairing "runtime" agentsOf
-        runtimeNode routeReader,
-     overHttp false (some "user") "user" true unlinkedPairing "runtime" agentsOf
-        runtimeNode routeReader] =
+    [overHttp true (some "admin") "user" true managedConfiguration "runtime" agentsOf
+        readerAuthority managedReader,
+     overHttp true none "user" true managedConfiguration "runtime" agentsOf
+        readerAuthority managedReader,
+     overHttp true (some "user") "user" false managedConfiguration "runtime" agentsOf
+        readerAuthority managedReader,
+     overHttp false (some "user") "user" true managedConfiguration "runtime" agentsOf
+        readerAuthority managedReader] =
     [.refused .forbidden, .refused .forbidden, .refused .forbidden, .refused .misdirected] := by
   native_decide
 
@@ -1305,26 +1266,25 @@ theorem cursor_rebind_over_http_follows_the_ordering :
         some user.state.relations) = true := by
   native_decide
 
-/-- One HTTP apply per pairing requester and direction on the runtime-owned
-observation, for the route's generated cases: a revocation-only apply and a
-grant-only apply of `routeReader`. -/
-def pairingApply (requester direction : String) : HttpApplyResult :=
-  if direction == "revoke" then
-    applyOverHttp unlinkedPairing "runtime" agentsOf requester runtimeNode [routeReader] [] true true
-  else if direction == "replan" then
-    -- A concurrent change makes WRITE derive revocations other than the plan.
-    applyOverHttp unlinkedPairing "runtime" agentsOf requester runtimeNode [routeReader] [] true false
-  else applyOverHttp unlinkedPairing "runtime" agentsOf requester runtimeNode [] [routeReader] true true
+/-- One HTTP apply per requester and direction on the runtime-owned document,
+for the route's generated cases: a revocation-only apply and a grant-only apply
+of `managedReader`. In `replan` a concurrent change makes WRITE derive
+revocations other than the plan. -/
+def readerApply (requester direction : String) : HttpApplyResult :=
+  let (revocations, grants) :=
+    if direction == "grant" then ([], [managedReader]) else ([managedReader], [])
+  applyOverHttp managedConfiguration "runtime" agentsOf requester readerAuthority revocations
+    grants true (direction != "replan")
 
-theorem pairing_apply_refusals_follow_the_ordering :
-    [(pairingApply "admin" "revoke").result.name, (pairingApply "admin" "grant").result.name,
-     (pairingApply "outsider" "revoke").result.name,
-     (pairingApply "outsider" "grant").result.name,
-     (pairingApply "admin" "replan").result.name,
-     (pairingApply "outsider" "replan").result.name] =
+theorem reader_apply_refusals_follow_the_ordering :
+    [(readerApply "admin" "revoke").result.name, (readerApply "admin" "grant").result.name,
+     (readerApply "outsider" "revoke").result.name,
+     (readerApply "outsider" "grant").result.name,
+     (readerApply "admin" "replan").result.name,
+     (readerApply "outsider" "replan").result.name] =
       ["applied", "applied", "aborted", "committed_incomplete", "plan_changed", "aborted"] ∧
-    [(pairingApply "outsider" "revoke").committed, (pairingApply "outsider" "grant").committed,
-     (pairingApply "admin" "replan").committed] = [false, true, false] := by
+    [(readerApply "outsider" "revoke").committed, (readerApply "outsider" "grant").committed,
+     (readerApply "admin" "replan").committed] = [false, true, false] := by
   native_decide
 
 end Identity.OwnerStaged

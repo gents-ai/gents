@@ -29,7 +29,7 @@ async fn create_unless_present(
     if !gents_protocol::graphql::graphql_rows_from_response(&existing, "OwedDelivery").is_empty() {
         return Ok(());
     }
-    let (node, _) = super::node_deferred_operation::published_node_in_txn(txn, runtime)
+    let node = super::node_deferred_operation::published_node_in_txn(txn, runtime)
         .await?
         .context("the runtime has published no Node to file an owed delivery under")?;
     let mut input = serde_json::to_value(row)?;

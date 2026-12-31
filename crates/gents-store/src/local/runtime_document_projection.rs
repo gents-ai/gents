@@ -28,7 +28,7 @@ impl RuntimeDocumentProjector {
                 continue;
             }
             if let Some(resource) = gents_protocol::schemas::identity_policy_resource(collection) {
-                use acp::projection::TargetKind::{Entity, EntitySet, Wildcard};
+                use acp::projection::TargetKind::{Entity, EntitySet};
                 for (relation, target_kind) in [
                     ("reader", Entity),
                     ("reader_manager", Entity),
@@ -40,16 +40,6 @@ impl RuntimeDocumentProjector {
                         relation: relation.to_owned(),
                         target_kind,
                     });
-                }
-                if collection == &gents_protocol::schemas::PEER_REGISTRY_NAME {
-                    for (relation, target_kind) in [("reader", Wildcard), ("writer", Entity)] {
-                        projection_rules.push(acp::projection::Rule {
-                            collection: (*collection).to_owned(),
-                            resource: resource.to_owned(),
-                            relation: relation.to_owned(),
-                            target_kind,
-                        });
-                    }
                 }
             }
         }
@@ -202,9 +192,6 @@ pub fn receiver_genesis_access(
 }
 
 fn household_genesis_access(collection: &str, resource: &str) -> Option<db::GenesisReadAccess> {
-    if collection == gents_protocol::schemas::PEER_REGISTRY_NAME && resource == "discovery" {
-        return Some(db::GenesisReadAccess::Public);
-    }
     (resource == "enrollment_records"
         && matches!(
             collection,

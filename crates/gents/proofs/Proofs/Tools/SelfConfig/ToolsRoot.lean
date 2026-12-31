@@ -1,4 +1,4 @@
-import Proofs.Tools.PeerRegistryDiscovery.RootAdmission
+import Proofs.Tools.RootAdmission
 
 /-!
 # The root a Tools save authors
@@ -18,7 +18,7 @@ the self-config tools preview and apply.
 
 namespace SelfConfig.ToolsRoot
 
-open PeerRegistryDiscovery.RootAdmission
+open RootAdmission
 
 inductive Operation where
   | preview

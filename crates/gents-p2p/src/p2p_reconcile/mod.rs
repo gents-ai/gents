@@ -1,8 +1,6 @@
 mod collection_resolution;
-pub mod diff;
+pub mod collections;
 pub mod embedded_impl;
-pub mod endpoint;
-pub mod engine;
 pub mod enrollment;
 pub mod enrollment_candidate;
 mod enrollment_exchange;
@@ -16,14 +14,9 @@ pub mod enrollment_reconcile;
 mod enrollment_renewal;
 pub mod enrollment_rows;
 pub mod enrollment_store;
-pub mod error_class;
-mod graphql_helpers;
 pub mod intervals;
+pub mod peer_admission;
 pub mod peer_replicator;
-pub mod policy;
-pub mod profiles;
-pub mod registry;
-pub mod templates;
 pub mod trait_def;
 
 #[cfg(test)]
@@ -32,18 +25,12 @@ mod native_replication_tests;
 pub use collection_resolution::{
     resolve_embedded_collection_id, resolve_embedded_collection_name, CollectionNameCache,
 };
-pub use diff::{
-    compute_owned_pairing_diff, owned_pairing_live_matches, DiffOp, PairingActual, PairingApplied,
-    PairingDesired,
+pub use collections::{
+    combine_filters, equality_filter, filter_conditions, live_filter_predicate,
+    read_client_replicated_schema, read_replicated_schema, to_replication_filters, FilterPredicate,
+    PairingFilters, CLIENT_PROFILE,
 };
 pub use embedded_impl::EmbeddedRemoteP2pAdmin;
-pub use endpoint::{peer_registry_endpoint_upsert_mutation, run_endpoint_heartbeat};
-pub use engine::{
-    materialize_enrollment_desired_in_txn, observe_owned_pairing_live_matches, reconcile_peer_tick,
-    run_pairing_reconciler, teardown_owned_replicators_at_endpoint, update_applied_after_success,
-    EnrollmentEndpointEntry, GraphqlPairingStateStore, LoadedPairingApplied, PairingStateStore,
-    PairingTickOutcome, MAX_CONCURRENT_PEER_PREPARATIONS,
-};
 pub use enrollment_exchange::consume_renewal_offer;
 pub use enrollment_member_renewal::run_client_member_renewals;
 pub use enrollment_network::ensure_enrollment_network;
@@ -59,27 +46,10 @@ pub use enrollment_reconcile::{
 };
 pub use enrollment_store::{
     ActiveEnrollment, DeniedEnrollment, EnrollmentDecisionOutcome, EnrollmentDecisionRefusal,
-    EnrollmentProjection, GraphqlEnrollmentStore, PendingEnrollment,
+    EnrollmentProjection, ExpiredEnrollment, GraphqlEnrollmentStore, PendingEnrollment,
 };
-pub use error_class::{classify_remote_admin_error, PairingErrorClass};
+pub use peer_admission::run_peer_admission;
 pub use peer_replicator::{HeldPeerReplicator, PeerReplicators};
-pub use policy::{
-    client_route_collections, client_route_direction, client_route_id, desired_route_is_applied,
-    resolve_template_filters, ClientRouteIdentity, PairingDirection, TransportEndpoint,
-    CLIENT_TO_RUNTIME_SUFFIX, RUNTIME_TO_CLIENT_SUFFIX,
-};
-pub use profiles::{expand_p2p_collection_profile_ids, P2pCollectionProfile};
-pub use registry::{
-    heartbeat_is_fresh, registry_upsert_mutation, run_registry_heartbeat, RegistryEntry,
-    UpsertKind, DEFAULT_NETWORK_ID, REGISTRY_STALE_AFTER,
-};
-pub use templates::{
-    builtin_templates, combine_filters, decode_pairing_filters, equality_filter, filter_conditions,
-    live_filter_predicate, read_client_replicated_schema, read_replicated_schema, resolve_template,
-    scope_filter, single_string_eq, to_replication_filters, Delivery, DidSource, FilterPredicate,
-    PairingFilters, Scope, ScopeTemplate, CLIENT_COLLECTIONS, CLIENT_TEMPLATE,
-    CLIENT_TO_RUNTIME_COLLECTIONS, NODE_DIRECTORY_COLLECTION,
-};
 pub use trait_def::{RemoteP2pAdmin, RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator};
 
 /// Render the parent on the create arm only. Defra makes it immutable.

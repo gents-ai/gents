@@ -74,19 +74,16 @@ structure Agent where
   enabled     : Bool
   deriving DecidableEq, Repr
 
-/-- Only discovery and enrollment protocol records travel through P2P. Configuration,
+/-- Only enrollment protocol records travel through P2P. Configuration,
 requests, sessions, transcripts, tools, callbacks and all other runtime data stay on
 that runtime. Clients query and subscribe to its authenticated database endpoint;
 replica presence is never an alternative data source or an authorization grant.
-Arbitrary application collections have no implicit replication path. PeerRegistry binds
-a node DID to signed delivery endpoints and carries peer liveness and offered network
-metadata. NodeDirectoryEntry publishes agent DIDs for discovery, not authority.
+Arbitrary application collections have no implicit replication path.
 EnrollmentRenewalIntent and EnrollmentRenewalOffer are the member-signed renewal request
 and the owner-signed fresh offer for an existing enrollment generation; they carry no
 authority beyond the ordinary signed request and decision they lead to. -/
 def replicatedProtocolCollections : List String :=
-  ["PeerRegistry", "NodeDirectoryEntry", "Network",
-   "NetworkEnrollmentRequest", "NetworkEnrollmentDecision",
+  ["Network", "NetworkEnrollmentRequest", "NetworkEnrollmentDecision",
    "NetworkAuthorizationRevision", "NetworkEnrollmentRouteReceipt",
    "EnrollmentRenewalIntent", "EnrollmentRenewalOffer"]
 

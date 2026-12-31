@@ -389,6 +389,10 @@ pub struct EnrollmentNetworkRow {
 }
 
 impl EnrollmentNetworkRow {
+    pub fn admin_did(&self) -> &str {
+        &self.admin_did
+    }
+
     pub fn to_record(&self) -> Result<NetworkRecord> {
         Ok(NetworkRecord {
             network_id: self.network_id.clone(),

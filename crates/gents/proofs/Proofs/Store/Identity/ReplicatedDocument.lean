@@ -1,7 +1,7 @@
 namespace Identity.ReplicatedDocument
 
 /-- What a node's own schema says of the collection an incoming document names.
-`protocol` is a discovery or enrollment collection of Gents' own routes,
+`protocol` is an enrollment collection of Gents' own routes,
 `managed` any other collection Gents owns, `application` a collection it does
 not. -/
 inductive Collection where

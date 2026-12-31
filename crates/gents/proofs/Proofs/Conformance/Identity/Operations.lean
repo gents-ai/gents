@@ -11,145 +11,9 @@ deriving instance Lean.ToJson for PermissionObservation
 def documentPermissionGranted (observed : PermissionObservation) : Bool :=
   permissionGranted observed
 
-structure PublisherInput where
-  name : String
-  actor : String
-  «local» : String
-  target : String
-  held : Bool
-  deriving ToJson
-
 structure Allowed where
   allowed : Bool
   deriving ToJson
-
-def publisherInputs : List PublisherInput :=
-  [ { name := "runtime", actor := "runtime", «local» := "runtime", target := "runtime", held := true }
-  , { name := "client", actor := "client", «local» := "client", target := "remote", held := true }
-  , { name := "unheld", actor := "client", «local» := "client", target := "remote", held := false } ]
-
-def publisherAllowed (i : PublisherInput) : Allowed :=
-  { allowed := desiredRoutePublisher i.actor i.«local» i.target i.held }
-
-/-- The materialization scenario writes as the held local Node, or as a
-remote identity whose signer the store does not hold, toward the local or a
-remote Node. A store holds only its own Node's signer, so a held signer is the
-local Node's; `desired_route_rejects_foreign_or_unheld_author` pins the foreign
-author. -/
-@[conformance_family]
-def desiredPublisher : Family PublisherInput Allowed where
-  inputs := publisherInputs
-  model := publisherAllowed
-
-structure DiscoveryInput where
-  name : String
-  actor : String
-  document : String
-  permission : String
-  deriving ToJson
-
-def discoveryState : String → State
-  | "local-user-write" => localRegistryWriterFixture
-  | "revoked-user-write" => localRegistryWriterRevoked
-  | _ => publicDiscoveryFixture
-
-/-- The replicated registry scenario reads and writes the public directory as
-an outsider and the local registry row as the Node's user, before and after
-the user's writer relation is revoked. -/
-@[conformance_family]
-def discovery : Family DiscoveryInput Allowed where
-  inputs :=
-    [ { name := "outsider-read", actor := "outsider", document := "directory", permission := "read" }
-    , { name := "outsider-write", actor := "outsider", document := "directory", permission := "update" }
-    , { name := "local-user-write", actor := "user", document := "self", permission := "update" }
-    , { name := "revoked-user-write", actor := "user", document := "self", permission := "update" } ]
-  model := fun i =>
-    { allowed := allowed 5 (discoveryState i.name) i.actor "discovery" i.document i.permission }
-
-structure WriterInput where
-  name : String
-  creator : String
-  namesRuntime : Bool
-  deriving ToJson
-
-structure Writer where
-  writer : Option String
-  deriving ToJson
-
-def writerInputs : List WriterInput :=
-  [ { name := "runtime-owner", creator := "runtime", namesRuntime := true }
-  , { name := "user-owner", creator := "user", namesRuntime := true }
-  , { name := "foreign-owner", creator := "foreign", namesRuntime := true }
-  , { name := "other-node", creator := "user", namesRuntime := false } ]
-
-def registryWriter (i : WriterInput) : Writer :=
-  { writer := localRegistryWriter i.creator "runtime" "user" i.namesRuntime }
-
-/-- The replicated registry scenario creates rows naming the local Node as the
-runtime and as the user, receives one created by the remote Node, and has the
-user create one naming another Node. -/
-@[conformance_family]
-def registryWriterScenario : Family WriterInput Writer where
-  inputs := writerInputs
-  model := registryWriter
-
-structure ReaderPolicyInput where
-  name : String
-  actor : String
-  deriving ToJson
-
-structure ReaderPolicy where
-  read : Bool
-  update : Bool
-  manageReader : Bool
-  deriving ToJson
-
-def pairingReaderRoute : Relation := ⟨"pairing_observations", "route", "route_reader", .actor "agent"⟩
-def pairingReaderTool : Relation := ⟨"pairing_observations", "route", "tool_reader", .actor "agent"⟩
-def pairingReaderManager : Relation :=
-  ⟨"pairing_observations", "route", "reader_manager", .actor "user"⟩
-
-def pairingReaderRouteOnly : State :=
-  apply (apply pairingReaderFixture (.grantAs "user" pairingReaderTool))
-    (.revokeAs "user" pairingReaderTool)
-
-def pairingReaderNeither : State :=
-  apply pairingReaderRouteOnly (.revokeAs "user" pairingReaderRoute)
-
-def readerPolicyState : String → State
-  | "tool-revoked" => pairingReaderRouteOnly
-  | "both-revoked" => pairingReaderNeither
-  | "tool-only" => apply pairingReaderNeither (.grantAs "user" pairingReaderTool)
-  | "manager-revoked" => apply pairingReaderNeither (.revokeAs "runtime" pairingReaderManager)
-  | _ => pairingReaderFixture
-
-def readerPolicyInputs : List ReaderPolicyInput :=
-  [ { name := "runtime", actor := "runtime" }, { name := "user", actor := "user" }
-  , { name := "agent", actor := "agent" }, { name := "sibling", actor := "sibling" }
-  , { name := "tool-revoked", actor := "agent" }, { name := "both-revoked", actor := "agent" }
-  , { name := "tool-only", actor := "agent" }, { name := "manager-revoked", actor := "user" } ]
-
-def readerPolicy (i : ReaderPolicyInput) : ReaderPolicy :=
-  let state := readerPolicyState i.name
-  { read := allowed 5 state i.actor "pairing_observations" "route" "read"
-    update := allowed 5 state i.actor "pairing_observations" "route" "update"
-    manageReader := mayManage state i.actor pairingReaderRoute }
-
-/-- An explicitly revoked reader and a reader whose route and tool grants are
-both revoked see the same: nothing. -/
-example : ((pairingReaderCases.find? (·.name == "explicit-revocation")).map fun c =>
-    setPairingReader c.granted c.grant c.committed) =
-    some (readerPolicy { name := "both-revoked", actor := "agent" }).read := by native_decide
-
-/-- The applied-pairing scenario reads, updates and manages the route reader as
-the runtime, the user, the reader Agent and a sibling Agent once the user grants
-the route reader; as the reader Agent while the user grants and revokes its tool
-and route readers; and as the user once the runtime revokes its reader
-management. -/
-@[conformance_family]
-def readerPolicyAccess : Family ReaderPolicyInput ReaderPolicy where
-  inputs := readerPolicyInputs
-  model := readerPolicy
 
 structure DeferredInput where
   name : String
@@ -174,35 +38,6 @@ def deferredInputs : List DeferredInput :=
 def deferredAfter (i : DeferredInput) : DeferredOperation :=
   attachDeferredOperation ⟨i.beforeParent, i.beforeGranted, i.beforeLinked⟩ i.runtime
     i.embeddedRuntime i.nativeOwner i.node i.nodeRegistered i.committed
-
-structure Linked where
-  linked : Bool
-  deriving ToJson
-
-structure Granted where
-  granted : Bool
-  deriving ToJson
-
-/-- The desired-route materialization scenario writes before the local Node
-document exists. -/
-@[conformance_family]
-def deferredMaterializeLinked : Family DeferredInput Linked where
-  inputs := deferredInputs.filter (·.name = "before-node")
-  model := fun i => { linked := (deferredAfter i).parentLinked }
-
-/-- The applied-pairing scenario records the observation before the Node
-exists and links it once the Node is registered. -/
-@[conformance_family]
-def deferredAppliedLinked : Family DeferredInput Linked where
-  inputs := deferredInputs.filter (·.name ∈ ["before-node", "success"])
-  model := fun i => { linked := (deferredAfter i).parentLinked }
-
-/-- The applied-pairing scenario revokes the published parent and repairs
-again. -/
-@[conformance_family]
-def deferredAppliedGranted : Family DeferredInput Granted where
-  inputs := deferredInputs.filter (·.name = "revoked-after-publication")
-  model := fun i => { granted := (deferredAfter i).parentGranted }
 
 structure Deferred where
   parent : Option String
@@ -349,48 +184,6 @@ def readinessObservation : Family ObservationInput Usable where
   inputs := observationInputs
   model := observationUsable
 
-structure PartitionInput where
-  name : String
-  source : String
-  peer : String
-  owner : String
-  deriving ToJson
-
-structure Selected where
-  selected : Bool
-  deriving ToJson
-
-/-- The applied-pairing scenario persists the runtime's own pairing, a foreign
-Node's pairing, a forged pairing naming the runtime under a foreign owner and
-the runtime's pairing with another peer, and selects each through the store. -/
-@[conformance_family]
-def pairingPartition : Family PartitionInput Selected where
-  inputs :=
-    [ { name := "local", source := "runtime", owner := "runtime", peer := "peer" }
-    , { name := "foreign", source := "other", owner := "other", peer := "peer" }
-    , { name := "forged", source := "runtime", owner := "other", peer := "peer" }
-    , { name := "other-peer", source := "runtime", owner := "runtime", peer := "other-peer" } ]
-  model := fun i => { selected := pairingInPartition "runtime" i.source i.owner i.peer "peer" }
-
-structure PairingReaderInput where
-  name : String
-  granted : Bool
-  grant : Bool
-  committed : Bool
-  deriving ToJson
-
-structure ReaderGranted where
-  granted : Bool
-  deriving ToJson
-
-/-- The applied-pairing scenario grants the reader Agent its route reader,
-aborts a staged grant and a staged revocation, and revokes the reader. -/
-@[conformance_family]
-def pairingReaderGrant : Family PairingReaderInput ReaderGranted where
-  inputs := pairingReaderCases.map fun c =>
-    { name := c.name, granted := c.granted, grant := c.grant, committed := c.committed }
-  model := fun i => { granted := setPairingReader i.granted i.grant i.committed }
-
 structure EnrollmentPolicyInput where
   name : String
   actor : String
@@ -452,7 +245,7 @@ structure ReplicaInput where
 
 def replicaPending : State :=
   replicaGrant privateReplicaFixture "foreign" "enrollment_records" "remote" "runtime" "local-node" "user"
-    true true true false false
+    true true true false
 
 def replicaLinked : State :=
   replicaLinkPending replicaPending "foreign" "enrollment_records" "remote" "runtime" "local-node" "user"

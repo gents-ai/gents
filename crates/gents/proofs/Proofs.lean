@@ -103,9 +103,9 @@ import Proofs.Clients.SessionSnapshot
 import Proofs.Clients.OperationsDelivery
 import Proofs.Clients.StatusProgress
 import Proofs.Runtime.RuntimeReconcile
-import Proofs.P2P.PairingReconcile
+import Proofs.P2P.PeerAdmission
 import Proofs.Documents.Operations
-import Proofs.Documents.ScopeTemplates
+import Proofs.Documents.CollectionAdmission
 import Proofs.Automation.Triggers
 import Proofs.Automation.Goals
 import Proofs.Automation.GoalProgress
@@ -137,7 +137,6 @@ import Proofs.Tools.WorkspaceRootOperations
 import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SkillPointer
 import Proofs.P2P.Operations
-import Proofs.P2P.Enrollment.RouteFence
 import Proofs.P2P.Enrollment.TerminalDelivery
 import Proofs.Clients.ServiceLifecycle
 import Proofs.Session.ToolExecution
@@ -152,7 +151,6 @@ import Proofs.Session.StreamingResponse
 import Proofs.Runtime.Background
 import Proofs.Session.Workspace
 import Proofs.Conformance.FileInventory
-import Proofs.Conformance.FileReviewRoutes
 import Proofs.Automation.Callback
 import Proofs.Runtime.Properties.Safety
 import Proofs.Runtime.Properties.Decidable
@@ -178,8 +176,7 @@ import Proofs.Automation.EventDelivery
 import Proofs.Conformance.EventDelivery
 import Proofs.Conformance.RootAdmission
 import Proofs.Conformance.RequestExecutionLease
-import Proofs.P2P.PeerRegistryDiscovery.DirectoryProjection
-import Proofs.Tools.PeerRegistryDiscovery.RootAdmission
+import Proofs.Tools.RootAdmission
 
 import Proofs.Conformance.InvalidToolProgress
 import Proofs.Conformance.RepeatedToolFailure
@@ -237,7 +234,6 @@ import Proofs.Clients.AcpAdapter
 import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
 import Proofs.Clients.P2pTransportConfig
-import Proofs.P2P.BroadcastGating
 import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant

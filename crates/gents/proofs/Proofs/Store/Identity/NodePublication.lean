@@ -1,7 +1,7 @@
 import Proofs.Store.DocumentAcpChoice
 
-/-! Writes the runtime makes as its Node to publish peer records, which
-grant other runtimes access to documents (gents#3831).
+/-! Writes the runtime makes as its Node to publish its peer record, the
+enrollment root (its signed `Network` row), which other runtimes read.
 
 Each device group is owned by the configured account. A live membership
 check verifies the group owner and the publishing device at one certified
@@ -35,57 +35,6 @@ theorem an_admitted_vera_home_can_publish :
 
 theorem a_home_on_the_node_store_publishes_as_before :
     publication .nodeStore = .proceeds := rfl
-
-/-- The runtime's periodic writes of its own peer records once it serves: the
-registry heartbeat upserts the Node's `PeerRegistry` row with its addresses and
-status, the endpoint heartbeat upserts its signed endpoint binding there, and
-the directory projection upserts and sweeps the `NodeDirectoryEntry` rows that
-describe the Node and its Agents. Each is a Node-run peer publication: the
-projector grants the runtime, and for the registry every reader, access to
-the row it writes. -/
-inductive Periodic where
-  | registryHeartbeat
-  | endpointHeartbeat
-  | directory
-  deriving DecidableEq, Repr
-
-/-- Whether the store's ACP provider permits a periodic peer-publication loop
-to write once the runtime serves. On `nodeStore` the provider permits writes
-(`beats`), while `P2pBroadcastGating.activity` in the P2P layer decides whether
-each heartbeat tick actually publishes or stays idle while peerless. -/
-inductive Loop where
-  /-- The provider permits periodic peer publication when an audience exists. -/
-  | beats
-  /-- The provider refuses peer publication; the loop writes nothing. -/
-  | idle
-  deriving DecidableEq, Repr
-
-/-- Decision (gents#3831): provider-level eligibility for periodic peer
-publication obeys `publication`. On a home whose provider refuses peer
-publication its loop stays idle from its start: it writes no record, so nothing
-is granted to the Node or to every reader, and no later beat has a record to
-update. Audience gating for an eligible provider is composed in
-`P2pBroadcastGating.activity`. -/
-def periodic (provider : Provider) (_ : Periodic) : Loop :=
-  match publication provider with
-  | .proceeds => .beats
-  | .awaitsTransportGrants => .idle
-
-/-- Whether the store provider permits a periodic loop to write a peer record. -/
-def writesPeerRecord (provider : Provider) (loop : Periodic) : Bool :=
-  periodic provider loop == .beats
-
-theorem periodic_publication_follows_publication (provider : Provider) (loop : Periodic) :
-    (periodic provider loop = .beats) ↔ publication provider = .proceeds := by
-  cases provider <;> simp [periodic, publication]
-
-theorem no_heartbeat_writes_a_peer_record_on_a_vera_home (loop : Periodic) :
-    writesPeerRecord .embeddedVera loop = false := by
-  cases loop <;> rfl
-
-theorem heartbeats_on_the_node_store_beat_as_before (loop : Periodic) :
-    periodic .nodeStore loop = .beats ∧ writesPeerRecord .nodeStore loop = true := by
-  cases loop <;> exact ⟨rfl, rfl⟩
 
 /-- The enrollment root: the signed `Network` row the runtime creates as its
 Node when it starts serving, naming the network an enrollment offer invites a

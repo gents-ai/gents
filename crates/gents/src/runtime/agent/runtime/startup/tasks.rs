@@ -441,63 +441,22 @@ pub(super) fn spawn_node_tasks(
         )
     });
 
-    let pairing_node = agent.node.clone();
-    let pairing_identity = agent.runtime_node_arc().identity.clone();
-    let pairing_enrollment = enrollment_handle.clone();
-    let pairing_cancel = cancel.child_token();
-    let pairing_intervals = agent.p2p_intervals;
+    let admission_node = agent.node.clone();
+    let admission_identity = agent.runtime_node_arc().identity.clone();
+    let admission_enrollment = enrollment_handle.clone();
+    let admission_cancel = cancel.child_token();
+    let admission_intervals = agent.p2p_intervals;
     background_tasks.spawn(async move {
-        BackgroundTaskResult::PairingReconcile(
-            gents_p2p::p2p_reconcile::run_pairing_reconciler(
-                pairing_node,
-                pairing_identity,
-                pairing_enrollment,
-                pairing_intervals,
-                pairing_cancel,
+        BackgroundTaskResult::PeerAdmission(
+            gents_p2p::p2p_reconcile::run_peer_admission(
+                admission_node,
+                admission_identity,
+                admission_enrollment,
+                admission_intervals,
+                admission_cancel,
             )
-            .await,
-        )
-    });
-
-    let registry_node = agent.node.clone();
-    let registry_node_did = agent.node_did().to_string();
-    let registry_cancel = cancel.child_token();
-    let registry_network_id = agent.p2p_network_id.clone();
-    let registry_intervals = agent.p2p_intervals;
-    let registry_enrollment = enrollment_handle.clone();
-    let registry_identity = agent.runtime_node_arc().identity.clone();
-    background_tasks.spawn(async move {
-        BackgroundTaskResult::RegistryHeartbeat(
-            gents_p2p::p2p_reconcile::run_registry_heartbeat(
-                registry_node,
-                registry_node_did,
-                registry_network_id,
-                registry_intervals,
-                Some(registry_enrollment),
-                Some(registry_identity),
-                registry_cancel,
-            )
-            .await,
-        )
-    });
-
-    let endpoint_node = agent.node.clone();
-    let endpoint_identity = agent.runtime_node_arc().identity.clone();
-    let endpoint_cancel = cancel.child_token();
-    let endpoint_intervals = agent.p2p_intervals;
-    let endpoint_enrollment = enrollment_handle.clone();
-    let advertised_graphql_url = agent.advertised_graphql_url.clone();
-    background_tasks.spawn(async move {
-        BackgroundTaskResult::EndpointHeartbeat(
-            gents_p2p::p2p_reconcile::run_endpoint_heartbeat(
-                endpoint_node,
-                endpoint_identity,
-                advertised_graphql_url,
-                endpoint_intervals,
-                Some(endpoint_enrollment),
-                endpoint_cancel,
-            )
-            .await,
+            .await
+            .map_err(anyhow::Error::from),
         )
     });
 
@@ -505,7 +464,7 @@ pub(super) fn spawn_node_tasks(
     let session_command_identity = agent.runtime_node_arc().identity.clone();
     let session_command_agents = active_snapshot_rx.clone();
     let session_command_cancel = cancel.child_token();
-    let session_command_sweep = agent.p2p_intervals.pairing_sweep;
+    let session_command_sweep = agent.p2p_intervals.sweep;
     background_tasks.spawn(async move {
         BackgroundTaskResult::SessionCommandReconcile(
             crate::runtime::agent::session_commands::run_session_command_reconciler_with_agents(
@@ -613,7 +572,7 @@ pub(super) fn spawn_request_tasks(
             active_snapshot_rx.clone(),
         );
     let control_cancel = cancel.child_token();
-    let control_sweep = agent.p2p_intervals.pairing_sweep;
+    let control_sweep = agent.p2p_intervals.sweep;
     background_tasks.spawn(async move {
         BackgroundTaskResult::ToolControlReconcile(
             gents_toolcalls::call::control::client::run(
@@ -623,22 +582,6 @@ pub(super) fn spawn_request_tasks(
                 control_agents,
                 control_sweep,
                 control_cancel,
-            )
-            .await,
-        )
-    });
-
-    let directory_node = agent.node.clone();
-    let directory_source_did = agent.node_did().to_string();
-    let directory_cancel = cancel.child_token();
-    let directory_intervals = agent.p2p_intervals;
-    background_tasks.spawn(async move {
-        BackgroundTaskResult::DirectoryProjection(
-            gents_p2p::directory_projection::run_directory_projection(
-                directory_node,
-                directory_source_did,
-                directory_intervals,
-                directory_cancel,
             )
             .await,
         )

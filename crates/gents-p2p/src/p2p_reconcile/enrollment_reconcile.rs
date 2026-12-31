@@ -1,6 +1,5 @@
 //! Single I/O owner for authenticated enrollment authority and its effects.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -11,21 +10,12 @@ use defra_node::Node as EmbeddedNode;
 use nuclei::sync::CancellationToken;
 use nuclei::sync::{mpsc, oneshot, watch};
 use rapidhash::RapidHashSet;
-use serde::Deserialize;
 
 use gents_protocol::enrollment::EnrollmentAuthorizationFence;
 use gents_store::identity::{EnrollmentAuthorizationLookup, NodeIdentity};
 
 use super::enrollment_store::{EnrollmentProjection, GraphqlEnrollmentStore};
 use super::intervals::P2pIntervals;
-use super::templates::{resolve_template, CLIENT_TEMPLATE};
-use super::{
-    desired_route_is_applied, observe_owned_pairing_live_matches, EmbeddedRemoteP2pAdmin,
-    GraphqlPairingStateStore, PairingStateStore,
-};
-use gents_store::graphql::rows;
-
-const SOURCE_ENROLLMENT: &str = "enrollment";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum EnrollmentAuthorityState {
@@ -98,38 +88,6 @@ impl EnrollmentAuthorityHandle {
 
     pub(crate) fn subscribe_changes(&self) -> watch::Receiver<EnrollmentAuthorityState> {
         self.receiver.clone()
-    }
-
-    /// Count distinct currently unexpired active enrolled members from the
-    /// verified projection: `None` while the initial projection is still
-    /// pending, `Some(Ok(n))` once verified (including a home with no `Network`
-    /// row yet), or `Some(Err(reason))` when an existing network's authority
-    /// projection failed or conflicted.
-    pub(crate) fn active_enrolled_peer_count(&self) -> Option<Result<usize, Arc<str>>> {
-        match &*self.receiver.borrow() {
-            EnrollmentAuthorityState::Pending => None,
-            EnrollmentAuthorityState::Ready(projection) => {
-                if let (Some(_), Some(conflict)) =
-                    (projection.network_id.as_ref(), projection.conflict.as_ref())
-                {
-                    return Some(Err(Arc::from(conflict.as_str())));
-                }
-                let now = Utc::now();
-                let distinct: RapidHashSet<&str> = projection
-                    .active
-                    .iter()
-                    .filter(|entry| {
-                        chrono::DateTime::parse_from_rfc3339(
-                            &entry.revision.authorization_expires_at,
-                        )
-                        .is_ok_and(|expires| expires.with_timezone(&Utc) > now)
-                    })
-                    .map(|entry| entry.request.candidate_did.as_str())
-                    .collect();
-                Some(Ok(distinct.len()))
-            }
-            EnrollmentAuthorityState::Failed(error) => Some(Err(Arc::clone(error))),
-        }
     }
 
     /// Reload the document set and return the exact current authorization
@@ -388,15 +346,12 @@ const ENROLLMENT_PROJECTION_COLLECTIONS: [&str; 5] = [
     "NetworkEnrollmentRouteReceipt",
 ];
 
-/// Authority rows plus the applied pairing witness that a route receipt
-/// records.
-const ENROLLMENT_SWEEP_COLLECTIONS: [&str; 9] = [
+const ENROLLMENT_SWEEP_COLLECTIONS: [&str; 8] = [
     "Network",
     "NetworkEnrollmentRequest",
     "NetworkEnrollmentDecision",
     "NetworkAuthorizationRevision",
     "NetworkEnrollmentRouteReceipt",
-    "PeerPairingApplied",
     "EnrollmentRenewalPolicy",
     "EnrollmentRenewalIntent",
     "EnrollmentRenewalOffer",
@@ -562,8 +517,8 @@ fn drain_subscription(
     drained
 }
 
-/// Run the sole durable enrollment projection/effect loop. This loop publishes
-/// its immutable projection and owns `source="enrollment"` data-plane rows.
+/// Run the sole durable enrollment projection/effect loop, which publishes
+/// its immutable projection.
 pub async fn run_enrollment_reconciler(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
@@ -572,7 +527,6 @@ pub async fn run_enrollment_reconciler(
     cancel: CancellationToken,
 ) -> Result<()> {
     let store = GraphqlEnrollmentStore::new(node.clone(), identity.clone());
-    let pairing_admin = EmbeddedRemoteP2pAdmin::new(node.clone());
     let mut delivery_tracker = TerminalDeliveryTracker::default();
     let mut renewal_notices = super::enrollment_renewal::RenewalNotices::default();
     let mut renewal_intent_cursor = None;
@@ -594,7 +548,7 @@ pub async fn run_enrollment_reconciler(
         renewal_offer_id,
         super::enrollment_store::enrollment_projection_epoch(&node),
     );
-    let mut interval = nuclei::time::interval(intervals.pairing_sweep);
+    let mut interval = nuclei::time::interval(intervals.sweep);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
 
     loop {
@@ -608,7 +562,6 @@ pub async fn run_enrollment_reconciler(
             &node,
             &identity,
             &store,
-            &pairing_admin,
             &owner.sender,
             cached_for_sweep,
             &mut delivery_tracker,
@@ -1001,7 +954,6 @@ async fn sweep_enrollment(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
     store: &GraphqlEnrollmentStore,
-    pairing_admin: &EmbeddedRemoteP2pAdmin,
     sender: &watch::Sender<EnrollmentAuthorityState>,
     cached_projection: Option<EnrollmentProjection>,
     delivery_tracker: &mut TerminalDeliveryTracker,
@@ -1126,61 +1078,8 @@ async fn sweep_enrollment(
         super::enrollment_renewal::log_renewal_notice(&notice, automatic_renewal_enabled);
     }
 
-    if let Err(error) = reconcile_data_plane(node, identity.did(), store, &projection).await {
-        publish_failed(sender, &error);
-        tracing::warn!(error = %error, "enrollment data-plane reconciliation failed; will retry");
-    }
-    if let Err(error) =
-        record_applied_route_receipts(node, identity, store, pairing_admin, &projection).await
-    {
-        tracing::warn!(error = %error, "enrollment route receipt publication failed; will retry");
-    }
     retry_terminal_delivery(store, &projection, delivery_tracker).await;
     loaded_fresh
-}
-
-async fn record_applied_route_receipts(
-    node: &Arc<EmbeddedNode>,
-    identity: &Arc<dyn NodeIdentity>,
-    store: &GraphqlEnrollmentStore,
-    pairing_admin: &EmbeddedRemoteP2pAdmin,
-    projection: &EnrollmentProjection,
-) -> Result<()> {
-    for active in &projection.active {
-        if active.route_receipt_doc_id.is_some() {
-            continue;
-        }
-        let peer_id = &active.request.candidate_peer;
-        let pairing_store = GraphqlPairingStateStore::for_enrollment_materialization(
-            node.clone(),
-            identity.clone(),
-            super::EnrollmentEndpointEntry {
-                desired_id: active.request.candidate_peer.clone(),
-                peer_id: active.request.candidate_peer.clone(),
-                node_did: active.request.candidate_did.clone(),
-                address: active.request.candidate_ticket.clone(),
-                request_digest: active.request.request_digest.clone(),
-                authorization_sequence: active.revision.sequence,
-                authorization_expires_at: active.revision.authorization_expires_at.clone(),
-            },
-        );
-        let Some(desired) = pairing_store.load_desired(peer_id).await? else {
-            continue;
-        };
-        let applied = pairing_store.load_applied(peer_id).await?;
-        if !applied.enrollment.binds(
-            &active.request.request_digest,
-            active.revision.sequence,
-            &active.revision.authorization_expires_at,
-        ) || !applied.duplicate_doc_ids.is_empty()
-            || !desired_route_is_applied(&desired, &applied.state)
-            || !observe_owned_pairing_live_matches(pairing_admin, &desired, &applied.state).await?
-        {
-            continue;
-        }
-        store.record_applied_route(active, Utc::now()).await?;
-    }
-    Ok(())
 }
 
 pub(crate) const TERMINAL_DELIVERY_MAX_ATTEMPTS: u32 = 10;
@@ -1435,359 +1334,8 @@ fn active_delivery_id(active: &super::enrollment_store::ActiveEnrollment) -> Opt
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct EnrollmentRoute {
-    peer_id: String,
-    member_did: String,
-    address: String,
-    request_digest: String,
-    authorization_sequence: u64,
-    authorization_expires_at: String,
-}
-
-fn desired_routes(projection: &EnrollmentProjection) -> BTreeMap<String, EnrollmentRoute> {
-    desired_routes_at(projection, Utc::now())
-}
-
-fn desired_routes_at(
-    projection: &EnrollmentProjection,
-    now: chrono::DateTime<Utc>,
-) -> BTreeMap<String, EnrollmentRoute> {
-    projection
-        .active
-        .iter()
-        .filter(|active| {
-            active.request.profile == CLIENT_TEMPLATE
-                && gents_protocol::enrollment::authorization_lease_is_fresh_at(
-                    &active.revision.authorization_expires_at,
-                    now,
-                )
-        })
-        .map(|active| {
-            let route = EnrollmentRoute {
-                peer_id: active.request.candidate_peer.clone(),
-                member_did: active.request.candidate_did.clone(),
-                address: active.request.candidate_ticket.clone(),
-                request_digest: active.request.request_digest.clone(),
-                authorization_sequence: active.revision.sequence,
-                authorization_expires_at: active.revision.authorization_expires_at.clone(),
-            };
-            (route.peer_id.clone(), route)
-        })
-        .collect()
-}
-
-async fn reconcile_data_plane(
-    node: &std::sync::Arc<EmbeddedNode>,
-    local_did: &str,
-    store: &GraphqlEnrollmentStore,
-    projection: &EnrollmentProjection,
-) -> Result<()> {
-    anyhow::ensure!(
-        node.node_identity_did() == Some(local_did),
-        "enrollment reconciler has another runtime identity"
-    );
-    let runtime = identity::Did::new(local_did)?;
-    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime.clone());
-    let (response, owned) = access
-        .transact_readonly("p2p.query_enrollment_routes", |txn| {
-            let runtime = &runtime;
-            Box::pin(async move {
-                let read = {
-                    use gents_protocol::document_query::{
-                        fields::peer_pairing_desired as fields, Query, Selection,
-                    };
-                    Query::select(
-                        Selection::doc_id()
-                            .field(fields::PEER_ID)
-                            .field(fields::NODE_DID)
-                            .field(fields::ACTOR_DID)
-                            .field(fields::TEMPLATE)
-                            .field(fields::SOURCE)
-                            .field(fields::COLLECTIONS)
-                            .field(fields::REPLICATOR_ADDRESSES)
-                            .field(fields::ENROLLMENT_REQUEST_DIGEST)
-                            .field(fields::ENROLLMENT_AUTHORIZATION_SEQUENCE)
-                            .field(fields::ENROLLMENT_AUTHORIZATION_EXPIRES_AT),
-                    )
-                    .render()
-                };
-                let response = txn.run_local_response(&read).await?;
-                let ids = rows::<serde_json::Value>(&response, "PeerPairingDesired")?
-                    .into_iter()
-                    .map(|row| {
-                        row["_docID"]
-                            .as_str()
-                            .map(str::to_owned)
-                            .context("desired route has no ID")
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let owners = if ids.is_empty() {
-                    Vec::new()
-                } else {
-                    txn.document_owners("PeerPairingDesired", &ids).await?
-                };
-                anyhow::ensure!(
-                    owners.len() == ids.len(),
-                    "desired route ownership is incomplete"
-                );
-                let owned = owners
-                    .into_iter()
-                    .filter(|row| row.visible && row.owner.as_ref() == Some(runtime))
-                    .map(|row| row.doc_id)
-                    .collect::<BTreeSet<_>>();
-                Ok::<_, anyhow::Error>((response, owned))
-            })
-        })
-        .await?;
-    let existing = rows::<EnrollmentRouteRow>(&response, "PeerPairingDesired")?;
-    let desired = desired_routes(projection);
-    let client = resolve_template(CLIENT_TEMPLATE).context("client template is missing")?;
-    let client_collections = client
-        .collections
-        .iter()
-        .map(|collection| collection.to_string())
-        .collect::<BTreeSet<_>>();
-
-    let mut seen = BTreeSet::new();
-    let duplicate_peers = existing
-        .iter()
-        .filter_map(|row| (!seen.insert(row.peer_id.clone())).then_some(row.peer_id.clone()))
-        .collect::<BTreeSet<_>>();
-
-    let foreign_peers = existing
-        .iter()
-        .filter(|row| {
-            row.source.as_deref() != Some(SOURCE_ENROLLMENT)
-                || row.actor_did.as_deref() != Some(local_did)
-                || !owned.contains(&row.doc_id)
-        })
-        .map(|row| row.peer_id.clone())
-        .collect::<BTreeSet<_>>();
-    let enrollment_rows = existing
-        .into_iter()
-        .filter(|row| {
-            row.source.as_deref() == Some(SOURCE_ENROLLMENT)
-                && row.actor_did.as_deref() == Some(local_did)
-                && owned.contains(&row.doc_id)
-        })
-        .map(|row| (row.peer_id.clone(), row))
-        .collect::<BTreeMap<_, _>>();
-
-    for (peer_id, route) in &desired {
-        if foreign_peers.contains(peer_id) {
-            tracing::warn!(
-                peer_id,
-                "enrollment route is blocked by another base-route owner"
-            );
-            continue;
-        }
-        // A durable revoke or superseding generation can commit after the sweep
-        // projection was loaded; reload through the authority store at the
-        // write boundary and compare the complete signed generation.
-        let fresh_projection = match store.load_projection().await {
-            Ok(projection) => projection,
-            Err(error) => {
-                // Fail closed: remove every row this owner can identify so a
-                // stale materialization cannot keep granting route admission.
-                for stale_peer_id in enrollment_rows.keys() {
-                    delete_enrollment_route(node, stale_peer_id).await?;
-                }
-                return Err(error.context("reload enrollment authority before route publication"));
-            }
-        };
-        let fresh =
-            exact_authorization_fence(&fresh_projection, &route.member_did, &route.peer_id)?;
-        if !fresh
-            .as_ref()
-            .is_some_and(|fence| enrollment_route_matches_fence(route, fence))
-        {
-            if enrollment_rows.contains_key(peer_id) {
-                delete_enrollment_route(node, peer_id).await?;
-            }
-            continue;
-        }
-        let current = enrollment_rows.get(peer_id);
-        if !duplicate_peers.contains(peer_id)
-            && current.is_some_and(|row| {
-                row.matches(local_did, route, CLIENT_TEMPLATE, &client_collections)
-            })
-        {
-            continue;
-        }
-        let decision = store.decision_guard().await;
-        let written = gents_store::config_client::ConfigAccess::transact_local_write(
-            node,
-            Some(runtime.clone()),
-            "p2p.upsert_enrollment_route",
-            |txn| {
-                let client_collections = &client_collections;
-                Box::pin(async move {
-                    let fresh = store.load_projection_in_txn(txn).await?;
-                    if !exact_authorization_fence(&fresh, &route.member_did, &route.peer_id)?
-                        .is_some_and(|fence| enrollment_route_matches_fence(route, &fence))
-                    {
-                        return Ok(false);
-                    }
-                    super::materialize_enrollment_desired_in_txn(
-                        txn,
-                        local_did,
-                        &super::EnrollmentEndpointEntry {
-                            desired_id: route.peer_id.clone(),
-                            peer_id: route.peer_id.clone(),
-                            node_did: route.member_did.clone(),
-                            address: route.address.clone(),
-                            request_digest: route.request_digest.clone(),
-                            authorization_sequence: route.authorization_sequence,
-                            authorization_expires_at: route.authorization_expires_at.clone(),
-                        },
-                        client_collections,
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(true)
-                })
-            },
-        )
-        .await?;
-        drop(decision);
-        if !written && enrollment_rows.contains_key(peer_id) {
-            delete_enrollment_route(node, peer_id).await?;
-        }
-    }
-    for peer_id in enrollment_rows.keys() {
-        if desired.contains_key(peer_id) {
-            continue;
-        }
-        delete_enrollment_route(node, peer_id).await?;
-    }
-    Ok(())
-}
-
-fn enrollment_route_matches_fence(
-    route: &EnrollmentRoute,
-    fence: &EnrollmentAuthorizationFence,
-) -> bool {
-    route.peer_id == fence.member_peer
-        && route.member_did == fence.member_did
-        && route.address == fence.member_ticket
-        && route.request_digest == fence.request_digest
-        && route.authorization_sequence == fence.authorization_sequence
-        && route.authorization_expires_at == fence.authorization_expires_at
-}
-
-async fn delete_enrollment_route(node: &std::sync::Arc<EmbeddedNode>, peer_id: &str) -> Result<()> {
-    let runtime = identity::Did::new(
-        node.node_identity_did()
-            .context("enrollment runtime identity missing")?,
-    )?;
-    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime.clone());
-    let mutation = delete_enrollment_route_mutation(peer_id, runtime.as_str());
-    let route_query = {
-        use gents_protocol::document_query::{
-            fields::peer_pairing_desired as fields, Filter, Query, Selection,
-        };
-        Query::select(Selection::doc_id())
-            .filter(Filter::eq(fields::PEER_ID, peer_id))
-            .filter(Filter::eq(fields::NODE_DID, runtime.as_str()))
-            .filter(Filter::eq(fields::ACTOR_DID, runtime.as_str()))
-            .filter(Filter::eq(fields::SOURCE, "enrollment"))
-            .render()
-    };
-    access
-        .transact_write("p2p.retract_enrollment_route_fenced", |txn| {
-            let runtime = &runtime;
-            let mutation = &mutation;
-            let route_query = &route_query;
-            Box::pin(async move {
-                txn.validate_runtime_actor(runtime)?;
-                let response = txn.run(route_query).await?;
-                let ids = gents_protocol::graphql::graphql_rows_from_response(
-                    &response,
-                    "PeerPairingDesired",
-                )
-                .into_iter()
-                .map(|row| {
-                    row["_docID"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .context("desired route has no ID")
-                })
-                .collect::<Result<Vec<_>>>()?;
-                if !ids.is_empty() {
-                    let owners = txn.document_owners("PeerPairingDesired", &ids).await?;
-                    anyhow::ensure!(
-                        owners.len() == ids.len()
-                            && owners
-                                .iter()
-                                .all(|row| row.visible && row.owner.as_ref() == Some(runtime)),
-                        "desired route has another native owner"
-                    );
-                }
-                txn.execute(mutation).await?;
-                Ok::<_, anyhow::Error>(())
-            })
-        })
-        .await
-}
-
-fn delete_enrollment_route_mutation(peer_id: &str, node_did: &str) -> String {
-    let peer_id = gents_store::graphql::escape_graphql_string(peer_id);
-    let node_did = gents_store::graphql::escape_graphql_string(node_did);
-    format!(
-        r#"mutation {{
-            delete_PeerPairingDesired(
-                filter: {{ peer_id: {{ _eq: "{peer_id}" }}, node_did: {{_eq: "{node_did}"}}, actor_did: {{_eq: "{node_did}"}}, source: {{ _eq: "enrollment" }} }}
-            ) {{ _docID }}
-        }}"#
-    )
-}
-
-#[derive(Debug, Deserialize)]
-struct EnrollmentRouteRow {
-    #[serde(rename = "_docID")]
-    doc_id: String,
-    peer_id: String,
-    node_did: Option<String>,
-    actor_did: Option<String>,
-    template: Option<String>,
-    source: Option<String>,
-    collections: Option<Vec<String>>,
-    replicator_addresses: Option<Vec<String>>,
-    enrollment_request_digest: Option<String>,
-    enrollment_authorization_sequence: Option<i64>,
-    enrollment_authorization_expires_at: Option<String>,
-}
-
-impl EnrollmentRouteRow {
-    fn matches(
-        &self,
-        local_did: &str,
-        route: &EnrollmentRoute,
-        template: &str,
-        collections: &BTreeSet<String>,
-    ) -> bool {
-        self.node_did.as_deref() == Some(local_did)
-            && self.template.as_deref() == Some(template)
-            && self.source.as_deref() == Some(SOURCE_ENROLLMENT)
-            && self.enrollment_request_digest.as_deref() == Some(&route.request_digest)
-            && self.enrollment_authorization_sequence == Some(route.authorization_sequence as i64)
-            && self.enrollment_authorization_expires_at.as_deref()
-                == Some(&route.authorization_expires_at)
-            && self
-                .collections
-                .as_ref()
-                .map(|values| values.iter().cloned().collect::<BTreeSet<_>>())
-                .as_ref()
-                == Some(collections)
-            && self.replicator_addresses.as_deref() == Some(std::slice::from_ref(&route.address))
-    }
-}
-
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
-
-#[cfg(test)]
-mod revocation_race_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1799,231 +1347,6 @@ mod tests {
         ScriptedProjectionReader,
     };
     use super::*;
-    use gents_store::identity::KeyIdentity;
-
-    #[nuclei::test]
-    async fn signed_enrollment_reconciles_the_local_pairing_witness_without_replicating_it() {
-        use crate::p2p_reconcile::embedded_impl::push_documents_to_peer;
-        use crate::p2p_reconcile::embedded_impl::tests::fixtures::{
-            runtime_http_test_node, wait_for_active_peer, wait_for_peer_info,
-        };
-        use crate::p2p_reconcile::{PairingFilters, RemoteP2pAdmin};
-        use crate::test_support::enrollment::authorize_enrollment_peer;
-        use defra_p2p_adapter::P2pDocumentRequest;
-        use gents_store::config_client::ConfigAccess;
-        use gents_store::graphql::escape_graphql_string;
-        use gents_store::identity::NodeIdentity;
-
-        let keys = tempfile::tempdir().unwrap();
-        let admin: Arc<dyn NodeIdentity> =
-            Arc::new(KeyIdentity::load_or_create(keys.path().join("admin.key"), None).unwrap());
-        let member: Arc<dyn NodeIdentity> =
-            Arc::new(KeyIdentity::load_or_create(keys.path().join("member.key"), None).unwrap());
-        let (receiver_test, _) = runtime_http_test_node(admin.as_ref()).await;
-        let (sender_test, _) = runtime_http_test_node(member.as_ref()).await;
-        let receiver = &receiver_test.node;
-        let sender = &sender_test.node;
-        for node in [receiver, sender] {
-            let schema = node.get_collection("PeerPairingDesired").unwrap().unwrap();
-            assert!(
-                schema.indexes.iter().any(|index| {
-                    index.unique && index.fields.len() == 1 && index.fields[0].name == "peer_id"
-                }),
-                "the fixture must retain the production unique index"
-            );
-        }
-        let sender_admin = EmbeddedRemoteP2pAdmin::new(sender.clone());
-        let receiver_admin = EmbeddedRemoteP2pAdmin::new(receiver.clone());
-        let sender_addresses = wait_for_peer_info(&sender_admin).await;
-        let receiver_addresses = wait_for_peer_info(&receiver_admin).await;
-        sender_admin.connect(&receiver_addresses).await.unwrap();
-        wait_for_active_peer(&sender_admin).await;
-        wait_for_active_peer(&receiver_admin).await;
-        let peer = sender.p2p().unwrap().local_peer_id().await.unwrap();
-        let ticket = sender
-            .p2p()
-            .unwrap()
-            .shareable_address()
-            .await
-            .unwrap()
-            .unwrap();
-        // Enrollment publication needs the receiver's own Node, written as the
-        // runtime identity so the document is owned by that identity.
-        gents_store::config_client::ConfigAccess::local_as(
-            receiver.clone(),
-            ::identity::Did::new(admin.did()).unwrap(),
-        )
-        .write(
-            "test.enrollment.admin_node",
-            &format!(
-                r#"mutation {{ create_Node(input: {{node_did: "{}"}}) {{_docID}} }}"#,
-                escape_graphql_string(admin.did())
-            ),
-        )
-        .await
-        .unwrap();
-        authorize_enrollment_peer(
-            receiver.clone(),
-            &format!("network-{}", uuid::Uuid::new_v4()),
-            "final admission test",
-            admin.clone(),
-            member.clone(),
-            &peer,
-            &ticket,
-        )
-        .await;
-        let store = GraphqlEnrollmentStore::new(receiver.clone(), admin.clone());
-        let projection = store.load_projection().await.unwrap();
-        let signed = exact_authorization_fence(&projection, member.did(), &peer)
-            .unwrap()
-            .expect("current signed enrollment");
-        assert_eq!(signed.authorization_sequence, 1);
-
-        // Desired pairing is runtime-local state: P2P carries only discovery
-        // and enrollment, so neither a replicator nor a selected push can merge
-        // a remote twin into the receiver's uniquely indexed witness.
-        let mut ids = Vec::new();
-        for (node, owner, digest) in [
-            (receiver, &admin, "previous-request-a"),
-            (sender, &member, "previous-request-b"),
-        ] {
-            let input = serde_json::json!({
-                "peer_id": peer, "node_did": admin.did(), "actor_did": owner.did(), "source": "enrollment",
-                "template": "client", "collections": ["PeerRegistry"], "profiles": null,
-                "replicator_addresses": ["previous-address"],
-                "enrollment_request_digest": digest, "enrollment_authorization_sequence": 1,
-                "enrollment_authorization_expires_at": signed.authorization_expires_at, "parent_linked": false,
-            });
-            // Each runtime owns the desired route it writes.
-            let response = ConfigAccess::transact_local_write(
-                node, Some(::identity::Did::new(owner.did()).unwrap()), "test.desired.seed_unique_replica", |txn| {
-                    let input = input.clone();
-                    Box::pin(async move {
-                        txn.execute_with_variables(
-                            "mutation($input: PeerPairingDesiredMutationInputArg!) { create_PeerPairingDesired(input: $input) { _docID } }",
-                            &serde_json::json!({"input": input}),
-                        ).await
-                    })
-                },
-            ).await.unwrap();
-            ids.push(
-                gents_store::graphql::created_doc_id(&response, "PeerPairingDesired").unwrap(),
-            );
-        }
-        let refused = receiver_admin
-            .add_replicator(
-                &sender_addresses,
-                &["PeerPairingDesired".into()],
-                &PairingFilters::default(),
-            )
-            .await;
-        assert!(
-            matches!(
-                refused,
-                Err(crate::p2p_reconcile::RemoteP2pAdminError::RuntimeLocalCollection(ref name))
-                    if name == "PeerPairingDesired"
-            ),
-            "{refused:?}"
-        );
-        let receiver_peer = receiver.p2p().unwrap().local_peer_id().await.unwrap();
-        let pushed = push_documents_to_peer(
-            sender,
-            &receiver_peer,
-            vec![P2pDocumentRequest {
-                collection: "PeerPairingDesired".into(),
-                doc_id: ids[1].clone(),
-            }],
-        )
-        .await;
-        assert!(pushed.is_err(), "desired pairing reached the P2P transport");
-        sender.shutdown().await.expect("node shutdown");
-        let access = ConfigAccess::local(receiver.clone());
-        const ROWS: &str = "{ PeerPairingDesired { _docID peer_id node_did source template collections profiles replicator_addresses enrollment_request_digest enrollment_authorization_sequence enrollment_authorization_expires_at created_at updated_at } }";
-        let before = access.execute(ROWS).await.unwrap();
-        let before_rows = before["data"]["PeerPairingDesired"].as_array().unwrap();
-        assert_eq!(before_rows.len(), 1, "no remote twin was merged");
-        assert_eq!(before_rows[0]["_docID"], ids[0]);
-
-        // Exercise the production caller: the signed projection is reloaded and
-        // fenced inside the same transaction as the canonical witness.
-        reconcile_data_plane(receiver, admin.did(), &store, &projection)
-            .await
-            .unwrap();
-        let after = access.execute(ROWS).await.unwrap();
-        let after_rows = after["data"]["PeerPairingDesired"].as_array().unwrap();
-        assert_eq!(after_rows.len(), 1);
-        let canonical = &after_rows[0];
-        assert_eq!(canonical["_docID"], ids[0]);
-        assert_eq!(canonical["node_did"], admin.did());
-        assert_eq!(
-            canonical["enrollment_request_digest"],
-            signed.request_digest
-        );
-        assert_eq!(
-            canonical["enrollment_authorization_sequence"],
-            signed.authorization_sequence
-        );
-        assert_eq!(
-            canonical["enrollment_authorization_expires_at"],
-            signed.authorization_expires_at
-        );
-        assert_eq!(
-            canonical["replicator_addresses"],
-            serde_json::json!([ticket])
-        );
-        reconcile_data_plane(receiver, admin.did(), &store, &projection)
-            .await
-            .unwrap();
-        assert_eq!(
-            access.execute(ROWS).await.unwrap(),
-            after,
-            "a repeated sweep preserves the witness"
-        );
-        let runtime = ConfigAccess::local_as(receiver.clone(), admin.did().parse().unwrap());
-        let grant = serde_json::json!({
-            "request_id": projection.active[0].request.request_id,
-            "member_did": member.did(),
-            "requested": ["node-administrator"],
-            "tuples": ["node-administrator"],
-            "granted_at": chrono::Utc::now().to_rfc3339(),
-        });
-        runtime.write_with_variables(
-            "test.enrollment.sweep_receipt",
-            "mutation($input: NetworkEnrollmentGrantMutationInputArg!) { create_NetworkEnrollmentGrant(input: $input) { _docID } }",
-            &serde_json::json!({"input": grant}),
-        ).await.unwrap();
-        let expiry = chrono::DateTime::parse_from_rfc3339(&signed.authorization_expires_at)
-            .unwrap()
-            .timestamp();
-        for (wall, lapsed) in [(expiry - 1, false), (expiry, true)] {
-            store.withdraw_lapsed_memberships(|| wall).await.unwrap();
-            let receipts =
-                gents_store::identity::load_enrollment_grant_receipts(&runtime, member.did())
-                    .await
-                    .unwrap();
-            let [receipt] = receipts.as_slice() else {
-                panic!("expected one enrollment receipt")
-            };
-            assert_eq!((receipt.withdrawn, receipt.owed), (lapsed, lapsed));
-        }
-        receiver.shutdown().await.expect("node shutdown");
-    }
-
-    #[test]
-    fn client_route_requires_a_fresh_client_profile() {
-        let now = "2030-01-01T00:00:00Z".parse().unwrap();
-        let client = active_enrollment(1, "2031-01-01T00:00:00Z");
-        let projection = projection_with_active(client.clone());
-        assert!(desired_routes_at(&projection, now).contains_key(&client.request.candidate_peer));
-
-        for profile in ["pack:example/game", "peer", ""] {
-            let mut other = client.clone();
-            other.request.profile = profile.into();
-            assert!(desired_routes_at(&projection_with_active(other), now).is_empty());
-        }
-        let expired = active_enrollment(2, "2029-01-01T00:00:00Z");
-        assert!(desired_routes_at(&projection_with_active(expired), now).is_empty());
-    }
 
     #[nuclei::test]
     async fn delivery_authorization_survives_transport_failure_and_stale_observations() {
@@ -2176,13 +1499,6 @@ mod tests {
     }
 
     #[test]
-    fn enrollment_route_delete_remains_scoped_to_its_source() {
-        let delete = delete_enrollment_route_mutation("peer-\"\\", "node");
-        assert!(delete.contains("source: { _eq: \"enrollment\" }"));
-        assert!(delete.contains("peer-\\\"\\\\"));
-    }
-
-    #[test]
     fn authority_handle_is_fail_closed_until_owner_publishes() {
         let (owner, handle) = enrollment_authority_channel();
         assert!(handle.current().is_err());
@@ -2274,7 +1590,10 @@ mod tests {
         assert_eq!(reader.calls(), 1);
 
         // Non-projection collections do not invalidate the cache.
-        for non_projection in ["col_PeerPairingApplied_id", "col_EnrollmentRenewalOffer_id"] {
+        for non_projection in [
+            "col_EnrollmentRenewalPolicy_id",
+            "col_EnrollmentRenewalOffer_id",
+        ] {
             let block = non_projection.as_bytes().to_vec();
             let cid = defra_core::block::generate_cid_from_bytes(&block).unwrap();
             bus.publish(events::Message::update(events::Update::new(

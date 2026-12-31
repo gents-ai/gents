@@ -667,16 +667,11 @@ async fn recovery_fixture(name: &str, pending: bool, attempt: Attempt) -> Recove
     }
 }
 
-async fn assert_success_stays_private(fixture: &RecoveryFixture) {
-    use gents_p2p::directory_projection::DirectoryStore;
+async fn assert_persisted_status_is_not_live_state(fixture: &RecoveryFixture) {
     use gents_store::identity::NodeIdentity;
     let runtime = &fixture.runtime;
     fixture.runtime_access.write("test.readiness.runtime_status", &format!(
         r#"mutation {{ create_NodeRuntime(input: {{node_did: "{}", reconcile_phase: "idle", last_reconcile_result: "applied"}}) {{_docID}} }}"#,
-        escape_graphql_string(runtime.did()),
-    )).await.unwrap();
-    fixture.user_access.write("test.readiness.private_agent", &format!(
-        r#"mutation {{ create_Agent(input: {{node_did: "{}", agent_did: "private-agent"}}) {{_docID}} }}"#,
         escape_graphql_string(runtime.did()),
     )).await.unwrap();
     let goal = gents_observe::goal::observe_goal_agent(
@@ -703,21 +698,6 @@ async fn assert_success_stays_private(fixture: &RecoveryFixture) {
     )
     .await
     .is_err());
-    let directory =
-        gents_p2p::directory_projection::GraphqlDirectoryStore::new(fixture.node.clone());
-    let observed = directory.load_source_snapshot().await.unwrap();
-    assert!(
-        observed.runtimes.is_empty(),
-        "readiness must not enter the shared directory"
-    );
-    assert!(
-        observed.nodes.is_empty(),
-        "private Node must not be projected through runtime authority"
-    );
-    assert!(
-        observed.agents.is_empty(),
-        "private Agent must not be projected through runtime authority"
-    );
 }
 
 #[nuclei::test]
@@ -732,7 +712,7 @@ async fn readiness_parent_recovery_matches_native_owner_and_model() {
         let fixture = recovery_fixture(&input.name, input.pending, attempt).await;
         assert_eq!(fixture.published, fixture.parent_linked, "{input:?}");
         if case.input.name == "success" {
-            assert_success_stays_private(&fixture).await;
+            assert_persisted_status_is_not_live_state(&fixture).await;
         }
         case.check(
             gents_lean_vocab::families::identity_operations_readiness_recovery::RecoveryOutput {

@@ -192,7 +192,6 @@ fn list(resource: &str) -> String {
         "skill" => {
             "gents config skill list --graphql <GRAPHQL_URL> --node-did <NODE_DID>".to_owned()
         }
-        "p2p-template" => "gents runtime p2p templates list".to_owned(),
         resource => format!("{} list", prefix(resource)),
     }
 }

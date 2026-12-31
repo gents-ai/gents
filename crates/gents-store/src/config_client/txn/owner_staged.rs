@@ -41,7 +41,6 @@ use super::transact_entry::TransactionStarter;
 #[cfg(feature = "http-server")]
 use super::ConfigAccess;
 use super::{ConfigApplyTxn, ConfigClientError, Result};
-use crate::config_client::pairing_reader::reader_relation;
 #[cfg(feature = "http-server")]
 use crate::config_client::write_telemetry::WriteBackend;
 use crate::config_client::ConfigRelationshipGrant;
@@ -105,20 +104,6 @@ pub(super) enum TargetKind {
     DeclaredReader,
     /// The `reader` set of this Callback, which must be bound to the Agent.
     BoundCallback { callback_doc_id: String },
-    /// Any subject: pairing readers, named by an operator with Node authority.
-    Any,
-}
-
-/// What the requester must natively hold before the owner stages a change for
-/// it (`Identity.OwnerStaged.Authority`): `update` on the runtime's own Node
-/// row in both cases, never `update` on the document alone, which `writer`
-/// grants.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Authority {
-    /// A configuration relation, granted only to targets of its kind.
-    Configuration(TargetKind),
-    /// A pairing observation's reader; the runtime stages only one it owns.
-    PairingNode,
 }
 
 /// The native relation a modeled change names: its collection and relation
@@ -128,7 +113,7 @@ pub(in crate::config_client) struct StagedRelation {
     pub(in crate::config_client) doc_id: String,
     pub(in crate::config_client) relation: &'static str,
     target: String,
-    authority: Authority,
+    target_kind: TargetKind,
 }
 
 impl StagedRelation {
@@ -159,7 +144,7 @@ impl StagedRelation {
                 doc_id: cursor_doc_id.clone(),
                 relation: "writer",
                 target: actor(agent_did)?,
-                authority: Authority::Configuration(TargetKind::ControlledAgent),
+                target_kind: TargetKind::ControlledAgent,
             },
             OwnerStagedChange::PlacementReader {
                 placement_doc_id,
@@ -169,7 +154,7 @@ impl StagedRelation {
                 doc_id: placement_doc_id.clone(),
                 relation: "reader",
                 target: actor(reader_did)?,
-                authority: Authority::Configuration(TargetKind::DeclaredReader),
+                target_kind: TargetKind::DeclaredReader,
             },
             OwnerStagedChange::WorkspaceSelection {
                 agent_doc_id,
@@ -183,9 +168,9 @@ impl StagedRelation {
                     callback_doc_id,
                     "reader",
                 )?,
-                authority: Authority::Configuration(TargetKind::BoundCallback {
+                target_kind: TargetKind::BoundCallback {
                     callback_doc_id: callback_doc_id.clone(),
-                }),
+                },
             },
             OwnerStagedChange::ConfigurationReader {
                 configuration,
@@ -196,19 +181,7 @@ impl StagedRelation {
                 doc_id: doc_id.clone(),
                 relation: "reader",
                 target: actor(agent_did)?,
-                authority: Authority::Configuration(TargetKind::ControlledAgent),
-            },
-            OwnerStagedChange::PairingReader {
-                observation,
-                doc_id,
-                reason,
-                reader_did,
-            } => Self {
-                collection: observation.collection(),
-                doc_id: doc_id.clone(),
-                relation: reader_relation(*reason),
-                target: actor(reader_did)?,
-                authority: Authority::PairingNode,
+                target_kind: TargetKind::ControlledAgent,
             },
         })
     }
@@ -320,7 +293,7 @@ impl ConfigApplyTxn<'_> {
                         staged.relation,
                         &staged.target,
                         !grant,
-                        &staged.authority,
+                        &staged.target_kind,
                     )
                     .await
                 }
@@ -359,10 +332,7 @@ impl ConfigApplyTxn<'_> {
                 }
                 // A hosted pack's relationship changes are replayed through its
                 // interpreter on the runtime, which native ACP decides as the
-                // requester; pairing readers are never pack relationships.
-                _ if staged.authority == Authority::PairingNode => {
-                    Err(ConfigClientError::LocalAccessRequired)
-                }
+                // requester.
                 _ => {
                     self.change_document_relationship(
                         staged.collection,
@@ -427,7 +397,7 @@ impl ConfigApplyTxn<'_> {
         relation: &str,
         target: &str,
         delete: bool,
-        authority: &Authority,
+        target_kind: &TargetKind,
     ) -> Result<()> {
         crate::graphql::validate_collection_identifier(collection)?;
         let refused = |kind: fn(String, String) -> ConfigClientError| {
@@ -459,7 +429,7 @@ impl ConfigApplyTxn<'_> {
         // nothing about whether the document exists or who owns it
         // (`unauthorized_refusal_independent_of_document`).
         if !self
-            .owner_staged_request_allowed(requester, &runtime, collection, authority)
+            .owner_staged_request_allowed(requester, &runtime)
             .await?
         {
             return refused(|collection, doc_id| {
@@ -467,19 +437,17 @@ impl ConfigApplyTxn<'_> {
             });
         }
         // `out_of_kind_grant_is_refused`: after authority, before the owner.
-        if !delete {
-            let kind = match authority {
-                Authority::Configuration(kind) => kind,
-                Authority::PairingNode => &TargetKind::Any,
-            };
-            if !self.admits_target(&runtime, doc_id, target, kind).await? {
-                return refused(
-                    |collection, doc_id| ConfigClientError::OwnerStagedTargetRefused {
-                        collection,
-                        doc_id,
-                    },
-                );
-            }
+        if !delete
+            && !self
+                .admits_target(&runtime, doc_id, target, target_kind)
+                .await?
+        {
+            return refused(
+                |collection, doc_id| ConfigClientError::OwnerStagedTargetRefused {
+                    collection,
+                    doc_id,
+                },
+            );
         }
         // `foundOwner`: as the requester observes it, else as the runtime does,
         // so an authorized requester may change a runtime-owned document it
@@ -505,15 +473,8 @@ impl ConfigApplyTxn<'_> {
                 .await;
         }
         // `stagesAs`: an embedded transaction signs only as the runtime or one
-        // of its Agents, and the pairing authority reaches only observations
-        // the runtime itself owns.
-        let managed = match authority {
-            Authority::Configuration(_) => {
-                owner == runtime || self.controls_agent(&runtime, &owner).await?
-            }
-            Authority::PairingNode => owner == runtime,
-        };
-        if !managed {
+        // of its Agents.
+        if owner != runtime && !self.controls_agent(&runtime, &owner).await? {
             return refused(unmanaged);
         }
         let context = self.request_context(Some(owner.clone()));
@@ -611,16 +572,10 @@ impl ConfigApplyTxn<'_> {
         if !force_runtime_owner && requester == &runtime {
             return Ok(EventCursorSeedOutcome::Direct);
         }
-        let authority = Authority::Configuration(TargetKind::ControlledAgent);
         let allowed = seed.owner_did == runtime.as_str()
             && (requester == &runtime
                 || self
-                    .owner_staged_request_allowed(
-                        requester,
-                        &runtime,
-                        "EventSourceCursor",
-                        &authority,
-                    )
+                    .owner_staged_request_allowed(requester, &runtime)
                     .await?);
         if !allowed {
             if !force_runtime_owner
@@ -766,28 +721,20 @@ impl ConfigApplyTxn<'_> {
         })
     }
 
-    /// `authorized`: `update` on the runtime's own Node row, and a pairing
-    /// relation only on a pairing observation collection.
+    /// `authorized`: `update` on the runtime's own Node row, never `update` on
+    /// the document alone, which `writer` grants.
     async fn owner_staged_request_allowed(
         &self,
         requester: &identity::Did,
         runtime: &identity::Did,
-        collection: &str,
-        authority: &Authority,
     ) -> Result<bool> {
-        if matches!(authority, Authority::PairingNode)
-            && !matches!(collection, "PeerPairingDesired" | "PeerPairingApplied")
-        {
+        let Some(doc_id) = self.runtime_node_doc_id(runtime).await? else {
             return Ok(false);
-        }
-        let (collection, doc_id) = match self.runtime_node_doc_id(runtime).await? {
-            Some(node) => ("Node".to_owned(), node),
-            None => return Ok(false),
         };
         let decisions = self
             .observe_document_access(
                 requester,
-                &collection,
+                "Node",
                 &[doc_id],
                 defra_node::DocumentAccessMode::Document {
                     permission: acp::DocumentPermission::Update,
@@ -850,7 +797,6 @@ impl ConfigApplyTxn<'_> {
             Ok::<_, ConfigClientError>(response.data.unwrap_or(Value::Null))
         };
         match kind {
-            TargetKind::Any => Ok(true),
             TargetKind::ControlledAgent => match identity::Did::new(target) {
                 Ok(agent) => self.controls_agent(runtime, &agent).await,
                 Err(_) => Ok(false),
@@ -1022,38 +968,11 @@ impl ConfigAccess {
         &self,
         change: &OwnerStagedChange,
     ) -> Result<bool> {
-        let Self::Local(local) = self else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
-        let requester = local
-            .identity()
-            .cloned()
-            .ok_or(ConfigClientError::RelationshipActorRequired)?;
-        let runtime = identity::Did::new(
-            local
-                .node()
-                .node_identity_did()
-                .ok_or(ConfigClientError::LocalAccessRequired)?,
-        )
-        .map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let staged = StagedRelation::of(change)?;
-        ConfigAccess::local_as(local.node().clone(), runtime.clone())
-            .transact_readonly("config.owner_staged_authority", |txn| {
-                let (requester, runtime, staged) = (&requester, &runtime, &staged);
-                Box::pin(async move {
-                    txn.owner_staged_request_allowed(
-                        requester,
-                        runtime,
-                        staged.collection,
-                        &staged.authority,
-                    )
-                    .await
-                })
-            })
-            .await
+        StagedRelation::of(change)?;
+        self.verified_client_holds_node_update().await
     }
 
-    pub(crate) async fn verified_client_may_seed_event_cursor(&self) -> Result<bool> {
+    pub(crate) async fn verified_client_holds_node_update(&self) -> Result<bool> {
         let Self::Local(local) = self else {
             return Err(ConfigClientError::EmbeddedAccessRequired);
         };
@@ -1068,19 +987,10 @@ impl ConfigAccess {
                 .ok_or(ConfigClientError::LocalAccessRequired)?,
         )
         .map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let authority = Authority::Configuration(TargetKind::ControlledAgent);
         ConfigAccess::local_as(local.node().clone(), runtime.clone())
-            .transact_readonly("config.event_cursor_seed_authority", |txn| {
-                let (requester, runtime, authority) = (&requester, &runtime, &authority);
-                Box::pin(async move {
-                    txn.owner_staged_request_allowed(
-                        requester,
-                        runtime,
-                        "EventSourceCursor",
-                        authority,
-                    )
-                    .await
-                })
+            .transact_readonly("config.owner_staged_authority", |txn| {
+                let (requester, runtime) = (&requester, &runtime);
+                Box::pin(async move { txn.owner_staged_request_allowed(requester, runtime).await })
             })
             .await
     }

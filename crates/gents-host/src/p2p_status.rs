@@ -1,25 +1,18 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
-use gents_p2p::p2p::broadcast_gating::{
-    configured_hub_count, decide_broadcast_activity, latest_broadcast_status,
-    subscribe_broadcast_status, BroadcastActivity, BroadcastAudience, TransportMode,
-};
-use gents_protocol::serve_lifecycle::ServeLifecycle;
+use gents_p2p::operations::replication::PeerReplication;
+use gents_p2p::p2p::hubs::configured_hub_count;
 use gents_service::args::P2pTransportArg;
 use gents_service::home_state::read_runtime_state;
 use gents_service::state::StoredRuntimeState;
 use gents_store::config_client::GraphqlEndpoint;
-use gents_store::local::document_acp::{node_periodic, Periodic, PeriodicLoop};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::http::router::RuntimeHttpState;
 use crate::http_client::normalize_optional_string;
-
-const INITIAL_GATE_SNAPSHOT_WAIT: Duration = Duration::from_millis(500);
 
 fn p2p_collection_names(
     collection_ids: &[String],
@@ -31,45 +24,68 @@ fn p2p_collection_names(
         .collect()
 }
 
-pub fn p2p_replicator_rows(
-    rows: Vec<P2pReplicatorRow>,
-    collection_names_by_id: &BTreeMap<String, String>,
-) -> Vec<P2pReplicatorOutputRow> {
-    rows.into_iter()
-        .map(|row| {
-            let collection_names =
-                p2p_collection_names(&row.collection_ids, collection_names_by_id);
-            P2pReplicatorOutputRow {
-                id: row.id,
-                addresses: row.addresses,
-                collection_ids: row.collection_ids,
-                collection_names,
-            }
+/// The live replicators as the runtime reports them, with the name of every
+/// collection ID it can resolve.
+pub async fn fetch_replicators(graphql: &GraphqlEndpoint) -> Result<Vec<P2pReplicatorOutputRow>> {
+    let api_base = gents_store::config_client::graphql_api_base(graphql.url())?;
+    let rows: Vec<P2pReplicatorRow> =
+        get_authorized_json(graphql, &format!("{api_base}/p2p/replicators")).await?;
+    let collection_names_by_id = load_collection_name_by_id(graphql, &api_base).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| P2pReplicatorOutputRow {
+            collection_names: p2p_collection_names(&row.collection_ids, &collection_names_by_id),
+            filtered_collections: row
+                .filters
+                .into_keys()
+                .map(|token| collection_names_by_id.get(&token).cloned().unwrap_or(token))
+                .collect(),
+            id: row.id,
+            addresses: row.addresses,
+            collection_ids: row.collection_ids,
         })
-        .collect()
+        .collect())
 }
 
-pub async fn load_collection_name_by_id(
+/// The live replicators as what this node replicates to each peer.
+pub async fn fetch_peer_replications(graphql: &GraphqlEndpoint) -> Result<Vec<PeerReplication>> {
+    Ok(fetch_replicators(graphql)
+        .await?
+        .into_iter()
+        .filter_map(peer_replication)
+        .collect())
+}
+
+fn peer_replication(row: P2pReplicatorOutputRow) -> Option<PeerReplication> {
+    let address = row.addresses.into_iter().next();
+    let peer_id = address
+        .as_deref()
+        .and_then(peer_id_from_public_addr)
+        .or(row.id)?;
+    Some(PeerReplication::named(
+        peer_id,
+        address,
+        row.collection_names,
+        row.filtered_collections,
+    ))
+}
+
+async fn load_collection_name_by_id(
     graphql: &GraphqlEndpoint,
     api_base: &str,
-) -> BTreeMap<String, String> {
-    let Ok(collections) = get_authorized_json::<Vec<Value>>(
+) -> Result<BTreeMap<String, String>> {
+    Ok(get_authorized_json::<Vec<Value>>(
         graphql,
         &format!("{api_base}/collections?get_inactive=true"),
     )
-    .await
-    else {
-        return BTreeMap::new();
-    };
-
-    collections
-        .into_iter()
-        .filter_map(|row| {
-            let id = collection_version_string_field(&row, &["CollectionID", "collection_id"])?;
-            let name = collection_version_string_field(&row, &["Name", "name"])?;
-            Some((id, name))
-        })
-        .collect()
+    .await?
+    .into_iter()
+    .filter_map(|row| {
+        let id = collection_version_string_field(&row, &["CollectionID", "collection_id"])?;
+        let name = collection_version_string_field(&row, &["Name", "name"])?;
+        Some((id, name))
+    })
+    .collect())
 }
 
 fn collection_version_string_field(row: &Value, names: &[&str]) -> Option<String> {
@@ -96,8 +112,6 @@ pub fn flatten_p2p_fields(map: &mut serde_json::Map<String, Value>, p2p: &Value)
         "p2p_enrolled_peer_count",
         "p2p_replicator_count",
         "p2p_hub_count",
-        "p2p_broadcast_state",
-        "p2p_broadcast_note",
         "p2p_admission",
         "p2p_sync_status",
         "p2p_error",
@@ -134,11 +148,9 @@ pub fn disabled_p2p_status() -> Value {
         "p2p_listen_addresses": [],
         "p2p_shareable_address": Value::Null,
         "p2p_connected_peers": [],
-        "p2p_enrolled_peer_count": 0,
+        "p2p_enrolled_peer_count": Value::Null,
         "p2p_replicator_count": 0,
         "p2p_hub_count": 0,
-        "p2p_broadcast_state": BroadcastActivity::Disabled.as_str(),
-        "p2p_broadcast_note": Value::Null,
         "p2p_admission": Value::Null,
         "p2p_sync_status": Value::Null,
         "p2p_error": Value::Null,
@@ -146,149 +158,57 @@ pub fn disabled_p2p_status() -> Value {
 }
 
 /// Authoritative server-side P2P status for `/status`, anchored to the serving
-/// runtime's live node, transport, lifecycle state, and `PeerPublicationGate`.
+/// runtime's live node, transport and enrollment authority.
 pub async fn load_runtime_http_p2p_status(
     state: &RuntimeHttpState,
     reader: &GraphqlEndpoint,
 ) -> Value {
-    if let Some(node) = state.observation_node() {
-        if gents_store::node_access::operations(node).is_none() {
-            return disabled_p2p_status();
-        }
-        if state.activation_runtime.get().is_some()
-            && node_periodic(node, Periodic::RegistryHeartbeat) == PeriodicLoop::Beats
-            && latest_broadcast_status(node).is_none()
-        {
-            let mut rx = subscribe_broadcast_status(node);
-            let _ = nuclei::time::timeout(INITIAL_GATE_SNAPSHOT_WAIT, async {
-                while rx.borrow().is_none() {
-                    if rx.changed().await.is_err() {
-                        break;
-                    }
-                }
-            })
-            .await;
-        }
+    let transport_disabled = state
+        .observation_node()
+        .is_some_and(|node| gents_store::node_access::operations(node).is_none());
+    if transport_disabled {
+        let mut p2p = disabled_p2p_status();
+        p2p["p2p_enrolled_peer_count"] = json!(enrolled_peer_count(state).await);
+        return p2p;
     }
     let home = state.home.as_deref().map(Path::new);
     let mut p2p = match fetch_transport_p2p_status(home, reader).await {
         Ok(status) => status,
         Err(error) => persisted_p2p_error_fallback(home, reader, error).await,
     };
-    if let Some(admission) = state.p2p_admission.as_ref() {
-        if let Some(map) = p2p.as_object_mut() {
-            map.insert("p2p_admission".to_string(), admission.to_json());
-        }
-    }
-    overlay_runtime_broadcast_state(state, &mut p2p);
-    p2p
-}
-
-fn overlay_runtime_broadcast_state(state: &RuntimeHttpState, p2p: &mut Value) {
     let Some(map) = p2p.as_object_mut() else {
-        return;
+        return p2p;
     };
-    if map.get("p2p_error").is_some_and(|value| !value.is_null()) {
-        return;
+    if let Some(admission) = state.p2p_admission.as_ref() {
+        map.insert("p2p_admission".to_string(), admission.to_json());
     }
-    let Some(node) = state.observation_node() else {
-        return;
-    };
-    if gents_store::node_access::operations(node).is_none() {
-        *p2p = disabled_p2p_status();
-        return;
+    if map.get("p2p_error").is_some_and(|error| !error.is_null()) {
+        return p2p;
     }
-    let hub_count = configured_hub_count(node);
-    map.insert("p2p_hub_count".to_string(), json!(hub_count));
-
-    if state.activation_runtime.get().is_none() {
-        let is_standby = state.serve_lifecycle.current() == ServeLifecycle::Ready;
-        let (label, note) = if is_standby {
-            (
-                "standby",
-                "runtime is in standby; periodic peer heartbeats start when the agent runtime activates",
-            )
-        } else {
-            (
-                "starting",
-                "agent runtime is starting; periodic peer heartbeats have not started yet",
-            )
-        };
+    if let Some(node) = state.observation_node() {
         map.insert(
-            "p2p_broadcast_state".to_string(),
-            Value::String(label.to_string()),
-        );
-        map.insert(
-            "p2p_broadcast_note".to_string(),
-            Value::String(note.to_string()),
-        );
-        return;
-    }
-
-    let provider = node_periodic(node, Periodic::RegistryHeartbeat);
-    let live_connected = map
-        .get("p2p_connected_peers")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let live_replicators = map
-        .get("p2p_replicator_count")
-        .and_then(Value::as_u64)
-        .map(|count| count as usize);
-
-    if let Some(snapshot) = latest_broadcast_status(node) {
-        let activity = decide_broadcast_activity(
-            TransportMode::Enabled,
-            provider,
-            BroadcastAudience {
-                audience_known: snapshot.audience_known && live_replicators.is_some(),
-                has_connected_peers: live_connected > 0,
-                has_enrolled_peers: snapshot.enrolled_peer_count > 0,
-                has_replicators: live_replicators.unwrap_or(snapshot.replicator_count) > 0,
-                has_hub: hub_count > 0,
-            },
+            "p2p_hub_count".to_string(),
+            json!(configured_hub_count(node)),
         );
         map.insert(
             "p2p_enrolled_peer_count".to_string(),
-            if snapshot.audience_known || snapshot.enrolled_peer_count > 0 {
-                json!(snapshot.enrolled_peer_count)
-            } else {
-                Value::Null
-            },
+            json!(enrolled_peer_count(state).await),
         );
-        map.insert("p2p_hub_count".to_string(), json!(hub_count));
-        map.insert(
-            "p2p_broadcast_state".to_string(),
-            Value::String(activity.as_str().to_string()),
-        );
-        map.insert(
-            "p2p_broadcast_note".to_string(),
-            broadcast_note(activity)
-                .map(|note| Value::String(note.to_string()))
-                .unwrap_or(Value::Null),
-        );
-    } else if provider == PeriodicLoop::Idle {
-        map.insert(
-            "p2p_broadcast_state".to_string(),
-            Value::String(
-                BroadcastActivity::AwaitsTransportGrants
-                    .as_str()
-                    .to_string(),
-            ),
-        );
-        map.insert(
-            "p2p_broadcast_note".to_string(),
-            broadcast_note(BroadcastActivity::AwaitsTransportGrants)
-                .map(|note| Value::String(note.to_string()))
-                .unwrap_or(Value::Null),
-        );
-    } else if live_connected > 0 || live_replicators.is_some_and(|count| count > 0) || hub_count > 0
-    {
-        map.insert(
-            "p2p_broadcast_state".to_string(),
-            Value::String(BroadcastActivity::Active.as_str().to_string()),
-        );
-        map.insert("p2p_broadcast_note".to_string(), Value::Null);
     }
+    p2p
+}
+
+async fn enrolled_peer_count(state: &RuntimeHttpState) -> Option<usize> {
+    let decisions = state.enrollment_decisions.read().await.clone()?;
+    let authority = state
+        .activation_runtime
+        .get()
+        .and_then(|runtime| runtime.enrollment_authority());
+    decisions
+        .enrolled_member_count(authority.as_ref())
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "enrolled peers could not be counted"))
+        .ok()
 }
 
 async fn persisted_p2p_error_fallback(
@@ -299,8 +219,6 @@ async fn persisted_p2p_error_fallback(
     let runtime_state = recorded_runtime_state(home, graphql).await.ok().flatten();
     let mut status = persisted_p2p_status(runtime_state.as_ref());
     if let Some(map) = status.as_object_mut() {
-        map.insert("p2p_broadcast_state".to_string(), Value::Null);
-        map.insert("p2p_broadcast_note".to_string(), Value::Null);
         map.insert("p2p_error".to_string(), Value::String(error.to_string()));
     }
     status
@@ -437,27 +355,10 @@ pub(crate) async fn fetch_transport_p2p_status(
         "p2p_enrolled_peer_count": Value::Null,
         "p2p_replicator_count": replicator_count,
         "p2p_hub_count": hub_count,
-        "p2p_broadcast_state": Value::Null,
-        "p2p_broadcast_note": Value::Null,
         "p2p_admission": p2p_admission,
         "p2p_sync_status": sync_status,
         "p2p_error": Value::Null,
     }))
-}
-
-pub fn broadcast_note(activity: BroadcastActivity) -> Option<&'static str> {
-    match activity {
-        BroadcastActivity::IdleNoPeers => Some(
-            "no connected peers, enrolled peers, replicators, or hubs; periodic peer heartbeats are idle while P2P stays ready to accept peers (set p2p_transport to \"none\" in network.json or pass --p2p-transport none to disable P2P)",
-        ),
-        BroadcastActivity::AwaitsTransportGrants => Some(
-            "peer publication awaits provider transport grants; periodic peer heartbeats are idle",
-        ),
-        BroadcastActivity::ObservationUnavailable => Some(
-            "failed to observe full P2P audience; periodic peer heartbeats remain enabled",
-        ),
-        BroadcastActivity::Disabled | BroadcastActivity::Active => None,
-    }
 }
 
 pub async fn fetch_connected_peer_ids(graphql: &GraphqlEndpoint) -> Result<Vec<String>> {
@@ -466,20 +367,12 @@ pub async fn fetch_connected_peer_ids(graphql: &GraphqlEndpoint) -> Result<Vec<S
 }
 
 /// Persisted P2P configuration fallback when no live probe succeeded or when
-/// diagnosing a stopped runtime. Never fabricates live broadcast activity.
+/// diagnosing a stopped runtime. Never fabricates live counts.
 pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value {
     match runtime_state {
         Some(runtime_state) => {
             let enabled = runtime_state.p2p_transport != P2pTransportArg::None.as_str();
-            let (broadcast_state, enrolled_count, replicator_count) = if enabled {
-                (Value::Null, Value::Null, Value::Null)
-            } else {
-                (
-                    Value::String(BroadcastActivity::Disabled.as_str().to_string()),
-                    json!(0),
-                    json!(0),
-                )
-            };
+            let live_count = if enabled { Value::Null } else { json!(0) };
             json!({
                 "enabled": enabled,
                 "p2p_transport": runtime_state.p2p_transport,
@@ -487,11 +380,9 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
                 "p2p_listen_addresses": runtime_state.p2p_listen_addresses,
                 "p2p_shareable_address": Value::Null,
                 "p2p_connected_peers": [],
-                "p2p_enrolled_peer_count": enrolled_count,
-                "p2p_replicator_count": replicator_count,
+                "p2p_enrolled_peer_count": Value::Null,
+                "p2p_replicator_count": live_count,
                 "p2p_hub_count": runtime_state.p2p_hub_count,
-                "p2p_broadcast_state": broadcast_state,
-                "p2p_broadcast_note": Value::Null,
                 "p2p_admission": runtime_state
                     .p2p_admission
                     .as_ref()
@@ -511,8 +402,6 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
             "p2p_enrolled_peer_count": Value::Null,
             "p2p_replicator_count": Value::Null,
             "p2p_hub_count": Value::Null,
-            "p2p_broadcast_state": Value::Null,
-            "p2p_broadcast_note": Value::Null,
             "p2p_admission": Value::Null,
             "p2p_sync_status": Value::Null,
             "p2p_error": Value::Null,
@@ -557,14 +446,16 @@ pub fn p2p_http_client() -> Result<net::http::Client> {
         .clone())
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct P2pReplicatorRow {
+#[derive(Debug, Deserialize)]
+struct P2pReplicatorRow {
     #[serde(rename = "ID", default)]
-    pub id: Option<String>,
+    id: Option<String>,
     #[serde(rename = "Addresses", default)]
-    pub addresses: Vec<String>,
+    addresses: Vec<String>,
     #[serde(rename = "CollectionIDs", default)]
-    pub collection_ids: Vec<String>,
+    collection_ids: Vec<String>,
+    #[serde(rename = "Filters", default)]
+    filters: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -573,6 +464,7 @@ pub struct P2pReplicatorOutputRow {
     pub addresses: Vec<String>,
     pub collection_ids: Vec<String>,
     pub collection_names: Vec<String>,
+    pub filtered_collections: Vec<String>,
 }
 
 #[cfg(test)]
@@ -627,16 +519,15 @@ mod tests {
 
         assert_eq!(from_selected["p2p_peer_id"], "selected-home-peer");
         assert!(
-            from_selected["p2p_broadcast_state"].is_null(),
-            "unreachable PINC runtime must not fabricate broadcast activity: {from_selected}"
+            from_selected["p2p_replicator_count"].is_null(),
+            "unreachable PINC runtime must not fabricate live counts: {from_selected}"
         );
         assert!(!from_selected["p2p_error"].is_null(), "{from_selected}");
         assert!(without_home["p2p_peer_id"].is_null(), "{without_home}");
         assert!(
-            without_home["p2p_broadcast_state"].is_null(),
+            without_home["p2p_transport"].is_null(),
             "unreachable runtime without local state must not claim disabled: {without_home}"
         );
-        assert!(without_home["p2p_transport"].is_null(), "{without_home}");
         assert!(!without_home["p2p_error"].is_null(), "{without_home}");
     }
 }

@@ -15,7 +15,6 @@ import Proofs.Conformance.Identity.HouseholdATools
 import Proofs.Conformance.Identity.WorkspaceCallbackSelection
 import Proofs.Conformance.ManagedExecToolRoute
 import Proofs.Conformance.Pack
-import Proofs.Conformance.PairingReconcileSupervisor
 import Proofs.Conformance.QueueEditSkillContext
 import Proofs.Conformance.RuntimeInput
 import Proofs.Conformance.StoreEncryptionUpgrade

@@ -3,9 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gents::defra_node::Node as EmbeddedNode;
-use gents_p2p::p2p_reconcile::{
-    expand_p2p_collection_profile_ids, EmbeddedRemoteP2pAdmin, PairingFilters, RemoteP2pAdmin,
-};
+use gents_p2p::p2p_reconcile::{EmbeddedRemoteP2pAdmin, PairingFilters, RemoteP2pAdmin};
 use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -17,13 +15,13 @@ use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 
-use crate::support::test_p2p_db;
+use crate::support::{publish_enrollment_request_to, test_p2p_db};
 use gents_store::test_support::transport::wait_for_connected_peer;
 use gents_store::test_support::TestStore;
 
 /// The owner Node with its enrolled User and Agent; the User submits over the
 /// owner's HTTP endpoint with its client key, and `peer` is a second Node
-/// that may receive only discovery documents.
+/// that may receive only enrollment documents.
 struct DeliveryFixture {
     _directory: tempfile::TempDir,
     owner: TestStore,
@@ -252,21 +250,21 @@ async fn authenticated_requester_observes_owner_terminal() {
 }
 
 #[nuclei::test(threads = 2)]
-async fn discovery_replicates_while_request_documents_remain_runtime_local() {
-    let fixture = DeliveryFixture::new("convergence-discovery").await;
+async fn enrollment_replicates_while_request_documents_remain_runtime_local() {
+    let fixture = DeliveryFixture::new("convergence-enrollment").await;
     let request_id = "convergence-private-request";
     let doc = fixture
         .submit(request_id, "convergence-private-session")
         .await;
     fixture.set_state(&doc, "completed").await;
-    assert!(expand_p2p_collection_profile_ids(["AgentRequest"], []).is_err());
-    assert!(expand_p2p_collection_profile_ids(["AgentSession"], []).is_err());
-    assert!(expand_p2p_collection_profile_ids([], ["discovery"]).is_ok());
 
-    let created = ConfigAccess::local_as(fixture.node.clone(), fixture.node_identity.did().parse().unwrap())
-        .write("test.discovery.probe", r#"mutation { create_PeerRegistry(input: {peer_id: "convergence-discovery-probe", node_did: "did:key:probe", addresses: ["probe"]}) { _docID } }"#)
-        .await.unwrap();
-    let public_doc = gents_store::graphql::created_doc_id(&created, "PeerRegistry").unwrap();
+    let addressed_doc = publish_enrollment_request_to(
+        &fixture.node,
+        fixture.peer.node_identity.did(),
+        "convergence-enrollment-probe",
+        "probe",
+    )
+    .await;
     let (_, owner_address) =
         gents_p2p::test_support::enrollment::wait_for_peer_identity(&fixture.node).await;
     let (_, peer_address) =
@@ -275,39 +273,45 @@ async fn discovery_replicates_while_request_documents_remain_runtime_local() {
     let peer_admin = EmbeddedRemoteP2pAdmin::new(fixture.peer.node.clone());
     peer_admin.connect(&[owner_address]).await.unwrap();
     wait_for_connected_peer(&fixture.peer.node).await;
-    assert!(matches!(
-        owner_admin
-            .add_replicator(
-                std::slice::from_ref(&peer_address),
-                &["AgentRequest".into()],
-                &PairingFilters::default(),
-            )
-            .await,
-        Err(gents_p2p::p2p_reconcile::RemoteP2pAdminError::RuntimeLocalCollection(_))
-    ));
+    for local in ["AgentRequest", "AgentSession"] {
+        assert!(matches!(
+            owner_admin
+                .add_replicator(
+                    std::slice::from_ref(&peer_address),
+                    &[local.into()],
+                    &PairingFilters::default(),
+                )
+                .await,
+            Err(gents_p2p::p2p_reconcile::RemoteP2pAdminError::RuntimeLocalCollection(_))
+        ));
+    }
     owner_admin
         .add_replicator(
             &[peer_address],
-            &["PeerRegistry".into()],
+            &["NetworkEnrollmentRequest".into()],
             &PairingFilters::default(),
         )
         .await
         .unwrap();
     gents_store::node_access::operations(&fixture.peer.node)
         .unwrap()
-        .sync_documents("PeerRegistry", vec![public_doc.clone()], None)
+        .sync_documents(
+            "NetworkEnrollmentRequest",
+            vec![addressed_doc.clone()],
+            None,
+        )
         .await
         .unwrap();
-    let public_doc = escape_graphql_string(&public_doc);
-    let public = ConfigAccess::local(fixture.peer.node.clone())
+    let addressed_doc = escape_graphql_string(&addressed_doc);
+    let addressed = ConfigAccess::local(fixture.peer.node.clone())
         .execute(&format!(
-            r#"{{ PeerRegistry(filter: {{ _docID: {{ _eq: "{public_doc}" }} }}) {{ peer_id }} }}"#,
+            r#"{{ NetworkEnrollmentRequest(filter: {{ _docID: {{ _eq: "{addressed_doc}" }} }}) {{ request_id }} }}"#,
         ))
         .await
         .unwrap();
     assert_eq!(
-        public["data"]["PeerRegistry"][0]["peer_id"],
-        "convergence-discovery-probe"
+        addressed["data"]["NetworkEnrollmentRequest"][0]["request_id"],
+        "convergence-enrollment-probe"
     );
     fixture
         .peer

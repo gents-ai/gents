@@ -4,7 +4,6 @@ import Proofs.Conformance.CloneReceipt
 import Proofs.Conformance.ContractCases.SessionDocuments
 import Proofs.Conformance.Functions.Documents
 import Proofs.Conformance.Identity.AgentBaseline
-import Proofs.Conformance.Identity.DirectoryPublication
 import Proofs.Conformance.Identity.HouseholdAutomation
 import Proofs.Conformance.Identity.WorkspaceCapability
 import Proofs.Conformance.InferenceSlotAccounting

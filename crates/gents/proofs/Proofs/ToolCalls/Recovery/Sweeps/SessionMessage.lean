@@ -26,8 +26,8 @@ theorem session_message_sweep_never_selects_plugin_job
 /-- What a kill reads about the request a session-message row (or a plugin-job
 child) caused.
 
-Decision (supported topology, 2026-11-07): P2P carries only discovery and
-enrollment. Session messages and plugin-job children cause requests only on
+Decision (supported topology, 2026-11-07): P2P carries only enrollment
+records and administrator-added application collections. Session messages and plugin-job children cause requests only on
 the calling runtime; cross-runtime delivery is refused at planning
 (`session::message::plan`) and at staging, and an Agent that works on another
 node submits there as its own requester rather than through a caused row. A

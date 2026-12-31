@@ -1,4 +1,4 @@
-pub mod broadcast_gating;
+pub mod hubs;
 pub mod observability;
 #[cfg(test)]
 mod replicated_documents_tests;

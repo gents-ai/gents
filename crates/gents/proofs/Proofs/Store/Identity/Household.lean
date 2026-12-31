@@ -319,18 +319,10 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" [] [("parent", "update")],
         permission "update" [] [], permission "delete" [] []]
       create := some ("parent", "attest") }
-  , { name := "pairing_observations"
-      relations := [⟨"parent", ["nodes"], []⟩, ⟨"route_reader", ["actor"], []⟩,
-        ⟨"tool_reader", ["actor"], []⟩,
-        ⟨"reader_manager", ["actor"], ["route_reader", "tool_reader"]⟩]
-      permissions := [permission "read" ["route_reader", "tool_reader"] [("parent", "read")],
-        permission "update" [] [], permission "delete" [] []] }
   , { name := "device_groups"
       relations := [⟨"member", ["actor"], []⟩]
       permissions := [permission "read" ["member"] [], permission "update" [] [],
         permission "delete" [] []] }
-  , transportResource "discovery"
-  , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
   , { name := "configuration"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
@@ -524,7 +516,6 @@ def ungated : List (String × Ungated) :=
   [("nodes", .root), ("device_groups", .root),
    ("configuration", .open), ("default_agent_selections", .readTier),
    ("agents", .readTier),
-   ("discovery", .transport), ("scoped_discovery", .transport),
    ("enrollment_records", .transport),
    ("tenant_default_agent_selections", .unread), ("tenant_configuration", .unread),
    ("tenant_pack_approvals", .unread), ("tenant_workspace_roots", .unread),
@@ -532,8 +523,7 @@ def ungated : List (String × Ungated) :=
    ("tenant_agents", .unread),
    ("request_retry_budgets", .signed),
    ("operations", .open),
-   ("pairing_observations", .open), ("workspace_roots", .open),
-   ("workspaces", .open),
+   ("workspace_roots", .open), ("workspaces", .open),
    ("workspace_children", .open), ("source_workspaces", .open),
    ("questions", .parentless)]
 
@@ -569,7 +559,7 @@ theorem every_gate_is_decidable :
 def transportV2Policy : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "nodes" then
     { resource with relations := resource.relations ++ [⟨"transport_publisher", ["actor"], []⟩] }
-  else if ["discovery", "scoped_discovery", "enrollment_records"].contains resource.name then
+  else if resource.name == "enrollment_records" then
     { resource with create := some ("parent", "transport_publisher") }
   else resource
 

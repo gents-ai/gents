@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use gents_protocol::enrollment::{
-    AuthorizationRevisionKind as WireRevisionKind, EnrollmentDecisionKind as WireDecisionKind,
+    authorization_lease_is_fresh_at, AuthorizationRevisionKind as WireRevisionKind,
+    EnrollmentDecisionKind as WireDecisionKind,
 };
 use gents_protocol::network_token::NetworkRecord;
 use serde_json::Value;
@@ -14,7 +15,8 @@ use super::super::enrollment_rows::{
     EnrollmentRouteReceiptRow,
 };
 use super::projection::{
-    ActiveEnrollment, DeniedEnrollment, EnrollmentProjection, PendingEnrollment, RevokedEnrollment,
+    ActiveEnrollment, DeniedEnrollment, EnrollmentProjection, ExpiredEnrollment, PendingEnrollment,
+    RevokedEnrollment,
 };
 use super::verified::{
     add_request_conflict, add_scope_conflict, attribute_candidate_request, finish_conflicts,
@@ -734,13 +736,21 @@ pub(super) fn project_decided(
                         })
                         .collect::<Vec<_>>();
                     let current_receipt = if invalid_receipt_generations
-                        .contains(&(scope, decision.record.authorization_sequence))
+                        .contains(&(scope.clone(), decision.record.authorization_sequence))
                         || current_receipts.len() > 1
                     {
                         None
                     } else {
                         current_receipts.first().copied()
                     };
+                    let consent_since = generation_start(revisions, revision);
+                    let consent_receipted = receipts.iter().any(|receipt| {
+                        let sequence = receipt.record.authorization_sequence;
+                        receipt.record.network_id == scope.0
+                            && receipt.record.member_did == scope.1
+                            && (consent_since..=revision.record.sequence).contains(&sequence)
+                            && !invalid_receipt_generations.contains(&(scope.clone(), sequence))
+                    });
                     projection.active.push(ActiveEnrollment {
                         request_doc_id: verified.doc_id.clone(),
                         decision_doc_id: decision.doc_id.clone(),
@@ -750,6 +760,8 @@ pub(super) fn project_decided(
                         decision: decision.record.clone(),
                         revision: revision.record.clone(),
                         route_receipt: current_receipt.map(|receipt| receipt.record.clone()),
+                        consent_since,
+                        consent_receipted,
                     });
                 }
             }
@@ -758,7 +770,77 @@ pub(super) fn project_decided(
     Ok(())
 }
 
-pub(super) fn project_revoked(
+/// Lean `PeerAdmission.Predecessor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Predecessor {
+    Missing,
+    Revoked,
+    Lapsed,
+    Fresh,
+}
+
+/// Lean `PeerAdmission.continuesGeneration`.
+pub(super) fn continues_generation(predecessor: Predecessor) -> bool {
+    predecessor == Predecessor::Fresh
+}
+
+fn predecessor<'a>(
+    scoped: &[&'a VerifiedRevision],
+    revision: &VerifiedRevision,
+) -> (Predecessor, Option<&'a VerifiedRevision>) {
+    let before = revision
+        .record
+        .sequence
+        .checked_sub(1)
+        .map(|sequence| {
+            scoped
+                .iter()
+                .filter(|row| row.record.sequence == sequence)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let [before] = before.as_slice() else {
+        return (Predecessor::Missing, None);
+    };
+    if before.record.kind != WireRevisionKind::Active {
+        return (Predecessor::Revoked, None);
+    }
+    let fresh = DateTime::parse_from_rfc3339(&revision.record.issued_at).is_ok_and(|issued| {
+        authorization_lease_is_fresh_at(
+            &before.record.authorization_expires_at,
+            issued.with_timezone(&Utc),
+        )
+    });
+    if fresh {
+        (Predecessor::Fresh, Some(before))
+    } else {
+        (Predecessor::Lapsed, None)
+    }
+}
+
+/// The sequence at which the generation `revision` belongs to began.
+pub(super) fn generation_start(revisions: &[VerifiedRevision], revision: &VerifiedRevision) -> u64 {
+    let scoped = revisions
+        .iter()
+        .filter(|row| {
+            row.record.network_id == revision.record.network_id
+                && row.record.member_did == revision.record.member_did
+        })
+        .collect::<Vec<_>>();
+    let mut current = revision;
+    loop {
+        match predecessor(&scoped, current) {
+            (kind, Some(before)) if continues_generation(kind) => current = before,
+            _ => return current.record.sequence,
+        }
+    }
+}
+
+/// The enrollments whose current authorization is closed: revoked, or an
+/// approval whose lease ran out with no revocation and no renewal.
+pub(super) fn project_closed(
+    now: DateTime<Utc>,
     documents: VerifiedDocuments<'_>,
     findings: &ProjectionFindings,
     projection: &mut EnrollmentProjection,
@@ -801,28 +883,55 @@ pub(super) fn project_revoked(
         let [revision] = maxima.as_slice() else {
             continue;
         };
-        if revision.record.kind != WireRevisionKind::Revoked
-            || revision.record.request_id != verified.record.request_id
-        {
+        if revision.record.request_id != verified.record.request_id {
             continue;
         }
-        let Some([decision]) = decisions_by_request
+        let approvals = decisions_by_request
             .get(&verified.record.request_id)
             .map(Vec::as_slice)
-        else {
-            continue;
-        };
-        if decision.record.decision != WireDecisionKind::Approved {
-            continue;
+            .unwrap_or_default();
+        match revision.record.kind {
+            WireRevisionKind::Revoked => {
+                let [decision] = approvals else {
+                    continue;
+                };
+                if decision.record.decision != WireDecisionKind::Approved {
+                    continue;
+                }
+                projection.revoked.push(RevokedEnrollment {
+                    request_doc_id: verified.doc_id.clone(),
+                    decision_doc_id: decision.doc_id.clone(),
+                    revision_doc_id: revision.doc_id.clone(),
+                    request: verified.record.clone(),
+                    decision: decision.record.clone(),
+                    revision: revision.record.clone(),
+                });
+            }
+            WireRevisionKind::Active => {
+                if authorization_lease_is_fresh_at(&revision.record.authorization_expires_at, now) {
+                    continue;
+                }
+                let current = approvals
+                    .iter()
+                    .filter(|decision| {
+                        decision.signed
+                            && decision.record.decision == WireDecisionKind::Approved
+                            && decision.record.authorization_sequence == revision.record.sequence
+                    })
+                    .collect::<Vec<_>>();
+                let [decision] = current.as_slice() else {
+                    continue;
+                };
+                projection.expired.push(ExpiredEnrollment {
+                    request_doc_id: verified.doc_id.clone(),
+                    decision_doc_id: decision.doc_id.clone(),
+                    revision_doc_id: revision.doc_id.clone(),
+                    request: verified.record.clone(),
+                    decision: decision.record.clone(),
+                    revision: revision.record.clone(),
+                });
+            }
         }
-        projection.revoked.push(RevokedEnrollment {
-            request_doc_id: verified.doc_id.clone(),
-            decision_doc_id: decision.doc_id.clone(),
-            revision_doc_id: revision.doc_id.clone(),
-            request: verified.record.clone(),
-            decision: decision.record.clone(),
-            revision: revision.record.clone(),
-        });
     }
 }
 
@@ -879,8 +988,65 @@ pub(super) fn finish_projection(
     projection
         .revoked
         .sort_by(|a, b| a.request.request_id.cmp(&b.request.request_id));
+    projection
+        .expired
+        .sort_by(|a, b| a.request.request_id.cmp(&b.request.request_id));
     projection.scoped_conflicts = finish_conflicts(scoped_conflicts);
     projection.request_conflicts = finish_conflicts(request_conflicts);
     projection.reused_challenge_requests = reused_challenge_requests;
     projection
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::enrollment::active_enrollment;
+
+    fn revision(sequence: u64, issued_at: &str, expires_at: &str) -> VerifiedRevision {
+        let mut record = active_enrollment(sequence, expires_at).revision;
+        record.issued_at = issued_at.into();
+        VerifiedRevision {
+            doc_id: format!("revision-doc-{sequence}"),
+            record,
+            signed: true,
+        }
+    }
+
+    fn revoked(sequence: u64, issued_at: &str) -> VerifiedRevision {
+        let mut revision = revision(sequence, issued_at, issued_at);
+        revision.record.kind = WireRevisionKind::Revoked;
+        revision
+    }
+
+    #[test]
+    fn generation_continuity_matches_the_lean_owner() {
+        gents_lean_vocab::families::peer_admission_continues_generation::replay(|input| {
+            continues_generation(input.predecessor)
+        });
+    }
+
+    #[test]
+    fn a_generation_runs_from_its_first_enrollment_through_its_renewals() {
+        let enrolled = revision(1, "2030-01-01T00:00:00Z", "2030-02-01T00:00:00Z");
+        let renewed = revision(2, "2030-01-20T00:00:00Z", "2030-03-01T00:00:00Z");
+        let renewed_again = revision(3, "2030-02-20T00:00:00Z", "2030-04-01T00:00:00Z");
+        let chain = [enrolled, renewed, renewed_again];
+        assert_eq!(generation_start(&chain, &chain[0]), 1);
+        assert_eq!(generation_start(&chain, &chain[2]), 1);
+    }
+
+    #[test]
+    fn a_revocation_or_a_lapse_begins_a_new_generation() {
+        let after_revocation = [
+            revision(1, "2030-01-01T00:00:00Z", "2030-02-01T00:00:00Z"),
+            revoked(2, "2030-01-10T00:00:00Z"),
+            revision(3, "2030-01-11T00:00:00Z", "2030-03-01T00:00:00Z"),
+        ];
+        assert_eq!(generation_start(&after_revocation, &after_revocation[2]), 3);
+        let after_lapse = [
+            revision(1, "2030-01-01T00:00:00Z", "2030-02-01T00:00:00Z"),
+            revision(2, "2030-02-01T00:00:00Z", "2030-03-01T00:00:00Z"),
+        ];
+        assert_eq!(generation_start(&after_lapse, &after_lapse[1]), 2);
+    }
 }

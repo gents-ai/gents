@@ -2229,10 +2229,6 @@ async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Re
         status.get("p2p_enabled").and_then(Value::as_bool),
         Some(false)
     );
-    assert_eq!(
-        status.get("p2p_broadcast_state").and_then(Value::as_str),
-        Some("disabled")
-    );
     assert!(status.get("p2p_error").is_some_and(Value::is_null));
     Ok(())
 }

@@ -30,13 +30,7 @@ pub(super) fn spawn_server_with_args_and_env(
         "127.0.0.1",
         "--p2p-port",
         "0",
-        "--p2p-registry-heartbeat-ms",
-        "1000",
-        "--p2p-pairing-sweep-ms",
-        "1000",
-        "--p2p-registry-stale-ms",
-        "300000",
-        "--p2p-endpoint-heartbeat-ms",
+        "--p2p-sweep-ms",
         "1000",
     ]);
     cmd.args(extra);
