@@ -26,6 +26,7 @@ async fn a_seed_wait_resolves_as_soon_as_reconciliation_reports_an_error() {
         session_readers: Vec::new(),
         session_agent_owned: false,
         expired_client_request: false,
+        node: None,
     };
     let stage = StageSpec {
         stage_id: "stage".into(),

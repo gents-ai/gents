@@ -435,6 +435,7 @@ pub fn case_problems(case: &EvalCase, shared: Option<&EvalFixtures>) -> Vec<Stri
             "{URL_TOKEN} is used and no $fixture_server document declares a server"
         ));
     }
+    problems.extend(case.topology_problems(shared));
     problems
 }
 

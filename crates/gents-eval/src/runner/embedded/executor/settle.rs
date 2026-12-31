@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::{Deserialize, Serialize};
 
 use super::evidence::session_requests_with_access;
 use super::scope::{non_empty, resolve_trial_requests, RequestRow, TrialScope, TrialScopeHandle};
+use crate::runner::cluster::NodeHandle;
 use crate::runner::embedded::observe::RequestEvidence;
 use gents_store::config_client::ConfigAccess;
 
@@ -138,10 +139,47 @@ impl Quiet {
     }
 }
 
-/// Absent `budget` waits until the trial is quiet.
+/// How long past its deadline an observation that is already under way may
+/// run before it is abandoned.
+pub(super) const OBSERVATION_GRACE: Duration = Duration::from_secs(30);
+
+/// Lean `Eval.SettleNodeObservation`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SettleNodeObservation {
+    Counted,
+    Departed,
+    Unobservable,
+}
+
+/// Lean `Eval.settleNodeObservation`.
+pub(super) fn settle_node_observation(
+    running: bool,
+    read_succeeded: bool,
+) -> SettleNodeObservation {
+    if !running {
+        SettleNodeObservation::Departed
+    } else if read_succeeded {
+        SettleNodeObservation::Counted
+    } else {
+        SettleNodeObservation::Unobservable
+    }
+}
+
+/// One cluster node as a settle observes it.
+#[derive(Clone, Copy)]
+pub(super) struct SettlingNode<'a> {
+    pub(super) node: &'a NodeHandle,
+    pub(super) access: &'a ConfigAccess,
+    pub(super) scope: &'a TrialScopeHandle,
+}
+
+/// Absent `budget` waits until the trial is quiet. `nodes` are quiet together:
+/// a request one node's replicated write fires on another restarts the window
+/// for all of them. A read still pending `OBSERVATION_GRACE` after the budget
+/// ends the settle unquiet.
 pub(super) async fn settle_trial(
-    access: &ConfigAccess,
-    scope: &TrialScopeHandle,
+    nodes: &[SettlingNode<'_>],
     quiet_for: Duration,
     budget: Option<Duration>,
 ) -> Result<bool> {
@@ -149,12 +187,30 @@ pub(super) async fn settle_trial(
     let poll = settle_poll(quiet_for);
     let mut quiet = Quiet::default();
     loop {
-        let current = scope.snapshot();
-        if quiet.observe(
-            request_counts(access, &current).await?,
-            Instant::now(),
-            quiet_for,
-        ) {
+        let mut counts = (0, 0);
+        for settling in nodes {
+            let scope = settling.scope.snapshot();
+            let read = request_counts(settling.access, &scope);
+            let read = match remaining_of(budget, started) {
+                Some(left) => match nuclei::time::timeout(left + OBSERVATION_GRACE, read).await {
+                    Ok(read) => read,
+                    Err(_) => return Ok(false),
+                },
+                None => read.await,
+            };
+            let observed = settle_node_observation(settling.node.is_running(), read.is_ok());
+            if observed == SettleNodeObservation::Departed {
+                continue;
+            }
+            let (total, running) = read.with_context(|| {
+                format!(
+                    "reading the trial requests of running node {}",
+                    settling.node.did()
+                )
+            })?;
+            counts = (counts.0 + total, counts.1 + running);
+        }
+        if quiet.observe(counts, Instant::now(), quiet_for) {
             return Ok(true);
         }
         let left = remaining_of(budget, started);
@@ -211,7 +267,17 @@ pub(super) async fn extend_with_later_requests(
 
 #[cfg(test)]
 mod conformance {
-    use super::{request_blocks_quiescence, QuiescenceRequestState, TargetAgentAvailability};
+    use super::{
+        request_blocks_quiescence, settle_node_observation, QuiescenceRequestState,
+        SettleNodeObservation, TargetAgentAvailability,
+    };
+
+    #[test]
+    fn settle_node_observation_matches_lean() {
+        gents_lean_vocab::families::eval_settle_node_observation::replay::<SettleNodeObservation>(
+            |input| settle_node_observation(input.running, input.read_succeeded),
+        );
+    }
 
     #[test]
     fn request_blocks_quiescence_matches_lean() {

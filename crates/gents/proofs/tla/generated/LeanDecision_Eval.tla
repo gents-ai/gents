@@ -58,6 +58,16 @@ requestBlocksQuiescence_table ==
 requestBlocksQuiescence(state, target_agent) ==
   requestBlocksQuiescence_table[<<state, target_agent>>]
 
+\* Lean `Eval.settleNodeObservation`.
+settleNodeObservation_table ==
+  ((<<FALSE, FALSE>> :> "departed"
+    @@ <<FALSE, TRUE>> :> "departed")
+   @@ (<<TRUE, FALSE>> :> "unobservable"
+       @@ <<TRUE, TRUE>> :> "counted"))
+
+settleNodeObservation(running, read_succeeded) ==
+  settleNodeObservation_table[<<running, read_succeeded>>]
+
 \* Lean `Eval.trialTerminationAction`.
 trialTerminationAction_table ==
   (((<<FALSE, FALSE, FALSE>> :> "grade_evidence"

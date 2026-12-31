@@ -3,6 +3,7 @@ pub mod eligibility;
 pub mod in_process;
 pub mod oracle;
 pub mod pooled;
+pub mod topology;
 pub mod wave;
 
 use std::collections::BTreeMap;
@@ -138,6 +139,14 @@ pub enum ClusterError {
         leak_count: usize,
         detail: String,
     },
+    #[error(
+        "a case of {node_count} peered nodes runs only as gents child processes; run it with the child-process executor"
+    )]
+    MultiNodeNeedsChildProcesses { node_count: usize },
+    #[error(
+        "a case of {node_count} peered nodes cannot run contained: a --network none child reaches no peer; run it uncontained"
+    )]
+    MultiNodeContained { node_count: usize },
     #[error("cluster topology requires at least 2 nodes, got {0}")]
     InvalidClusterSize(usize),
     #[error("in-process cluster of {requested} nodes exceeds EMBEDDED_TRIAL_CEILING ({ceiling})")]

@@ -4,7 +4,11 @@ import type { EvalReducer } from "./EvalReducer.js";
 import type { EvalSplit } from "./EvalSplit.js";
 import type { EvalStage } from "./EvalStage.js";
 
-export type EvalCase = { case_id: string, split: EvalSplit, reducer: EvalReducer, fixtures?: EvalFixtures | null, stages: Array<EvalStage>,
+export type EvalCase = { case_id: string, split: EvalSplit, reducer: EvalReducer, fixtures?: EvalFixtures | null,
+/**
+ * How many peered nodes the case runs on, 2 to 8; absent, one node.
+ */
+nodes?: number | null, stages: Array<EvalStage>,
 /**
  * Per-collection row counts for a trial watcher; never graded.
  */

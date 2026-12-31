@@ -17,7 +17,7 @@ mod projection;
 pub mod record;
 pub mod review;
 pub mod scripted;
-pub(crate) mod spec;
+pub mod spec;
 pub mod subject_binding;
 mod trial;
 pub mod view;

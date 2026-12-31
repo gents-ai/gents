@@ -239,7 +239,7 @@ pub(super) async fn execute_trial(
         Admission::ProviderDown => return Ok(Slot::ProviderDown),
     }
     let _permit = if let Some(budget) = trial_budget {
-        let permits_needed = executor.nodes_per_trial();
+        let permits_needed = executor.nodes_per_trial().max(spec.node_count);
         let permit = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(Slot::Skipped),
@@ -870,6 +870,7 @@ mod tests {
             split: EvalSplit::Validation,
             goal: Default::default(),
             fixtures: Default::default(),
+            nodes: None,
             stages: ["s1", "s2"]
                 .into_iter()
                 .map(|stage_id| EvalStage {
@@ -879,6 +880,7 @@ mod tests {
                     expect_fire: true,
                     deadline_secs: None,
                     settle: false,
+                    node: None,
                     continuation: None,
                     review_previous: false,
                     capture: Vec::new(),

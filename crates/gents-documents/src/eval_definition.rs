@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 
 pub const LLM_JUDGE_CHECK: &str = "llm_judge";
@@ -196,6 +196,11 @@ pub struct EvalFixtureDocument {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
     pub expired_client_request: bool,
+    /// The 0-based cluster node that holds this document; absent, every node
+    /// does. A stage seed is written on its stage's node and takes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub node: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -292,6 +297,10 @@ pub enum EvalCapture {
     Schema {
         name: String,
         collections: Vec<String>,
+        /// The 0-based cluster node read; absent, the stage's node.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        node: Option<u32>,
     },
     Documents {
         name: String,
@@ -312,6 +321,10 @@ pub enum EvalCapture {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "typescript", ts(type = "unknown", optional = nullable))]
         signed_by: Option<serde_json::Value>,
+        /// The 0-based cluster node read; absent, the stage's node.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        node: Option<u32>,
     },
     File {
         name: String,
@@ -333,6 +346,10 @@ pub enum EvalCapture {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
         of_seed: bool,
+        /// The 0-based cluster node read; absent, the stage's node.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        node: Option<u32>,
     },
 }
 
@@ -343,6 +360,17 @@ impl EvalCapture {
             | Self::File { name, .. }
             | Self::Schema { name, .. }
             | Self::Runs { name, .. } => name,
+        }
+    }
+
+    /// The cluster node a capture names; a file capture reads the workspace
+    /// every node shares and names none.
+    pub fn node(&self) -> Option<u32> {
+        match self {
+            Self::Documents { node, .. } | Self::Schema { node, .. } | Self::Runs { node, .. } => {
+                *node
+            }
+            Self::File { .. } => None,
         }
     }
 }
@@ -426,6 +454,10 @@ pub struct EvalStage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
     pub settle: bool,
+    /// The 0-based cluster node the stage runs on; absent, node 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub node: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub continuation: Option<EvalContinuation>,
@@ -482,6 +514,11 @@ pub struct EvalCase {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub fixtures: Option<EvalFixtures>,
+    /// How many peered nodes the case runs on, 2 to 8; absent, one node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    #[cfg_attr(feature = "schema-gen", schemars(range(min = 2, max = 8)))]
+    pub nodes: Option<u32>,
     pub stages: Vec<EvalStage>,
     /// Per-collection row counts for a trial watcher; never graded.
     #[serde(
@@ -618,6 +655,9 @@ impl EvalDefinition {
                 !case.stages.is_empty(),
                 "eval definition {id} case {case_id} requires at least one stage"
             );
+            if let Some(problem) = case.topology_problems(self.fixtures.as_ref()).first() {
+                bail!("eval definition {id} case {case_id}: {problem}");
+            }
             ensure!(
                 case.goal
                     .keys()
@@ -809,6 +849,53 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
+    #[test]
+    fn a_case_is_refused_when_it_names_a_node_it_does_not_run() {
+        let refused = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut value = definition();
+            edit(&mut value["cases"][0]);
+            parse(value).validate().unwrap_err().to_string()
+        };
+        for (edit, problem) in [
+            (
+                (&|case: &mut serde_json::Value| case["nodes"] = json!(1)) as &dyn Fn(&mut _),
+                "nodes is 1; a multi-node case declares 2 to 8 nodes",
+            ),
+            (
+                &|case: &mut serde_json::Value| case["nodes"] = json!(9),
+                "nodes is 9; a multi-node case declares 2 to 8 nodes",
+            ),
+            (
+                &|case: &mut serde_json::Value| case["stages"][0]["node"] = json!(1),
+                "stage check names node 1; the case runs 1 node(s)",
+            ),
+            (
+                &|case: &mut serde_json::Value| {
+                    case["nodes"] = json!(2);
+                    case["stages"][0]["prompt"] = json!("Tell $node_2_did.");
+                },
+                "names node 2; the case runs 2 node(s)",
+            ),
+            (
+                &|case: &mut serde_json::Value| {
+                    case["nodes"] = json!(2);
+                    case["stages"][0]["prompt"] = json!("");
+                    case["stages"][0]["seed"] =
+                        json!({"collection": "Note", "document": {}, "node": 1});
+                },
+                "a seed is written on its stage's node",
+            ),
+        ] {
+            let refused = refused(edit);
+            assert!(refused.contains(problem), "{problem}: {refused}");
+        }
+        let mut admitted = definition();
+        admitted["cases"][0]["nodes"] = json!(2);
+        admitted["cases"][0]["stages"][0]["node"] = json!(1);
+        admitted["cases"][0]["stages"][0]["prompt"] = json!("Tell $node_0_did and $node_1_did.");
+        parse(admitted).validate().unwrap();
+    }
+
     /// `mint_recreate_identity` stamps a fresh `updated_at` so reinstalling a
     /// byte-identical pack gets a new docID; that nonce must never reach the
     /// identity digest.
@@ -871,6 +958,53 @@ mod tests {
     }
 
     #[test]
+    fn a_case_declares_its_nodes_and_what_each_stage_capture_and_fixture_targets() {
+        let single = parse(definition());
+        assert_eq!(
+            (single.cases[0].nodes, single.cases[0].node_count()),
+            (None, 1)
+        );
+        let written = serde_json::to_value(&single).unwrap();
+        assert!(written["cases"][0].get("nodes").is_none());
+        assert!(written["cases"][0]["stages"][0].get("node").is_none());
+
+        let mut value = definition();
+        let case = &mut value["cases"][0];
+        case["nodes"] = json!(2);
+        case["fixtures"] = json!({"documents": [
+            {"collection": "Part", "document": {"sku": "a"}, "node": 1},
+            {"collection": "Part", "document": {"sku": "b"}}
+        ]});
+        case["stages"][0]["node"] = json!(1);
+        case["stages"][0]["capture"] = json!([
+            {"kind": "documents", "name": "rows", "collection": "Part", "filter": {},
+                "fields": [], "node": 0},
+            {"kind": "schema", "name": "shape", "collections": ["Part"], "node": 1},
+            {"kind": "runs", "name": "fired", "node": 1},
+            {"kind": "file", "name": "notes", "glob": "*.md"}
+        ]);
+        let parsed = parse(value.clone());
+        parsed.validate().unwrap();
+        let case = &parsed.cases[0];
+        assert_eq!((case.nodes, case.node_count()), (Some(2), 2));
+        assert_eq!(case.stages[0].node, Some(1));
+        assert_eq!(
+            case.stages[0]
+                .capture
+                .iter()
+                .map(EvalCapture::node)
+                .collect::<Vec<_>>(),
+            [Some(0), Some(1), Some(1), None]
+        );
+        let documents = &case.fixtures.as_ref().unwrap().documents;
+        assert_eq!((documents[0].node, documents[1].node), (Some(1), None));
+        assert_eq!(parse(serde_json::to_value(&parsed).unwrap()), parsed);
+
+        let file_on_a_node = json!({"kind": "file", "name": "notes", "glob": "*.md", "node": 1});
+        assert!(serde_json::from_value::<EvalCapture>(file_on_a_node).is_err());
+    }
+
+    #[test]
     fn committed_prebaked_schemas_match_live_schemars() {
         let dir = std::path::PathBuf::from(
             std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
@@ -885,6 +1019,22 @@ mod tests {
                 .and_then(|p| p.get("expect_fire"))
                 .cloned()
         );
+        assert_eq!(
+            eval_stage_field_schema("node"),
+            expected["eval_stage.schema.json"]
+                .get("properties")
+                .and_then(|p| p.get("node"))
+                .cloned()
+        );
+        for kind in ["documents", "schema", "runs"] {
+            assert!(
+                eval_capture_kind_schema(kind)
+                    .is_some_and(|v| v.pointer("/properties/node").is_some()),
+                "{kind}"
+            );
+        }
+        assert!(eval_capture_kind_schema("file")
+            .is_some_and(|v| v.pointer("/properties/node").is_none()));
         assert_eq!(
             eval_capture_kind_schema("documents").and_then(|v| v
                 .pointer("/properties/kind/const")

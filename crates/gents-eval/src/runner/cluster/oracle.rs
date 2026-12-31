@@ -807,6 +807,7 @@ mod tests {
         let control = StaticNodeControl {
             graphql_url: graphql_url.to_owned(),
             node_did: node_did.clone(),
+            ..Default::default()
         };
         let cluster = EvalCluster::new(
             vec![NodeHandle::new(

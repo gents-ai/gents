@@ -1983,6 +1983,25 @@
             },
             "name": {
               "type": "string"
+            },
+            "node": {
+              "anyOf": [
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "x-gents-substitution-kind": "integer"
             }
           },
           "required": [
@@ -2022,6 +2041,25 @@
             },
             "name": {
               "type": "string"
+            },
+            "node": {
+              "anyOf": [
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "x-gents-substitution-kind": "integer"
             },
             "signed_by": {
               "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
@@ -2099,6 +2137,25 @@
             "name": {
               "type": "string"
             },
+            "node": {
+              "anyOf": [
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "description": "The 0-based cluster node read; absent, the stage's node.",
+              "x-gents-substitution-kind": "integer"
+            },
             "of_seed": {
               "anyOf": [
                 {
@@ -2172,6 +2229,26 @@
             "object",
             "null"
           ]
+        },
+        "nodes": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "maximum": 8,
+              "minimum": 2,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "How many peered nodes the case runs on, 2 to 8; absent, one node.",
+          "x-gents-substitution-kind": "integer"
         },
         "reducer": {
           "$ref": "#/$defs/EvalReducer",
@@ -2380,6 +2457,25 @@
           "description": "Publish this request as its client, then expire it before trial execution.",
           "x-gents-substitution-kind": "boolean"
         },
+        "node": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The 0-based cluster node that holds this document; absent, every node\ndoes. A stage seed is written on its stage's node and takes none.",
+          "x-gents-substitution-kind": "integer"
+        },
         "session_agent_owned": {
           "anyOf": [
             {
@@ -2576,6 +2672,25 @@
           ],
           "description": "For a seed stage: whether the automation under test must fire for the\nseed. `false` passes once the trial home is quiet with nothing fired\nfor it, and fails if anything fires.",
           "x-gents-substitution-kind": "boolean"
+        },
+        "node": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The 0-based cluster node the stage runs on; absent, node 0.",
+          "x-gents-substitution-kind": "integer"
         },
         "prompt": {
           "default": "",

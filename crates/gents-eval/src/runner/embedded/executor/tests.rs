@@ -299,6 +299,7 @@ async fn a_declared_slot_the_binding_cannot_fill_is_infrastructure() {
         pack_dir,
         agent_slot: "subject".into(),
         inference: frozen_binding(Value::Null),
+        node_count: 1,
         trial_dir: runs_dir.join("run-1").join("trials").join("t1"),
         ..TrialSpec::empty_for_tests("t1")
     };
@@ -424,6 +425,7 @@ async fn provision_then_execute_on_a_bad_pack_digest_is_infrastructure() {
     let spec = TrialSpec {
         pack_dir,
         pack_digest: "sha256:wrong".to_string(),
+        node_count: 1,
         trial_dir: runs_dir.join("run-1").join("trials").join("t1"),
         ..TrialSpec::empty_for_tests("t1")
     };
@@ -856,6 +858,7 @@ async fn a_discarded_trial_is_forgotten_and_executes_as_unprovisioned() {
         gents_store::test_support::test_edge(),
     );
     let spec = TrialSpec {
+        node_count: 1,
         trial_dir: runs_dir.join("run-1").join("trials").join("t1"),
         ..TrialSpec::empty_for_tests("t1")
     };
@@ -1071,6 +1074,7 @@ async fn a_core_pack_the_build_does_not_carry_fails_the_trial_as_infrastructure(
         agent_slot: "subject".into(),
         inference: frozen_binding(json!("frozen-profile")),
         core_packs: vec!["gents/pack_builder".into()],
+        node_count: 1,
         trial_dir: runs_dir.join("run-1").join("trials").join("t1"),
         ..TrialSpec::empty_for_tests("t1")
     };

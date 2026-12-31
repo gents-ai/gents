@@ -248,6 +248,7 @@ fn a_trial_runs_without_its_declaration_and_with_the_server_address_bound() {
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         })
         .collect();
     spec.fixtures.documents.push(FixtureDocument {
@@ -256,6 +257,7 @@ fn a_trial_runs_without_its_declaration_and_with_the_server_address_bound() {
         session_readers: Vec::new(),
         session_agent_owned: false,
         expired_client_request: false,
+        node: None,
     });
     spec.fixtures.files = fixtures
         .files
@@ -472,4 +474,96 @@ fn each_misuse_of_a_harness_name_is_reported() {
     assert!(case_problems(&serde_json::from_value(valid).unwrap(), None)
         .join("\n")
         .contains("expect_fire: false needs deadline_secs > 60"));
+}
+
+#[test]
+fn a_multi_node_case_names_only_nodes_it_runs() {
+    let peered = |edit: &dyn Fn(&mut Value)| {
+        let mut case = json!({
+            "case_id": "peered",
+            "split": "train",
+            "nodes": 2,
+            "fixtures": {"documents": [
+                {"collection": "Part", "document": {"sku": "a"}, "node": 1},
+                {"collection": "Part", "document": {"sku": "b"}}
+            ]},
+            "stages": [{
+                "stage_id": "write",
+                "seed": {"collection": "Part", "document": {"sku": "c"}},
+                "node": 0,
+                "capture": [
+                    {"kind": "documents", "name": "rows", "collection": "Part", "filter": {}, "node": 1},
+                    {"kind": "schema", "name": "shape", "collections": ["Part"], "node": 1},
+                    {"kind": "runs", "name": "fired", "node": 1}
+                ],
+                "checks": [{"check": "captured_rows_count", "params": {"name": "rows", "min": 1}, "tier": "acceptance"}]
+            }]
+        });
+        edit(&mut case);
+        case_problems(&serde_json::from_value(case).unwrap(), None)
+    };
+    assert_eq!(peered(&|_| {}), Vec::<String>::new());
+
+    for nodes in [0, 1, 9] {
+        let problems = peered(&|case| case["nodes"] = json!(nodes)).join("\n");
+        assert!(
+            problems.contains(&format!(
+                "nodes is {nodes}; a multi-node case declares 2 to 8 nodes"
+            )),
+            "{problems}"
+        );
+    }
+    assert_eq!(
+        peered(&|case| case["nodes"] = json!(8)),
+        Vec::<String>::new()
+    );
+
+    for (problem, edit) in [
+        (
+            "stage write names node 2; the case runs 2 node(s), numbered from 0",
+            &(|case: &mut Value| case["stages"][0]["node"] = json!(2)) as &dyn Fn(&mut Value),
+        ),
+        (
+            "stage write: capture rows names node 2",
+            &|case: &mut Value| case["stages"][0]["capture"][0]["node"] = json!(2),
+        ),
+        (
+            "stage write: capture shape names node 5",
+            &|case: &mut Value| case["stages"][0]["capture"][1]["node"] = json!(5),
+        ),
+        (
+            "stage write: capture fired names node 2",
+            &|case: &mut Value| case["stages"][0]["capture"][2]["node"] = json!(2),
+        ),
+        ("fixture document Part names node 2", &|case: &mut Value| {
+            case["fixtures"]["documents"][0]["node"] = json!(2)
+        }),
+        (
+            "stage write: a seed is written on its stage's node",
+            &|case: &mut Value| case["stages"][0]["seed"]["node"] = json!(0),
+        ),
+        (
+            "stage write: capture rows names node 1; the case runs 1 node(s)",
+            &|case: &mut Value| {
+                case.as_object_mut().unwrap().remove("nodes");
+            },
+        ),
+    ] {
+        let problems = peered(edit).join("\n");
+        assert!(problems.contains(problem), "{problem}\n  in: {problems}");
+    }
+
+    let shared: EvalFixtures = serde_json::from_value(json!({"documents": [
+        {"collection": "Part", "document": {"sku": "s"}, "node": 3}
+    ]}))
+    .unwrap();
+    let case: EvalCase = serde_json::from_value(json!({
+        "case_id": "peered", "split": "train", "nodes": 2,
+        "stages": [{"stage_id": "go", "prompt": "Go."}]
+    }))
+    .unwrap();
+    assert_eq!(
+        case_problems(&case, Some(&shared)),
+        ["fixture document Part names node 3; the case runs 2 node(s), numbered from 0"]
+    );
 }

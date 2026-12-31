@@ -1,5 +1,6 @@
 mod action;
 pub(super) mod capture;
+mod cluster_tokens;
 pub(crate) use self::capture::{documents_capture_query, substitute_capture_references};
 pub(super) mod evidence;
 pub mod host_driven;
@@ -25,7 +26,9 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use nuclei::sync::watch;
 use nuclei::sync::CancellationToken;
 
-use self::capture::{run_captures_on_cluster, run_captures_with_access, CaptureBindings};
+use self::capture::{
+    run_captures_on_cluster, run_captures_with_access, CaptureBindings, NodeBindings,
+};
 use self::evidence::{anchor, session_requests_with_access, trial_usage_with_access};
 pub use self::host_driven::{
     boot_dedicated_child_cluster, BootClusterOptions, ClusterReadyHook, HostDrivenExecutor,
@@ -41,6 +44,7 @@ use self::scope::{TrialScope, TrialScopeHandle};
 use self::stage::{run_stages, StageEnv};
 use self::usage::{subject_usage, trial_charge, trial_rows};
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::topology::{admit_trial_nodes, TrialExecutorKind};
 use crate::runner::cluster::{
     EvalCluster, InProcessNodeControl, InProcessNodeSpec, NodeControl as _, NodeHandle, Scope,
     StageBindingStore, TenantHandle,
@@ -157,6 +161,7 @@ impl EmbeddedExecutor {
     }
 
     async fn provision_home(&self, spec: &TrialSpec) -> Result<TrialLocator> {
+        admit_trial_nodes(spec.node_count, TrialExecutorKind::Embedded, false)?;
         let dir = spec.trial_dir.join("home");
         let mut home = opened(&self.edge, move || async move {
             EmbeddedHome::create_retained(&dir).await
@@ -337,7 +342,7 @@ impl EmbeddedExecutor {
             tenant: &tenant,
             pooled_wave_concurrency: None,
             locator: &locator,
-            scope: &scope,
+            scopes: std::slice::from_ref(&scope),
             fixture: fixture.as_ref(),
             bindings: Some(&bindings),
             settle_quiet: self.settle_quiet,
@@ -396,6 +401,7 @@ pub async fn capture_on_cluster(
         0,
         session_id,
         captures,
+        NodeBindings::default(),
         CaptureBindings {
             evaluator_did: Some(tenant.user_did()),
             ..Default::default()
@@ -489,6 +495,7 @@ pub async fn install_subject_for_tests(
         enabled_core_packs: enabled_core_packs.to_vec(),
         inference_slots: Vec::new(),
         stages: Vec::new(),
+        node_count: 1,
         trial_dir,
         oauth_broker_file: None,
         script_key: None,

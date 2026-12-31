@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gents_documents::{EvalCapture, EvalCase, EvalFixtures};
+use gents_documents::{cluster_token, ClusterTokenKind, EvalCapture, EvalCase, EvalFixtures};
 use gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX;
 use gents_protocol::schemas::{AGENT_NAME, PAGE_NAME, TRIGGER_NAME};
 use query::{DocumentMapping, Filter};
@@ -27,7 +27,7 @@ pub(super) fn check(suite: &Suite, loaded: &Loaded, problems: &mut Problems) {
     }
 }
 
-/// A stage's continuation prods until its `until` capture holds a row, reading that capture's filter with only `$trial` and `$fixture_url` bound, so the filter must match no fixture document of the case and hold no other binding token.
+/// A stage's continuation prods until its `until` capture holds a row on the node that capture reads, reading its filter with only `$trial`, `$fixture_url` and the case's cluster tokens bound, so the filter must match no fixture document that node installs and hold no other binding token.
 fn until_problems(case: &EvalCase, shared: Option<&EvalFixtures>) -> BTreeSet<String> {
     let mut problems = BTreeSet::new();
     for stage in &case.stages {
@@ -40,18 +40,19 @@ fn until_problems(case: &EvalCase, shared: Option<&EvalFixtures>) -> BTreeSet<St
                 name,
                 collection,
                 filter,
+                node,
                 ..
-            } if name == &continuation.until => Some((collection, filter)),
+            } if name == &continuation.until => Some((collection, filter, node.or(stage.node))),
             _ => None,
         });
-        let Some((collection, filter)) = until else {
+        let Some((collection, filter, node)) = until else {
             problems.insert(format!(
                 "{at}: names no documents capture of the stage, so the stage is never prodded"
             ));
             continue;
         };
         let mut tokens = BTreeSet::new();
-        unbound_tokens(filter, &mut tokens);
+        unbound_tokens(filter, case.node_count(), &mut tokens);
         if !tokens.is_empty() {
             problems.insert(format!(
                 "{at}: its filter holds {tokens:?}, which a continuation does not bind"
@@ -63,6 +64,7 @@ fn until_problems(case: &EvalCase, shared: Option<&EvalFixtures>) -> BTreeSet<St
             .chain(&case.fixtures)
             .flat_map(|fixtures| &fixtures.documents)
             .filter(|fixture| &fixture.collection == collection)
+            .filter(|fixture| fixture.node.is_none_or(|held| held == node.unwrap_or(0)))
             .map(|fixture| &fixture.document);
         problems.extend(
             replay(filter, documents)
@@ -97,14 +99,14 @@ where
     problems
 }
 
-fn unbound_tokens(value: &Value, tokens: &mut BTreeSet<String>) {
+fn unbound_tokens(value: &Value, nodes: usize, tokens: &mut BTreeSet<String>) {
     match value {
-        Value::String(text) if unbound(text) => {
+        Value::String(text) if unbound(text, nodes) => {
             tokens.insert(text.clone());
         }
         Value::Array(values) => {
             for value in values {
-                unbound_tokens(value, tokens);
+                unbound_tokens(value, nodes, tokens);
             }
         }
         Value::Object(fields) => {
@@ -112,7 +114,7 @@ fn unbound_tokens(value: &Value, tokens: &mut BTreeSet<String>) {
                 if key.starts_with('$') {
                     tokens.insert(key.clone());
                 } else {
-                    unbound_tokens(value, tokens);
+                    unbound_tokens(value, nodes, tokens);
                 }
             }
         }
@@ -120,9 +122,18 @@ fn unbound_tokens(value: &Value, tokens: &mut BTreeSet<String>) {
     }
 }
 
-fn unbound(text: &str) -> bool {
+fn unbound(text: &str, nodes: usize) -> bool {
     text.starts_with(AGENT_SLOT_REFERENCE_PREFIX)
-        || (text.starts_with('$') && !text.starts_with(TRIAL_TOKEN) && !text.starts_with(URL_TOKEN))
+        || (text.starts_with('$')
+            && !text.starts_with(TRIAL_TOKEN)
+            && !text.starts_with(URL_TOKEN)
+            && !names_a_node(text, nodes))
+}
+
+fn names_a_node(text: &str, nodes: usize) -> bool {
+    ClusterTokenKind::ALL
+        .iter()
+        .any(|kind| (0..nodes).any(|node| text.starts_with(&cluster_token(node, *kind))))
 }
 
 fn matches(filter: &Value, document: &Value) -> Result<bool, String> {

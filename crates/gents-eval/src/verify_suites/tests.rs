@@ -369,6 +369,57 @@ async fn continuation_and_enabled_invariants_are_held() {
 }
 
 #[nuclei::test]
+async fn a_continuation_is_replayed_against_the_fixtures_of_the_node_its_capture_reads() {
+    let stage = |stage_id: &str, node: Option<u32>, capture_node: Option<u32>, filter: Value| {
+        json!({
+            "stage_id": stage_id, "prompt": "File the handover note.", "settle": true,
+            "node": node,
+            "continuation": {"prompt": "Carry on.", "max": 2, "until": "notes"},
+            "capture": [{"kind": "documents", "name": "notes", "collection": "Note",
+                "node": capture_node, "filter": filter}],
+            "checks": [{"check": "captured_rows_count", "tier": "acceptance",
+                "params": {"name": "notes", "min": 1}}]
+        })
+    };
+    let handover = || json!({"title": {"_eq": "handover"}});
+    let suites = Suites::new();
+    suites.suite(
+        "desk",
+        &[(
+            "peers",
+            json!({
+                "case_id": "peers", "split": "train", "nodes": 2,
+                "fixtures": {
+                    "schemas": ["type Note { title: String }"],
+                    "documents": [{"collection": "Note", "node": 1,
+                        "document": {"title": "handover"}}]
+                },
+                "stages": [
+                    stage("elsewhere", None, None, handover()),
+                    stage("across", Some(1), Some(0), handover()),
+                    stage("named", None, None, json!({"title": {"_eq": "$node_1_did"}})),
+                    stage("here", Some(1), None, handover()),
+                    stage("reached", None, Some(1), handover())
+                ]
+            }),
+        )],
+    );
+    let report = suites.verify().await;
+    let held = details(&report, Area::Continuation);
+    for stage in ["here", "reached"] {
+        assert!(
+            held.iter().any(
+                |detail| detail.contains(&format!("stage {stage} until notes"))
+                    && detail.contains("already matches 1 fixture documents")
+            ),
+            "{stage}: {}",
+            report.render()
+        );
+    }
+    assert_eq!(held.len(), 2, "{}", report.render());
+}
+
+#[nuclei::test]
 async fn broken_vectors_fail() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);

@@ -949,6 +949,7 @@ async fn subject_schemas_are_installed_before_documents_without_fixture_copies()
                 session_readers: Vec::new(),
                 session_agent_owned: false,
                 expired_client_request: false,
+                node: None,
             }];
         })
         .install()
@@ -1030,6 +1031,7 @@ async fn session_fixtures_publish_only_declared_cross_agent_readers() {
         session_readers: readers,
         session_agent_owned: slot == "partner",
         expired_client_request: false,
+        node: None,
     };
     let (home, spec, subject) = EmbeddedTrial::new(dir.path(), "session-fixtures")
         .with_prepared_pack()
@@ -1133,6 +1135,7 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
         session_readers: vec![],
         session_agent_owned: false,
         expired_client_request: false,
+        node: None,
     };
     let request = |request_id: &str| FixtureDocument {
         collection: "AgentRequest".into(),
@@ -1140,6 +1143,7 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
         session_readers: vec![],
         session_agent_owned: false,
         expired_client_request: true,
+        node: None,
     };
     let (home, spec, agent) = EmbeddedTrial::new(dir.path(), "expired-fixtures")
         .with_spec(|spec| {
@@ -1202,6 +1206,7 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
         session_readers: vec![],
         session_agent_owned: false,
         expired_client_request: false,
+        node: None,
     }];
     documents.extend((0..5001).map(|index| FixtureDocument {
         collection: "AgentRequest".into(),
@@ -1209,6 +1214,7 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
         session_readers: vec![],
         session_agent_owned: false,
         expired_client_request: true,
+        node: None,
     }));
     let (home, _, agent) = EmbeddedTrial::new(dir.path(), "discover-old-full")
         .with_spec(|spec| spec.fixtures.documents = documents.clone())

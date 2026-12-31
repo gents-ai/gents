@@ -12,6 +12,7 @@ use crate::runner::embedded::home::{boot_runtime, EmbeddedHome, RunningRuntime};
 use crate::runner::embedded::observe::classify_request_outcome;
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{CaptureResult, FixtureDocument};
+use crate::test_support::doubles::StaticNodeControl;
 use gents::DocumentRuntimeOptions;
 use gents_session::request::lifecycle::{
     build_signed_client_request, ExecutionOrigin, RequestIdentity, RequestSigner, RequestSpec,
@@ -95,6 +96,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         }),
         expect_fire: true,
         deadline_secs: None,
@@ -125,7 +127,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         tenant: &tenant,
         pooled_wave_concurrency: None,
         locator: &locator,
-        scope: &scope,
+        scopes: std::slice::from_ref(&scope),
         fixture: None,
         bindings: None,
         settle_quiet: SETTLE_QUIET,
@@ -135,9 +137,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             &spec,
             &stage_env,
             &stage,
-            0,
-            cluster.primary(),
-            tenant.primary_access(),
+            stage_env.on_node(0).unwrap(),
             false,
         ));
         nuclei::time::timeout(Duration::from_secs(5), async {
@@ -158,6 +158,96 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     );
     assert_eq!(observed.terminal_state, None);
     cluster.shutdown().await;
+}
+
+#[nuclei::test]
+async fn a_node_the_trial_did_not_provision_is_refused_rather_than_read_as_node_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec) = EmbeddedTrial::new(dir.path(), "one-node").bind().await;
+    let cancel = CancellationToken::new();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_string(),
+        peer_node_dids: Vec::new(),
+        session_id: "s".into(),
+        home_hint: None,
+    };
+    let (_ready_tx, never_ready) = watch::channel(None);
+    let scope = TrialScopeHandle::new(crate::runner::embedded::executor::scope::TrialScope::new(
+        home.did(),
+        &locator.session_id,
+    ));
+    let (cluster, tenant) =
+        cluster_for_exited(home, never_ready, &spec.evaluator_did, Path::new("."));
+    let stage_env = StageEnv {
+        agent_did: "did:test:subject",
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        pooled_wave_concurrency: None,
+        locator: &locator,
+        scopes: std::slice::from_ref(&scope),
+        fixture: None,
+        bindings: None,
+        settle_quiet: SETTLE_QUIET,
+    };
+    assert_eq!(stage_env.agent_did_for_node(0).unwrap(), "did:test:subject");
+    assert!(stage_env.scope_for_node(0).is_ok());
+    for node in [1, 7] {
+        assert_eq!(
+            stage_env.agent_did_for_node(node).unwrap_err().to_string(),
+            format!("the trial installed no subject on node {node}")
+        );
+        assert_eq!(
+            stage_env.scope_for_node(node).err().unwrap().to_string(),
+            format!("the trial holds no scope for node {node}")
+        );
+        assert!(stage_env.on_node(node).is_err());
+    }
+    cluster.shutdown().await;
+}
+
+#[test]
+fn a_stage_prompt_binds_the_trial_token_only_on_a_cluster_of_peers() {
+    let node = |did: &str| {
+        let control = StaticNodeControl {
+            node_did: did.to_owned(),
+            ..Default::default()
+        };
+        NodeHandle::new(GraphqlEndpoint::anonymous(""), Box::new(control))
+    };
+    let cluster = |dids: &[&str]| {
+        EvalCluster::new(dids.iter().map(|did| node(did)).collect(), Scope::Dedicated).unwrap()
+    };
+    let stage = StageSpec {
+        stage_id: "ask".into(),
+        prompt: "Read $trial beside $node_0_did.".into(),
+        seed: None,
+        expect_fire: true,
+        deadline_secs: None,
+        settle: false,
+        continuation: Some(gents_documents::EvalContinuation {
+            prompt: "Carry on for $trial.".into(),
+            max: 1,
+            until: "rows".into(),
+        }),
+        review_previous: false,
+        node: None,
+        captures: Vec::new(),
+    };
+    let alone = bound_to_cluster(&stage, &cluster(&["did:test:zero"]), "did:test:zero");
+    assert_eq!(alone.prompt, "Read $trial beside did:test:zero.");
+    assert_eq!(alone.continuation.unwrap().prompt, "Carry on for $trial.");
+    let peered = bound_to_cluster(
+        &stage,
+        &cluster(&["did:test:zero", "did:test:one"]),
+        "did:test:one",
+    );
+    assert_eq!(peered.prompt, "Read did:test:one beside did:test:zero.");
+    assert_eq!(
+        peered.continuation.unwrap().prompt,
+        "Carry on for did:test:one."
+    );
 }
 
 #[nuclei::test]
@@ -404,7 +494,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             tenant: &tenant,
             pooled_wave_concurrency: None,
             locator: &locator,
-            scope: &scope,
+            scopes: std::slice::from_ref(&scope),
             fixture: None,
             bindings: None,
             settle_quiet: SETTLE_QUIET,
@@ -480,7 +570,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 tenant: &tenant,
                 pooled_wave_concurrency: None,
                 locator: &locator,
-                scope: &scope,
+                scopes: std::slice::from_ref(&scope),
                 fixture: None,
                 bindings: None,
                 settle_quiet: SETTLE_QUIET,
@@ -582,6 +672,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         }),
         expect_fire: true,
         deadline_secs: None,
@@ -622,7 +713,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 tenant: &tenant,
                 pooled_wave_concurrency: None,
                 locator: &locator,
-                scope: &scope,
+                scopes: std::slice::from_ref(&scope),
                 fixture: None,
                 bindings: None,
                 settle_quiet: SETTLE_QUIET,
@@ -830,7 +921,7 @@ async fn a_continuation_capture_error_populates_failure_detail() {
             tenant: &tenant,
             pooled_wave_concurrency: None,
             locator: &locator,
-            scope: &scope,
+            scopes: std::slice::from_ref(&scope),
             fixture: None,
             bindings: None,
             settle_quiet: Duration::ZERO,
@@ -908,6 +999,7 @@ async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_ev
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         }),
         expect_fire: true,
         deadline_secs: None,
@@ -938,7 +1030,7 @@ async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_ev
         tenant: &tenant,
         pooled_wave_concurrency: None,
         locator: &locator,
-        scope: &scope,
+        scopes: std::slice::from_ref(&scope),
         fixture: None,
         bindings: None,
         settle_quiet: SETTLE_QUIET,

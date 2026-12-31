@@ -10,6 +10,7 @@ mod compaction;
 mod context;
 mod datastore_tool_surface;
 mod eval_definition;
+mod eval_topology;
 pub mod event_trigger;
 pub mod inference_backend;
 pub mod inference_defaults;
@@ -128,6 +129,10 @@ pub use eval_definition::{
     EvalContinuation, EvalDefinition, EvalFixtureDocument, EvalFixtureFile, EvalFixtures,
     EvalReducer, EvalSplit, EvalStage, EvalSubject, EvalSubjectFixture, EvalSubjectKind, EvalTier,
     LLM_JUDGE_CHECK, SUBJECT_FIXTURE_DOCUMENT_IDS,
+};
+pub use eval_topology::{
+    case_node_count, case_topology_decision, cluster_token, cluster_token_nodes,
+    CaseTopologyDecision, ClusterTokenKind, CLUSTER_NODES,
 };
 pub use installation::{
     ProjectionAcpBinding, ProjectionAcpObservation, RepositoryPlacement, ToolServiceRegistry,

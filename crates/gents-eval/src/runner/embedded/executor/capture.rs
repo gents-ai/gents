@@ -6,10 +6,12 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use super::cluster_tokens::expand_cluster_tokens_in;
 use crate::checks::captured_fields_match::{test, Expectation};
-use crate::runner::cluster::{EvalCluster, NodeTarget, TenantHandle};
+use crate::runner::cluster::{ClusterError, EvalCluster, NodeTarget, TenantHandle};
 use crate::runner::executor::{Capture, CaptureResult, FileRef};
 use crate::runner::harness::{self, server::FixtureServer};
+use crate::runner::subject_binding::SubjectAgent;
 #[cfg(test)]
 use gents::defra_node::Node as EmbeddedNode;
 #[cfg(test)]
@@ -22,7 +24,7 @@ pub(super) mod runs;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct CaptureBindings<'a> {
-    pub subject: Option<&'a crate::runner::subject_binding::SubjectAgent>,
+    pub subject: Option<&'a SubjectAgent>,
     pub evaluator_did: Option<&'a str>,
     pub request_id: Option<&'a str>,
     pub seed_doc_id: Option<&'a str>,
@@ -32,6 +34,53 @@ pub(super) struct CaptureBindings<'a> {
     /// The trial's fixture server, whose requests a `$fixture_requests`
     /// capture reads.
     pub fixture: Option<&'a FixtureServer>,
+}
+
+/// What a capture binds of the node it reads, by cluster node index: that
+/// node's subject, and the runs it had fired before the stage began. Where a
+/// node has neither, the stage's own bindings stand.
+#[derive(Clone, Copy, Default)]
+pub(super) struct NodeBindings<'a> {
+    pub subjects: &'a [SubjectAgent],
+    pub prior_runs: Option<&'a BTreeMap<usize, BTreeSet<String>>>,
+}
+
+impl<'a> CaptureBindings<'a> {
+    fn on_node(self, nodes: NodeBindings<'a>, index: usize) -> Self {
+        Self {
+            subject: nodes.subjects.get(index).or(self.subject),
+            prior_runs: nodes
+                .prior_runs
+                .and_then(|prior| prior.get(&index))
+                .or(self.prior_runs),
+            ..self
+        }
+    }
+}
+
+/// The cluster nodes `capture` reads, a capture that names none reading the
+/// node at `default_node_index`.
+pub(super) fn capture_nodes(
+    cluster: &EvalCluster,
+    capture: &Capture,
+    default_node_index: usize,
+) -> Result<Vec<usize>, ClusterError> {
+    match capture
+        .node()
+        .unwrap_or(NodeTarget::Index(default_node_index))
+    {
+        NodeTarget::All => Ok((0..cluster.len()).collect()),
+        target => Ok(vec![cluster.resolve_index(Some(target))?]),
+    }
+}
+
+/// `capture` with the cluster tokens of its filter bound.
+fn bound_to_cluster(capture: &Capture, cluster: &EvalCluster) -> Capture {
+    let mut bound = capture.clone();
+    if let Capture::Documents { filter, .. } = &mut bound {
+        *filter = expand_cluster_tokens_in(filter, cluster);
+    }
+    bound
 }
 
 #[cfg(test)]
@@ -65,17 +114,16 @@ pub(super) async fn run_captures_on_cluster(
     default_node_index: usize,
     session_id: &str,
     captures: &[Capture],
+    nodes: NodeBindings<'_>,
     bindings: CaptureBindings<'_>,
 ) -> BTreeMap<String, CaptureResult> {
     let mut results = BTreeMap::new();
     for capture in captures {
-        let target = capture
-            .node()
-            .unwrap_or(NodeTarget::Index(default_node_index));
-        match target {
-            NodeTarget::Primary | NodeTarget::Index(_) => {
-                let index = match cluster.resolve_index(Some(target)) {
-                    Ok(index) => index,
+        let capture = &bound_to_cluster(capture, cluster);
+        match capture.node() {
+            Some(NodeTarget::Primary | NodeTarget::Index(_)) | None => {
+                let index = match capture_nodes(cluster, capture, default_node_index) {
+                    Ok(indexes) => indexes[0],
                     Err(error) => {
                         tracing::warn!(%error, "eval capture target node is invalid");
                         continue;
@@ -90,17 +138,18 @@ pub(super) async fn run_captures_on_cluster(
                     session_id,
                     tenant.workspace_root(),
                     capture,
-                    bindings,
+                    bindings.on_node(nodes, index),
                     &mut results,
                 )
                 .await;
             }
-            NodeTarget::All => {
+            Some(NodeTarget::All) => {
                 run_cluster_wide_capture(
                     cluster,
                     tenant,
                     session_id,
                     capture,
+                    nodes,
                     bindings,
                     &mut results,
                 )
@@ -116,6 +165,7 @@ async fn run_cluster_wide_capture(
     tenant: &TenantHandle,
     session_id: &str,
     capture: &Capture,
+    nodes: NodeBindings<'_>,
     bindings: CaptureBindings<'_>,
     results: &mut BTreeMap<String, CaptureResult>,
 ) {
@@ -142,7 +192,7 @@ async fn run_cluster_wide_capture(
             session_id,
             tenant.workspace_root(),
             capture,
-            bindings,
+            bindings.on_node(nodes, index),
             &mut per_node,
         )
         .await;
