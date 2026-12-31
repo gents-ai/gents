@@ -76,6 +76,17 @@
   max-width: 88rem;
 }
 
+/* each paragraph of a message reads in its own language's direction, whatever
+   the interface's: Arabic and Hebrew from the right, code from the left */
+[data-slot="user-message"],
+.prose-app :is(p, li, h1, h2, h3, h4, h5, h6, th, td) {
+  unicode-bidi: plaintext;
+}
+.prose-app :is(pre, code) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 /* a long line in a reply's code block wraps where that is chosen */
 :root[data-wrap-code] .prose-app pre,
 :root[data-wrap-code] .prose-app pre code {
