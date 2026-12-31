@@ -4,18 +4,23 @@ use std::sync::Arc;
 use acp::{DocumentPermission, Identity};
 use events::EventName;
 use gents_protocol::graphql::escape_graphql_string;
-use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
-
-use crate::config_client::ConfigAccess;
-use crate::local::backend_protection::BackendProtectionError;
-use crate::local::document_acp::{
-    node_dir, node_policy_ids, provider_of, recorded_deployment, DocumentAcp, DocumentAcpError,
-    VeraConnection,
+use gents_protocol::schemas::{
+    is_replicated_protocol_collection, BuiltInPolicy, HomePolicyIds, IDENTITY_POLICY_BINDINGS,
+    NETWORK_NAME,
 };
-use crate::local::home::{HomeServing, NodeProjection, ServedHome, ServedHomeError};
+
+use crate::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
+use crate::identity::{KeyIdentity, NodeIdentity};
+use crate::local::backend_protection::{BackendProtectionError, FreshBackendStore};
+use crate::local::document_acp::{
+    node_delegation_audience, node_dir, node_policy_ids, provider_of, recorded_deployment,
+    status_reports, DocumentAcp, DocumentAcpError, VeraConnection,
+};
+use crate::local::home::{lock_store, HomeServing, NodeProjection, ServedHome, ServedHomeError};
+use crate::local::store_key::StoreKey;
 use crate::local::store_migration::{read_manifest, write_manifest, StoreMigrationError};
 use crate::node_extension::Extensions;
-use crate::schema::catalog::SchemaError;
+use crate::schema::catalog::{ensure, BaselineCollection, Catalog, SchemaError};
 use crate::test_support::shared_vera_host::SharedEmbeddedVeraHost;
 use crate::test_support::{
     observe_until, relationships, test_edge, NoToolSources, STALL_CEILING, UNREACHED_DEADLINE,
@@ -47,6 +52,52 @@ const CREATE_NOTE: &str =
     "mutation($title: String) { create_SharedNote(input: {title: $title}) { _docID } }";
 const UPDATE_NOTE: &str = "mutation($note: [ID!], $title: String) { \
      update_SharedNote(docID: $note, input: {title: $title}) { _docID } }";
+
+const CREATE_NETWORK: &str = "mutation($network: String, $admin: String) { \
+     create_Network(input: {network_id: $network, admin_did: $admin}) { _docID } }";
+const READ_NETWORKS: &str = "query { Network { _docID network_id } }";
+
+fn notes_sdl(policy: &str) -> String {
+    format!(
+        "type {NOTES} @branchable @policy(id: \"{}\", resource: \"{NOTES_RESOURCE}\") \
+         {{ title: String }}",
+        escape_graphql_string(policy)
+    )
+}
+
+/// The key of the owner the home at `home` was created under.
+async fn owner_key(home: &Path) -> anyhow::Result<ClientSigningCapability> {
+    let path = home.join("owner.key");
+    Ok(
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_existing(path, None))
+            .await?
+            .client_signing_capability()?,
+    )
+}
+
+/// Who holds, on the ledger `node` reads, the collection object of each
+/// branchable built-in collection of its home.
+async fn built_in_holders(
+    node: &defra_node::Node,
+) -> anyhow::Result<Vec<(&'static str, Option<identity::Did>)>> {
+    let household = node_policy_ids(node).id(BuiltInPolicy::Household);
+    let acp = node.document_acp();
+    let mut holders = Vec::new();
+    for (name, resource) in IDENTITY_POLICY_BINDINGS {
+        if !is_replicated_protocol_collection(name) {
+            continue;
+        }
+        let collection = node
+            .get_collection(name)?
+            .unwrap_or_else(|| panic!("{name} is not installed"));
+        holders.push((
+            *name,
+            acp.get_doc_owner(household, resource, &collection.collection_id)
+                .await?,
+        ));
+    }
+    Ok(holders)
+}
 
 fn serving(document_acp: DocumentAcp, connection: VeraConnection) -> HomeServing {
     HomeServing {
@@ -123,13 +174,37 @@ struct Client {
 
 impl Client {
     async fn create(host: &SharedEmbeddedVeraHost) -> anyhow::Result<Self> {
-        let directory = tempfile::tempdir()?;
+        Self::create_in(host, tempfile::tempdir()?).await
+    }
+
+    /// A home created in `directory`, under the owner key it holds if it
+    /// holds one.
+    async fn create_in(
+        host: &SharedEmbeddedVeraHost,
+        directory: tempfile::TempDir,
+    ) -> anyhow::Result<Self> {
         let home = open(directory.path(), DocumentAcp::Vera, host.client()).await?;
         Ok(Self {
             actor: identity::Did::new(home.did())?,
             home,
             directory,
         })
+    }
+
+    async fn owner_key(&self) -> anyhow::Result<ClientSigningCapability> {
+        owner_key(self.directory.path()).await
+    }
+
+    /// What a client that holds `key` reaches this home's endpoint with.
+    fn client(&self, key: &ClientSigningCapability) -> anyhow::Result<ConfigAccess> {
+        Ok(ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(self.home.graphql_endpoint(), key.did())
+                .with_client_signing_capability(key.clone())?
+                .with_reported_delegation_audience(status_reports(
+                    DocumentAcp::Vera,
+                    node_delegation_audience(self.node()),
+                ))?,
+        ))
     }
 
     fn node(&self) -> &Arc<defra_node::Node> {
@@ -194,13 +269,7 @@ async fn a_home_decides_access_on_the_embedded_vera_home_another_node_hosts() ->
         .get_policy(&policy)
         .await?
         .is_some());
-    access
-        .add_collection(&format!(
-            "type {NOTES} @branchable @policy(id: \"{}\", resource: \"{NOTES_RESOURCE}\") \
-             {{ title: String }}",
-            escape_graphql_string(&policy)
-        ))
-        .await?;
+    access.add_collection(&notes_sdl(&policy)).await?;
     let note = crate::graphql::created_doc_id(
         &access
             .write_with_variables(
@@ -447,15 +516,33 @@ async fn an_existing_client_home_opens_only_as_its_store_records() -> anyhow::Re
             }
         ))
     ));
-    close(
-        open(
-            directory.path(),
-            DocumentAcp::Vera,
-            VeraConnection::default(),
-        )
-        .await?,
+    let reopened = open(
+        directory.path(),
+        DocumentAcp::Vera,
+        VeraConnection::default(),
     )
     .await?;
+    let undefined = BaselineCollection {
+        name: "UndefinedAtCreation",
+        sdl: "type UndefinedAtCreation { title: String }",
+        expected_version: None,
+        expected_collection_id: None,
+    };
+    let refused = ensure(
+        &reopened.node,
+        &Catalog {
+            baseline: &[undefined],
+            ordinary_indexes: &[],
+        },
+    )
+    .await
+    .expect_err("a reopened client home defined a collection");
+    assert!(
+        matches!(refused, SchemaError::OwnerDelegationRequired),
+        "{refused:?}"
+    );
+    assert!(reopened.node.get_collection(undefined.name)?.is_none());
+    close(reopened).await?;
 
     let mut manifest = read_manifest(&data)?.expect("the home's manifest");
     assert_eq!(manifest.document_acp, DocumentAcp::Vera);
@@ -476,41 +563,383 @@ async fn an_existing_client_home_opens_only_as_its_store_records() -> anyhow::Re
     Ok(())
 }
 
-/// External premise: DefraDB registers a branchable collection under a
-/// policy as one object of the ledger, owned by the identity that first
-/// defines it, and refuses another identity that defines the same collection
-/// (`db::collection::acp::collection_to_register`). A home defines its
-/// built-in collections as its Node, and the built-in transport collections
-/// are branchable under the Household policy, so one embedded Vera home
-/// carries the built-in collections of one Node, whoever owns the homes.
+/// Wait until the light client of `node` holds `policy`.
+async fn holds_policy(node: &defra_node::Node, policy: &str) {
+    let mut heights = node.subscribe(&[EventName::AcpHeightAdvanced]);
+    let provider = node.vera_acp().expect("a Vera provider");
+    observe_until(
+        STALL_CEILING,
+        async || {
+            heights.recv().await.expect("ACP subscription closed");
+        },
+        async || match provider.get_policy(policy).await {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err("absent".to_owned()),
+            Err(error) => Err(error.to_string()),
+        },
+    )
+    .await
+    .unwrap_or_else(|last| panic!("policy {policy}: {last}"));
+}
+
+/// The homes of one owner on one embedded Vera home
+/// (`DocumentAcpChoice.the_client_homes_of_one_owner_share_a_ledger`). The
+/// homes replicate nothing to each other here: what they share is the ledger
+/// that decides access, so an actor of one home acts on a document of the
+/// other through the home that holds it, as a client under its own key.
 #[nuclei::test]
-async fn a_second_home_is_refused_the_built_in_collections_the_first_owns() -> anyhow::Result<()> {
+async fn the_homes_of_one_owner_share_the_embedded_vera_home_another_node_hosts(
+) -> anyhow::Result<()> {
+    let host = SharedEmbeddedVeraHost::start().await?;
+    let a = Client::create(&host).await?;
+    let directory = tempfile::tempdir()?;
+    let (from, to) = (
+        a.directory.path().join("owner.key"),
+        directory.path().join("owner.key"),
+    );
+    nuclei::task::spawn_blocking(move || std::fs::copy(from, to)).await?;
+    let b = Client::create_in(&host, directory).await?;
+
+    let household = HomePolicyIds::embedded_vera().id(BuiltInPolicy::Household);
+    let owner = a.owner_key().await?;
+    let owner_did = identity::Did::new(owner.did())?;
+    assert_eq!(b.owner_key().await?.did(), owner.did());
+    assert_ne!(a.actor, b.actor);
+    for node in [&a.actor, &b.actor] {
+        assert_ne!(node, &owner_did);
+    }
+    for home in [&a, &b] {
+        let holders = built_in_holders(home.node()).await?;
+        assert!(!holders.is_empty());
+        for (collection, holder) in holders {
+            assert_eq!(holder.as_ref(), Some(&owner_did), "{collection}");
+        }
+    }
+    for home in [&a, &b] {
+        assert_eq!(provider_of(home.node()), DocumentAcp::Vera);
+        assert!(home.node().embedded_vera().is_none());
+        assert_eq!(
+            node_policy_ids(home.node()).id(BuiltInPolicy::Household),
+            household
+        );
+        assert_eq!(
+            recorded_deployment(home.home.data_path())?.map(|record| record.connection),
+            Some(host.client())
+        );
+        assert!(home
+            .node()
+            .vera_acp()
+            .expect("a Vera provider")
+            .get_policy(household)
+            .await?
+            .is_some());
+    }
+
+    let policy = a.client(&owner)?.add_document_policy(NOTES_POLICY).await?;
+    for home in [&a, &b] {
+        holds_policy(home.node(), &policy).await;
+        home.client(&owner)?
+            .add_collection(&notes_sdl(&policy))
+            .await?;
+    }
+
+    let at_a = a.access()?;
+    let note = crate::graphql::created_doc_id(
+        &at_a
+            .write_with_variables(
+                "test.shared_vera.note_create",
+                CREATE_NOTE,
+                &serde_json::json!({"title": "from A"}),
+            )
+            .await?,
+        NOTES,
+    )?;
+    crate::identity::GrantSet::AgentBaseline
+        .grant(&at_a, &b.actor)
+        .await?;
+    let b_at_a = a.client(&b.home.node_identity.client_signing_capability()?)?;
+    let update = |title: &str| serde_json::json!({"note": [note], "title": title});
+    let ledgers = [a.node(), b.node(), host.node()];
+
+    for node in ledgers {
+        decides(
+            node,
+            &policy,
+            &a.actor,
+            DocumentPermission::Update,
+            &note,
+            true,
+        )
+        .await;
+        decides(
+            node,
+            &policy,
+            &b.actor,
+            DocumentPermission::Read,
+            &note,
+            false,
+        )
+        .await;
+    }
+    assert_eq!(a.notes(&b_at_a).await?, serde_json::json!([]));
+
+    relationships::actor_in_txn(&at_a, NOTES, &note, "reader", &b.actor, false).await?;
+    for node in ledgers {
+        decides(
+            node,
+            &policy,
+            &b.actor,
+            DocumentPermission::Read,
+            &note,
+            true,
+        )
+        .await;
+        decides(
+            node,
+            &policy,
+            &b.actor,
+            DocumentPermission::Update,
+            &note,
+            false,
+        )
+        .await;
+    }
+    assert_eq!(
+        a.notes(&b_at_a).await?,
+        serde_json::json!([{"_docID": note, "title": "from A"}])
+    );
+    let refused = b_at_a
+        .write_with_variables(
+            "test.shared_vera.note_update",
+            UPDATE_NOTE,
+            &update("refused"),
+        )
+        .await
+        .expect_err("a reader updated the note");
+    assert!(refused.is_missing_or_denied_write(), "{refused:?}");
+    assert_eq!(
+        a.notes(&at_a).await?,
+        serde_json::json!([{"_docID": note, "title": "from A"}])
+    );
+
+    relationships::actor_in_txn(&at_a, NOTES, &note, "writer", &b.actor, false).await?;
+    for node in ledgers {
+        decides(
+            node,
+            &policy,
+            &b.actor,
+            DocumentPermission::Update,
+            &note,
+            true,
+        )
+        .await;
+    }
+    b_at_a
+        .write_with_variables(
+            "test.shared_vera.note_update",
+            UPDATE_NOTE,
+            &update("from B"),
+        )
+        .await?;
+    assert_eq!(
+        a.notes(&at_a).await?,
+        serde_json::json!([{"_docID": note, "title": "from B"}])
+    );
+
+    let at_b = b.access()?;
+    let own = crate::graphql::created_doc_id(
+        &at_b
+            .write_with_variables(
+                "test.shared_vera.note_create",
+                CREATE_NOTE,
+                &serde_json::json!({"title": "in B"}),
+            )
+            .await?,
+        NOTES,
+    )?;
+    assert_ne!(own, note);
+    for node in ledgers {
+        decides(
+            node,
+            &policy,
+            &b.actor,
+            DocumentPermission::Update,
+            &own,
+            true,
+        )
+        .await;
+        decides(
+            node,
+            &policy,
+            &a.actor,
+            DocumentPermission::Read,
+            &own,
+            false,
+        )
+        .await;
+    }
+    assert_eq!(
+        b.notes(&at_b).await?,
+        serde_json::json!([{"_docID": own, "title": "in B"}])
+    );
+
+    crate::identity::GrantSet::AgentBaseline
+        .grant(&at_b, &a.actor)
+        .await?;
+    let a_at_b = b.client(&a.home.node_identity.client_signing_capability()?)?;
+    for (home, as_node, as_other_node) in [(&a, &at_a, &b_at_a), (&b, &at_b, &a_at_b)] {
+        let name = home.actor.as_str();
+        let network = crate::graphql::created_doc_id(
+            &as_node
+                .write_with_variables(
+                    "test.shared_vera.network_create",
+                    CREATE_NETWORK,
+                    &serde_json::json!({"network": name, "admin": name}),
+                )
+                .await?,
+            NETWORK_NAME,
+        )?;
+        assert_eq!(
+            as_node.execute(READ_NETWORKS).await?["data"][NETWORK_NAME],
+            serde_json::json!([{"_docID": network, "network_id": name}])
+        );
+        assert_eq!(
+            as_other_node.execute(READ_NETWORKS).await?["data"][NETWORK_NAME],
+            serde_json::json!([])
+        );
+    }
+
+    drop((at_a, at_b, b_at_a, a_at_b));
+    let (a_actor, b_actor) = (a.actor.clone(), b.actor.clone());
+    let mut reopened = Vec::new();
+    for (client, kept) in [(a, (&note, "from B")), (b, (&own, "in B"))] {
+        let Client {
+            home, directory, ..
+        } = client;
+        close(home).await?;
+        reopened.push((directory, kept));
+    }
+    for (directory, (kept, title)) in &reopened {
+        let owner_key = directory.path().join("owner.key");
+        nuclei::fs::remove_file(&owner_key).await?;
+        let home = open(
+            directory.path(),
+            DocumentAcp::Vera,
+            VeraConnection::default(),
+        )
+        .await?;
+        assert_eq!(provider_of(&home.node), DocumentAcp::Vera);
+        assert_eq!(
+            recorded_deployment(home.data_path())?.map(|record| record.connection),
+            Some(host.client())
+        );
+        assert!(!nuclei::fs::try_exists(&owner_key).await?);
+        crate::schema::ensure_runtime_schemas(&home.node).await?;
+        for (collection, holder) in built_in_holders(&home.node).await? {
+            assert_eq!(holder.as_ref(), Some(&owner_did), "{collection}");
+        }
+        decides(
+            &home.node,
+            &policy,
+            &b_actor,
+            DocumentPermission::Update,
+            &note,
+            true,
+        )
+        .await;
+        decides(
+            &home.node,
+            &policy,
+            &a_actor,
+            DocumentPermission::Read,
+            &own,
+            false,
+        )
+        .await;
+        assert_eq!(
+            ConfigAccess::local_as_served_node(&home.node)?
+                .execute(READ_NOTES)
+                .await?["data"][NOTES],
+            serde_json::json!([{"_docID": kept, "title": title}])
+        );
+        close(home).await?;
+    }
+    host.shutdown().await?;
+    Ok(())
+}
+
+/// External premise: DefraDB registers a branchable collection under a
+/// policy as one object of the ledger, held by the identity that first
+/// defines it, and refuses another identity that defines the same collection
+/// (`db::collection::acp::collection_to_register`). A client home defines
+/// its built-in collections as its owner
+/// (`DocumentAcpChoice.a_client_home_of_another_owner_is_refused`).
+#[nuclei::test]
+async fn a_second_home_with_a_different_owner_is_refused_the_built_in_collections_the_first_owns(
+) -> anyhow::Result<()> {
     let host = SharedEmbeddedVeraHost::start().await?;
     let a = Client::create(&host).await?;
 
-    let same_owner = tempfile::tempdir()?;
-    std::fs::copy(
-        a.directory.path().join("owner.key"),
-        same_owner.path().join("owner.key"),
-    )?;
     let other_owner = tempfile::tempdir()?;
-    for second in [&same_owner, &other_owner] {
-        let refused = refusal(open(second.path(), DocumentAcp::Vera, host.client()).await);
-        assert!(
-            SchemaError::in_chain(&refused).is_some_and(SchemaError::owned_by_another_identity),
-            "{refused:?}"
-        );
-        assert_eq!(recorded_deployment(&second.path().join("data"))?, None);
-    }
-    assert_eq!(
-        std::fs::read(a.directory.path().join("owner.key"))?,
-        std::fs::read(same_owner.path().join("owner.key"))?
+    let refused = refusal(open(other_owner.path(), DocumentAcp::Vera, host.client()).await);
+    assert!(
+        SchemaError::in_chain(&refused).is_some_and(SchemaError::owned_by_another_identity),
+        "{refused:?}"
     );
+    assert_eq!(recorded_deployment(&other_owner.path().join("data"))?, None);
+    let owner = a.owner_key().await?;
+    assert_ne!(owner_key(other_owner.path()).await?.did(), owner.did());
 
     let household = HomePolicyIds::embedded_vera().id(BuiltInPolicy::Household);
     let provider = a.node().vera_acp().expect("a Vera home");
     assert!(provider.get_policy(household).await?.is_some());
+    crate::schema::ensure_runtime_schemas(a.node()).await?;
+    let owner_did = identity::Did::new(owner.did())?;
+    for (collection, holder) in built_in_holders(a.node()).await? {
+        assert_eq!(holder.as_ref(), Some(&owner_did), "{collection}");
+    }
     close(a.home).await?;
+    host.shutdown().await?;
+    Ok(())
+}
+
+/// A client home is created only by a caller that holds the key of the owner
+/// it names (`DocumentAcpChoice.builtInDefiner`): without it nothing of the
+/// store is started.
+#[nuclei::test]
+async fn a_client_home_is_created_only_with_its_owners_key() -> anyhow::Result<()> {
+    let host = SharedEmbeddedVeraHost::start().await?;
+    let owner = identity::Did::new(KeyIdentity::generate()?.did())?;
+    let another = KeyIdentity::generate()?.client_signing_capability()?;
+    for account_key in [None, Some(another)] {
+        let directory = tempfile::tempdir()?;
+        let data = directory.path().join("data");
+        nuclei::fs::create_dir_all(&data).await?;
+        let (home, locked) = (directory.path().to_owned(), data.clone());
+        let lock = nuclei::task::spawn_blocking(move || lock_store(&home, &locked)).await?;
+        let node: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::generate()?);
+        let refused = FreshBackendStore::observe(&data, &lock)
+            .await?
+            .initialize_with_connection(
+                &StoreKey::from_host(&[7; 32])?,
+                &node,
+                &owner,
+                DocumentAcp::Vera,
+                &host.client(),
+                account_key,
+            )
+            .await
+            .expect_err("a client home was created without its owner's key");
+        assert!(
+            matches!(refused, BackendProtectionError::OwnerKeyRequired),
+            "{refused:?}"
+        );
+        assert!(nuclei::fs::read_dir(&data)
+            .await?
+            .next_entry()
+            .await?
+            .is_none());
+    }
     host.shutdown().await?;
     Ok(())
 }

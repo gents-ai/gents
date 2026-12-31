@@ -221,6 +221,11 @@ impl ServedHome {
                 Some(edge) => fresh_store.with_edge(edge.clone()),
                 None => fresh_store,
             };
+            let owner_key =
+                document_acp::defined_by_owner(serving.document_acp, &serving.connection)
+                    .then(|| owner.client_signing_capability())
+                    .transpose()
+                    .map_err(|error| BackendProtectionError::Schema(error.into()))?;
             fresh_store
                 .initialize_with_connection(
                     &store_key,
@@ -228,7 +233,7 @@ impl ServedHome {
                     &::identity::Did::new(owner.did())?,
                     serving.document_acp,
                     &serving.connection,
-                    None,
+                    owner_key,
                 )
                 .await?;
         }

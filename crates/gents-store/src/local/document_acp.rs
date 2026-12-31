@@ -350,6 +350,12 @@ impl VeraConnection {
         )
     }
 
+    /// Who defines the built-in collections of a home this connection
+    /// creates.
+    pub fn built_in_definer(&self) -> Definer {
+        built_in_definer(matches!(self, Self::Client { .. }))
+    }
+
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
             Self::Shared { account, .. } => Some(account),
@@ -1095,6 +1101,29 @@ pub fn policy_ids(provider: DocumentAcp) -> PolicyIds {
         DocumentAcp::Local => PolicyIds::Counter,
         DocumentAcp::Vera => PolicyIds::Seeded,
     }
+}
+
+/// `DocumentAcpChoice.Definer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Definer {
+    Node,
+    Owner,
+}
+
+/// `DocumentAcpChoice.builtInDefiner`.
+pub fn built_in_definer(client: bool) -> Definer {
+    if client {
+        Definer::Owner
+    } else {
+        Definer::Node
+    }
+}
+
+/// Whether the owner of a home created on `document_acp` over `connection`
+/// defines its built-in collections, and so creates it with their key.
+pub fn defined_by_owner(document_acp: DocumentAcp, connection: &VeraConnection) -> bool {
+    document_acp == DocumentAcp::Vera && connection.built_in_definer() == Definer::Owner
 }
 
 /// The IDs a home on `provider` names its built-in policies by.

@@ -84,16 +84,31 @@ pub async fn preflight_legacy_backend_history(
 
 #[cfg(feature = "embedded-node")]
 pub async fn ensure_runtime_schemas(node: &EmbeddedNode) -> Result<()> {
+    ensure_runtime_schemas_with_owner_delegation(node, None).await
+}
+
+/// [`ensure_runtime_schemas`] while a home is created: `owner_delegation` is
+/// what the key of an owner that defines the home's built-in collections
+/// minted for `node` (`DocumentAcpChoice.builtInDefiner`).
+#[cfg(feature = "embedded-node")]
+pub(crate) async fn ensure_runtime_schemas_with_owner_delegation(
+    node: &EmbeddedNode,
+    owner_delegation: Option<&str>,
+) -> Result<()> {
     if let Some(access) = crate::config_client::ConfigAccess::claimed_for_node(node) {
+        let owner_delegation = owner_delegation.map(str::to_owned);
         return Ok(access
             .run_local_owned(|node| async move {
-                catalog::ensure_runtime(node.as_ref())
-                    .await
-                    .map_err(catalog::RuntimeSchemaError::Schema)
+                catalog::ensure_runtime_with_owner_delegation(
+                    node.as_ref(),
+                    owner_delegation.as_deref(),
+                )
+                .await
+                .map_err(catalog::RuntimeSchemaError::Schema)
             })
             .await?);
     }
-    Ok(catalog::ensure_runtime(node).await?)
+    Ok(catalog::ensure_runtime_with_owner_delegation(node, owner_delegation).await?)
 }
 
 #[cfg(test)]

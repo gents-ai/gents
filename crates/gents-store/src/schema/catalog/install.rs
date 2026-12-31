@@ -14,6 +14,7 @@ use super::compatibility::{
     validate_file_image_policy, validate_retired_collections, validate_runtime_locality,
     verify_lineages,
 };
+use super::definer::Defining;
 use super::{Catalog, SchemaError, FILE_COLLECTION_POLICIES};
 
 type Result<T, E = SchemaError> = std::result::Result<T, E>;
@@ -67,11 +68,40 @@ fn ensure_runtime_owned_boxed(
 }
 
 pub async fn ensure_runtime(node: &EmbeddedNode) -> Result<()> {
+    ensure_runtime_with_owner_delegation(node, None).await
+}
+
+/// [`ensure_runtime`] while a home is created: `owner_delegation` is what the
+/// key of an owner that defines the home's built-in collections minted for
+/// `node` (`DocumentAcpChoice.builtInDefiner`).
+pub(crate) async fn ensure_runtime_with_owner_delegation(
+    node: &EmbeddedNode,
+    owner_delegation: Option<&str>,
+) -> Result<()> {
     let ids = crate::local::document_acp::node_policy_ids(node);
     validate_retired_collections(node, ids)?;
     validate_runtime_locality(node, ids)?;
-    ensure(node, super::runtime_catalog(ids)).await?;
+    ensure_boxed(node, super::runtime_catalog(ids), owner_delegation).await?;
     validate_runtime_locality(node, ids)
+}
+
+/// Recheck that the owner holds the object of every installed built-in
+/// collection before serving a reopened home its owner defines. This path
+/// registers nothing; a collection not yet installed is the installer's to
+/// refuse.
+pub(crate) async fn verify_owner_holds_built_ins(node: &EmbeddedNode) -> Result<()> {
+    let defining = Defining::of(node, None).await?;
+    if matches!(defining, Defining::Node) {
+        return Ok(());
+    }
+    let ids = crate::local::document_acp::node_policy_ids(node);
+    register_branchable_identity_collection_owners(
+        node,
+        super::runtime_catalog(ids),
+        ids,
+        &defining,
+    )
+    .await
 }
 
 /// Registers the catalog's missing collections, the policies and owner
@@ -79,11 +109,15 @@ pub async fn ensure_runtime(node: &EmbeddedNode) -> Result<()> {
 /// home `node` serves. Every refusal is read-only and precedes the first
 /// write.
 pub async fn ensure(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
-    ensure_boxed(node, catalog).await
+    ensure_boxed(node, catalog, None).await
 }
 
 #[inline(never)]
-fn ensure_boxed<'a>(node: &'a EmbeddedNode, catalog: &'a Catalog<'_>) -> BoxFuture<'a, Result<()>> {
+fn ensure_boxed<'a>(
+    node: &'a EmbeddedNode,
+    catalog: &'a Catalog<'_>,
+    owner_delegation: Option<&'a str>,
+) -> BoxFuture<'a, Result<()>> {
     Box::pin(async move {
         let lock = node_ensure_lock(node);
         let _guard = lock.lock().await;
@@ -93,8 +127,9 @@ fn ensure_boxed<'a>(node: &'a EmbeddedNode, catalog: &'a Catalog<'_>) -> BoxFutu
         reject_unknown_lineage(node, catalog).await?;
         let file_image_owner = validate_file_image_bindings(node, catalog, ids)?;
         super::node_policies::register(node, catalog, ids).await?;
-        let registered = register_baseline(node, catalog, ids).await?;
-        register_branchable_identity_collection_owners(node, catalog, ids).await?;
+        let defining = Defining::of(node, owner_delegation).await?;
+        let registered = register_baseline(node, catalog, ids, &defining).await?;
+        register_branchable_identity_collection_owners(node, catalog, ids, &defining).await?;
         if let Some(owner) = file_image_owner {
             register_file_image_owner(node, owner, catalog, ids).await?;
         }
@@ -114,6 +149,7 @@ async fn register_baseline(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
     ids: &HomePolicyIds,
+    defining: &Defining,
 ) -> Result<usize> {
     let mut shared = Vec::new();
     let mut missing = Vec::new();
@@ -153,16 +189,19 @@ async fn register_baseline(
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    node.add_collection(&batch)
-        .await
-        .map_err(|source| SchemaError::BaselineRegister {
-            collection: missing
-                .iter()
-                .map(|entry| entry.name)
-                .collect::<Vec<_>>()
-                .join(","),
-            source: source.into(),
-        })?;
+    defining
+        .add_collection(
+            node,
+            || {
+                missing
+                    .iter()
+                    .map(|entry| entry.name)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            },
+            &batch,
+        )
+        .await?;
     debug!(
         collections = missing.len(),
         "baseline schemas registered in one batch"
@@ -171,12 +210,14 @@ async fn register_baseline(
 }
 
 /// Branchable reads fall back to a collection ACP object when a document has
-/// no registered genesis. The local runtime owns that object so missing or
-/// unverified registrations do not become public reads.
+/// no registered genesis. The identity that defines the home's built-in
+/// collections holds that object so missing or unverified registrations do
+/// not become public reads.
 async fn register_branchable_identity_collection_owners(
     node: &EmbeddedNode,
     catalog: &Catalog<'_>,
     ids: &HomePolicyIds,
+    defining: &Defining,
 ) -> Result<()> {
     use gents_protocol::schemas::IDENTITY_POLICY_BINDINGS;
     let household = ids.id(BuiltInPolicy::Household);
@@ -191,32 +232,43 @@ async fn register_branchable_identity_collection_owners(
     if owned.is_empty() {
         return Ok(());
     }
-    let runtime = identity::Did::new(
-        node.node_identity_did()
-            .ok_or(SchemaError::MissingNodeIdentity)?,
-    )
-    .map_err(|error| SchemaError::InvalidIdentityCollectionOwner { error })?;
-    let acp = node.document_acp();
+    let holder = defining.holder(node)?;
+    let registrar = defining.registrar(node);
+    let reader = node.document_acp();
     for (name, resource) in owned {
-        let collection =
-            node.get_collection(name)?
-                .ok_or_else(|| SchemaError::CollectionMissing {
-                    collection: (*name).to_owned(),
-                })?;
+        let Some(collection) = node.get_collection(name)? else {
+            if registrar.is_none() {
+                continue;
+            }
+            return Err(SchemaError::CollectionMissing {
+                collection: (*name).to_owned(),
+            });
+        };
         let claim = OwnerClaim {
-            acp: Arc::clone(&acp),
-            owner: runtime.clone(),
+            acp: Arc::clone(registrar.as_ref().unwrap_or(&reader)),
+            owner: holder.clone(),
             policy: household.to_owned(),
             resource: (*resource).to_owned(),
             object: collection.collection_id,
         };
-        if !crate::node_scope::on_pool(node, move || claim.settle())
-            .await?
-            .map_err(defra_node::Error::from)?
-        {
-            return Err(SchemaError::ForeignIdentityCollectionOwner {
-                collection: (*name).to_owned(),
-            });
+        let registers = registrar.is_some();
+        let held = crate::node_scope::on_pool(node, move || async move {
+            if registers {
+                claim.settle().await.map(Some)
+            } else {
+                claim.held().await
+            }
+        })
+        .await?
+        .map_err(defra_node::Error::from)?;
+        match held {
+            Some(true) => {}
+            Some(false) => {
+                return Err(SchemaError::ForeignIdentityCollectionOwner {
+                    collection: (*name).to_owned(),
+                })
+            }
+            None => return Err(SchemaError::OwnerDelegationRequired),
         }
     }
     Ok(())
@@ -232,19 +284,28 @@ struct OwnerClaim {
 }
 
 impl OwnerClaim {
-    /// Registers the object to its owner when no one holds it; `false` when
-    /// another actor does.
-    async fn settle(self) -> acp::Result<bool> {
-        if self
+    /// Whether its owner holds the object; `None` when no one does. Reads
+    /// only.
+    async fn held(&self) -> acp::Result<Option<bool>> {
+        if !self
             .acp
             .is_doc_registered(&self.policy, &self.resource, &self.object)
             .await?
         {
-            let holder = self
-                .acp
-                .get_doc_owner(&self.policy, &self.resource, &self.object)
-                .await?;
-            return Ok(holder.as_ref() == Some(&self.owner));
+            return Ok(None);
+        }
+        let holder = self
+            .acp
+            .get_doc_owner(&self.policy, &self.resource, &self.object)
+            .await?;
+        Ok(Some(holder.as_ref() == Some(&self.owner)))
+    }
+
+    /// Registers the object to its owner when no one holds it; `false` when
+    /// another actor does.
+    async fn settle(self) -> acp::Result<bool> {
+        if let Some(held) = self.held().await? {
+            return Ok(held);
         }
         self.acp
             .register_object(&self.owner, &self.policy, &self.resource, &self.object)

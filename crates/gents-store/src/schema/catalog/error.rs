@@ -58,6 +58,14 @@ pub enum SchemaError {
     #[error("defra node error: retained file image storage requires the configured node identity")]
     MissingNodeIdentity,
 
+    #[error("defra node error: the home names no owner to define its built-in collections")]
+    MissingHomeOwner,
+
+    #[error(
+        "defra node error: the home's owner defines its built-in collections, and this start holds no delegation of theirs"
+    )]
+    OwnerDelegationRequired,
+
     #[error("defra node error: retained file image policy does not match its schema binding")]
     FileImagePolicyMismatch,
 
@@ -76,7 +84,7 @@ pub enum SchemaError {
     InvalidIdentityCollectionOwner { error: identity::Error },
 
     #[error(
-        "defra node error: branchable identity collection {collection} belongs to a different node"
+        "defra node error: branchable identity collection {collection} belongs to a different identity"
     )]
     ForeignIdentityCollectionOwner { collection: String },
 
