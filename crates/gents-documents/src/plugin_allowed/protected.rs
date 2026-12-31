@@ -22,7 +22,11 @@ fn reserved_paths(home: &Path) -> [PathBuf; 7] {
 
 pub fn protect(home: &Path) {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
-    let paths = reserved_paths(&home);
+    // The shell runs a command `shell.json` names. It is not a `reserved_paths` entry because
+    // `CommandProtection` refuses every command over a link among those, and this file may be one.
+    let paths = reserved_paths(&home)
+        .into_iter()
+        .chain([home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME)]);
     if let Ok(mut protected) = PROTECTED.lock() {
         for path in paths {
             if !protected.contains(&path) {
@@ -251,7 +255,28 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     }
     let canonical = match path.canonicalize() {
         Ok(path) => path,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        // A case-insensitive volume gives one name many spellings. Canonicalizing yields the
+        // names the volume stored, but nothing stores the spelling of a missing one.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let (stored, missing) = path
+                .ancestors()
+                .skip(1)
+                .find_map(|ancestor| {
+                    Some((
+                        ancestor.canonicalize().ok()?,
+                        path.strip_prefix(ancestor).ok()?,
+                    ))
+                })
+                .unwrap_or_else(|| (PathBuf::new(), path));
+            let spelled = stored.join(missing);
+            let folded = fold_case(missing);
+            return Ok(paths.iter().any(|guarded| {
+                spelled.starts_with(guarded)
+                    || guarded
+                        .strip_prefix(&stored)
+                        .is_ok_and(|rest| fold_case(rest) == folded)
+            }));
+        }
         Err(error) => return Err(error),
     };
     if paths.iter().any(|guarded| canonical.starts_with(guarded)) {
@@ -262,6 +287,14 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     }
     let target = regular_file(&canonical)?;
     Ok(protected_objects(paths)?.contains(&target))
+}
+
+fn fold_case(path: &Path) -> String {
+    path.to_string_lossy().to_uppercase()
+}
+
+fn is_shell_settings(path: &Path) -> bool {
+    path.file_name() == Some(gents_store::local::home::SHELL_CONFIG_FILE_NAME.as_ref())
 }
 
 fn protected_objects(paths: &[PathBuf]) -> io::Result<Vec<Handle>> {
@@ -281,6 +314,11 @@ fn visit_objects<T>(
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
+        // The shell runs nothing from a linked `shell.json`, so what it leads to needs no guard.
+        // The link's own name stays refused.
+        if metadata.is_symlink() && is_shell_settings(&guarded) && paths.contains(&guarded) {
+            continue;
+        }
         if canonical_only {
             if metadata.is_symlink() {
                 return Err(io::Error::other(

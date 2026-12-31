@@ -251,6 +251,8 @@ pub struct App {
     switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// What the status command of `shell.json` last showed.
+    pub command_status: Option<String>,
     /// The shell's folder, with the home folder as `~`.
     pub folder: Option<String>,
     /// The hands-free conversation's state, while one runs.
@@ -416,6 +418,7 @@ impl App {
             switching_node: false,
             connection: Connection::Sample,
             branch: None,
+            command_status: None,
             folder: None,
             voice: None,
             voice_heard: String::new(),
@@ -651,6 +654,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::CommandStatus(status) => self.command_status = status,
             Update::Voice(voice) => {
                 if voice.is_none() {
                     self.voice_heard.clear();
@@ -821,6 +825,7 @@ impl App {
         next.sessions_wanted = self.sessions_wanted;
         next.sessions_start = self.sessions_start;
         next.side = self.side;
+        next.command_status = self.command_status.take();
         next.graphql = self.graphql.clone();
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (

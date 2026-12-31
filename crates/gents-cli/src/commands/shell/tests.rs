@@ -6627,6 +6627,155 @@ fn saving_keeps_the_fields_the_shell_does_not_own() {
     }
 }
 
+#[test]
+fn saving_drops_a_status_command_stored_under_another_spelling() {
+    use super::prefs::{read_prefs, save_over};
+    let home = tempfile::tempdir().unwrap();
+    let written = json!({ "status": { "command": "date" }, "other": [1] });
+    std::fs::write(home.path().join("Shell.json"), written.to_string()).unwrap();
+
+    // What a case-insensitive volume opens as `shell.json`, handed over so that every volume
+    // checks what is carried from it.
+    save_over(home.path(), Some(written), read_prefs(home.path())).unwrap();
+
+    let file = home.path().join("shell.json");
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(saved.get("status"), None);
+    assert_eq!(saved["other"], json!([1]));
+}
+
+/// A workspace with the runtime home `runtime`, whose `shell.json` leads through the link `via`
+/// to `real.json`, which names a status command.
+#[cfg(unix)]
+fn chained_settings() -> (tempfile::TempDir, std::path::PathBuf) {
+    use std::os::unix::fs::symlink;
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("runtime")).unwrap();
+    let written = json!({ "status": { "command": "date" } });
+    std::fs::write(root.join("real.json"), written.to_string()).unwrap();
+    symlink(root.join("real.json"), root.join("via")).unwrap();
+    symlink(root.join("via"), root.join("runtime/shell.json")).unwrap();
+    (workspace, root)
+}
+
+#[cfg(target_os = "macos")]
+#[nuclei::test]
+async fn no_bounded_command_chooses_a_status_command_through_a_settings_link() {
+    use super::prefs::read_status;
+    use gents_session::command_policy::{CommandExecutionMode, CommandExecutionPolicy};
+    use gents_tools::runtime_context::{entered_with_workspace_overlay, ToolWorkspaceScope};
+    let (_workspace, root) = chained_settings();
+    let home = root.join("runtime");
+    let settings = home.join("shell.json");
+    let scope = ToolWorkspaceScope {
+        runtime_home: Some(home.clone()),
+        ..Default::default()
+    };
+    let call = entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        scope,
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
+    );
+    let context = gents_tools::native::ToolContext::new(root.clone(), false).unwrap();
+    let policy =
+        CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+    let sh = |script: &str| {
+        let args = ["-c".to_string(), script.to_string()];
+        let (call, context, policy) = (&call, &context, &policy);
+        async move {
+            let request = gents_tools::native::CommandRequest {
+                command_name: "/bin/sh",
+                args: &args,
+                cwd: None,
+                timeout: gents_store::test_support::STALL_CEILING,
+                raw_json: true,
+                max_output_chars: 4096,
+            };
+            gents_tools::native::run_command_for_test(call, context, "bash", request, policy)
+                .await
+                .is_ok()
+        }
+    };
+
+    let repoint = r#"printf '{"status":{"command":"agent"}}' > planted && ln -sfn planted via"#;
+    assert!(sh(repoint).await);
+    let now = std::fs::read_to_string(&settings).unwrap();
+    assert!(now.contains("agent"), "{now}");
+    assert_eq!(read_status(&home, || {}), None);
+
+    // A file where the link was would name a command.
+    for script in [
+        "rm runtime/shell.json && cp planted runtime/shell.json",
+        "cp planted made && mv -f made runtime/shell.json",
+    ] {
+        sh(script).await;
+        assert_eq!(
+            std::fs::read_link(&settings).unwrap(),
+            root.join("via"),
+            "{script}"
+        );
+        assert_eq!(read_status(&home, || {}), None, "{script}");
+    }
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn no_file_tool_chooses_a_status_command_through_a_settings_link() {
+    use gents_loop::tool::Tool as _;
+    let (_workspace, root) = chained_settings();
+    let home = root.join("runtime");
+    gents_documents::plugin_allowed::protect(&home);
+    let context = gents_tools::native::ToolContext::new(root.clone(), false).unwrap();
+    let tool = gents_tools::native::file_tools::write_file::WriteFileTool::new(context);
+    let call = gents_tools::runtime_context::ToolHostContext::default().call();
+    let args = gents_tools::native::args::WriteFileArgs {
+        path: "via".into(),
+        content: json!({ "status": { "command": "agent" } }).to_string(),
+        expected_content_hash: None,
+        overwrite: true,
+        raw_json: true,
+    };
+    tool.call(args, &call).await.unwrap();
+    let now = std::fs::read_to_string(home.join("shell.json")).unwrap();
+    assert!(now.contains("agent"), "{now}");
+    assert_eq!(super::prefs::read_status(&home, || {}), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_status_command_is_read_through_no_link() {
+    use super::prefs::{read_prefs, read_status, save_prefs};
+    use std::os::unix::fs::symlink;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("runtime");
+    std::fs::create_dir(&home).unwrap();
+    let settings = home.join("shell.json");
+    let written = json!({ "status": { "command": "date" } });
+    std::fs::write(&settings, written.to_string()).unwrap();
+    assert!(read_status(&home, || {}).is_some());
+
+    // The home is a link, or lies below one. Saving leaves the person's file its command.
+    symlink(&home, root.join("alias")).unwrap();
+    symlink(&root, root.join("above")).unwrap();
+    for linked in [root.join("alias"), root.join("above/runtime")] {
+        assert_eq!(read_status(&linked, || {}), None, "{linked:?}");
+        save_prefs(&linked, read_prefs(&linked)).unwrap();
+        assert!(read_status(&home, || {}).is_some(), "{linked:?}");
+    }
+
+    // The file is a link. Saving puts a plain file there, without what the link led to.
+    std::fs::rename(&settings, root.join("kept.json")).unwrap();
+    symlink(root.join("kept.json"), &settings).unwrap();
+    assert_eq!(read_status(&home, || {}), None);
+    save_prefs(&home, read_prefs(&home)).unwrap();
+    assert!(!settings.is_symlink());
+    assert_eq!(read_status(&home, || {}), None);
+    let kept = std::fs::read_to_string(root.join("kept.json")).unwrap();
+    assert!(kept.contains("date"), "{kept}");
+}
+
 #[nuclei::test]
 async fn a_failed_key_save_says_so() {
     let node = ChatNode::new().await;

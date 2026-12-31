@@ -1,5 +1,5 @@
 mod approvals;
-mod signal;
+pub(crate) mod signal;
 pub(crate) mod streaming;
 
 use std::path::Path;

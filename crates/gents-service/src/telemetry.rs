@@ -8,7 +8,9 @@ use opentelemetry_otlp::WithHttpConfig as _;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::{SdkTracerProvider, SpanExporter};
 use opentelemetry_sdk::Resource;
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::{Layer, Layered};
+use tracing_subscriber::{fmt, prelude::*, EnvFilter, Registry};
 
 const DEFAULT_OTLP_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -104,6 +106,28 @@ fn log_rate_ceiling() -> gents_session::log_rate::RateLimitFilter {
     gents_session::log_rate::RateLimitFilter::new(
         gents_session::log_rate::RateLimitConfig::default(),
     )
+}
+
+/// Logs the warnings and errors of `targets` to the platform's system log alone, for a process
+/// that draws on its terminal. Does nothing where there is none, or once a subscriber is installed.
+pub fn init_system_log(category: &'static str, targets: &[&str]) {
+    let Some(native) = gents_session::native_logging::layer(category) else {
+        return;
+    };
+    let _ = system_log_subscriber(native, targets).try_init();
+}
+
+/// The filter is fixed: `RUST_LOG` exported for another process would otherwise send this one's
+/// debug records, its dependencies' too, to the system log.
+fn system_log_subscriber<L>(output: L, targets: &[&str]) -> impl tracing::Subscriber + Send + Sync
+where
+    L: Layer<Layered<Targets, Registry>> + Send + Sync + 'static,
+{
+    let warnings =
+        Targets::new().with_targets(targets.iter().map(|target| (*target, LevelFilter::WARN)));
+    tracing_subscriber::registry()
+        .with(warnings)
+        .with(output.with_filter(log_rate_ceiling()))
 }
 
 /// `system_log` replaces the console layer with the platform's system log.
@@ -245,8 +269,61 @@ fn resolve_hostname() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::with_default_transport_noise_filters;
+    use std::sync::{Arc, Mutex};
+
+    use super::{system_log_subscriber, with_default_transport_noise_filters};
+    use tracing_subscriber::layer::{Context, Layer};
     use tracing_subscriber::EnvFilter;
+
+    #[derive(Clone, Default)]
+    struct Passed(Arc<Mutex<Vec<String>>>);
+
+    impl<S> Layer<S> for Passed
+    where
+        S: tracing::Subscriber,
+    {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            let event = event.metadata();
+            let passed = format!("{} {}", event.level(), event.target());
+            self.0.lock().unwrap().push(passed);
+        }
+    }
+
+    #[test]
+    fn the_system_log_takes_only_warnings_of_the_named_targets_whatever_rust_log_says() {
+        const CHILD: &str = "GENTS_TEST_SYSTEM_LOG_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let passed = Passed::default();
+            let subscriber =
+                system_log_subscriber(passed.clone(), &["shell::status", "shell::prefs"]);
+            tracing::subscriber::with_default(subscriber, || {
+                tracing::error!(target: "shell::status", "");
+                tracing::warn!(target: "shell::prefs", "");
+                tracing::info!(target: "shell::status", "");
+                tracing::trace!(target: "shell::prefs", "");
+                tracing::warn!(target: "shell::source", "");
+                tracing::error!(target: "dependency", "");
+            });
+            assert_eq!(
+                *passed.0.lock().unwrap(),
+                ["ERROR shell::status", "WARN shell::prefs"]
+            );
+            return;
+        }
+        // A process of its own carries `RUST_LOG`, leaving this one's environment alone.
+        let module = module_path!().split_once("::").unwrap().1;
+        let test = format!(
+            "{module}::the_system_log_takes_only_warnings_of_the_named_targets_whatever_rust_log_says"
+        );
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", &test])
+            .env(CHILD, "1")
+            .env("RUST_LOG", "trace");
+        let ran = gents_store::native_spawn::output_std(&mut child).unwrap();
+        let told = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success() && told.contains("1 passed"), "{told}");
+    }
 
     #[test]
     fn default_noise_filter_mutes_defra_type_join_fk_warning_unless_overridden() {

@@ -308,3 +308,108 @@ async fn bounded_commands_protect_runtime_keys_without_workspace_consent() {
     }
     .await;
 }
+
+/// A workspace holding the runtime home `custom-runtime`, and the call a command there runs under.
+fn settings_workspace() -> (
+    tempfile::TempDir,
+    PathBuf,
+    gents_loop::tool::ToolCallEnvelope,
+    ToolContext,
+) {
+    use crate::runtime_context::ToolWorkspaceScope;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let home = root.join("custom-runtime");
+    std::fs::create_dir(&home).unwrap();
+    let scope = ToolWorkspaceScope {
+        runtime_home: Some(home),
+        ..Default::default()
+    };
+    let call = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        scope,
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
+    );
+    let context = ToolContext::new(root.clone(), false).unwrap();
+    (directory, root, call, context)
+}
+
+async fn bounded_sh(
+    call: &gents_loop::tool::ToolCallEnvelope,
+    context: &ToolContext,
+    script: &str,
+) -> bool {
+    let policy =
+        CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+    run_command(
+        call,
+        context,
+        "bash",
+        CommandRequest {
+            command_name: "/bin/sh",
+            args: &["-c".into(), script.into()],
+            cwd: None,
+            timeout: Duration::from_secs(30),
+            raw_json: true,
+            max_output_chars: 4096,
+        },
+        &policy,
+    )
+    .await
+    .is_ok()
+}
+
+#[nuclei::test]
+async fn bounded_commands_cannot_change_the_shell_settings() {
+    let (_directory, root, call, context) = settings_workspace();
+    let settings = root.join("custom-runtime/shell.json");
+    assert!(bounded_sh(&call, &context, "printf agent > custom-runtime/other").await);
+    assert!(root.join("custom-runtime/other").exists());
+
+    for saved in [None, Some("the operator's")] {
+        if let Some(saved) = saved {
+            std::fs::write(&settings, saved).unwrap();
+        }
+        for script in [
+            "printf agent > custom-runtime/shell.json",
+            "printf agent > custom-runtime/SHELL.JSON",
+            "printf agent > made && mv made custom-runtime/shell.json",
+            "rm -f custom-runtime/shell.json; printf agent > custom-runtime/shell.json",
+        ] {
+            // A volume that tells case apart takes the other spelling as another file.
+            bounded_sh(&call, &context, script).await;
+            let now = std::fs::read_to_string(&settings).ok();
+            assert_eq!(now.as_deref(), saved, "{script}");
+        }
+    }
+}
+
+#[nuclei::test]
+async fn bounded_commands_use_what_a_linked_settings_file_leads_to_and_never_replace_the_link() {
+    let (_directory, root, call, context) = settings_workspace();
+    let settings = root.join("custom-runtime/shell.json");
+    std::fs::create_dir(root.join("folder")).unwrap();
+    std::fs::write(root.join("file"), "in the way\n").unwrap();
+    std::fs::write(root.join("kept.json"), "the operator's\n").unwrap();
+    for (target, uses) in [
+        (PathBuf::from("/dev/null"), "echo x > /dev/null"),
+        (root.join("folder"), "echo x > folder/in && rm folder/in"),
+        (root.join("file/below"), "cat file"),
+        (root.join("kept.json"), "cat kept.json"),
+    ] {
+        std::os::unix::fs::symlink(&target, &settings).unwrap();
+        let used = format!("{uses} && echo used > used");
+        bounded_sh(&call, &context, &used).await;
+        assert!(root.join("used").exists(), "{target:?}: {uses}");
+        std::fs::remove_file(root.join("used")).unwrap();
+        for script in [
+            "rm custom-runtime/shell.json && printf agent > custom-runtime/shell.json",
+            "printf agent > made && mv -f made custom-runtime/shell.json",
+            "printf agent > made && ln -sfn made custom-runtime/shell.json",
+        ] {
+            bounded_sh(&call, &context, script).await;
+            assert_eq!(std::fs::read_link(&settings).unwrap(), target, "{script}");
+        }
+        std::fs::remove_file(&settings).unwrap();
+    }
+}

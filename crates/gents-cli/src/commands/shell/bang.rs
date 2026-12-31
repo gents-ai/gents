@@ -232,7 +232,7 @@ impl Groups {
 
 /// The command's process group, recorded in `Groups` until its leader is reaped. A dropped run
 /// kills it whole: the shell's children with it.
-struct Group {
+pub(super) struct Group {
     #[cfg(unix)]
     pgid: Option<i32>,
     #[cfg(unix)]
@@ -240,7 +240,7 @@ struct Group {
 }
 
 impl Group {
-    fn of(child: &Child, groups: &Groups) -> Group {
+    pub(super) fn of(child: &Child, groups: &Groups) -> Group {
         #[cfg(not(unix))]
         let _ = (child, groups);
         #[cfg(unix)]

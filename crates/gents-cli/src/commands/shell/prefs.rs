@@ -1,13 +1,20 @@
 use std::path::Path;
+use std::time::Duration;
 
 use gents_shell::draw::theme::Theme;
 use gents_shell::keys::KeySet;
 use gents_shell::source::Prefs;
+use gents_store::local::home::SHELL_CONFIG_FILE_NAME;
 use serde_json::{json, Map, Value};
+
+use super::status::StatusCommand;
+
+/// The target of this module's records, which the system log takes.
+pub(super) const LOG_TARGET: &str = module_path!();
 
 /// The shell's own client-local choices.
 fn keys_path(home: &Path) -> std::path::PathBuf {
-    home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME)
+    home.join(SHELL_CONFIG_FILE_NAME)
 }
 
 fn read_file(home: &Path) -> Option<Value> {
@@ -48,13 +55,78 @@ pub(super) fn read_prefs(home: &Path) -> Prefs {
     }
 }
 
+/// Whether the file is `home`'s own: not a link, which can lead where nothing guards what it
+/// reads, and stored under exactly its name, since a case-insensitive volume also opens one
+/// stored as `Shell.json`, which nothing keeps an agent from writing.
+fn is_own_file(home: &Path) -> bool {
+    !keys_path(home).is_symlink()
+        && std::fs::read_dir(home)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| entry.file_name() == SHELL_CONFIG_FILE_NAME)
+}
+
+/// A link on the way to `home`, which whoever writes the folder holding it can repoint. One in the
+/// filesystem root, as `/var` on macOS, is the system's.
+fn linked_folder(home: &Path) -> Option<&Path> {
+    home.ancestors()
+        .filter(|folder| folder.parent().and_then(Path::parent).is_some())
+        .find(|folder| folder.is_symlink())
+}
+
+/// The status command the file names, if any. Only `home`'s own file, reached through no link, may
+/// name one. `configured` runs once the file names a command, before anything about it
+/// is logged.
+pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<StatusCommand> {
+    status_in(home, &read_file(home)?, configured)
+}
+
+/// [`read_status`] of what opening `shell.json` in `home` gave.
+pub(super) fn status_in(
+    home: &Path,
+    saved: &Value,
+    configured: impl FnOnce(),
+) -> Option<StatusCommand> {
+    let status = &saved["status"];
+    let command = status["command"]
+        .as_str()
+        .filter(|command| !command.trim().is_empty())?;
+    configured();
+    if !is_own_file(home) {
+        tracing::warn!("the status command is read only from a shell.json that is not a link");
+        return None;
+    }
+    if let Some(link) = linked_folder(home) {
+        tracing::warn!(
+            link = %link.display(),
+            "the status command is not read from a home reached through a link"
+        );
+        return None;
+    }
+    let every = status["every_secs"].as_u64().unwrap_or(60).max(5);
+    Some(StatusCommand {
+        command: command.to_string(),
+        every: Duration::from_secs(every),
+    })
+}
+
 /// Writes the choices over their own fields, keeping every other field of the file. A file that
-/// is unreadable or not an object is replaced.
+/// is unreadable or not an object is replaced. A status command is kept only from `home`'s own
+/// file: saving puts a plain file where a link was, which would name what the link led to.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
-    let mut contents = match read_file(home) {
+    save_over(home, read_file(home), prefs)
+}
+
+/// [`save_prefs`] over what opening `shell.json` in `home` gave.
+pub(super) fn save_over(home: &Path, saved: Option<Value>, prefs: Prefs) -> std::io::Result<()> {
+    let mut contents = match saved {
         Some(Value::Object(saved)) => saved,
         _ => Map::new(),
     };
+    if contents.contains_key("status") && !is_own_file(home) {
+        contents.remove("status");
+    }
     for (field, value) in [
         ("keys", json!(prefs.keys.name())),
         ("theme", json!(prefs.theme.name())),

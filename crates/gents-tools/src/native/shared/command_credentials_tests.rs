@@ -666,6 +666,35 @@ fn credential_aliases_and_unreadable_namespaces_cannot_fall_back() {
     );
 }
 
+#[test]
+fn a_linked_settings_file_is_kept_and_nothing_it_leads_to_is_excluded() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let settings = root.join("shell.json");
+    let kept = root.join("folder");
+    std::fs::create_dir(&kept).unwrap();
+    std::fs::write(root.join("file"), "in the way").unwrap();
+    for target in [
+        root.join("file"),
+        root.join("missing"),
+        root.join("file/below"),
+        kept.clone(),
+        PathBuf::from("/dev/null"),
+    ] {
+        std::os::unix::fs::symlink(&target, &settings).unwrap();
+        let protection = CredentialProtection::capture([settings.clone()]).unwrap();
+        assert_eq!(protection.snapshot(), Vec::<PathBuf>::new(), "{target:?}");
+        assert_eq!(protection.kept, BTreeSet::from([settings.clone()]));
+        std::fs::remove_file(&settings).unwrap();
+    }
+
+    // Under another name a link is a credential like any other.
+    let other = root.join("other");
+    std::os::unix::fs::symlink(&kept, &other).unwrap();
+    let protection = CredentialProtection::capture([other]).unwrap();
+    assert!(protection.snapshot().contains(&kept));
+}
+
 fn write_identity_config(home: &Path, custom_key: &Path) {
     gents_store::local::home::write_init_config(
         home,

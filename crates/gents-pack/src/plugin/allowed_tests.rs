@@ -86,6 +86,75 @@ fn a_mount_does_not_follow_directory_links_or_cycles() {
     assert!(!protected::mount_contains_protected(&[guarded], &work).unwrap());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_missing_target_differing_only_in_case_is_refused() {
+    let world = world();
+    let alias = world.root.join("work/home-link");
+    std::os::unix::fs::symlink(&world.gents, &alias).unwrap();
+    let paths = [world.gents.join("shell.json")];
+    for name in ["Shell.json", "SHELL.JSON", "\u{17f}hell.json"] {
+        assert!(
+            protected::inspect(&paths, &alias.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(!protected::inspect(&paths, &alias.join("shell.toml")).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_settings_file_is_refused_and_leaves_other_files_usable() {
+    use std::os::unix::fs::symlink;
+    let world = world();
+    let settings = world.gents.join("shell.json");
+    let paths = [settings.clone()];
+    let other = world.root.join("work/a.txt");
+    std::fs::write(world.root.join("docs/file"), "not a folder").unwrap();
+    for target in [
+        world.root.join("docs/x.pdf"),
+        world.root.join("docs/missing"),
+        world.root.join("docs/file/below"),
+        world.root.join("docs"),
+        PathBuf::from("/dev/null"),
+        settings.clone(),
+    ] {
+        symlink(&target, &settings).unwrap();
+        assert!(protected::inspect(&paths, &settings).unwrap(), "{target:?}");
+        assert!(!protected::inspect(&paths, &other).unwrap(), "{target:?}");
+        let mounted = |root: &Path| protected::mount_contains_protected(&paths, root).unwrap();
+        assert!(mounted(&world.gents), "{target:?}");
+        assert!(!mounted(&world.root.join("work")), "{target:?}");
+        std::fs::remove_file(&settings).unwrap();
+    }
+
+    // Every other guarded path still fails closed.
+    let guarded = world.gents.join("guarded");
+    symlink(world.root.join("gone"), &guarded).unwrap();
+    assert!(protected::inspect(&[guarded], &other).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_names_not_there_yet_are_compared_without_case() {
+    let world = world();
+    let work = world.root.join("work");
+    let paths = [work.join("a/b/shell.json")];
+    let refused = |spelled: &str| protected::inspect(&paths, &work.join(spelled)).unwrap();
+    for spelled in ["a/b/Shell.json", "a/B/shell.json", "A/b/shell.json"] {
+        assert!(refused(spelled), "{spelled}");
+    }
+    assert!(!refused("a/c/shell.json"));
+
+    // A volume that tells case apart holds a folder under each spelling, and only one is guarded.
+    std::fs::create_dir(work.join("store")).unwrap();
+    if std::fs::create_dir(work.join("Store")).is_ok() {
+        let paths = [work.join("store/shell.json")];
+        assert!(!protected::inspect(&paths, &work.join("Store/shell.json")).unwrap());
+        assert!(protected::inspect(&paths, &work.join("store/Shell.json")).unwrap());
+    }
+}
+
 #[test]
 fn operator_mounts_conform_to_the_model() {
     gents_lean_vocab::families::operator_protection_mount::replay::<String, String, String>(

@@ -29,6 +29,11 @@ const USER_CREDENTIALS: &[&str] = &[
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
+    /// A linked `shell.json`: commands may use what it leads to and never remove or replace the
+    /// link, since the shell runs nothing from a link and a file in its place could name a
+    /// command. Landlock needs no rule: a command writes nothing in a folder that holds an
+    /// excluded path, as the home holds its keys.
+    kept: BTreeSet<PathBuf>,
 }
 
 pub(super) async fn capture(
@@ -192,6 +197,8 @@ fn standard_runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
         home.join(P2P_SECRET_KEY_FILE_NAME),
         home.join(HUB_SECRET_KEY_FILE_NAME),
         gents_store::local::home::init_config_path(home),
+        // The shell runs a command this file names as the person at the terminal.
+        home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME),
         // Maintenance plans/binaries act as the operator and cold backups
         // contain identity keys. Bounded commands cannot inspect or alter them.
         home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME),
@@ -226,11 +233,18 @@ impl CredentialProtection {
     fn capture(paths: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
         let mut protection = Self {
             paths: BTreeSet::new(),
+            kept: BTreeSet::new(),
         };
         let mut inspected = BTreeSet::new();
         let mut hard_links = BTreeMap::new();
         for path in paths {
             let path = std::path::absolute(path).context("resolving credential exclusion")?;
+            if path.file_name() == Some(gents_store::local::home::SHELL_CONFIG_FILE_NAME.as_ref())
+                && path.is_symlink()
+            {
+                protection.kept.insert(path);
+                continue;
+            }
             protection.paths.insert(path.clone());
             let (links, resolved) = resolve_links(&path)?;
             protection.paths.extend(links);
@@ -246,7 +260,7 @@ impl CredentialProtection {
     pub(super) async fn revalidate(&self, call: &gents_loop::tool::ToolCallEnvelope) -> Result<()> {
         let current = capture(call).await?;
         ensure!(
-            current.paths == self.paths,
+            current.paths == self.paths && current.kept == self.kept,
             "Credential exclusions changed while the command awaited approval. Retry the command."
         );
         Ok(())
@@ -321,7 +335,9 @@ impl CredentialProtection {
         let parents = self
             .paths
             .iter()
+            .chain(&self.kept)
             .flat_map(|path| path.ancestors().skip(1))
+            .chain(self.kept.iter().map(PathBuf::as_path))
             .collect::<BTreeSet<_>>();
         for (index, parent) in parents.iter().enumerate() {
             profile.push_str(&format!(
