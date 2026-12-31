@@ -1183,11 +1183,11 @@ fn generated_protected_replay_compaction_cases_bind_native_split_and_checkpoint(
                 content: gents_lean_vocab::claude_replay::assistant_content(&row.blocks),
             })
             .collect();
-        let outcome = match prepare_replay_checkpoint(retained_required, native_rows, assistant_split)
-        {
-            Ok(_) => "closed",
-            Err(error) => replay_checkpoint_outcome(&error),
-        };
+        let outcome =
+            match prepare_replay_checkpoint(retained_required, native_rows, assistant_split) {
+                Ok(_) => "closed",
+                Err(error) => replay_checkpoint_outcome(&error),
+            };
         output("", "close_loop", Some(split), required_after, outcome)
     });
 }

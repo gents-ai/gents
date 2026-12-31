@@ -73,8 +73,10 @@ pub(super) struct Detail {
     said: usize,
     earlier_results: usize,
     latest_results: usize,
-    /// What the later instructions and the request context are cut to.
-    restated: usize,
+    /// What the request context is cut to.
+    context: usize,
+    /// What the later instructions are cut to.
+    later: usize,
     /// The newest steps kept.
     steps: usize,
 }
@@ -86,16 +88,20 @@ pub(super) const LATEST_RESULT_CAPS: [usize; 8] =
 /// Results no longer than this are kept whole: a marker would not be shorter.
 const KEPT_WHOLE_BYTES: usize = 200;
 const ARGUMENT_BYTES: usize = 200;
+/// What the later instructions are cut to once nothing else is left to cut: a
+/// checkpoint states them whole whenever one that does can fit.
+const LATER_CAPS: [usize; 5] = [16_000, 4_000, 1_000, 200, 0];
 
 /// The ladder's rungs over a history of `steps` steps, most detailed first; the
 /// last holds no history at all.
 pub(super) fn detail_ladder(steps: usize) -> impl Iterator<Item = Detail> {
-    let detail = |prior, said, earlier_results, latest_results, restated, steps| Detail {
+    let detail = |prior, said, earlier_results, latest_results, context, steps| Detail {
         prior,
         said,
         earlier_results,
         latest_results,
-        restated,
+        context,
+        later: usize::MAX,
         steps,
     };
     let full = usize::MAX;
@@ -118,6 +124,20 @@ pub(super) fn detail_ladder(steps: usize) -> impl Iterator<Item = Detail> {
         detail(0, 0, 0, 0, 0, 0),
     ];
     shrinking.into_iter().chain(fewer_steps).chain(last_step)
+}
+
+/// The rungs below [`detail_ladder`]'s: no history, and the later instructions
+/// cut.
+pub(super) fn cut_instruction_ladder() -> impl Iterator<Item = Detail> {
+    LATER_CAPS.into_iter().map(|later| Detail {
+        prior: 0,
+        said: 0,
+        earlier_results: 0,
+        latest_results: 0,
+        context: 0,
+        later,
+        steps: 0,
+    })
 }
 
 struct Call<'a> {
@@ -175,14 +195,15 @@ impl Restated {
 
     /// What follows a summary or a digest: for a request it interrupts
     /// (`mid_request`), the calls that just ran and where the model stands, then
-    /// the words replaced. The task is stated whole; the context and the later
-    /// instructions are cut to `cap` bytes, the newest instructions first
-    /// served.
+    /// the words replaced. The task is stated whole, the context cut to
+    /// `context_cap` bytes and the later instructions to `later_cap`, the newest
+    /// first served.
     pub(super) fn sections(
         &self,
         mid_request: bool,
         latest_round: Option<String>,
-        cap: usize,
+        context_cap: usize,
+        later_cap: usize,
     ) -> String {
         let mut out = String::new();
         if let Some(round) = latest_round {
@@ -199,14 +220,14 @@ and run one again only for output that was cut.\n\n"
             let _ = write!(
                 out,
                 "{CONTEXT_HEADING}\n\n{}\n\n",
-                clipped_ends(context, cap)
+                clipped_ends(context, context_cap)
             );
         }
         if let Some(task) = &self.task {
             let _ = write!(out, "{ORIGINAL_TASK_HEADING}\n\n{task}\n\n");
         }
         if !self.later.is_empty() {
-            let mut room = cap;
+            let mut room = later_cap;
             let mut shown = Vec::new();
             for instruction in self.later.iter().rev() {
                 if room == 0 {
@@ -238,9 +259,9 @@ fn held(message: &Message, retained: &[Message]) -> bool {
     let Message::User { content } = message else {
         return false;
     };
-    retained.iter().any(
-        |message| matches!(message, Message::User { content: held } if sent_as(content, held)),
-    )
+    retained
+        .iter()
+        .any(|message| matches!(message, Message::User { content: held } if sent_as(content, held)))
 }
 
 /// Whether `held` is `said` as it is sent: unchanged, or timed, with the stamp
@@ -421,7 +442,7 @@ impl<'a> Digest<'a> {
     /// The digest at `detail`, followed by the request's words it replaces.
     pub(super) fn render(&self, detail: Detail, restated: &Restated) -> String {
         let mut out = self.history(detail);
-        let sections = restated.sections(restated.interrupts(), None, detail.restated);
+        let sections = restated.sections(restated.interrupts(), None, detail.context, detail.later);
         if !sections.is_empty() {
             out.push_str("\n\n");
             out.push_str(&sections);

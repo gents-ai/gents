@@ -61,6 +61,7 @@ pub(crate) use enqueue::enqueue_steering_request;
 #[cfg(feature = "embedded-node")]
 pub use folding::fold_candidates;
 pub(crate) use folding::folded_request_doc_id;
+pub use folding::load_inputs_folded_into_retry_chain;
 pub(crate) use folding::PendingInputChanged;
 pub use folding::FOLDED_REASON;
 #[cfg(feature = "embedded-node")]

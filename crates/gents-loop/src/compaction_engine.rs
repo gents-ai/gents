@@ -6,7 +6,8 @@ use gents_protocol::message::Message;
 
 use super::history::{self, extract_file_activity, split_messages_for_summary_with_counter};
 use super::ladder::{
-    choose_reduction, detail_ladder, Digest, LadderChoice, Restated, LATEST_RESULT_CAPS,
+    choose_reduction, cut_instruction_ladder, detail_ladder, Detail, Digest, LadderChoice,
+    Restated, LATEST_RESULT_CAPS,
 };
 use super::reduction::ReductionResultState;
 use super::rolling::{
@@ -653,20 +654,35 @@ impl ProviderReductionEngine {
             let (compacted, retained) = prepared.split_at(split);
             let digest = Digest::of(compacted, options.prior_checkpoint.as_deref());
             let restated = Restated::of(options, retained);
-            let rungs = detail_ladder(digest.step_count()).map(|detail| {
+            let rung = |detail: Detail| {
                 let text = digest.render(detail, &restated);
                 checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
-            });
-            let (size, value) =
-                match choose_reduction(summary_size, room.target, room.roomy, room.hard, rungs)? {
-                    Some(LadderChoice::Rung { size, value, .. }) => (size, value),
-                    // No rung leaves headroom either, and the summary fits.
-                    Some(LadderChoice::Summary) => match summarized {
-                        Some(result) => return Ok(result),
-                        None => return Err(ReductionError::CannotFit.into()),
-                    },
+            };
+            let mut choice = choose_reduction(
+                summary_size,
+                room.target,
+                room.roomy,
+                room.hard,
+                detail_ladder(digest.step_count()).map(rung),
+            )?;
+            if room.exceeded_by(&choice) {
+                choice = choose_reduction(
+                    summary_size,
+                    room.target,
+                    room.roomy,
+                    room.hard,
+                    cut_instruction_ladder().map(rung),
+                )?;
+            }
+            let (size, value) = match choice {
+                Some(LadderChoice::Rung { size, value, .. }) => (size, value),
+                // No rung leaves headroom either, and the summary fits.
+                Some(LadderChoice::Summary) => match summarized {
+                    Some(result) => return Ok(result),
                     None => return Err(ReductionError::CannotFit.into()),
-                };
+                },
+                None => return Err(ReductionError::CannotFit.into()),
+            };
             chosen = Some((split, size, value));
             if size <= room.hard {
                 break;
@@ -732,6 +748,11 @@ struct Room {
 }
 
 impl Room {
+    /// Whether no rung of a ladder fits, so its smallest was chosen.
+    fn exceeded_by(&self, choice: &Option<LadderChoice<String>>) -> bool {
+        matches!(choice, Some(LadderChoice::Rung { size, .. }) if *size > self.hard)
+    }
+
     /// `history_tokens` measures the messages being reduced. The checkpoint
     /// they follow is replaced along with them, so it is not a fixed layer.
     fn of(
@@ -784,30 +805,34 @@ fn with_running_request(
 ) -> Result<String> {
     let digest = Digest::of(compacted, None);
     let restated = Restated::of(options, retained);
-    let with = |cap: Option<usize>| {
-        // The request's own words are cut later than the tool results.
+    // The request's own words stay whole. A summary that does not fit with
+    // them gives way to a digest, which cuts them only when nothing else can.
+    let with = |(listing, context): (Option<usize>, usize)| {
         let text = format!(
             "{summary}\n\n{}",
             restated.sections(
                 true,
-                cap.and_then(|cap| digest.latest_round(cap)),
-                cap.unwrap_or(0).saturating_mul(4),
+                listing.and_then(|cap| digest.latest_round(cap)),
+                context,
+                usize::MAX,
             )
         );
         checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
     };
     let summary_tokens = checkpoint_estimate(counter, &summary, retained)?;
+    // The summary covers the latest round, so it stands without its listing.
+    let listed = LATEST_RESULT_CAPS
+        .into_iter()
+        .map(|cap| (Some(cap), cap.saturating_mul(4).max(4_000)));
+    let unlisted = [32_000, 4_000, 200, 0]
+        .into_iter()
+        .map(|context| (None, context));
     let choice = choose_reduction(
         None,
         room.roomy.min(summary_tokens.saturating_add(room.hard / 4)),
         room.roomy,
         room.hard,
-        // The summary covers the latest round, so it stands without its listing.
-        LATEST_RESULT_CAPS
-            .into_iter()
-            .map(Some)
-            .chain([None])
-            .map(with),
+        listed.chain(unlisted).map(with),
     )?;
     match choice {
         Some(LadderChoice::Rung { value, .. }) => Ok(value),

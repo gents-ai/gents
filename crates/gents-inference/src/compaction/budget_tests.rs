@@ -413,6 +413,52 @@ async fn a_summary_is_kept_when_the_latest_round_alone_does_not_fit() {
     assert!(estimate(&reduced) <= 1_500);
 }
 
+#[nuclei::test]
+async fn later_instructions_are_not_dropped_for_a_listing() {
+    let options = running_request(&[TASK, STEERING]);
+
+    let (_, _, checkpoint) = reduce_as(
+        options,
+        answered_summaries(),
+        history(&[(60, 100)]),
+        0,
+        1_500,
+    )
+    .await;
+
+    assert!(checkpoint.contains(STEERING), "{checkpoint}");
+}
+
+#[nuclei::test]
+async fn later_instructions_outlast_the_history_in_a_digest() {
+    let steering = STEERING.repeat(60);
+    let options = running_request(&[TASK, &steering]);
+
+    let (_, _, checkpoint) = reduce_as(
+        options,
+        refused_summaries(),
+        history(&[(60, 100)]),
+        0,
+        1_500,
+    )
+    .await;
+
+    assert!(checkpoint.contains(&steering), "{checkpoint}");
+}
+
+#[nuclei::test]
+async fn a_summary_gives_way_to_a_digest_that_states_the_instructions_whole() {
+    let steering = STEERING.repeat(140);
+    let options = running_request(&[TASK, &steering]);
+    let mut summary: serde_json::Value = serde_json::from_str(&valid_summary_json()).unwrap();
+    summary["goal"] = "g".repeat(2_000).into();
+    let model = mock_summary_model(&summary.to_string());
+
+    let (_, _, checkpoint) = reduce_as(options, model, history(&[(2, 20_000)]), 0, 1_800).await;
+
+    assert!(checkpoint.contains(&steering), "{checkpoint}");
+}
+
 #[test]
 fn admission_for_a_stripped_view_counts_the_view_not_what_it_replaced() {
     let measured = history(&[(1, 40_000)]);

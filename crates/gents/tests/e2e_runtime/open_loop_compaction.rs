@@ -23,11 +23,13 @@ use gents_protocol::request_input::{
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::collection::Collection;
+use gents_store::identity::NodeIdentity;
 use gents_store::test_support::STALL_CEILING;
 use gents_tools::surface::ToolCeiling;
 use nuclei::sync::Notify;
 use serde_json::{json, Value};
 
+use super::memory_recall::{call, runtime_for, set_memory_tool};
 use crate::support::fixtures::configure_agent_tools_as;
 use crate::support::interrupt::wait_for_request_terminal_state;
 
@@ -102,7 +104,14 @@ enum Meanwhile {
     Nothing,
     Interrupt,
     Steer,
+    /// Steered, then refused a later call, then retried.
+    SteerThenFail,
 }
+
+/// The model turn `Meanwhile::SteerThenFail` refuses.
+const FAILED_TURN: usize = 5;
+/// A fact about the task, which recall adds to its context.
+const REMEMBERED: &str = "Skip anything that is not a text file.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Summaries {
@@ -113,6 +122,8 @@ enum Summaries {
 struct Model {
     summaries_are: Summaries,
     meanwhile: Meanwhile,
+    /// The Agent recalls a stored fact into the request's context.
+    recalls: bool,
     interrupted: AtomicBool,
     /// Notified when the held call arrives.
     reached: Notify,
@@ -126,6 +137,7 @@ impl Model {
         Self {
             summaries_are,
             meanwhile,
+            recalls: false,
             interrupted: AtomicBool::new(false),
             reached: Notify::new(),
             turn: AtomicUsize::new(0),
@@ -156,7 +168,15 @@ impl Model {
         }
         self.turns.lock().unwrap().push(body.clone());
         let turn = self.turn.fetch_add(1, Ordering::SeqCst);
-        if turn == 1 && self.meanwhile == Meanwhile::Steer {
+        if turn == FAILED_TURN && self.meanwhile == Meanwhile::SteerThenFail {
+            return StreamResponse::bad_request(
+                json!({"type": "error", "error": {
+                    "type": "invalid_request_error", "message": "this call is refused",
+                }})
+                .to_string(),
+            );
+        }
+        if turn == 1 && matches!(self.meanwhile, Meanwhile::Steer | Meanwhile::SteerThenFail) {
             self.reached.notify_one();
             tool_turn(turn).after(STEERING_GATE)
         } else if turn < CALLS_PER_TURN.len() {
@@ -323,6 +343,82 @@ impl Run {
     }
 }
 
+async fn submit_retry(home: &AgentRuntimeHome, parent_doc: &str) -> String {
+    use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
+    use gents_session::request::lifecycle::{
+        build_signed_client_request, submit_client_request, ExecutionOrigin, RequestIdentity,
+        RequestSigner, RequestSpec, RetryLink,
+    };
+    let user_did = home.home.user.did();
+    let mut spec = RequestSpec::new(
+        RequestPurpose::Normal,
+        RequestIdentity {
+            request_id: "open-loop-retry".into(),
+            node_did: home.home.node_did().into(),
+            requester_did: Some(user_did.into()),
+            agent_did: home.binding.agent_did.clone(),
+            session_id: "open-loop".into(),
+            content: TASK.into(),
+            execution_origin: ExecutionOrigin::Interactive,
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        },
+        AgentRequestAdmissionRecord::client(user_did),
+    );
+    spec.retry = Some(RetryLink {
+        parent_request_id: Some("open-loop-request".into()),
+        parent_request_doc_id: Some(parent_doc.into()),
+        root_request_id: "open-loop-request".into(),
+        retry_count: 1,
+    });
+    let access = &home.home.user_access;
+    let create =
+        build_signed_client_request(access, spec, RequestSigner::Identity(&home.home.user))
+            .await
+            .unwrap();
+    submit_client_request(access, &create).await.unwrap();
+    home.request_doc("open-loop-retry").await
+}
+
+/// Stores a fact about the task and has the Agent recall it.
+async fn remember(home: &AgentRuntimeHome) {
+    let agent_did = home.binding.agent_did.clone();
+    set_memory_tool(
+        home,
+        &agent_did,
+        true,
+        Some(gents_documents::MemoryRecall {
+            inject: Some(true),
+            ..Default::default()
+        }),
+    )
+    .await;
+    // The fact is filed under a session: this request makes one and is refused
+    // as stale, so it asks the model nothing.
+    home.submit_request_until(
+        &agent_did,
+        "open-loop-memory",
+        "session-memory-recall-first",
+        "seed",
+        Default::default(),
+        Some("2000-01-01T00:00:00Z".to_owned()),
+    )
+    .await;
+    let tool = gents_tools::memory::build_memory_tool(
+        home.home.node.clone(),
+        home.home.node_did().to_owned(),
+        agent_did.clone(),
+        home.agent.as_ref(),
+    )
+    .await
+    .expect("build the memory tool");
+    call(
+        tool.as_ref(),
+        json!({"action": "remember", "text": format!("{TASK} {REMEMBERED}")}),
+        runtime_for(&agent_did, "open-loop-memory"),
+    )
+    .await;
+}
+
 async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
     let root = tempfile::tempdir().unwrap();
     for (turn, calls) in CALLS_PER_TURN.iter().enumerate() {
@@ -367,6 +463,9 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
         Vec::new(),
     )
     .await;
+    if model.recalls {
+        remember(&home).await;
+    }
     let options = || DocumentRuntimeOptions {
         tool_ceiling: ToolCeiling::readonly_at(root.path().to_path_buf()),
         ..Default::default()
@@ -376,7 +475,7 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
     let request = home
         .submit_request(&agent_did, "open-loop-request", "open-loop", task)
         .await;
-    if model.meanwhile == Meanwhile::Steer {
+    if matches!(model.meanwhile, Meanwhile::Steer | Meanwhile::SteerThenFail) {
         nuclei::time::timeout(STALL_CEILING, model.reached.notified())
             .await
             .expect("no second model call");
@@ -404,7 +503,13 @@ async fn run(model: Model, profile: (u64, u64), task: &str) -> Run {
         runtime.shutdown().await.unwrap();
         runtime = BootedRuntime::boot(&home, options()).await;
     }
-    let state = wait_for_request_terminal_state(&home.home.user_access, &request).await;
+    let mut state = wait_for_request_terminal_state(&home.home.user_access, &request).await;
+    let mut request = request;
+    if model.meanwhile == Meanwhile::SteerThenFail {
+        assert_eq!(state, RequestLifecycleState::Failed);
+        request = submit_retry(&home, &request).await;
+        state = wait_for_request_terminal_state(&home.home.user_access, &request).await;
+    }
     let query = Query::select(Selection::new().field(request_fields::FAILURE_REASON))
         .filter(Filter::eq(request_fields::DOC_ID, request.as_str()))
         .render();
@@ -490,6 +595,42 @@ async fn steering_sent_mid_loop_survives_every_reduction() {
         assert!(
             body.to_string().contains(STEERING),
             "call {call} lost the steering"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn a_retry_still_carries_what_was_steered_into_the_request_it_retries() {
+    let run = run(
+        Model::new(Summaries::Answered, Meanwhile::SteerThenFail),
+        SMALL_PROFILE,
+        TASK,
+    )
+    .await;
+    assert_eq!(
+        run.state,
+        RequestLifecycleState::Completed,
+        "{}",
+        run.failure
+    );
+    assert!(run.reductions() >= 2, "{}", run.reductions());
+    let last = run.turns.last().unwrap().to_string();
+    assert!(last.contains(STEERING), "the retry lost the steering");
+}
+
+#[nuclei::test]
+async fn recalled_memory_survives_every_reduction() {
+    let model = Model {
+        recalls: true,
+        ..Model::new(Summaries::Answered, Meanwhile::Nothing)
+    };
+    let run = run(model, SMALL_PROFILE, TASK).await;
+    run.assert_completed();
+    assert!(run.reductions() >= 3, "{}", run.reductions());
+    for (call, body) in run.turns.iter().enumerate() {
+        assert!(
+            body["messages"].to_string().contains(REMEMBERED),
+            "call {call} lost the recalled memory"
         );
     }
 }

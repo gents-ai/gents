@@ -67,6 +67,9 @@ struct TurnCompaction {
     prior_file_activity: Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
     /// Reductions still to make without a summary call, after one failed.
     summary_cooldown: Arc<AtomicUsize>,
+    /// The `<context>` the model is being sent. It leaves the messages with the
+    /// first reduction, and later ones state it from here.
+    request_context: Arc<std::sync::Mutex<Option<Message>>>,
 }
 
 /// How many reductions of a request follow a failed or oversized summary
@@ -122,6 +125,7 @@ fn compact_turn(
         turn_context_window,
         prior_file_activity,
         summary_cooldown,
+        request_context,
     } = compaction;
     Box::pin(async move {
         options.prior_file_activity = prior_file_activity
@@ -130,6 +134,18 @@ fn compact_turn(
             .clone();
         let pre_split = gents_inference::compaction::pre_split_action(options.mode);
         let mut admission = compaction_request.admission;
+        {
+            let mut sent = request_context
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // The last one is this request's.
+            if let Some(row) = compaction_request.messages.iter().rev().find(|row| {
+                crate::runtime::agent::loop_stream::is_request_context_message(&row.message)
+            }) {
+                *sent = Some(row.message.clone());
+            }
+            options.request_context = sent.clone();
+        }
         let provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
                 let measured = crate::runtime::agent::loop_stream::provider_messages_with_time(
@@ -186,10 +202,11 @@ fn compact_turn(
         )
         .map_err(compactor_failure)?;
         // Read now: the user may have steered the request since it was prepared.
-        for input in
-            gents_session::request::lifecycle::queue::load_inputs_folded_into(&access, &request)
-                .await
-                .map_err(compactor_failure)?
+        for input in gents_session::request::lifecycle::queue::load_inputs_folded_into_retry_chain(
+            &access, &request,
+        )
+        .await
+        .map_err(compactor_failure)?
         {
             options
                 .instructions
@@ -435,7 +452,6 @@ impl AgentDaemon {
         turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
         turn_compaction_options.instructions =
             vec![request.input.authored_message(&request.content)?];
-        turn_compaction_options.request_context = request_context_message.clone();
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
@@ -451,6 +467,9 @@ impl AgentDaemon {
         let prior_file_activity = Arc::new(std::sync::Mutex::new(
             preparation.prior_file_activity.clone(),
         ));
+        // A resume from a restored checkpoint sends no context message, so the
+        // rendered one stands for it.
+        let request_context = Arc::new(std::sync::Mutex::new(request_context_message.clone()));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
             observation: preparation
                 .inference_observation
@@ -469,6 +488,7 @@ impl AgentDaemon {
             turn_context_window,
             prior_file_activity: prior_file_activity.clone(),
             summary_cooldown: Arc::default(),
+            request_context: request_context.clone(),
         }));
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;
@@ -481,6 +501,12 @@ impl AgentDaemon {
                 &prior_file_activity,
             )
             .await?;
+        // Recall may have added to it since it was prepared.
+        if let Some(sent) = loop_config.context_message.clone() {
+            *request_context
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sent);
+        }
         if lifecycle.resumed_from_backend() {
             loop_config.initial_turn_index = loop_config
                 .initial_turn_index
