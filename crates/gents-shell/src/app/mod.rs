@@ -181,6 +181,8 @@ pub struct App {
     pub motion: bool,
     pub mode: Mode,
     pub sessions_wanted: bool,
+    /// The saved sidebar choice, which `ctrl-b` leaves alone.
+    sessions_start: bool,
     pub view: View,
     pub scope: Scope,
     pub sessions_sel: usize,
@@ -370,6 +372,7 @@ impl App {
             motion: true,
             mode: Mode::Input,
             sessions_wanted: true,
+            sessions_start: true,
             view: View::Diff,
             scope: Scope::Session,
             sessions_sel: START_SESSION,
@@ -815,6 +818,8 @@ impl App {
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
         next.theme = self.theme;
         next.motion = self.motion;
+        next.sessions_wanted = self.sessions_wanted;
+        next.sessions_start = self.sessions_start;
         next.side = self.side;
         next.graphql = self.graphql.clone();
         next.stashed = std::mem::take(&mut self.stashed);
@@ -1778,11 +1783,21 @@ impl App {
         self.emit(Intent::SavePrefs(self.prefs()));
     }
 
+    /// The saved choices a starting shell takes; its key set is chosen as it is built.
+    pub fn apply_prefs(&mut self, prefs: Prefs) {
+        self.theme = prefs.theme;
+        self.motion = prefs.motion;
+        self.sessions_wanted = prefs.sessions;
+        self.sessions_start = prefs.sessions;
+        self.side = prefs.side;
+    }
+
     pub fn prefs(&self) -> Prefs {
         Prefs {
             keys: self.keymap.set(),
             theme: self.theme,
             motion: self.motion,
+            sessions: self.sessions_start,
             side: self.side,
         }
     }

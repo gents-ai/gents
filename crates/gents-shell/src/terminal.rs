@@ -124,9 +124,7 @@ pub fn run_connected(
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
     let mut app = App::connected(prefs.keys, width, height, intents);
-    app.theme = prefs.theme;
-    app.motion = prefs.motion;
-    app.side = prefs.side;
+    app.apply_prefs(prefs);
     app.folder = folder();
     run_app(app, sender, receiver, resume, session_file)
 }

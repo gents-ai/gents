@@ -6542,6 +6542,7 @@ fn the_key_set_survives_a_restart() {
         keys: KeySet::Regular,
         theme: Theme::Dark,
         motion: true,
+        sessions: true,
         side: None,
     };
     assert_eq!(read_prefs(home.path()), defaults);
@@ -6554,6 +6555,7 @@ fn the_key_set_survives_a_restart() {
             keys,
             theme: Theme::Light,
             motion: false,
+            sessions: false,
             side,
         };
         save_prefs(home.path(), prefs).unwrap();
@@ -6576,6 +6578,55 @@ fn the_key_set_survives_a_restart() {
     }
 }
 
+#[test]
+fn the_sidebar_starts_hidden_only_on_a_saved_false() {
+    use super::prefs::read_prefs;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    assert!(read_prefs(home.path()).sessions, "no file");
+    for (contents, shown) in [
+        (r#"{"sessions":false}"#, false),
+        (r#"{"sessions":true}"#, true),
+        (r#"{"sessions":"false"}"#, true),
+        (r#"{"sessions":0}"#, true),
+        (r#"{"sessions":null}"#, true),
+        ("[false]", true),
+        ("garbage", true),
+    ] {
+        std::fs::write(&file, contents).unwrap();
+        assert_eq!(read_prefs(home.path()).sessions, shown, "{contents}");
+    }
+}
+
+#[test]
+fn saving_keeps_the_fields_the_shell_does_not_own() {
+    use super::prefs::{read_prefs, save_prefs};
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let status = json!({ "command": "date", "every_secs": 30 });
+    let written = json!({ "keys": "vim", "status": status, "other": [1] });
+    std::fs::write(&file, written.to_string()).unwrap();
+
+    let prefs = Prefs {
+        theme: Theme::Light,
+        sessions: false,
+        ..read_prefs(home.path())
+    };
+    save_prefs(home.path(), prefs).unwrap();
+
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["status"], status);
+    assert_eq!(saved["other"], json!([1]));
+    assert_eq!(saved["theme"], "light");
+    assert_eq!(saved["keys"], "vim");
+    assert_eq!(saved["sessions"], false);
+    for replaced in ["garbage", "[1]"] {
+        std::fs::write(&file, replaced).unwrap();
+        save_prefs(home.path(), prefs).unwrap();
+        assert_eq!(read_prefs(home.path()), prefs, "{replaced}");
+    }
+}
+
 #[nuclei::test]
 async fn a_failed_key_save_says_so() {
     let node = ChatNode::new().await;
@@ -6591,6 +6642,7 @@ async fn a_failed_key_save_says_so() {
         keys: KeySet::Emacs,
         theme: Theme::Dark,
         motion: true,
+        sessions: true,
         side: None,
     }));
 

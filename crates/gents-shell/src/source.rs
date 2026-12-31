@@ -14,6 +14,8 @@ pub struct Prefs {
     pub keys: KeySet,
     pub theme: Theme,
     pub motion: bool,
+    /// Whether a shell starts with the sessions sidebar shown.
+    pub sessions: bool,
     /// The docked right panel's share of the window in thousandths, once resized.
     pub side: Option<u16>,
 }
