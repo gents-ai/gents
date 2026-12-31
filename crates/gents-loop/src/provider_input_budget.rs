@@ -95,6 +95,21 @@ pub fn checkpoint_reserve(summary_reserve: usize, kept_reserve: usize) -> usize 
     summary_reserve.saturating_add(kept_reserve)
 }
 
+/// Kept messages only take what the rest leaves free, so they never make a request fail that fits without them.
+pub fn kept_messages_room(
+    effective_input_budget: usize,
+    fixed_input_tokens: usize,
+    summary_reserve_tokens: usize,
+    retained_tokens: usize,
+) -> usize {
+    kept_messages_cap(effective_input_budget).min(
+        recovery_band_budget(effective_input_budget)
+            .saturating_sub(fixed_input_tokens)
+            .saturating_sub(summary_reserve_tokens)
+            .saturating_sub(retained_tokens),
+    )
+}
+
 pub fn summary_output_ceiling(configured_max_output_tokens: usize, context_window: usize) -> usize {
     configured_max_output_tokens.min(context_window.div_ceil(4).max(1))
 }

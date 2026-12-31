@@ -155,11 +155,15 @@ fn compact_turn(
             message_time_mode,
             &provider_view,
         );
-        let kept_cap = gents_loop::provider_input::budget::kept_messages_cap(
-            compaction_request.admission.effective_input_budget(),
-        );
+        let kept_room = compactor.kept_messages_room(
+            &native_messages,
+            &[],
+            compaction_request.admission,
+            &options,
+            turn_context_window,
+        )?;
         options.kept_reserve_tokens =
-            gents_loop::kept_user_messages::kept_user_rows(kept_cap, &provider_view, |message| {
+            gents_loop::kept_user_messages::kept_user_rows(kept_room, &provider_view, |message| {
                 compactor.message_tokens(message)
             })?
             .tokens;
@@ -276,7 +280,13 @@ fn compact_turn(
             gents_loop::kept_user_messages::KeptRows::default()
         } else {
             gents_loop::kept_user_messages::kept_user_rows(
-                kept_cap,
+                compactor.kept_messages_room(
+                    &provider_values,
+                    &provider_values[split..],
+                    compaction_request.admission,
+                    &options,
+                    turn_context_window,
+                )?,
                 &provider_view[..split],
                 |message| compactor.message_tokens(message),
             )?

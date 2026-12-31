@@ -23,7 +23,7 @@ use super::{
 use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{
     checkpoint_reserve, compaction_retention_target, configured_output_ceiling,
-    summary_output_ceiling,
+    kept_messages_room as kept_messages_room_budget, summary_output_ceiling,
 };
 
 pub trait ReductionEngine: Send + Sync {
@@ -40,6 +40,14 @@ pub trait ReductionEngine: Send + Sync {
         context_window: usize,
     ) -> Result<usize>;
     fn message_tokens(&self, message: &Message) -> Result<usize>;
+    fn kept_messages_room(
+        &self,
+        compactable: &[Message],
+        retained: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize>;
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -190,6 +198,36 @@ impl ReductionEngine for ProviderReductionEngine {
             .unwrap_or(&self.config.provider_input_counter)
             .estimate_message_request(std::slice::from_ref(message))
             .map_err(CompactionError::ProjectCompactable)
+    }
+
+    fn kept_messages_room(
+        &self,
+        compactable: &[Message],
+        retained: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize> {
+        let counter = self
+            .source_input_counter
+            .as_ref()
+            .unwrap_or(&self.config.provider_input_counter);
+        let compactable_tokens = counter
+            .estimate_message_request(compactable)
+            .map_err(CompactionError::ProjectCompactable)?;
+        let retained_tokens = if retained.is_empty() {
+            0
+        } else {
+            counter
+                .estimate_message_request(retained)
+                .map_err(CompactionError::ProjectCompactable)?
+        };
+        Ok(kept_messages_room_budget(
+            admission.effective_input_budget(),
+            fixed_input_tokens(admission.input_tokens(), compactable_tokens),
+            self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
+            retained_tokens,
+        ))
     }
 
     fn reduce<'a>(
