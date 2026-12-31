@@ -428,8 +428,8 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
     }
 
     if fail_drain {
-        let (result, injected_writes) =
-            gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_at(
+        let (result, operations) =
+            gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_and_trace(
                 Some(1),
                 async {
                     shutdown_tx.send_replace(true);
@@ -440,7 +440,7 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
             )
             .await;
         assert_eq!(
-            injected_writes, 1,
+            operations, [Some("streaming.append_provider_segment")],
             "injected fault must reach the real canonical drain write"
         );
         let error = result.expect_err("failed drain must be reported to the daemon caller");
