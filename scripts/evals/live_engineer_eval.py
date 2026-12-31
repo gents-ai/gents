@@ -921,7 +921,7 @@ def smoke_grades(path):
     for suite, case in SMOKE_CASES:
         key = f"{suite}/{case}"
         members = [r for r in rows if (r["suite"], r["case_id"]) == (suite, case)]
-        counts, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
+        counts, _, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
         release_evidence.validate_trial_seeds(members, result["seed_base"], key)
         finished, passes = counts
         if finished != SMOKE_TRIALS or any(suites.count(r["score_bp"]) is None for r in members):
