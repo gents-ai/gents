@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -15,8 +16,9 @@ use gents_observe::client_projection::observe::{
     Retry, Settlement,
 };
 use gents_observe::client_projection::query::{
-    load_active_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
-    load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
+    load_active_node_snapshot_keeping_sessions, load_active_node_snapshot_on, load_partial_read_on,
+    load_session_compaction_entries_on, load_session_live_text_on,
+    load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -30,7 +32,7 @@ use gents_protocol::operations::session::{SessionArchiveInput, SessionRef};
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
-use gents_protocol::session::SessionScope;
+use gents_protocol::session::{AgentSession, SessionScope};
 use gents_session::plugin_approval::Request;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::attachments::read_attachment;
@@ -799,7 +801,7 @@ async fn read_chat(
         changes.push((collection, watch(&work, &document, true).await));
     }
     let access = work.access();
-    let node_read = match stale.node {
+    let mut node_read = match stale.node {
         true => Some(read_node(&access, &node, &store).await),
         false => None,
     };
@@ -808,8 +810,19 @@ async fn read_chat(
         false => {
             let captured = store.capture_read();
             let read = load_partial_read_on(&access, &node, &stale.scopes).await;
+            let rows = read.as_ref().map(|read| read.sessions.clone());
+            let rows = rows.unwrap_or_default();
             let scopes = stale.scopes.clone();
-            Some(settle_collection_reload(&store, &captured, scopes, read))
+            match settle_collection_reload(&store, &captured, scopes, read) {
+                // A scope with a trigger-caused request derives only with the node's rows. Its
+                // session rows are all the change moved in the list, so the others are kept.
+                CollectionSettlement::Deferred => {
+                    let scopes = &stale.scopes.scopes;
+                    node_read = Some(reread_node(&access, &node, &store, scopes, rows).await);
+                    None
+                }
+                settled => Some(settled),
+            }
         }
     };
     let observed = store.snapshot();
@@ -886,6 +899,21 @@ pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
         RequestLifecycleState::Superseded => Some(Ending::Replaced),
         _ => None,
     }
+}
+
+/// [`read_node`] keeping the store's session rows but those of `scopes`, which `rows` replace.
+async fn reread_node(
+    access: &ConfigAccess,
+    node: &str,
+    store: &ObservedStore,
+    scopes: &BTreeSet<SessionScope>,
+    rows: Vec<AgentSession>,
+) -> (Settlement, Option<String>) {
+    let captured = store.capture_read();
+    let kept = store.snapshot();
+    let read = load_active_node_snapshot_keeping_sessions(access, node, &kept, scopes, rows).await;
+    let error = read.as_ref().err().map(|error| format!("{error:#}"));
+    (settle_node_reload(store, &captured, read), error)
 }
 
 /// The node's read, published through the fence captured before it, with its error.

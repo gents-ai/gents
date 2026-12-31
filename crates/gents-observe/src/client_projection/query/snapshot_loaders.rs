@@ -1,6 +1,8 @@
 use super::collection_roots::{root, Root};
 use super::*;
+use crate::client_projection::store::session_in_scopes;
 use futures::future::BoxFuture;
+use gents_protocol::session::SessionScope;
 use gents_session::views::requests::{RequestOrder, RequestRows};
 use gents_session::views::transcript::Scope;
 use gents_store::config_client::ConfigAccess;
@@ -241,10 +243,31 @@ pub async fn load_active_node_snapshot_on(
     access: &ConfigAccess,
     node_did: &str,
 ) -> std::result::Result<ClientStore, SnapshotReadError> {
-    read_node_snapshot_root_with_sessions(access, node_did, false)
+    read_node_snapshot_root_with_sessions(access, node_did, false, None)
         .await?
         .finish()
         .await
+}
+
+/// [`load_active_node_snapshot_on`] with the session rows of `kept`, but for those of
+/// `scopes`, which `read` replaces: what the full read gives when no other session changed,
+/// without reading every session again.
+pub async fn load_active_node_snapshot_keeping_sessions(
+    access: &ConfigAccess,
+    node_did: &str,
+    kept: &ClientStore,
+    scopes: &std::collections::BTreeSet<SessionScope>,
+    read: Vec<AgentSession>,
+) -> std::result::Result<ClientStore, SnapshotReadError> {
+    // The sessions this read lists are replaced below, so it asks for one alone.
+    let listed = scopes.iter().next().map(|scope| scope.session_id.clone());
+    let mut root = read_node_snapshot_root_with_sessions(access, node_did, false, listed).await?;
+    let others = kept.sessions.iter();
+    let others = others.filter(|session| !session_in_scopes(session, scopes));
+    let sessions = others.cloned().chain(read);
+    let sessions = sessions.filter(|session| session.archived_at.is_none());
+    root.rows.sessions = sessions.collect();
+    root.finish().await
 }
 
 pub struct NodeSnapshotRoot<'a> {
@@ -272,13 +295,15 @@ pub async fn read_node_snapshot_root<'a>(
     access: &'a ConfigAccess,
     node_did: &'a str,
 ) -> std::result::Result<NodeSnapshotRoot<'a>, SnapshotReadError> {
-    read_node_snapshot_root_with_sessions(access, node_did, true).await
+    read_node_snapshot_root_with_sessions(access, node_did, true, None).await
 }
 
+/// The node's rows, listing only the session `listed` names when it names one.
 async fn read_node_snapshot_root_with_sessions<'a>(
     access: &'a ConfigAccess,
     node_did: &'a str,
     include_archived: bool,
+    listed: Option<String>,
 ) -> std::result::Result<NodeSnapshotRoot<'a>, SnapshotReadError> {
     let (
         nodes,
@@ -323,6 +348,7 @@ async fn read_node_snapshot_root_with_sessions<'a>(
             gents_session::views::SessionList {
                 input: gents_protocol::operations::session::SessionListInput {
                     node_did: Some(node_did.to_owned()),
+                    session_id: listed,
                     include_archived,
                     ..Default::default()
                 },

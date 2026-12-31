@@ -3085,6 +3085,55 @@ async fn a_trigger_caused_requests_change_patches_its_row() {
     fake.hold_node_reads(false);
 }
 
+/// A change to a session with a trigger-caused request reads that session's row again and keeps
+/// the listed rows of the others.
+#[nuclei::test]
+async fn a_trigger_caused_sessions_change_rereads_its_row_alone() {
+    let node = ChatNode::new().await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    for session in ["s1", "s2"] {
+        node.session(session, "a").await;
+        node.request_with(session, &format!("t-{session}"), "processing", caused)
+            .await;
+    }
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 2))
+        .await;
+
+    // `s1`'s new title is announced by no change, so only a read of every session would list it.
+    for session in ["s1", "s2"] {
+        let title = format!(r#"{{ text: "new {session}", source: "generated" }}"#);
+        fake.node
+            .run(&format!(
+                r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}, input: {{ title: {title} }}) {{ _docID }} }}"#
+            ))
+            .await;
+    }
+    fake.scope_changed("AgentSession", "s2", OWNER);
+
+    let named = |listed: &[gents_shell::source::Session], id: &str| {
+        let session = listed.iter().find(|session| session.id == id);
+        session.map(|session| session.name.clone())
+    };
+    let read = shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if named(listed, "s2").as_deref() == Some("new s2"))
+        })
+        .await;
+    let Some(Update::Sessions(listed)) = read.last() else {
+        panic!("the sessions last");
+    };
+    assert_ne!(named(listed, "s1").as_deref(), Some("new s1"));
+    assert_eq!(listed.len(), 2);
+    assert_eq!(
+        fake.node_reads(),
+        2,
+        "the trigger-caused rows needed the node's"
+    );
+}
+
 /// A sent turn's own line, reply and end are read from its session's scope and transcript, so
 /// they are told while a read of the whole node is held.
 #[nuclei::test]
