@@ -163,7 +163,7 @@ pub async fn close_finished(
             })
         })
         .await
-        .map_err(SessionOperationError::passthrough_error)?
+        .map_err(SessionOperationError::passthrough)?
         .ok_or_else(|| SessionOperationError::NodeAdministratorRequired {
             node_did: input.node_did.clone(),
         })
