@@ -61,6 +61,7 @@ pub(crate) use enqueue::enqueue_steering_request;
 #[cfg(feature = "embedded-node")]
 pub use folding::fold_candidates;
 pub(crate) use folding::folded_request_doc_id;
+pub use folding::load_inputs_folded_into_retry_chain;
 pub(crate) use folding::PendingInputChanged;
 pub use folding::FOLDED_REASON;
 #[cfg(feature = "embedded-node")]
@@ -68,7 +69,10 @@ pub(crate) use folding::{
     consume_folded_in_txn, ensure_folded_consumed_in_txn, select_fold_in_claim_txn,
     FoldedConsumption,
 };
-pub use folding::{folded_input_key, heads_user_turn, load_consumed_folded_inputs, FoldedInput};
+pub use folding::{
+    folded_input_key, heads_user_turn, load_consumed_folded_inputs, load_inputs_folded_into,
+    FoldedInput,
+};
 pub use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use input::queue_is_automated_wakeup;

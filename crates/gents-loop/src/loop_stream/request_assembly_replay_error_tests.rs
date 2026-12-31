@@ -1159,7 +1159,10 @@ async fn turn_rebuild_matches_the_lean_model() {
                     &error,
                 )
                 .is_some_and(|reason| {
-                    matches!(reason, crate::compaction::ReductionError::CannotFit)
+                    matches!(
+                        reason,
+                        crate::compaction::ReductionError::FixedInputExceedsBudget { .. }
+                    )
                 }) {
                     "cannot_fit"
                 } else if gents_protocol::error_chain::find_source::<

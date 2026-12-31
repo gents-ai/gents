@@ -3,6 +3,7 @@ import Proofs.Conformance.Family
 import Proofs.Conformance.Contracts.Json.FileInventoryClosure
 import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.Compaction.Executable
+import Proofs.Session.Compaction.Ladder
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
 import Proofs.Session.PromptAssembly.JsonSyntaxHeal
@@ -1271,45 +1272,55 @@ example : promptAssemblyReasoningSuffixCases.any
 structure ProtectedReplayCompactionInput where
   name : String
   messageCount : Nat
-  rawIndex : Nat
+  checkpoints : List Nat
   required : List ReplayTagWire
   rows : List ReplayRowWire
   deriving Lean.ToJson
 
 structure ProtectedReplayCompactionOutput where
-  ceilingError : String
-  ceiling : Option Nat
-  selectedSplit : Option Nat
+  shapeError : String
+  shape : String
+  split : Option Nat
+  requiredAfter : Nat
   outcome : String
   deriving Lean.ToJson
 
-/-- The reduction ceiling a pending tool round sets, the pair-safe split under
-it and the composed checkpoint: production `replay_compaction_prefix_bound`,
-`protected_pair_safe_split_index` and `prepare_replay_checkpoint`. -/
+/-- The split a running request's replay allows: production `replay_closes_loop`,
+`closed_loop_split` and `prepare_replay_checkpoint`. -/
 @[conformance_family]
 def protectedReplayCompaction :
     Family ProtectedReplayCompactionInput ProtectedReplayCompactionOutput where
   inputs := Compaction.protectedReplayCompactionCases.map fun c =>
-    { name := c.name, messageCount := c.messageCount, rawIndex := c.rawIndex
+    { name := c.name, messageCount := c.messageCount, checkpoints := c.checkpoints
       required := c.required.map .ofModel, rows := c.rows.map .ofModel }
   model := fun i =>
-    let msgs := Compaction.caseFixture i.messageCount
-    let required := i.required.map ReplayTagWire.toModel
-    let rows := i.rows.map ReplayRowWire.toModel
-    match Compaction.replayReductionCeiling required rows with
-    | .error error =>
-        { ceilingError := PromptAssembly.ClaudeMap.errorName error, ceiling := none
-          selectedSplit := none, outcome := "ceiling_refused" }
-    | .ok none => { ceilingError := "", ceiling := none, selectedSplit := none, outcome := "unbounded" }
-    | .ok (some ceiling) =>
-        { ceilingError := "", ceiling := some ceiling
-          selectedSplit := Compaction.protectedPairSafeBoundary msgs i.rawIndex ceiling
-          outcome := match Compaction.prepareProtectedReplayCheckpoint msgs i.rawIndex ceiling
-              required rows with
-            | .ok _ => "ok"
-            | .error .cannotFit => "cannot_fit"
-            | .error .misalignedAssistantProjection => "misaligned_assistant_projection"
-            | .error (.replay error) => PromptAssembly.ClaudeMap.errorName error }
+    let decision := Compaction.protectedReplayCompaction
+      { name := i.name, messageCount := i.messageCount, checkpoints := i.checkpoints
+        required := i.required.map ReplayTagWire.toModel
+        rows := i.rows.map ReplayRowWire.toModel }
+    { shapeError := decision.shapeError, shape := decision.shape, split := decision.split
+      requiredAfter := decision.requiredAfter, outcome := decision.outcome }
+
+structure ReductionLadderInput where
+  name : String
+  summary : Option Nat
+  target : Nat
+  roomy : Nat
+  hard : Nat
+  rungs : List Nat
+  deriving Lean.ToJson
+
+/-- The reduction the ladder selects: production `choose_reduction`. The output
+is the digest rung, absent when the model's summary is kept. -/
+@[conformance_family]
+def reductionLadder : Family ReductionLadderInput (Option Nat) where
+  inputs := Compaction.Ladder.cases.map fun c =>
+    { name := c.name, summary := c.summary, target := c.target, roomy := c.roomy
+      hard := c.hard, rungs := c.rungs }
+  model := fun i =>
+    match Compaction.Ladder.choose i.summary i.target i.roomy i.hard i.rungs with
+    | .summary => none
+    | .rung index => some index
 
 structure ServiceTierInput where
   family : String

@@ -34,10 +34,21 @@ pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<
     project_message_values(config.provider_input_counter.message_time_mode(), rows)
 }
 
-pub fn replay_compaction_prefix_bound(
+/// Thinking a reduction compacted is never sent again: `required` keeps only
+/// what a retained row still carries.
+pub fn retain_required<'a>(
+    required: &mut Vec<ReplayTag>,
+    retained: impl Iterator<Item = &'a TaggedMessage> + Clone,
+) {
+    required.retain(|tag| retained.clone().any(|row| row.source.as_ref() == Some(tag)));
+}
+
+/// Whether a reduction of `rows` must close the open tool loop because
+/// `required` thinking is still replayed (Lean `Compaction.replayReductionShape`).
+pub fn replay_closes_loop(
     rows: &[TaggedMessage],
     required: &[ReplayTag],
-) -> Result<Option<usize>, ReplayCheckpointError> {
+) -> Result<bool, ReplayCheckpointError> {
     let mut assistants = Vec::new();
     for row in rows {
         match &row.message {
@@ -53,7 +64,7 @@ pub fn replay_compaction_prefix_bound(
         }
     }
     prepare_replay_checkpoint(required.to_vec(), assistants, 0)?;
-    Ok((!required.is_empty()).then_some(0))
+    Ok(!required.is_empty())
 }
 
 fn replay_input_error(message: impl Into<String>) -> StreamingError {

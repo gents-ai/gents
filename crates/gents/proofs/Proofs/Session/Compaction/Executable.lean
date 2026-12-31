@@ -63,6 +63,20 @@ def caseFixture : Nat → List Transcript.MessageRow
           ⟨1, 0, 1, .assistant, .assistantToolCalls {fixtureCallSymbol}⟩,
           ⟨2, 0, 2, .user, .toolResult fixtureCallSymbol ⟨0, 2, 37⟩⟩,
           ⟨3, 0, 3, .assistant, .ordinary⟩]
+  -- A finished round followed by an authored message.
+  | 5 => [⟨0, 0, 0, .user, .ordinary⟩,
+          ⟨1, 0, 1, .assistant, .assistantToolCalls {fixtureCallSymbol}⟩,
+          ⟨2, 0, 2, .user, .toolResult fixtureCallSymbol ⟨0, 2, 37⟩⟩,
+          ⟨3, 0, 3, .user, .ordinary⟩]
+  -- A call with no result, then the same before an authored message.
+  | 6 => [⟨0, 0, 0, .user, .ordinary⟩,
+          ⟨1, 0, 1, .assistant, .assistantToolCalls {fixtureCallSymbol}⟩]
+  | 7 => [⟨0, 0, 0, .user, .ordinary⟩,
+          ⟨1, 0, 1, .assistant, .assistantToolCalls {fixtureCallSymbol}⟩,
+          ⟨2, 0, 2, .user, .ordinary⟩]
+  -- A reply followed by one user message.
+  | 8 => [⟨0, 0, 0, .assistant, .ordinary⟩,
+          ⟨1, 0, 1, .user, .ordinary⟩]
   | _ => []
 
 
@@ -81,17 +95,44 @@ theorem caseFixture_boundaries_pinned :
 structure ProtectedReplayCompactionCase where
   name : String
   messageCount : Nat
-  rawIndex : Nat
+  /-- Positions that hold an earlier checkpoint. -/
+  checkpoints : List Nat
   required : List PromptAssembly.ClaudeMap.ReplayTag
   rows : List PromptAssembly.ClaudeMap.TaggedReplayRow
-
-  ceilingError : String
-
-
-  ceiling : Option Nat
-  selectedSplit : Option Nat
-  outcome : String
   deriving Repr
+
+structure ProtectedReplayCompactionDecision where
+  shapeError : String
+  shape : String
+  split : Option Nat
+  requiredAfter : Nat
+  outcome : String
+  deriving Repr, DecidableEq
+
+/-- The split a running request's replay allows, and the replay requirement
+that survives it. -/
+def protectedReplayCompaction (c : ProtectedReplayCompactionCase) :
+    ProtectedReplayCompactionDecision :=
+  let msgs := caseFixture c.messageCount
+  let refused (shapeError shape outcome : String) : ProtectedReplayCompactionDecision :=
+    { shapeError, shape, split := none, requiredAfter := c.required.length, outcome }
+  match replayReductionShape c.required c.rows with
+  | .error error => refused (PromptAssembly.ClaudeMap.errorName error) "" "refused"
+  | .ok .keepRecent => refused "" "keep_recent" "keeps_recent"
+  | .ok .closeLoop =>
+      match closedLoopSplit (fun row => c.checkpoints.contains row.messageId) msgs with
+      | none => refused "" "close_loop" "cannot_fit"
+      | some split =>
+          let assistants :=
+            (msgs.take split |>.filter (fun row => row.role == .assistant)).length
+          let retained := c.required.filter fun tag =>
+            (c.rows.drop assistants).any (fun row => row.source == some tag)
+          let outcome := match PromptAssembly.ClaudeMap.prepareReplayCheckpoint retained c.rows
+              assistants with
+            | .ok _ => "closed"
+            | .error error => PromptAssembly.ClaudeMap.errorName error
+          { shapeError := "", shape := "close_loop", split := some split,
+            requiredAfter := retained.length, outcome }
 
 private def protectedTag : PromptAssembly.ClaudeMap.ReplayTag :=
   { request := 7, source := .provider 2 1 0 }
@@ -110,64 +151,52 @@ private def replyRow (source : Option PromptAssembly.ClaudeMap.ReplayTag) :
     PromptAssembly.ClaudeMap.TaggedReplayRow :=
   { source, blocks := [.text [66]] }
 
-private def protectedReplayCase (name : String) (rawIndex : Nat)
-    (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) :
-    ProtectedReplayCompactionCase :=
-  let msgs := caseFixture 4
-  match replayReductionCeiling required rows with
-  | .error error =>
-      { name, messageCount := 4, rawIndex, required, rows,
-        ceilingError := PromptAssembly.ClaudeMap.errorName error, ceiling := none,
-        selectedSplit := none, outcome := "ceiling_refused" }
-  | .ok none =>
-      { name, messageCount := 4, rawIndex, required, rows, ceilingError := "",
-        ceiling := none, selectedSplit := none, outcome := "unbounded" }
-  | .ok (some ceiling) =>
-      let selectedSplit := protectedPairSafeBoundary msgs rawIndex ceiling
-      let outcome := match prepareProtectedReplayCheckpoint msgs rawIndex ceiling
-          required rows with
-        | .ok _ => "ok"
-        | .error .cannotFit => "cannot_fit"
-        | .error .misalignedAssistantProjection => "misaligned_assistant_projection"
-        | .error (.replay error) => PromptAssembly.ClaudeMap.errorName error
-      { name, messageCount := 4, rawIndex, required, rows, ceilingError := "",
-        ceiling := some ceiling, selectedSplit, outcome }
-
 def protectedReplayCompactionCases : List ProtectedReplayCompactionCase :=
-  [ protectedReplayCase "open-round-refuses-adjacent-prefix" 3
-      [protectedTag] [thinkingRow (some protectedTag), replyRow none]
-  , protectedReplayCase "open-round-refuses-earlier-tool-round" 3
-      [protectedTag] [thinkingRow none, replyRow (some protectedTag)]
-  , protectedReplayCase "open-round-refuses-without-a-budget-split" 0
-      [protectedTag] [thinkingRow (some protectedTag), replyRow none]
-  , protectedReplayCase "closed-round-keeps-retention-bound" 3
-      [] [thinkingRow (some protectedTag), replyRow none]
-  , protectedReplayCase "duplicate-required-coordinate" 3
-      [protectedTag, protectedTag] [thinkingRow (some protectedTag), replyRow none]
-  , protectedReplayCase "required-coordinate-absent-from-view" 3
-      [absentTag] [thinkingRow (some protectedTag), replyRow none] ]
+  [ ⟨"open-loop-is-closed", 4, [], [protectedTag],
+      [thinkingRow (some protectedTag), replyRow none]⟩
+  , ⟨"finished-round-is-closed", 3, [], [protectedTag], [thinkingRow (some protectedTag)]⟩
+  , ⟨"trailing-authored-message-is-kept", 5, [], [protectedTag],
+      [thinkingRow (some protectedTag)]⟩
+  , ⟨"unfinished-round-is-not-split", 6, [], [protectedTag],
+      [thinkingRow (some protectedTag)]⟩
+  , ⟨"unfinished-round-before-a-message-is-not-split", 7, [], [protectedTag],
+      [thinkingRow (some protectedTag)]⟩
+  , ⟨"trailing-message-after-a-reply-is-kept", 8, [], [protectedTag],
+      [replyRow (some protectedTag)]⟩
+  , ⟨"trailing-checkpoint-is-reduced", 8, [1], [protectedTag],
+      [replyRow (some protectedTag)]⟩
+  , ⟨"no-required-replay-keeps-recent", 4, [], [],
+      [thinkingRow (some protectedTag), replyRow none]⟩
+  , ⟨"duplicate-required-coordinate", 4, [], [protectedTag, protectedTag],
+      [thinkingRow (some protectedTag), replyRow none]⟩
+  , ⟨"required-coordinate-absent-from-view", 4, [], [absentTag],
+      [thinkingRow (some protectedTag), replyRow none]⟩ ]
 
 theorem protectedReplayCompactionCases_owner_computed :
     protectedReplayCompactionCases.map
-        (fun c => (c.name, c.ceilingError, c.ceiling, c.selectedSplit, c.outcome)) =
-      [ ("open-round-refuses-adjacent-prefix", "", some 0, none, "cannot_fit")
-      , ("open-round-refuses-earlier-tool-round", "", some 0, none, "cannot_fit")
-      , ("open-round-refuses-without-a-budget-split", "", some 0, none, "cannot_fit")
-      , ("closed-round-keeps-retention-bound", "", none, none, "unbounded")
-      , ("duplicate-required-coordinate", "duplicateReplayAssociation", none, none,
-         "ceiling_refused")
-      , ("required-coordinate-absent-from-view", "missingRequiredReplay", none, none,
-         "ceiling_refused") ] := by
+        (fun c =>
+          let d := protectedReplayCompaction c
+          (c.name, d.shapeError, d.shape, d.split, d.requiredAfter, d.outcome)) =
+      [ ("open-loop-is-closed", "", "close_loop", some 4, 0, "closed")
+      , ("finished-round-is-closed", "", "close_loop", some 3, 0, "closed")
+      , ("trailing-authored-message-is-kept", "", "close_loop", some 3, 0, "closed")
+      , ("unfinished-round-is-not-split", "", "close_loop", none, 1, "cannot_fit")
+      , ("unfinished-round-before-a-message-is-not-split", "", "close_loop", none, 1,
+         "cannot_fit")
+      , ("trailing-message-after-a-reply-is-kept", "", "close_loop", some 1, 0, "closed")
+      , ("trailing-checkpoint-is-reduced", "", "close_loop", some 2, 0, "closed")
+      , ("no-required-replay-keeps-recent", "", "keep_recent", none, 0, "keeps_recent")
+      , ("duplicate-required-coordinate", "duplicateReplayAssociation", "", none, 2,
+         "refused")
+      , ("required-coordinate-absent-from-view", "missingRequiredReplay", "", none, 1,
+         "refused") ] := by
   native_decide
 
-theorem protectedPairSafeBoundary_nonzero_bounds_pinned :
-    protectedPairSafeBoundary (caseFixture 4) 3 1 = some 1 ∧
-      protectedPairSafeBoundary (caseFixture 4) 3 2 = some 1 ∧
-      protectedPairSafeBoundary (caseFixture 4) 3 3 = some 3 ∧
-      protectedPairSafeBoundary (caseFixture 4) 0 1 = none ∧
-      protectedPairSafeBoundary (caseFixture 4) 3 0 = none := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide
+/-- A requirement kept past a closed loop names a row the checkpoint no longer
+holds, and the next reduction of the same request refuses it. -/
+theorem stale_requirement_refuses_the_next_reduction :
+    replayReductionShape [protectedTag] [] = .error .missingRequiredReplay := by
+  rfl
 
 structure CompactionReducerCase where
   name                : String

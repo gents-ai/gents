@@ -88,7 +88,7 @@ pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
     HistoryReader,
 };
-pub use request_assembly::{assemble_provider_request, replay_compaction_prefix_bound};
+pub use request_assembly::{assemble_provider_request, replay_closes_loop, retain_required};
 use tool_dispatch::admit_tool;
 pub use tool_dispatch::tool_effect_dispatcher;
 pub use tool_dispatch::{child_dispatcher_at, child_envelope, dispatch_tool, foreground_envelope};
