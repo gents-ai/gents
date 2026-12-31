@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gents::test_support::tools::HeldTool;
+use gents::test_support::tools::{FixedOutputTool, HeldTool};
 use gents::Gents;
 use gents_protocol::operations::session::{SessionRef, SteerStatus};
 use gents_protocol::request_admission::{
@@ -1062,5 +1062,178 @@ async fn steering_publication_commit_timeout_parks_request_on_store_wait() {
         steering_deliveries, 1,
         "steering message must appear exactly once in the session transcript: {transcript:?}"
     );
+    runtime.shutdown().await;
+}
+
+fn user_texts(body: &serde_json::Value) -> Vec<String> {
+    body["messages"]
+        .as_array()
+        .expect("provider messages")
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| match &message["content"] {
+            serde_json::Value::String(text) => text.clone(),
+            content => content
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|part| part["text"].as_str())
+                .collect(),
+        })
+        .collect()
+}
+
+#[nuclei::test(threads = 2)]
+async fn user_messages_outlive_every_summary_of_a_long_run() {
+    const SUMMARIZER: &str = "Produce the required structured continuation checkpoint now.";
+    const SUMMARY: &str = "SUMMARY-MARKER";
+    const PROMPT: &str = "long-run-prompt: port the parser and keep the old tests";
+    const STEER: &str = "long-run-steer: leave the public names alone";
+    const ROUNDS: usize = 14;
+    let name = "long-run-prompt";
+    let checkpoint = serde_json::json!({
+        "goal": SUMMARY,
+        "constraints_and_preferences": [],
+        "completed_work": [],
+        "in_progress": [],
+        "blockers": [],
+        "current_work": ["porting"],
+        "key_decisions": [],
+        "errors_and_fixes": [],
+        "verification": [],
+        "uncertainties": [],
+        "next_actions": ["go on"],
+        "critical_context": [],
+    })
+    .to_string();
+    let mut rounds = vec![StreamResponse::streams(
+        name,
+        vec![StreamChunk::tool_call("held-call", "held_probe", "{}")],
+    )];
+    rounds.extend((0..ROUNDS).map(|round| {
+        StreamResponse::streams(
+            name,
+            vec![
+                StreamChunk::text(format!("round {round} {}", "words ".repeat(2_500))),
+                StreamChunk::tool_call(format!("note-{round}"), "note", r#"{"note":"next"}"#),
+            ],
+        )
+    }));
+    rounds.push(StreamResponse::completes(name, ["done"]));
+    let db = trial_store(name).await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![
+            StreamPlan::current_authored_user(
+                SUMMARIZER,
+                (0..ROUNDS)
+                    .map(|_| {
+                        StreamResponse::streams(
+                            SUMMARIZER,
+                            vec![StreamChunk::text(checkpoint.clone())],
+                        )
+                    })
+                    .collect(),
+            ),
+            StreamPlan::new(name, rounds),
+        ],
+    )
+    .expect("start long run backend");
+    let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
+    enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "long-run-head",
+        PROMPT,
+        QueueDelivery::Steer,
+    )
+    .await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let runtime = spawn_runtime(
+        &db,
+        fixture_agent(runtime_builder(&db, &actors), &actors, actors.agent_did())
+            .backend_id(BACKEND)
+            .model_name(MODEL)
+            .stream_batch_ms(0)
+            .deadline_duration_secs(UNREACHED_DEADLINE.as_secs())
+            .enable_meta_tools(false)
+            .enable_context_budget(false)
+            .context_window(40_000)
+            .compaction_threshold(0.5)
+            .compaction_strategy(
+                gents_inference::compaction::CompactionStrategy::StripThenSummarize,
+            )
+            .custom_tool(HeldTool::notified(
+                "held_probe",
+                "Wait for the caller to release the tool",
+                serde_json::json!({"type":"object","properties":{}}),
+                "held tool settled",
+                entered.clone(),
+                release.clone(),
+            ))
+            .custom_tool(FixedOutputTool::new("note", "noted"))
+            .done()
+            .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+            .build()
+            .await
+            .expect("build long run runtime"),
+    )
+    .await;
+    assert!(
+        nuclei::time::timeout(STALL_CEILING, entered.notified())
+            .await
+            .is_ok(),
+        "the run did not reach the held tool"
+    );
+    enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "long-run-steer",
+        STEER,
+        QueueDelivery::Steer,
+    )
+    .await;
+    release.notify_one();
+    assert_eq!(
+        wait_for_signed_request_terminal(&actors.fixture.access, "long-run-head").await,
+        "completed"
+    );
+
+    let (summaries, turns): (Vec<_>, Vec<_>) = backend
+        .observed_turn_completion_bodies()
+        .iter()
+        .map(user_texts)
+        .partition(|texts| texts.last().is_some_and(|text| text.contains(SUMMARIZER)));
+    assert!(summaries.len() >= 2, "{} summaries", summaries.len());
+    let summarized = turns
+        .iter()
+        .enumerate()
+        .filter(|(_, texts)| texts.iter().any(|text| text.contains(SUMMARY)))
+        .collect::<Vec<_>>();
+    assert!(!summarized.is_empty(), "no turn carried a summary");
+    for (turn, texts) in summarized {
+        let positions = [SUMMARY, PROMPT, STEER].map(|wanted| {
+            texts
+                .iter()
+                .enumerate()
+                .filter(|(_, text)| text.contains(wanted))
+                .map(|(position, _)| position)
+                .collect::<Vec<_>>()
+        });
+        let shown = texts
+            .iter()
+            .map(|text| text.chars().take(80).collect::<String>())
+            .collect::<Vec<_>>();
+        let [[summary], [prompt], [steer]] = positions.each_ref().map(Vec::as_slice) else {
+            panic!("turn {turn} carries {positions:?}: {shown:?}");
+        };
+        assert!(
+            summary < prompt && prompt < steer,
+            "turn {turn} orders {positions:?}: {shown:?}"
+        );
+    }
     runtime.shutdown().await;
 }
