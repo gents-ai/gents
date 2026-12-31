@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 
 #[path = "external_import/archive.rs"]
 mod archive;
+#[path = "external_import/history.rs"]
+mod history;
 
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
