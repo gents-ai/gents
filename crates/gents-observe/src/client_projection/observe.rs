@@ -20,7 +20,7 @@ mod remote;
 pub use delivery::{reread, Reread};
 pub use projection_store::{
     ObservedStore, ObservedStores, ObserverMetrics, ObserverMetricsSnapshot,
-    RuntimeConnectionStatus, StoreProjectionRevision, StoreUpdateNotice,
+    RuntimeConnectionStatus, StoreProjectionRevision, StoreReadFence, StoreUpdateNotice,
 };
 use projection_store::{PartialPublication, RuntimeConnectionEvent};
 pub use remote::change_subscription;

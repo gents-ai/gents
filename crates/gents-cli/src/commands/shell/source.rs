@@ -13,7 +13,7 @@ use gents_observe::client_projection::canonical_output::CanonicalLiveText;
 use gents_observe::client_projection::observe::{
     change_subscription, requeue, reread, retry, settle_collection_reload, settle_node_reload,
     snapshot_retry_delay, CollectionSettlement, ObservedStore, ObservedStores, Requeue, Reread,
-    Retry, Settlement,
+    Retry, Settlement, StoreReadFence,
 };
 use gents_observe::client_projection::query::{
     load_active_node_snapshot_keeping_sessions, load_active_node_snapshot_on, load_partial_read_on,
@@ -818,7 +818,8 @@ async fn read_chat(
                 // session rows are all the change moved in the list, so the others are kept.
                 CollectionSettlement::Deferred => {
                     let scopes = &stale.scopes.scopes;
-                    node_read = Some(reread_node(&access, &node, &store, scopes, rows).await);
+                    let read = reread_node(&access, &node, &store, &captured, scopes, rows);
+                    node_read = Some(read.await);
                     None
                 }
                 settled => Some(settled),
@@ -901,19 +902,20 @@ pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
     }
 }
 
-/// [`read_node`] keeping the store's session rows but those of `scopes`, which `rows` replace.
+/// [`read_node`] keeping the store's session rows but those of `scopes`, which `rows` replace,
+/// published through the fence captured before `rows` were read.
 async fn reread_node(
     access: &ConfigAccess,
     node: &str,
     store: &ObservedStore,
+    captured: &StoreReadFence,
     scopes: &BTreeSet<SessionScope>,
     rows: Vec<AgentSession>,
 ) -> (Settlement, Option<String>) {
-    let captured = store.capture_read();
     let kept = store.snapshot();
     let read = load_active_node_snapshot_keeping_sessions(access, node, &kept, scopes, rows).await;
     let error = read.as_ref().err().map(|error| format!("{error:#}"));
-    (settle_node_reload(store, &captured, read), error)
+    (settle_node_reload(store, captured, read), error)
 }
 
 /// The node's read, published through the fence captured before it, with its error.

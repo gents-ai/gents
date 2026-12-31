@@ -2320,6 +2320,30 @@ async fn a_renewed_chat_feed_reads_nothing_again() {
         .await;
 }
 
+/// A rename made while the session feed was down is told to nobody, so the read that opens the
+/// feed again reads the node.
+#[nuclei::test]
+async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentSession");
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    fake.node
+        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
+        .await;
+    fake.scope_changed("AgentToolCall", "another", OWNER);
+    shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
+        })
+        .await;
+}
+
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);
@@ -3130,6 +3154,65 @@ async fn a_trigger_caused_sessions_change_rereads_its_row_alone() {
     assert_eq!(
         fake.node_reads(),
         2,
+        "the trigger-caused rows needed the node's"
+    );
+}
+
+/// Sessions added, renamed, archived and given children, read while the other rows are kept, list
+/// as a shell opened afterwards lists them. A session's parent never changes.
+#[nuclei::test]
+async fn kept_session_rows_list_as_a_fresh_read_does() {
+    let node = ChatNode::new().await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    let mut heads = Vec::new();
+    for session in ["renamed", "archived", "parent"] {
+        node.session(session, "a").await;
+        let id = format!("t-{session}");
+        heads.push(node.request_with(session, &id, "processing", caused).await);
+    }
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 3))
+        .await;
+
+    let update = |session: &str, input: Value| {
+        let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+        format!(
+            r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}, input: {input}) {{ _docID }} }}"#
+        )
+    };
+    let title = json!({ "title": { "text": "new name", "source": "generated" } });
+    fake.node.run(&update("renamed", title)).await;
+    let archived = json!({ "archived_at": "2026-11-05T12:00:00Z", "archive_revision": 1 });
+    fake.node.run(&update("archived", archived)).await;
+    fake.node.session("added", "b").await;
+    fake.node
+        .request_with("added", "t-added", "processing", caused)
+        .await;
+    fake.node.child(&heads[2], "child", "b").await;
+
+    let fresh = open_shell(fake.node.work());
+    let told = fresh
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+    let Some(Update::Sessions(expected)) = told.last().cloned() else {
+        panic!("the sessions last");
+    };
+    let listed = expected.iter().map(|session| session.id.as_str());
+    let mut listed = listed.collect::<Vec<_>>();
+    listed.sort();
+    assert_eq!(listed, ["added", "parent", "renamed"]);
+
+    for session in ["renamed", "archived", "added", "parent"] {
+        fake.scope_changed("AgentSession", session, OWNER);
+    }
+    fake.scope_changed("AgentSession", "child", agent_identity("a").did());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if *listed == expected))
+        .await;
+    assert!(
+        fake.node_reads() > 1,
         "the trigger-caused rows needed the node's"
     );
 }
