@@ -394,6 +394,21 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/session/output/sequenced.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: { $GENTS_session_scope$ }, order: { sequence: DESC }, limit: 1"
+    },
+    "bindings": [
+      {
+        "session_scope": "@session"
+      },
+      {
+        "session_scope": "@session-absent"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/session/message/inspection.rs",
       "collection": "AgentMessage",
       "arguments": "filter: {$GENTS_scope$$GENTS_request_filter$$GENTS_bounds$$GENTS_role$}, order: {sequence: DESC}, limit: $GENTS_0$"
@@ -498,22 +513,106 @@
   },
   {
     "read": {
-      "path": "crates/gents-tools/src/native/session_history/discovery.rs",
+      "path": "crates/gents-session/src/session/transcript_page.rs",
       "collection": "AgentMessage",
       "arguments": "filter: {$GENTS_0$$GENTS_bounds$},order: {sequence: $GENTS_order$},limit: $GENTS_1$"
     },
     "bindings": [
       {
         "0": "@session",
-        "bounds": ", sequence: {_lt: 100}",
+        "bounds": "",
         "order": "ASC",
-        "1": "100"
+        "1": "51"
       },
       {
         "0": "@session",
-        "bounds": ", sequence: {_le: 100}",
+        "bounds": ", sequence: {_ge: 1, _le: 100}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": ", created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": ", sequence: {_ge: 1, _le: 100}, created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": "",
         "order": "DESC",
-        "1": "100"
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": ", sequence: {_ge: 1, _le: 100}",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": ", created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session",
+        "bounds": ", sequence: {_ge: 1, _le: 100}, created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": "",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", sequence: {_ge: 1, _le: 100}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", sequence: {_ge: 1, _le: 100}, created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "ASC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": "",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", sequence: {_ge: 1, _le: 100}",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "DESC",
+        "1": "51"
+      },
+      {
+        "0": "@session-absent",
+        "bounds": ", sequence: {_ge: 1, _le: 100}, created_at: {_ge: \"2026-01-01T00:00:00\", _lt: \"2026-01-02T00:00:00\"}",
+        "order": "DESC",
+        "1": "51"
       }
     ]
   },

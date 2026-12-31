@@ -14,6 +14,7 @@ import { useHomeDid } from "@/ui/hooks/useClient";
 import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
 import { useApp } from "./AppContext";
 import { NodeActivity } from "./NodeActivity";
+import { NavSection } from "./NavSection";
 import { switchedRoute } from "./NodeSwitcher";
 
 /** The side nav's Nodes section: every node not hidden on this device,
@@ -39,10 +40,7 @@ export function NavNodes({ route, current }: { route: Route; current: string | n
     });
   };
   return (
-    <>
-      <p className="mt-2 mb-0 px-5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase truncate">
-        Nodes
-      </p>
+    <NavSection fold="node-list" title="Nodes">
       <ul className="px-3" aria-label="Nodes">
         {ordered.map((node) => {
           const name = node.node.displayName ?? node.label;
@@ -95,6 +93,6 @@ export function NavNodes({ route, current }: { route: Route; current: string | n
         <span className="min-w-0 truncate">All nodes</span>
         <ChevronRight className="size-3 shrink-0 rtl:-scale-x-100" />
       </a>
-    </>
+    </NavSection>
   );
 }

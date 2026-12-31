@@ -239,6 +239,7 @@ mod tests {
             eval_supervisor: std::sync::Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
                 None,
             )),
+            recovery_status: Default::default(),
         })
     }
 

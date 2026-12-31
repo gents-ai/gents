@@ -342,6 +342,7 @@ async fn seed_recovery_session(
             .expect("title session as its Agent");
     }
     let observation = gents_protocol::session::SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: RECOVERY_CREATED_AT.into(),
         preview: Some(title.unwrap_or("recovery request").into()),

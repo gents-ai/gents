@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::template_pool::{clone_template_home, TemplateHomePool, TemplateLease};
+use super::template_pool::{clone_template_home, template_home, TemplateHomePool, TemplateLease};
 use crate::config_client::{ConfigAccess, GraphqlEndpoint};
 use crate::identity::NodeIdentity;
 use crate::local::home::{HomeServing, NodeConfigure, NodeProjection, ServedHome};
 use crate::local::{ProjectedOperationSource, ProjectedPluginRef, ToolSourcePolicy};
 use crate::node_extension::Extensions;
 
-static TEST_STORE_TEMPLATES: TemplateHomePool<()> = TemplateHomePool::new();
+static TEST_STORE_TEMPLATES: TemplateHomePool<()> = TemplateHomePool::new("test-store");
 
 fn test_served_workers() -> workers::Config {
     workers::Config {
@@ -130,11 +130,11 @@ impl TestStore {
         Self::open(path, None, composition, tool_policy).await
     }
 
-    /// Opens a fresh isolated store cloned from a pre-initialized template
-    /// directory, holding `lease` for this store's lifetime.
+    /// Opens a fresh isolated store cloned from the home of a checked-out
+    /// template slot, holding `lease` for this store's lifetime.
     pub async fn start_from_template(
         name: &str,
-        template_dir: &Path,
+        template_slot: &Path,
         lease: TemplateLease,
         configure: Option<NodeConfigure>,
         composition: Extensions,
@@ -144,7 +144,7 @@ impl TestStore {
             .prefix(&format!("gents-{name}-"))
             .tempdir()
             .expect("tempdir");
-        let src = template_dir.to_path_buf();
+        let src = template_home(template_slot);
         let dst = tempdir.path().to_path_buf();
         nuclei::task::spawn_blocking(move || clone_template_home(&src, &dst))
             .join()
@@ -184,42 +184,41 @@ impl TestStore {
             store.home.hold_until_released(tempdir);
             return store;
         }
-        let (lease, template_dir, ()) = TEST_STORE_TEMPLATES
-            .checkout(|| async {
-                let dir = tempfile::Builder::new()
-                    .prefix("gents-test-template-")
-                    .tempdir()
-                    .expect("template tempdir");
-                let store = Self::open_inner(
-                    dir.path(),
+        let (lease, template_slot, ()) = TEST_STORE_TEMPLATES
+            .checkout(|slot| async move {
+                Self::open_inner(
+                    &template_home(&slot),
                     None,
                     Extensions::none(),
                     Arc::new(NoToolSources),
                     false,
                 )
                 .await
-                .expect("template test store");
-                store
-                    .node
-                    .shutdown()
-                    .await
-                    .expect("shutdown template store");
-                drop(store);
-                crate::local::home::wait_for_store_release(dir.path(), &dir.path().join("data"))
-                    .await
-                    .expect("release template store");
-                (dir, ())
+                .expect("template test store")
+                .into_template()
+                .await;
             })
             .await;
         Self::start_from_template(
             name,
-            &template_dir,
+            &template_slot,
             lease,
             configure,
             composition,
             tool_policy,
         )
         .await
+    }
+
+    /// Stops the node and returns once its store is released, leaving the
+    /// home as a template slot publishes it.
+    pub async fn into_template(self) {
+        let home = self.path().to_path_buf();
+        self.node.shutdown().await.expect("shutdown template store");
+        drop(self);
+        crate::local::home::wait_for_store_release(&home, &home.join("data"))
+            .await
+            .expect("release template store");
     }
 
     async fn open(

@@ -250,6 +250,9 @@ structure RequestInput where
   caller never stalls waiting on a person. Narrows only; never widens configured
   capabilities. -/
   withholdAsk : Bool := false
+  /-- Once this request completes, its background results wait for the next turn
+  instead of starting one: nobody reads on after `gents -p` has printed. -/
+  endsWithAnswer : Bool := false
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -474,7 +477,7 @@ def writeWithinFields : Option Nat → List String
   | some calls => ["write-within-v1", toString calls]
 
 /-- Absent retains the existing signed request bytes. A present reply signs
-the target question, its filed hash, and the exact structured response. -/
+ the target question, its filed hash, and the exact structured response. -/
 def questionReplyFields : Option QuestionReplyInput → List String
   | none => []
   | some reply =>
@@ -488,6 +491,10 @@ def questionReplyFields : Option QuestionReplyInput → List String
 def withholdAskFields (withholdAsk : Bool) : List String :=
   if withholdAsk then ["withhold-ask-v1"] else []
 
+/-- Absent (`false`) retains the existing signed request bytes. -/
+def endsWithAnswerFields (endsWithAnswer : Bool) : List String :=
+  if endsWithAnswer then ["ends-with-answer-v1"] else []
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -497,7 +504,8 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
     attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun ++
     maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin ++
-    questionReplyFields input.questionReply ++ withholdAskFields input.withholdAsk
+    questionReplyFields input.questionReply ++ withholdAskFields input.withholdAsk ++
+    endsWithAnswerFields input.endsWithAnswer
 
 theorem default_unrestricted_run_has_no_encoding_extension :
     unrestrictedRunFields false = [] := rfl
@@ -529,6 +537,12 @@ theorem default_withhold_ask_has_no_encoding_extension :
 
 theorem withhold_ask_changes_signed_encoding :
     requestInputFields {} ≠ requestInputFields { withholdAsk := true } := by decide
+
+theorem absent_ends_with_answer_keeps_existing_framing :
+    endsWithAnswerFields false = [] := rfl
+
+theorem ends_with_answer_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { endsWithAnswer := true } := by decide
 
 /-- Whether a request carrying `unrestrictedRun` (run-level approval and
 command-sandbox bypass, `gents --yolo`) is admitted.

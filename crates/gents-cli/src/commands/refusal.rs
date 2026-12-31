@@ -6,11 +6,24 @@ use gents_protocol::operations::NextCall;
 pub(crate) struct Refusal<E> {
     error: E,
     next: NextCall,
+    target: Option<String>,
 }
 
 impl<E> Refusal<E> {
     pub(crate) fn new(error: E, next: NextCall) -> Self {
-        Self { error, next }
+        Self {
+            error,
+            next,
+            target: None,
+        }
+    }
+
+    /// The refusal of a call on the document `target`, which its next call addresses.
+    pub(crate) fn on(self, target: &str) -> Self {
+        Self {
+            target: Some(target.to_owned()),
+            ..self
+        }
     }
 }
 
@@ -23,7 +36,7 @@ where
             formatter,
             "{}\nNext: {}",
             self.error,
-            crate::next_call::command(self.next, None)
+            crate::next_call::command(self.next, self.target.as_deref())
         )
     }
 }

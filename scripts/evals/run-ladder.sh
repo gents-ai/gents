@@ -249,6 +249,19 @@ profile = {"profile_id": f"{did}:default", "node_did": did, "display_name": "Def
            "execution_id": f"{did}:default-execution"}
 if src_profile.get("replay_plaintext_reasoning") is not None:
     profile["replay_plaintext_reasoning"] = src_profile["replay_plaintext_reasoning"]
+effective_wire_api = backend.get("openai_wire_api") or "chat_completions"
+if (
+    backend.get("provider_kind") in ("OpenAiCompatible", "Vllm")
+    and effective_wire_api == "chat_completions"
+    and effective_reasoning not in ("", "none")
+    and not src_profile.get("replay_plaintext_reasoning")
+):
+    print(
+        f"warning: target {target} uses provider_kind={backend.get('provider_kind')} with openai_wire_api={effective_wire_api} "
+        f"and reasoning_effort={effective_reasoning}, but replay_plaintext_reasoning is unset or false; "
+        "thinking models on chat_completions generally require replay_plaintext_reasoning: true to preserve reasoning across tool turns.",
+        file=sys.stderr,
+    )
 execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": "Default"}
 os.makedirs(root, exist_ok=True)
 json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0",

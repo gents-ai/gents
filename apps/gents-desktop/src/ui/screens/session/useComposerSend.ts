@@ -7,6 +7,7 @@ import { navigate } from "@/ui/lib/router";
 import { workspace } from "@/ui/app/workspace";
 import { useSelectedAgentDid } from "@/ui/hooks/useClient";
 import { useDraft } from "@/hooks/draftStore";
+import { dropNext, lineUp, takeBackNext, type NextMessage } from "@/hooks/nextMessages";
 
 export function useAgentChoice() {
   const selectedAgentDid = useSelectedAgentDid();
@@ -107,6 +108,29 @@ export function useComposerSend(agentDid: string | null | undefined) {
     return Boolean(result);
   };
 
+  /* `taken` runs once the message is kept for delivery */
+  const deliver = async (
+    content: string,
+    attachments: RequestAttachment[],
+    followUp: QueueDelivery | undefined,
+    taken: () => void,
+  ) => {
+    const clientDid = stores.client.getState().snapshot?.client?.clientDid;
+    const pending = sendMessage(
+      content,
+      agentDid,
+      attachments,
+      followUp,
+      () => mounted.current,
+      taken,
+    );
+    const intentGeneration = captureComposeIntent();
+    const result = await pending;
+    if (stores.client.getState().snapshot?.client?.clientDid === clientDid)
+      follow(intentGeneration, result);
+    return Boolean(result);
+  };
+
   /* `text` is the draft as typed, which decides a goal and is cleared once
      sent; `content` is what goes out when the composer adds to it, such as
      an opening line for a skill named mid-sentence */
@@ -123,30 +147,35 @@ export function useComposerSend(agentDid: string | null | undefined) {
     const attachments =
       supplied ?? selected.flatMap((a) => (a.content ? [a.content] : []));
     const ids = new Set(selected.map((a) => a.id));
-    const clientDid = stores.client.getState().snapshot?.client?.clientDid;
-
-    const handOver = () => {
+    return deliver(content, attachments, followUp, () => {
       if (supplied) return;
       setDraft((current) => (current === text ? "" : current));
       writeAttachments(drafts, draftKey, (current) =>
         current.filter((a) => !ids.has(a.id)),
       );
-    };
-    const pending = sendMessage(
-      content,
-      agentDid,
-      attachments,
-      followUp,
-      () => mounted.current,
-      handOver,
-    );
-    const intentGeneration = captureComposeIntent();
-    const result = await pending;
-    if (stores.client.getState().snapshot?.client?.clientDid !== clientDid)
-      return Boolean(result);
-    follow(intentGeneration, result);
-    return Boolean(result);
+    });
   };
 
-  return { draft, setDraft, send, setGoal: goal, error };
+  /* Enter while a message is on its way */
+  const sendAfter = (text: string, content: string, other = false) => {
+    const selected = drafts.getState().attachments[draftKey] ?? [];
+    if (selected.some((a) => !a.content || a.error)) return;
+    const attachments = selected.flatMap((a) => (a.content ? [a.content] : []));
+    lineUp(drafts, draftKey, { text, content, attachments, other });
+  };
+  /* a waiting message's turn. It leaves the line first, so that a person who
+     leaves meanwhile doesn't find it in the box as well. One that is not kept
+     for delivery comes back to the box; one that is shows its own failure,
+     with Retry */
+  const sendNext = async (message: NextMessage, followUp?: QueueDelivery) => {
+    if (!destinationMatches()) return takeBackNext(drafts, draftKey);
+    let taken = false;
+    dropNext(drafts, draftKey, message.id);
+    await deliver(message.content, message.attachments, followUp, () => {
+      taken = true;
+    });
+    if (!taken) takeBackNext(drafts, draftKey, message);
+  };
+
+  return { draft, setDraft, send, sendAfter, sendNext, setGoal: goal, error };
 }

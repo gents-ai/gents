@@ -17,7 +17,7 @@ typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript",
 schema-gen = ["dep:schemars", "gents-loop/schema-gen", "gents-protocol/schema-gen", "gents-documents/schema-gen"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
+test-fixtures = ["afterburner/compile", "test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 wat = "1.263"

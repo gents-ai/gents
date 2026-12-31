@@ -1138,18 +1138,259 @@ class VeraTests(unittest.TestCase):
             self.assertIn("vera", info["features"], package)
             for flags, filters in targets.items():
                 if flags == ("--lib",):
-                    lib = next(target for target in info["targets"] if "lib" in target["kind"])
+                    lib_dir = Path(next(target for target in info["targets"] if "lib" in target["kind"])["src_path"]).parent
                     for item in filters:
-                        module = Path(lib["src_path"]).parent.joinpath(*item.strip(":").split("::"))
-                        self.assertTrue(module.with_suffix(".rs").is_file() or module.is_dir(), item)
+                        parts = item.strip(":").split("::")
+                        module = lib_dir.joinpath(*parts)
+                        if module.with_suffix(".rs").is_file() or module.is_dir():
+                            continue
+                        parent = lib_dir.joinpath(*parts[:-1]) if len(parts) > 1 else lib_dir
+                        hosts = [lib_dir / "lib.rs"] if len(parts) == 1 else [parent.with_suffix(".rs"), parent / "mod.rs"]
+                        self.assertTrue(
+                            any(host.is_file() and re.search(rf"\bmod {re.escape(parts[-1])}\s*\{{", host.read_text())
+                                for host in hosts),
+                            item,
+                        )
                     continue
                 self.assertEqual(flags[0], "--test", package)
                 test = next(target for target in info["targets"]
                             if "test" in target["kind"] and target["name"] == flags[1])
-                sources = "\n".join(path.read_text() for path in Path(test["src_path"]).parent.glob("*.rs"))
+                sources = "\n".join(path.read_text() for path in Path(test["src_path"]).parent.rglob("*.rs"))
                 for item in filters:
                     for module in item.strip(":").split("::"):
                         self.assertRegex(sources, rf"\bmod {module};", item)
+
+    # Crates whose filters name modules that also hold tests the feature does
+    # not gate, which the Vera build therefore runs a second time. Only shrinks.
+    MIXED_FILTERS = {"gents-store", "gents-shared-home"}
+
+    # Ungated modules intentionally run under `--features vera` because they
+    # build or walk the whole CLI command tree, including Vera-only subcommands.
+    UNGATED_VERA_FILTERS = {
+        "gents-cli": {
+            (("--lib",), "cli::args::tests"),
+            (("--lib",), "cli::tests"),
+            (("--lib",), "commands::docs_bundle::tests"),
+        },
+    }
+
+    @staticmethod
+    def _has_vera_cfg(attrs):
+        for attr in attrs:
+            if not re.match(r"#\[\s*cfg\s*\(", attr):
+                continue
+            masked = re.sub(r'\bnot\s*\(\s*feature\s*=\s*"vera"\s*\)', "", attr)
+            if re.search(r'\bfeature\s*=\s*"vera"', masked):
+                return True
+        return False
+
+    @staticmethod
+    def _has_test_attr(attrs):
+        return any(re.match(r"#\[\s*(?:(?:\w+::)*test|(?:\w+::)*rstest)\b", attr) for attr in attrs)
+
+    @staticmethod
+    def _path_attr(attrs):
+        for attr in attrs:
+            found = re.match(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]$', attr)
+            if found:
+                return found.group(1)
+        return None
+
+    _CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n])'")
+    _RAW_STR = re.compile(r'b?r(#*)"')
+    _MOD_DECL = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+(\w+)\s*([;{])")
+    _FN_DECL = re.compile(
+        r'(?:pub(?:\s*\([^)]*\))?\s+)?(?:default\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?'
+        r'(?:extern\s+(?:"[^"]*"\s+)?)?fn\s+\w+'
+    )
+    _IDENT = re.compile(r"\w+")
+
+    @classmethod
+    def _skip_rust_literal_or_comment(cls, text, index):
+        length = len(text)
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            return length if end == -1 else end + 1
+        if text.startswith("/*", index):
+            depth, index = 1, index + 2
+            while index < length and depth:
+                if text.startswith("/*", index):
+                    depth += 1
+                    index += 2
+                elif text.startswith("*/", index):
+                    depth -= 1
+                    index += 2
+                else:
+                    index += 1
+            return index
+        if text[index] == "'":
+            char_lit = cls._CHAR_LIT.match(text, index)
+            return char_lit.end() if char_lit else index
+        if text[index] == '"':
+            index += 1
+            while index < length:
+                if text[index] == "\\":
+                    index += 2
+                elif text[index] == '"':
+                    return index + 1
+                else:
+                    index += 1
+            return length
+        raw = cls._RAW_STR.match(text, index)
+        if raw:
+            closing = '"' + raw.group(1)
+            end = text.find(closing, raw.end())
+            return length if end == -1 else end + len(closing)
+        return index
+
+    @classmethod
+    def _read_balanced(cls, text, start, open_char, close_char):
+        depth, index, length = 0, start, len(text)
+        while index < length:
+            next_index = cls._skip_rust_literal_or_comment(text, index)
+            if next_index != index:
+                index = next_index
+                continue
+            ch = text[index]
+            if ch == open_char:
+                depth += 1
+            elif ch == close_char:
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+            index += 1
+        return length
+
+    @staticmethod
+    def _resolve_module_file(parent_file, module_name, placed, is_root):
+        if placed:
+            candidates = [parent_file.parent / placed, parent_file.with_suffix("") / placed]
+        elif is_root or parent_file.name == "mod.rs":
+            candidates = [parent_file.parent / f"{module_name}.rs", parent_file.parent / module_name / "mod.rs"]
+        else:
+            stem = parent_file.with_suffix("")
+            candidates = [
+                stem / f"{module_name}.rs",
+                stem / module_name / "mod.rs",
+                parent_file.parent / f"{module_name}.rs",
+                parent_file.parent / module_name / "mod.rs",
+            ]
+        return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+    @classmethod
+    def _walk_rust_module(cls, text, file_path, flags, prefix, under_vera, is_root, gated, tested, stray):
+        index, length, attrs, has_tests = 0, len(text), [], False
+        while index < length:
+            if text[index].isspace():
+                index += 1
+                continue
+            if text.startswith("//", index) or text.startswith("/*", index):
+                index = cls._skip_rust_literal_or_comment(text, index)
+                continue
+            if text.startswith("#[", index):
+                end = cls._read_balanced(text, index + 1, "[", "]")
+                attrs.append(text[index:end])
+                index = end
+                continue
+            if text.startswith("#![", index):
+                index = cls._read_balanced(text, index + 2, "[", "]")
+                attrs = []
+                continue
+            mod_match = cls._MOD_DECL.match(text, index)
+            if mod_match:
+                name, delim = mod_match.group(1), mod_match.group(2)
+                mod_vera = cls._has_vera_cfg(attrs)
+                child_prefix = f"{prefix}::{name}" if prefix else name
+                child_under_vera = under_vera or mod_vera
+                placed = cls._path_attr(attrs)
+                attrs = []
+                if delim == "{":
+                    brace_start = mod_match.end() - 1
+                    brace_end = cls._read_balanced(text, brace_start, "{", "}")
+                    body = text[brace_start + 1:brace_end - 1]
+                    child_has_tests = cls._walk_rust_module(
+                        body, file_path, flags, child_prefix, child_under_vera, False, gated, tested, stray
+                    )
+                    index = brace_end
+                else:
+                    index = mod_match.end()
+                    child_file = cls._resolve_module_file(file_path, name, placed, is_root)
+                    child_has_tests = False
+                    if child_file is not None:
+                        child_has_tests = cls._walk_rust_module(
+                            child_file.read_text(), child_file, flags, child_prefix, child_under_vera, False,
+                            gated, tested, stray,
+                        )
+                if mod_vera and not under_vera:
+                    gated.add((flags, child_prefix))
+                    if child_has_tests:
+                        tested.add((flags, child_prefix))
+                has_tests = has_tests or child_has_tests
+                continue
+            fn_match = cls._FN_DECL.match(text, index)
+            if fn_match:
+                if cls._has_test_attr(attrs):
+                    if cls._has_vera_cfg(attrs) and not under_vera:
+                        stray.append(f"{file_path}: {fn_match.group(0)}")
+                    has_tests = True
+                attrs = []
+                index = fn_match.end()
+                continue
+            attrs = []
+            if text[index] == "{":
+                index = cls._read_balanced(text, index, "{", "}")
+            elif text[index] in ('"', "'") or cls._RAW_STR.match(text, index):
+                next_index = cls._skip_rust_literal_or_comment(text, index)
+                index = next_index if next_index != index else index + 1
+            elif text[index].isalpha() or text[index] == "_":
+                index = cls._IDENT.match(text, index).end()
+            else:
+                index += 1
+        return has_tests
+
+    def test_the_feature_gates_whole_test_modules_and_the_filters_name_each(self):
+        metadata = gate.workspace_metadata()
+        for package in sorted(set(gate.VERA_TESTS) - self.MIXED_FILTERS):
+            info = next(entry for entry in metadata["packages"] if entry["name"] == package)
+            named = {
+                (flags, item.strip(":"))
+                for flags, filters in gate.VERA_TESTS[package].items()
+                for item in filters
+            }
+            self.assertTrue(named, package)
+            allowed_ungated = self.UNGATED_VERA_FILTERS.get(package, set())
+            self.assertEqual(allowed_ungated - named, set(), f"{package}: stale UNGATED_VERA_FILTERS entry")
+            gated, tested, stray = set(), set(), []
+            for target in info["targets"]:
+                if "lib" in target["kind"]:
+                    flags = ("--lib",)
+                elif "test" in target["kind"]:
+                    flags = ("--test", target["name"])
+                else:
+                    continue
+                src_path = Path(target["src_path"])
+                self._walk_rust_module(
+                    src_path.read_text(), src_path, flags, "", False, True, gated, tested, stray
+                )
+            self.assertEqual(stray, [], f"{package}: Vera test outside a module the feature gates")
+            ungated_named = {
+                (flags, path)
+                for flags, path in (named - allowed_ungated)
+                if not any(
+                    g_flags == flags and (path == g_path or path.startswith(g_path + "::"))
+                    for g_flags, g_path in gated
+                )
+            }
+            self.assertEqual(ungated_named, set(), f"{package}: a filter names a module the feature does not gate")
+            uncovered = {
+                (flags, path)
+                for flags, path in tested
+                if not any(
+                    n_flags == flags and (path == n_path or path.startswith(n_path + "::"))
+                    for n_flags, n_path in named
+                )
+            }
+            self.assertEqual(uncovered, set(), f"{package}: a gated module's tests are in no filter")
 
     def test_the_groups_holding_the_crates_run_their_vera_tests(self):
         selection = with_event("push", lambda: select(everything=True))
@@ -1355,9 +1596,10 @@ class VeraTests(unittest.TestCase):
                 (label, arguments, options.get("harness")))):
             gate.run_test(selection, "cli")
         self.assertEqual(calls[-2:], [
-            ("gents-cli (vera)", ["-p", "gents-cli", "--lib", "--features", "vera"], ["--nocapture"]),
+            ("gents-cli (vera)", ["-p", "gents-cli", "--lib", "--features", "vera"],
+             [*gate.VERA_TESTS["gents-cli"][("--lib",)], "--nocapture"]),
             ("gents-cli (vera)", ["-p", "gents-cli", "--test", "integration", "--features", "vera"],
-             ["cli_runtime::cli_home_document_access::", "--nocapture"]),
+             ["cli_runtime::cli_home_document_access::vera_tests::", "--nocapture"]),
         ])
 
 
@@ -1798,10 +2040,12 @@ class HostGroups(unittest.TestCase):
         for entry in portable:
             self.assertEqual(entry["runs_on"], [*ROLES["portable"]["labels"], entry["runs_on"][-1]])
 
-    def test_slices_alternate_between_the_host_groups(self):
-        selection = sharded(4, everything=True)
-        self.assertEqual([entry["runs_on"][-1] for entry in selection["shards"]],
-                         [self.GROUPS[index % len(self.GROUPS)] for index in range(4)])
+    def test_slices_take_any_portable_runner(self):
+        shards = sharded(4, everything=True)["shards"]
+        self.assertEqual([shard["runs_on"] for shard in shards], [ROLES["portable"]["labels"]] * 4)
+        pull = with_event("pull_request", lambda: sharded(4, everything=True))["shards"]
+        self.assertEqual([shard["runs_on"] for shard in pull],
+                         [[*ROLES["portable"]["labels"], gate.reserve_label()]] * 4)
 
     def test_partitions_take_any_portable_runner(self):
         archives = sharded(1, everything=True)["archives"]
@@ -2434,7 +2678,7 @@ class ContractBuilds(unittest.TestCase):
         verify = job.split("- name: Verify the cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("if: steps.lean-contract-cache.outputs.cache-hit == 'true'", verify)
         self.assertIn("gate.py contract-fresh --prebuilt", verify)
-        self.assertIn("if: steps.lean-contract-prebuilt.outputs.verified != 'true'",
+        self.assertIn("steps.lean-contract-prebuilt.outputs.verified != 'true'\n",
                       job.split("- uses: ./.github/actions/rust-runner", 1)[1].split("\n      - ", 1)[0])
         # The gate always runs: it writes the latency sample the pass record stages.
         for always in ("- name: Build and verify the Lean contract snapshot", "- name: Upload the Lean contract snapshot"):
@@ -2456,6 +2700,21 @@ class ContractBuilds(unittest.TestCase):
                     os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
                     gate.main()
                 self.assertEqual(stop.exception.code, status)
+            # A snapshot the lean-contract job built is not one a whole contract pass validated.
+            marks = ((None, 1),
+                     ({"sources_hash": current, "snapshot_sha256": hashlib.sha256(self.SNAPSHOT).hexdigest()}, 0),
+                     ({"sources_hash": "0" * 64, "snapshot_sha256": hashlib.sha256(self.SNAPSHOT).hexdigest()}, 1),
+                     ({"sources_hash": current, "snapshot_sha256": "0" * 64}, 1))
+            for mark, status in marks:
+                if mark is not None:
+                    (directory / gate.LEAN_PROOFS_MARK_NAME).write_text(json.dumps(mark))
+                with self.subTest(mark=mark), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_PROOFS_DIR": str(directory)}), \
+                        mock.patch.object(sys, "argv", ["gate.py", "contract-fresh", "--validated"]), \
+                        self.assertRaises(SystemExit) as stop:
+                    gate.main()
+                self.assertEqual(stop.exception.code, status)
+            (directory / gate.LEAN_PROOFS_MARK_NAME).unlink()
             (directory / gate.LEAN_CONTRACT_HASH_NAME).write_text(current + "\n")
             runner_temp = directory / "runner-temp"
             plan = json.dumps({"jobs": ["lean-contract"]})
@@ -3309,6 +3568,87 @@ class LatencyArtifactName(unittest.TestCase):
         action = (gate.ROOT / ".github/actions/gate-record/action.yml").read_text()
         self.assertIn("python3 scripts/ci/gate.py latency-sample", action)
         self.assertIn("name: ${{ steps.latency.outputs.name }}", action)
+
+
+class PortableFeatureParity(unittest.TestCase):
+    """Non-vera portable partitions keep workspace, core, and gents-pack features aligned for kache reuse."""
+
+    TARGET = "x86_64-unknown-linux-gnu"
+    CORE_THIRD_PARTY = ("defra-node", "tokio", "edge", "aws-lc-rs", "axum", "tower", "tracing-subscriber")
+
+    def resolved_features(self, packages):
+        selection = gate.build_arguments(packages)
+        arguments = [
+            arg for index, arg in enumerate(selection)
+            if arg != "--cargo-profile" and (index == 0 or selection[index - 1] != "--cargo-profile")
+        ]
+        result = subprocess.run(
+            ["cargo", "tree", "--locked", "--offline", "--target", self.TARGET,
+             "-e", "normal,dev", "--prefix", "none", "-f", "{p}\t{f}", *arguments],
+            cwd=gate.ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        if result.returncode != 0:
+            if "--offline" in result.stderr or "offline mode" in result.stderr:
+                self.skipTest("cargo offline cache unavailable on this runner")
+            self.fail(f"cargo tree failed for {packages}: {result.stderr}")
+        resolved = {}
+        for raw_line in result.stdout.splitlines():
+            line = raw_line.rstrip("\r\n")
+            if not line or line.lstrip().startswith("[") or "\t" not in line:
+                continue
+            package, features = line.split("\t", 1)
+            package = package.replace(" (*)", "").strip()
+            features = features.replace(" (*)", "").strip()
+            resolved.setdefault(package, set()).add(features)
+        return {package: " | ".join(sorted(feats)) for package, feats in resolved.items()}
+
+    def test_full_portable_partitions_share_unified_features(self):
+        with mock.patch.dict(os.environ, {
+            "GATE_FALLBACK": "",
+            "GATE_FORK": "",
+            "GATE_RUNNER_OVERRIDES": "",
+            "GATE_EVENT": "",
+            "GATE_TIER": "",
+        }):
+            selection = sharded(1, everything=True)
+        partitions = [entry for entry in selection["archives"] if entry.get("packages")]
+        self.assertGreaterEqual(len(partitions), 2)
+        by_partition = {f"P{entry['partition']}": self.resolved_features(entry["packages"].split())
+                        for entry in partitions}
+        vera_leaks = [
+            f"{part}: {pkg}"
+            for part, resolved in sorted(by_partition.items())
+            for pkg in resolved
+            if pkg.split(" ", 1)[0] == "vera"
+        ]
+        self.assertEqual(vera_leaks, [], f"non-vera portable partition pulls vera: {vera_leaks}")
+        all_packages = sorted({pkg for resolved in by_partition.values() for pkg in resolved})
+        core_divergences = []
+        for pkg in all_packages:
+            name = pkg.split(" ", 1)[0]
+            if name not in MEMBERS and name not in self.CORE_THIRD_PARTY:
+                continue
+            variants = {}
+            for part, resolved in by_partition.items():
+                if pkg in resolved:
+                    variants.setdefault(resolved[pkg], []).append(part)
+            if len(variants) > 1:
+                core_divergences.append(f"{pkg.split(' (', 1)[0]}: {variants}")
+        self.assertEqual(core_divergences, [],
+                         "workspace/core feature divergence across portable partitions:\n" + "\n".join(core_divergences))
+        pack_partitions = [part for part, resolved in sorted(by_partition.items())
+                           if any(pkg.startswith("gents-pack ") for pkg in resolved)]
+        self.assertGreaterEqual(len(pack_partitions), 2)
+        pack_divergences = []
+        for pkg in sorted({pkg for part in pack_partitions for pkg in by_partition[part]}):
+            variants = {}
+            for part in pack_partitions:
+                if pkg in by_partition[part]:
+                    variants.setdefault(by_partition[part][pkg], []).append(part)
+            if len(variants) > 1:
+                pack_divergences.append(f"{pkg.split(' (', 1)[0]}: {variants}")
+        self.assertEqual(pack_divergences, [],
+                         "feature divergence across gents-pack portable partitions:\n" + "\n".join(pack_divergences))
 
 
 if __name__ == "__main__":

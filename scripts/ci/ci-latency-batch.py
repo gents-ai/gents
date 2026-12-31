@@ -40,6 +40,23 @@ def sample(record_path, timestamp):
             "total_seconds": total}
 
 
+def gate_timing(path, created):
+    arrival = datetime.fromisoformat(created.replace("Z", "+00:00"))
+    delays = []
+    finishes = []
+    for line in path.read_text().splitlines():
+        name, queued, started, completed = line.split("\t")
+        ready, start, end = (datetime.fromisoformat(t.replace("Z", "+00:00"))
+                             for t in (queued, started, completed))
+        if not arrival <= ready <= start <= end:
+            raise ValueError("invalid job timestamps")
+        if name == "gate":
+            finishes.append(end)
+        delays.append({"job": name, "seconds": (start - ready).total_seconds()})
+    finish, = finishes
+    return (finish - arrival).total_seconds(), delays
+
+
 def append(root, data):
     previous = data.read_text() if data.exists() else ""
     seen = set()
@@ -81,14 +98,12 @@ def append(root, data):
             continue
         created = dates[gate.stem]
         try:
-            finish = datetime.fromisoformat(gate.read_text().strip().replace("Z", "+00:00"))
-            elapsed = finish - datetime.fromisoformat(created.replace("Z", "+00:00"))
-            seconds = duration(elapsed.total_seconds())
+            seconds, delays = gate_timing(gate, created)
         except (ValueError, TypeError):
             print(f"ci-latency: skipping invalid timing for {gate.name}", file=sys.stderr)
             continue
         added.append(json.dumps({"timestamp": created, "run_id": gate.stem, "job": key[1],
-                                 "steps": [], "total_seconds": seconds}) + "\n")
+                                 "steps": [], "total_seconds": seconds, "start_delays": delays}) + "\n")
     if added:
         with data.open("a") as output:
             if previous and not previous.endswith("\n"):

@@ -17,6 +17,8 @@ import { acceptedChat } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { loadChatDrafts } from "@/hooks/chatDrafts";
 import { navigate } from "@/ui/lib/router";
+import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
+import { SLOW_SEND_NOTICE_MS } from "@/hooks/chatDeliveryQuiet";
 import { node, testApp, withApp } from "./app-fixture";
 import { writeSession } from "@/hooks/sessionStore";
 import { sessionDraftKey } from "@/hooks/shellView";
@@ -39,7 +41,10 @@ beforeEach(() => {
   vi.mocked(toast.info).mockClear();
   vi.stubGlobal("localStorage", goalDeliveryStorage());
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const lost = { message: "The runtime connection was lost", error: null };
 async function fixture(
@@ -87,7 +92,9 @@ async function fixture(
   );
   saveChatDraft(
     app.stores.chat,
-    sending ? { ...draft, pendingUntil: Date.now() + 60_000 } : { ...draft, failure },
+    sending
+      ? { ...draft, pendingUntil: Date.now() + CHAT_SEND_DEADLINE_MS }
+      : { ...draft, failure },
   );
   if (attachments.length)
     await kept.put(
@@ -118,13 +125,32 @@ const studio = (app: DesktopApp, runtimeConnection: string) => {
   );
 };
 
-it("shows a message as sending from the moment it is sent, with no actions", async () => {
+it("draws nothing for a message in flight until the send is slow", async () => {
+  vi.useFakeTimers();
+  const f = await fixture(true);
+  expect(f.view.container.textContent).toBe("");
+  act(() => void vi.advanceTimersByTime(SLOW_SEND_NOTICE_MS - 1));
+  expect(f.view.container.textContent).toBe("");
+});
+
+it("shows a slow send with its saved text and no actions", async () => {
+  vi.useFakeTimers();
   await fixture(true);
+  act(() => void vi.advanceTimersByTime(SLOW_SEND_NOTICE_MS));
   const shown = screen.getByRole("status", { name: "Saved message" });
   expect(shown.textContent).toContain("Sending the message…");
   expect(shown.textContent).toContain("Original message");
   expect(screen.queryByRole("button", { name: "Retry message" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Discard message" })).toBeNull();
+});
+
+it("shows a failed message at once, with Retry and Discard", async () => {
+  await fixture();
+  const shown = screen.getByRole("status", { name: "Saved message" });
+  expect(shown.textContent).toContain("The message wasn't sent");
+  expect(shown.textContent).toContain("Original message");
+  screen.getByRole("button", { name: "Retry message" });
+  screen.getByRole("button", { name: "Discard message" });
 });
 
 it("shows a failed message with its cause, and Retry resends the original while preserving newer text", async () => {

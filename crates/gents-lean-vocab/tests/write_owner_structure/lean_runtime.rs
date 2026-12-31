@@ -1,4 +1,4 @@
-use super::support::{all_rust_sources, macro_expressions, no_sites, repo_root};
+use super::support::{macro_expressions, no_sites, with_inventory};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use syn::spanned::Spanned;
@@ -139,33 +139,29 @@ fn lean_generator_runtime_sites(source: &str, syntax: &syn::File) -> usize {
 /// generator inside `spawn_blocking`.
 #[test]
 fn lean_generator_runs_stay_off_async_runtime_threads() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let actual = sources
-        .into_iter()
-        .filter_map(|path| {
-            let relative = path
-                .strip_prefix(&root)
-                .expect("source under repo root")
-                .to_string_lossy()
-                .into_owned();
-            if relative.starts_with("crates/gents-lean-contract/src/") {
-                return None;
-            }
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            if !source.contains("gents_lean_contract") {
-                return None;
-            }
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = lean_generator_runtime_sites(&source, &syntax);
-            (sites > 0).then_some((relative, sites))
-        })
-        .collect::<BTreeMap<_, _>>();
+    let actual = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let relative = file
+                    .path
+                    .strip_prefix(inventory.root())
+                    .expect("source under repo root")
+                    .to_string_lossy()
+                    .into_owned();
+                if relative.starts_with("crates/gents-lean-contract/src/") {
+                    return None;
+                }
+                let source = file.text();
+                if !source.contains("gents_lean_contract") {
+                    return None;
+                }
+                let sites = lean_generator_runtime_sites(source, file.syntax());
+                (sites > 0).then_some((relative, sites))
+            })
+            .collect::<BTreeMap<_, _>>()
+    });
     no_sites(
         "Lean generator runtime",
         &actual,
@@ -408,30 +404,24 @@ fn lean_reads_after_lease(syntax: &syn::File) -> usize {
 /// as [`macro_expressions`] reads it.
 #[test]
 fn lease_holders_await_the_lean_snapshot() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations = sources
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            if !source.contains("gents_lean_vocab") {
-                return None;
-            }
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = lean_reads_after_lease(&syntax);
-            (sites > 0).then(|| {
-                format!(
-                    "{}: {sites} synchronous gents_lean_vocab read(s) after a lease starts; await gents_lean_vocab::snapshot() first",
-                    path.strip_prefix(&root).expect("source under repo root").display()
-                )
+    let violations = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                if !file.text().contains("gents_lean_vocab") {
+                    return None;
+                }
+                let sites = lean_reads_after_lease(file.syntax());
+                (sites > 0).then(|| {
+                    format!(
+                        "{}: {sites} synchronous gents_lean_vocab read(s) after a lease starts; await gents_lean_vocab::snapshot() first",
+                        file.path.strip_prefix(inventory.root()).expect("source under repo root").display()
+                    )
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    });
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 

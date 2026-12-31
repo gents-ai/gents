@@ -93,6 +93,7 @@ pub struct ClientRuntime {
     request_patch_signatures: Mutex<RapidHashMap<String, (usize, usize, u64)>>,
     context_details: context_details::ContextDetailsCache,
     starters: crate::snapshot::runtime_tasks::StarterCache,
+    unreadable_questions: crate::snapshot::UnreadableQuestions,
     shutdown_completion: Mutex<Option<watch::Receiver<Option<ShutdownOutcome>>>>,
     last_mutation_error: StdRwLock<Option<String>>,
 }
@@ -127,6 +128,9 @@ impl ClientRuntime {
     }
     pub(crate) fn starters(&self) -> &crate::snapshot::runtime_tasks::StarterCache {
         &self.starters
+    }
+    pub(crate) fn unreadable_questions(&self) -> &crate::snapshot::UnreadableQuestions {
+        &self.unreadable_questions
     }
     pub fn stores(&self) -> &Arc<ObservedStores> {
         &self.stores

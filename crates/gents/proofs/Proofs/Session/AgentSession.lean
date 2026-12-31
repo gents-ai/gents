@@ -260,11 +260,16 @@ structure RequestObservation where
   requestId : RequestId
   state : RequestState
   deriving DecidableEq, Repr
+/-- The generated status of the turn it names. Its text is presentation, never work authority. -/
+structure Recap where
+  requestId : RequestId
+  deriving DecidableEq, Repr
 structure Observation where
   activity : Time
   preview : Option String
   latest : Option RequestObservation
   replyPreview : Option String := none
+  recap : Option Recap := none
   deriving DecidableEq, Repr
 structure Document where
   scope : Scope
@@ -853,7 +858,8 @@ def advance (s : Document) (rows : List RequestFact) (r : RequestFact)
     { s with observation := some {
       activity := max now (s.observation.map (·.activity) |>.getD s.createdAt)
       preview := some (String.mk (preview.toList.take 240))
-      latest := some r.observed } }
+      latest := some r.observed
+      recap := s.observation.bind (·.recap) } }
   else s
 theorem title_does_not_advance (s : Document) (rows : List RequestFact)
     (r : RequestFact) (preview : String) (now : Time)
@@ -865,6 +871,13 @@ theorem title_does_not_advance (s : Document) (rows : List RequestFact)
       (some s.scope.requester) r h.2.2.2
     simp [hp] at hn
   · rfl
+
+/-- A new turn keeps the previous recap until its own lands, so the next recap can build on it. -/
+theorem advance_keeps_the_recap (s : Document) (rows : List RequestFact) (r : RequestFact)
+    (preview : String) (now : Time) :
+    (advance s rows r preview now).observation.bind (·.recap) = s.observation.bind (·.recap) := by
+  unfold advance
+  split <;> simp
 
 /-- Missing exact rows remain unknown; never return an older local request. -/
 def observedRequest (rows : List RequestFact) (o : RequestObservation) : Option RequestFact :=
@@ -911,6 +924,49 @@ theorem reply_preserves_request_identity (o : Observation)
     (observeReply o current reply).latest = o.latest := by
   unfold observeReply
   split <;> rfl
+
+/-- Whether the observed head earns a recap: it completed and its final reply had visible text.
+A turn without one keeps the recap the session had. -/
+inductive RecapNeed where
+  | needed
+  | noVisibleReply
+  | superseded
+  deriving DecidableEq, Repr
+
+def recapNeed (o : Observation) (docId : Nat) (requestId : RequestId) : RecapNeed :=
+  if o.latest.any (fun latest => latest.docId == docId && latest.requestId == requestId &&
+      decide (latest.state = .completed)) then
+    if o.replyPreview.isSome then .needed else .noVisibleReply
+  else .superseded
+
+/-- A generated recap lands only while the session still observes the turn it summarizes as its
+head; a session that moved on keeps the recap it had. -/
+def observeRecap (o : Observation) (docId : Nat) (recap : Recap) : Observation :=
+  if o.latest.any (fun latest => latest.docId == docId && latest.requestId == recap.requestId) then
+    { o with recap := some recap }
+  else o
+
+theorem recap_needs_a_visible_reply (o : Observation) (docId : Nat) (requestId : RequestId)
+    (h : recapNeed o docId requestId = .needed) : o.replyPreview.isSome = true := by
+  unfold recapNeed at h
+  split at h
+  · split at h
+    · assumption
+    · simp at h
+  · simp at h
+
+theorem stale_recap_preserves_observation (o : Observation) (docId : Nat) (recap : Recap)
+    (h : o.latest.any (fun latest => latest.docId == docId && latest.requestId == recap.requestId)
+      = false) : observeRecap o docId recap = o := by
+  simp [observeRecap, h]
+
+theorem recap_preserves_request_and_reply (o : Observation) (docId : Nat) (recap : Recap) :
+    (observeRecap o docId recap).latest = o.latest ∧
+    (observeRecap o docId recap).replyPreview = o.replyPreview ∧
+    (observeRecap o docId recap).preview = o.preview ∧
+    (observeRecap o docId recap).activity = o.activity := by
+  unfold observeRecap
+  split <;> simp
 
 /-- Only a newly published tool terminal emits activity, in the same transaction.
 Replays and losing publications emit no notification. Request lifecycle state

@@ -7,8 +7,8 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::{
     CONFIG_AFTER_HELP, DIAGNOSE_AFTER_HELP, INIT_AFTER_HELP, P2P_AFTER_HELP, PROVISION_AFTER_HELP,
-    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP, SERVER_AFTER_HELP,
-    SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
+    RECOVERY_AFTER_HELP, RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP,
+    SERVER_AFTER_HELP, SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
 };
 
 mod accounts;
@@ -27,6 +27,7 @@ mod p2p;
 mod pack;
 mod pack_registry;
 mod plugin;
+mod recovery;
 mod request;
 mod runtime;
 mod serve;
@@ -51,6 +52,7 @@ pub(crate) use p2p::*;
 pub(crate) use pack::*;
 pub(crate) use pack_registry::*;
 pub(crate) use plugin::*;
+pub(crate) use recovery::*;
 pub(crate) use request::*;
 pub(crate) use runtime::*;
 pub(crate) use serve::*;
@@ -244,11 +246,13 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ExportCommand,
     },
-    #[command(about = "Import local Claude, Codex and Antigravity history and config")]
+    #[command(about = "Import local agent history and configuration")]
     Import {
         #[command(subcommand)]
         command: ImportCommand,
     },
+    #[command(about = "Inspect or run a staged store migration for an offline home")]
+    Migrate(MigrateArgs),
     #[command(about = "Goals, tasks and plugin jobs")]
     Automation {
         #[command(subcommand)]
@@ -338,6 +342,14 @@ pub(crate) enum RuntimeCommand {
     Reset(ResetArgs),
     #[command(about = "Run local configuration and runtime diagnostics", after_help = DIAGNOSE_AFTER_HELP)]
     Diagnose(DiagnoseArgs),
+    #[command(
+        about = "Inspect crash recovery posture, quarantine entries, and evidence bundles",
+        after_help = RECOVERY_AFTER_HELP
+    )]
+    Recovery {
+        #[command(subcommand)]
+        command: RecoveryCommand,
+    },
     #[command(about = "Inspect and control live P2P runtime connectivity", after_help = P2P_AFTER_HELP)]
     P2p {
         #[command(subcommand)]
@@ -385,6 +397,11 @@ pub(crate) enum AutomationCommand {
         #[command(subcommand)]
         command: JobCommand,
     },
+    #[command(about = "List and answer the questions Agents ask you")]
+    Question {
+        #[command(subcommand)]
+        command: QuestionCommand,
+    },
 }
 
 #[derive(Subcommand)]
@@ -415,6 +432,16 @@ pub(crate) enum UtilsCommand {
 }
 
 pub(crate) use gents_client_ops::args::ScopeArgs;
+
+#[derive(Args)]
+pub(crate) struct MigrateArgs {
+    /// Node home whose store to inspect or migrate. Defaults to the configured home, then ~/.gents.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Inspect the home and print the migration plan without acquiring the store lock or changing files.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+}
 
 #[derive(Subcommand)]
 pub(crate) enum DesktopCommand {

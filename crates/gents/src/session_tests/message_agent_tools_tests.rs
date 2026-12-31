@@ -20,6 +20,7 @@ async fn steer_reachability_matches_lean() {
                 let (delivery, source, agent) = match item.kind.as_str() {
                     "queued" => (QueueDelivery::Queue, QueueSource::User, false),
                     "user_steer" => (QueueDelivery::Steer, QueueSource::User, false),
+                    "passed_steer" => (QueueDelivery::Steer, QueueSource::User, false),
                     "agent_steer" => (QueueDelivery::Steer, QueueSource::Steering, true),
                     "blocked" => (QueueDelivery::Steer, QueueSource::Goal, false),
                     other => panic!("unexpected modeled boundary kind: {other}"),

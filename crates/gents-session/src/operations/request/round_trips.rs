@@ -98,8 +98,24 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
+pub(super) struct Relay {
+    accepting: nuclei::Task<()>,
+    relayed: Arc<Mutex<Vec<nuclei::Task<()>>>>,
+}
+
+impl Relay {
+    /// Returns once every proxied socket is closed.
+    pub(super) async fn close(self) {
+        self.accepting.cancel().await;
+        let relayed = std::mem::take(&mut *self.relayed.lock().unwrap());
+        for task in relayed {
+            task.cancel().await;
+        }
+    }
+}
+
 /// Starts a proxy to the node at `url`; returns the URL to use instead.
-pub(super) async fn proxy(url: &str) -> (String, Wire) {
+pub(super) async fn proxy(url: &str) -> (String, Wire, Relay) {
     let target = url
         .trim_start_matches("http://")
         .split('/')
@@ -111,14 +127,16 @@ pub(super) async fn proxy(url: &str) -> (String, Wire) {
     let address = listener.local_addr().unwrap();
     let wire = Wire::default();
     let connections = wire.clone();
-    nuclei::spawn(async move {
+    let relayed = Arc::new(Mutex::new(Vec::new()));
+    let relays = relayed.clone();
+    let accepting = nuclei::spawn(async move {
         while let Ok((client, _)) = listener.accept().await {
             let node = TcpStream::connect(&target).await.unwrap();
             let log = Arc::new(Mutex::new(Vec::new()));
             connections.0.lock().unwrap().push(log.clone());
             let (mut client_read, mut client_write) = client.into_split();
             let (mut node_read, mut node_write) = node.into_split();
-            nuclei::spawn(async move {
+            let towards_node = nuclei::spawn(async move {
                 let mut buffer = vec![0; 64 * 1024];
                 while let Ok(read) = client_read.read(&mut buffer).await {
                     if read == 0 || node_write.write_all(&buffer[..read]).await.is_err() {
@@ -126,16 +144,21 @@ pub(super) async fn proxy(url: &str) -> (String, Wire) {
                     }
                     log.lock().unwrap().extend_from_slice(&buffer[..read]);
                 }
-            })
-            .detach();
-            nuclei::spawn(async move {
+            });
+            let towards_client = nuclei::spawn(async move {
                 let _ = nuclei::io::copy(&mut node_read, &mut client_write).await;
-            })
-            .detach();
+            });
+            relays
+                .lock()
+                .unwrap()
+                .extend([towards_node, towards_client]);
         }
-    })
-    .detach();
-    (format!("http://{address}/{path}"), wire)
+    });
+    (
+        format!("http://{address}/{path}"),
+        wire,
+        Relay { accepting, relayed },
+    )
 }
 
 fn query(body: &str) -> String {
@@ -203,7 +226,7 @@ async fn a_send_reads_its_session_row_once_per_step() -> anyhow::Result<()> {
     .await;
     let agent = gents_inference::test_support::default_agent(&signed_home).await;
     let (db, user, _) = signed_home.into_parts();
-    let (url, wire) = proxy(db.graphql_endpoint()).await;
+    let (url, wire, relay) = proxy(db.graphql_endpoint()).await;
     let access = ConfigAccess::Graphql(
         GraphqlEndpoint::as_principal(url, user.did())
             .with_client_signing_capability(user.client_signing_capability()?)?
@@ -232,6 +255,8 @@ async fn a_send_reads_its_session_row_once_per_step() -> anyhow::Result<()> {
         "second send:\n{}",
         summary(&second)
     );
+    drop(access);
+    relay.close().await;
     db.node.shutdown().await?;
     Ok(())
 }

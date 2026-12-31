@@ -54,7 +54,7 @@ pub use change_fault::{RelationshipChange, RelationshipChangeKind, RelationshipM
 pub use cursor::ConfigCursor;
 #[cfg(feature = "embedded-node")]
 pub use execute::reconcile_tool_permissions_as_node;
-pub use execute::ResourceRelationship;
+pub use execute::{ActorRelationship, ResourceRelationship};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]

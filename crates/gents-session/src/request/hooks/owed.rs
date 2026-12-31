@@ -413,7 +413,7 @@ pub(super) async fn observed_request(
 ) -> anyhow::Result<Option<ObservedRequest>> {
     let response = txn
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID lifecycle_state filed_under {{ _docID node_did session_id }} }} }}"#,
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID lifecycle_state filed_under_ref: _filed_underID }} }}"#,
             escape_graphql_string(request_doc_id)
         ))
         .await?;

@@ -557,28 +557,33 @@ async fn probe_shutdown_cancels_pending_backend_without_pruning_or_failure() {
     node.shutdown().await.expect("node shutdown");
 }
 
-fn backend_index(backend_id: &str) -> u64 {
+const BACKEND_PREFIX: &str = "backend-";
+
+fn backend_index_for(prefix: &str, backend_id: &str) -> u64 {
     backend_id
-        .strip_prefix("backend-")
+        .strip_prefix(prefix)
         .and_then(|index| index.parse().ok())
-        .unwrap_or_else(|| panic!("unexpected backend id {backend_id}"))
+        .unwrap_or_else(|| panic!("unexpected backend id {backend_id}, expected {prefix}<index>"))
 }
 
-fn backend_indexes(backend_ids: impl IntoIterator<Item = String>) -> Vec<u64> {
+fn backend_indexes(prefix: &str, backend_ids: impl IntoIterator<Item = String>) -> Vec<u64> {
     backend_ids
         .into_iter()
-        .map(|backend_id| backend_index(&backend_id))
+        .map(|backend_id| backend_index_for(prefix, &backend_id))
         .collect()
 }
 
-async fn measured_entries(health: &BackendHealthMap) -> Vec<(u64, BackendHealthState, u64)> {
+async fn measured_entries(
+    prefix: &str,
+    health: &BackendHealthMap,
+) -> Vec<(u64, BackendHealthState, u64)> {
     let mut entries = health
         .snapshot()
         .await
         .into_values()
         .map(|snapshot| {
             (
-                backend_index(&snapshot.backend_id),
+                backend_index_for(prefix, &snapshot.backend_id),
                 snapshot.state,
                 u64::from(snapshot.failure_count),
             )
@@ -588,91 +593,105 @@ async fn measured_entries(health: &BackendHealthMap) -> Vec<(u64, BackendHealthS
     entries
 }
 
-#[nuclei::test]
+const RETENTION_CASES_AT_ONCE: usize = 4;
+
+#[nuclei::test(threads = 4)]
 async fn cycle_retention_matches_the_lean_model() {
+    use futures::StreamExt as _;
+    use gents_lean_vocab::families::backend_health_retention_cycle as family;
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
     let listener = ScriptedBackend::start("test-model", Vec::new()).unwrap();
-    for case in gents_lean_vocab::families::backend_health_retention_cycle::cases::<
-        BackendHealthState,
-        String,
-    >() {
-        let health = BackendHealthMap::new();
-        for entry in &case.input.entries {
-            health
-                .set_for_test(
-                    format!("backend-{}", entry.id),
-                    entry.state,
-                    u32::try_from(entry.failure_count).unwrap(),
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
+    let cases = family::cases::<BackendHealthState, String>();
+    futures::stream::iter(cases.into_iter().enumerate())
+        .map(|(number, case)| {
+            let (fixture, node, listener, client) = (&fixture, &node, &listener, &client);
+            async move {
+                let prefix = format!("c{number}-{BACKEND_PREFIX}");
+                let backend_id = |id: u64| format!("{prefix}{id}");
+                let health = BackendHealthMap::new();
+                for entry in &case.input.entries {
+                    health
+                        .set_for_test(
+                            backend_id(entry.id),
+                            entry.state,
+                            u32::try_from(entry.failure_count).unwrap(),
+                        )
+                        .await;
+                }
+                let mut backends = Vec::new();
+                for wire in &case.input.backends {
+                    let endpoint = match wire.target.as_str() {
+                        "unreachable" => format!("{}/missing", listener.endpoint().to_owned()),
+                        _ => listener.endpoint().to_owned(),
+                    };
+                    let mut backend = fixture.backend(&backend_id(wire.id), endpoint);
+                    backend.discovery_timeout_secs = Some(
+                        i64::try_from(gents_store::test_support::UNREACHED_DEADLINE.as_secs())
+                            .unwrap(),
+                    );
+                    if wire.target == "node_oauth" {
+                        backend.provider_kind =
+                            crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+                        backend.auth =
+                            gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+                    } else {
+                        fixture
+                            .seed(
+                                &backend,
+                                if wire.status_unknown {
+                                    "unknown"
+                                } else {
+                                    "healthy"
+                                },
+                            )
+                            .await;
+                    }
+                    backends.push(backend);
+                }
+                let cancel = CancellationToken::new();
+                if case.input.cancelled {
+                    cancel.cancel();
+                }
+                let options = BackendProberOptions {
+                    failure_threshold_k: u32::try_from(case.input.threshold_k).unwrap(),
+                    probe_timeout: gents_store::test_support::UNREACHED_DEADLINE,
+                    ..probe_options()
+                };
+                let outcome = probe_selected_backends(
+                    node,
+                    client,
+                    &backends,
+                    ProbeEnv {
+                        now: Utc::now(),
+                        health_map: &health,
+                        options: &options,
+                        cancel: Some(&cancel),
+                        progress: None,
+                    },
+                    None,
+                    None,
                 )
                 .await;
-        }
-        let mut backends = Vec::new();
-        for wire in &case.input.backends {
-            let endpoint = match wire.target.as_str() {
-                "unreachable" => format!("{}/missing", listener.endpoint().to_owned()),
-                _ => listener.endpoint().to_owned(),
-            };
-            let mut backend = fixture.backend(&format!("backend-{}", wire.id), endpoint);
-            if wire.target == "node_oauth" {
-                backend.provider_kind =
-                    crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
-                backend.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
-            } else {
-                fixture
-                    .seed(
-                        &backend,
-                        if wire.status_unknown {
-                            "unknown"
-                        } else {
-                            "healthy"
-                        },
-                    )
-                    .await;
-            }
-            backends.push(backend);
-        }
-        let cancel = CancellationToken::new();
-        if case.input.cancelled {
-            cancel.cancel();
-        }
-        let options = BackendProberOptions {
-            failure_threshold_k: u32::try_from(case.input.threshold_k).unwrap(),
-            ..probe_options()
-        };
-        let outcome = probe_selected_backends(
-            &node,
-            &net::http::Client::new(gents_store::test_support::test_edge()),
-            &backends,
-            ProbeEnv {
-                now: Utc::now(),
-                health_map: &health,
-                options: &options,
-                cancel: Some(&cancel),
-                progress: None,
-            },
-            None,
-            None,
-        )
-        .await;
-        case.check(
-            gents_lean_vocab::families::backend_health_retention_cycle::CycleOutput {
-                entries: measured_entries(&health)
-                    .await
-                    .into_iter()
-                    .map(|(id, state, failure_count)| {
-                        gents_lean_vocab::families::backend_health_retention_cycle::EntryWire {
+                case.check(family::CycleOutput {
+                    entries: measured_entries(&prefix, &health)
+                        .await
+                        .into_iter()
+                        .map(|(id, state, failure_count)| family::EntryWire {
                             id,
                             state,
                             failure_count,
-                        }
-                    })
-                    .collect(),
-                flipped: backend_indexes(outcome.flipped),
-                promotable: backend_indexes(outcome.promotable),
-            },
-        );
-    }
+                        })
+                        .collect(),
+                    flipped: backend_indexes(&prefix, outcome.flipped),
+                    promotable: backend_indexes(&prefix, outcome.promotable),
+                });
+            }
+        })
+        .buffer_unordered(RETENTION_CASES_AT_ONCE)
+        .for_each(|()| async {})
+        .await;
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -758,23 +777,23 @@ async fn scheduled_cycles_match_the_lean_trace() {
                         .get(&after.backend_id)
                         .is_none_or(|previous| previous.last_probe_at != after.last_probe_at)
                 })
-                .map(|after| backend_index(&after.backend_id))
+                .map(|after| backend_index_for(BACKEND_PREFIX, &after.backend_id))
                 .collect::<Vec<_>>();
             probed.sort_unstable();
-            let mut known = backend_indexes(schedule.known.keys().cloned());
+            let mut known = backend_indexes(BACKEND_PREFIX, schedule.known.keys().cloned());
             known.sort_unstable();
             let mut documents = Vec::new();
             for backend in &present {
                 let observation = fixture.observation(backend).await;
                 documents.push(gents_lean_vocab::families::backend_health_retention_trace::DocumentObservation {
-                    id: backend_index(&backend.backend_id),
+                    id: backend_index_for(BACKEND_PREFIX, &backend.backend_id),
                     healthy: observation.probe_status.as_deref() == Some("healthy"),
                     catalogued: !observation.catalogs.is_empty(),
                 });
             }
             observations.push(
                 gents_lean_vocab::families::backend_health_retention_trace::StepOutput {
-                    entries: measured_entries(&health)
+                    entries: measured_entries(BACKEND_PREFIX, &health)
                         .await
                         .into_iter()
                         .map(|(id, state, failure_count)| {
@@ -787,8 +806,8 @@ async fn scheduled_cycles_match_the_lean_trace() {
                         .collect(),
                     probed,
                     known,
-                    flipped: backend_indexes(outcome.flipped),
-                    promotable: backend_indexes(outcome.promotable),
+                    flipped: backend_indexes(BACKEND_PREFIX, outcome.flipped),
+                    promotable: backend_indexes(BACKEND_PREFIX, outcome.promotable),
                     documents,
                 },
             );

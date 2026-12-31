@@ -93,3 +93,19 @@ export function authorityRefusalText(
   );
   return `${REFUSAL_CAUSE[plan.cause]} To continue, ${actions.join(", or ")}.`;
 }
+
+/** The access a node was set up with, as its settings file may spell it. */
+export function ceilingFromInit(
+  value?: string | null,
+): ManagedServerAuthorityInput["toolCeiling"] {
+  switch (value?.trim().toLowerCase()) {
+    case "meta-only":
+    case "metaonly":
+    case "meta_only":
+      return "meta-only";
+    case "readonly":
+      return "readonly";
+    default:
+      return "readwrite";
+  }
+}

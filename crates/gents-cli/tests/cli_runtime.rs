@@ -10,8 +10,12 @@ mod cli_init;
 mod cli_job;
 #[path = "suites/cli_print_signal.rs"]
 mod cli_print_signal;
+#[path = "suites/cli_question.rs"]
+mod cli_question;
 #[path = "suites/cli_reconciliation.rs"]
 mod cli_reconciliation;
+#[path = "suites/cli_recovery.rs"]
+mod cli_recovery;
 #[path = "suites/cli_request.rs"]
 mod cli_request;
 #[path = "suites/cli_response.rs"]

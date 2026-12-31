@@ -23,6 +23,13 @@ pub mod plan;
 #[cfg(feature = "embedded-node")]
 pub mod target;
 
+pub const AGENT_TARGET_WIRING_HINT: &str =
+    "To reach another agent, create an agent-target and add it to Tools.agents.target_ids (or ask an operator).";
+
+pub fn disallowed_agent_target_message(agent: &str) -> String {
+    format!("'{agent}' is not an allowed agent for this agent. {AGENT_TARGET_WIRING_HINT}")
+}
+
 #[cfg(feature = "embedded-node")]
 pub use body::render_body;
 pub use body::{load_configured_task, render_task_body};

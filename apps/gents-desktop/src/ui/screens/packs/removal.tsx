@@ -11,7 +11,7 @@ import type { NodeView } from "@/hooks/fleetStore";
 import { agentName } from "@/ui/screens/behavior";
 import { toolsUsers } from "@/ui/screens/agent/ToolsSummary";
 import { packOrigin } from "@/ui/screens/agent/ListDetail";
-import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import { toastWithDetail } from "@/ui/lib/failure";
 import type { Question } from "@/ui/components/useQuestion";
 import { shortName } from "./model";
 
@@ -122,10 +122,7 @@ const joined = (names: readonly string[]) =>
 
 /** a failure in plain words, with the runtime's text under Details */
 export function failedWithDetails(message: string, error: string) {
-  toast.error(message, {
-    description: <ErrorDetail error={error} />,
-    duration: Infinity,
-  });
+  toastWithDetail(toast.error, message, error, { duration: Infinity });
 }
 
 /** What a stopped removal already took out of agents' tools; empty when it

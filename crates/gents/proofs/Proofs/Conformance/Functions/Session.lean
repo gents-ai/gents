@@ -8,6 +8,7 @@ import Proofs.Session.CommandPolicy.ArtifactAuthority
 import Proofs.Session.CommandPolicy.Sandbox
 import Proofs.Session.DurableLineage
 import Proofs.Session.Enrollment.RequestInput
+import Proofs.Session.HistoryPaging
 import Proofs.Session.ManagedExec.Ownership
 import Proofs.Session.Operations
 import Proofs.Session.PromptAssembly.ClaudeCache
@@ -126,9 +127,44 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
   IndexDecision, WatermarkCheck, CommitDecision, CutCheck, SessionContents, RebuildDecision,
   SweepCause, SweepOwed, SweepAge, SweepDecision
 
-attribute [conformance_function] decideIndex decideCommit decideRebuild recutImport decideSweep
+attribute [conformance_function] decideIndex decideCommit decideRebuild importOwnsIndex decideSweep
 
 end SessionSearchIndex
+
+namespace SessionHistoryPaging
+
+deriving instance Lean.ToJson for Position
+
+structure StartCase where
+  cursor : Option Position
+  fromSequence : Option Nat
+  deriving Lean.ToJson
+
+/-- No cursor, one between messages and one inside a message, each with a range
+starting nowhere, before, at and after it. -/
+@[conformance_family]
+def starts : Conformance.Family StartCase Position where
+  inputs :=
+    [none, some ⟨3, 0⟩, some ⟨3, 5⟩].flatMap fun cursor =>
+      [none, some 0, some 2, some 3, some 4].map fun fromSequence => { cursor, fromSequence }
+  model := fun i => start i.cursor i.fromSequence
+
+structure NextCase where
+  read : Position
+  length : Nat
+  part : Nat
+  deriving Lean.ToJson
+
+/-- An empty text and texts shorter than, equal to and longer than one part,
+read from the start, inside and past the end. -/
+@[conformance_family]
+def nexts : Conformance.Family NextCase Position where
+  inputs :=
+    [0, 4, 9].flatMap fun offset =>
+      [0, 3, 4, 5, 8, 9].map fun length => { read := ⟨2, offset⟩, length, part := 4 }
+  model := fun i => next i.read i.length i.part
+
+end SessionHistoryPaging
 
 namespace Session.SourceFieldFill
 

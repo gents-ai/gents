@@ -1018,11 +1018,16 @@ async fn direct_user_steer_passes_ordinary_queue_without_consuming_it() {
             let delivery = match item.kind.as_str() {
                 "user_steer" => "steer",
                 "queued" => "queue",
+                "passed_steer" => "steer",
                 other => panic!("the served fixture cannot enqueue a {other} input"),
             };
+            let mut pending = entry(item.id, delivery);
+            if item.kind == "passed_steer" {
+                pending.turn_context = 7;
+            }
             bound.insert(
                 item.id,
-                enqueue_signed(&db, session_id, &entry(item.id, delivery), index + 1).await,
+                enqueue_signed(&db, session_id, &pending, index + 1).await,
             );
         }
         let authority = gents_store::test_support::no_enrollment_authority();

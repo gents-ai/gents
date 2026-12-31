@@ -1,9 +1,10 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerCommand, type Command } from "@/ui/commands/commands";
 import { dispatchKey } from "@/ui/commands/dispatch";
 import { chordText, matches } from "@/ui/commands/keys";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { SearchPalette, openSearch } from "@/ui/screens/SearchPalette";
 import { Shortcuts } from "@/ui/screens/Shortcuts";
 import { renderIn, testApp } from "./app-fixture";
@@ -130,6 +131,19 @@ describe("dispatching a key", () => {
 });
 
 describe("the reference", () => {
+  it("shows the shortcuts once Search, which opened them, has gone", () => {
+    const search = renderHook(() => useExclusivePopover());
+    act(() => search.result.current.onOpenChange(true));
+    act(() => search.result.current.popupRef(document.createElement("div")));
+    renderIn(testApp(), <Shortcuts />);
+    fireEvent.keyDown(window, { key: "/", ctrlKey: true });
+    expect(search.result.current.open).toBe(false);
+    expect(screen.queryByTestId("shortcuts-help")).toBeNull();
+    act(() => search.result.current.popupRef(null));
+    expect(screen.getByTestId("shortcuts-help")).toBeVisible();
+    search.unmount();
+  });
+
   it("lists every command with keys, by group", () => {
     off.push(
       registerCommand(

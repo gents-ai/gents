@@ -100,7 +100,7 @@ example : backgroundWakeRowsCases.all (fun c =>
   native_decide
 
 private def staleSession : AgentSession.Document :=
-  { wakeSession with observation := some ⟨2, none, some ⟨999, 999, .processing⟩, none⟩ }
+  { wakeSession with observation := some ⟨2, none, some ⟨999, 999, .processing⟩, none, none⟩ }
 
 private def WakeRowsInput.ofCase (c : WakeRowsCase) : WakeRowsInput :=
   { name := c.name

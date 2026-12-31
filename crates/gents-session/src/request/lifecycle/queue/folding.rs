@@ -310,6 +310,7 @@ pub(crate) async fn consume_folded_in_txn(
     } else {
         None
     };
+    let now = chrono::Utc::now();
     let first = if consumption.selected_at_claim {
         first_id.and_then(|id| rows.iter().find(|row| row.doc_id.as_ref() == Some(id)))
     } else {
@@ -322,16 +323,16 @@ pub(crate) async fn consume_folded_in_txn(
                     .unwrap_or_else(|| super::intake::unreadable_marker(id.clone()))
             })
             .collect::<Vec<_>>();
-        super::intake::boundary_candidate(&ordered)
+        super::intake::steering_boundary(&consumption.head, &ordered, now)
             .and_then(|candidate| rows.iter().find(|row| row.doc_id == candidate.doc_id))
     };
     let Some(row) = first else {
         return Err(PendingInputChanged.into());
     };
     let selected = if consumption.selected_at_claim {
-        folds_into(&consumption.head, row, chrono::Utc::now())
+        folds_into(&consumption.head, row, now)
     } else {
-        super::intake::steering_compatible(&consumption.head, row, chrono::Utc::now())
+        super::intake::steering_compatible(&consumption.head, row, now)
     };
     if row.doc_id.as_deref() != Some(consumption.folded_request_doc_id.as_str())
         || !selected

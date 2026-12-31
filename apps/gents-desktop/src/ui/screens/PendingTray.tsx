@@ -52,8 +52,9 @@ import {
   type QueueSteer,
 } from "@source-inc/gents-desktop-client";
 import { Hint } from "./Hint";
+import { NO_NEXT, type NextMessage } from "@/hooks/nextMessages";
 import { steerAction } from "@/hooks/turnControl";
-import { pendingInputs } from "./pendingInputs";
+import { nextTurns, pendingInputs } from "./pendingInputs";
 import { SentText } from "./SkillChips";
 import { useComposerEdit } from "./session/composerEdit";
 import { AutomatedInput } from "./TranscriptInputs";
@@ -99,7 +100,14 @@ export function useSessionQueue() {
 /** The selected session's tray, reading its own queue, with a message just
     sent behind a running turn shown from the moment it is sent, until the
     queue lists it. */
-export function SelectedPendingTray({ stopping = false }: { stopping?: boolean } = {}) {
+export function SelectedPendingTray({
+  stopping = false,
+  next = NO_NEXT,
+}: {
+  stopping?: boolean;
+  /** messages waiting for the one on its way, behind the queue */
+  next?: readonly NextMessage[];
+} = {}) {
   const { pending, queue, onEdit, onSteer } = useSessionQueue();
   const { actions } = useApp();
   const sent = useView((v) => v.sentTurns);
@@ -158,6 +166,7 @@ export function SelectedPendingTray({ stopping = false }: { stopping?: boolean }
       key={JSON.stringify([nodeDid, sessionId])}
       resolving={resolving}
       queued={queued}
+      next={next}
       queue={queue}
       onEdit={onEdit}
       onSteer={running ? onSteer : undefined}
@@ -168,7 +177,8 @@ export function SelectedPendingTray({ stopping = false }: { stopping?: boolean }
 }
 
 export function PendingTray({
-  queued,
+  queued = NO_TURNS,
+  next = NO_NEXT,
   resolving,
   queue = null,
   onEdit,
@@ -176,7 +186,9 @@ export function PendingTray({
   editingDocId = null,
   onBeginEdit,
 }: {
-  queued: readonly PendingTurnView[];
+  queued?: readonly PendingTurnView[];
+  /** messages waiting for the one on its way, behind the queue */
+  next?: readonly NextMessage[];
   resolving?: { requestId: string; run: () => Promise<void> } | null;
   queue?: readonly PendingQueueEntryView[] | null;
   onEdit?: (edit: QueueEdit) => Promise<void>;
@@ -184,7 +196,15 @@ export function PendingTray({
   editingDocId?: string | null;
   onBeginEdit?: (entry: PendingQueueEntryView) => void;
 }) {
-  const rows = useMemo(() => pendingRows(queued, queue), [queued, queue]);
+  const rows = useMemo(
+    () => pendingRows([...queued, ...nextTurns(next)], queue),
+    [queued, next, queue],
+  );
+  /* one waiting here leaves for the box or to be sent, not picked up */
+  const handed = useMemo(() => {
+    const here = new Set(next.map((message) => message.id));
+    return rows.filter((row) => !here.has(row.turn.requestId));
+  }, [rows, next]);
   const [busy, setBusy] = useState(false);
   const steeringNow = useRef(false);
   const [steering, setSteering] = useState<string | null>(null);
@@ -277,7 +297,7 @@ export function PendingTray({
     );
   };
   const taken = useTaken(queue, edited);
-  const leaving = useLeavingRows(rows, edited);
+  const leaving = useLeavingRows(handed, edited);
   const reorder = useDragReorder<HTMLDivElement>({
     axis: "y",
     keys: rows.map((row) => row.turn.requestId),

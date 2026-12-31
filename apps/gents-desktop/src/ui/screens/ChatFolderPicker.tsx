@@ -1,7 +1,8 @@
 /* Each message uses this computer's picked path as the tools' working folder,
    or a session's last one on this computer; with none, the agent's own
    folder applies. */
-import { ChevronDown, FolderClosed } from "lucide-react";
+import { useId } from "react";
+import { ChevronDown, FolderClosed, TriangleAlert } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,12 +18,14 @@ import { useApp } from "@/ui/app/AppContext";
 import { Hint } from "./Hint";
 import {
   useChatFolder,
+  useFolderLimit,
   useFolderOffered,
   useRecentFolders,
 } from "@/ui/hooks/useClient";
 import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
 import { toastFailure } from "@/ui/lib/failure";
 import { distinctNames, pathName, shortPath } from "@/ui/lib/paths";
+import { navigate } from "@/ui/lib/router";
 import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 
 const NONE = "";
@@ -35,12 +38,14 @@ export function SelectedChatFolder(menu: MenuState) {
   const folder = useChatFolder();
   const recent = useRecentFolders();
   const home = useHomeFolder();
+  const limit = useFolderLimit(folder);
   if (!offered) return null;
   return (
     <ChatFolderPicker
       folder={folder}
       recent={recent}
       home={home}
+      limit={limit}
       onChange={setChatFolder}
       {...menu}
     />
@@ -54,6 +59,7 @@ export function ChatFolderPicker({
   folder,
   recent = [],
   home = null,
+  limit = null,
   onChange,
   open,
   onOpenChange,
@@ -62,8 +68,11 @@ export function ChatFolderPicker({
   recent?: string[];
   /** this computer's home folder; every path here was picked on it */
   home?: string | null;
+  /** the folder the node works in, when `folder` is outside it */
+  limit?: string | null;
   onChange: (folder: string | null) => void;
 } & MenuState) {
+  const why = useId();
   if (!canPickDirectory()) return null;
   const choose = async () => {
     const picked = await pickDirectory({
@@ -78,7 +87,13 @@ export function ChatFolderPicker({
   const names = distinctNames(recent, home);
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <Hint label="Change the working folder for this session">
+      <Hint
+        label={
+          limit
+            ? "Choose another folder: the node won't start in this one"
+            : "Change the working folder for this session"
+        }
+      >
         <DropdownMenuTrigger
           render={
             <button
@@ -88,9 +103,14 @@ export function ChatFolderPicker({
             />
           }
         >
-          <FolderClosed className="size-3.5 shrink-0" />
+          {limit ? (
+            <TriangleAlert className="size-3.5 shrink-0 text-warning" />
+          ) : (
+            <FolderClosed className="size-3.5 shrink-0" />
+          )}
           <span className="truncate">
             {folder ? pathName(folder) : "Agent's folder"}
+            {limit && <span className="sr-only">, the node won't start here</span>}
           </span>
           <ChevronDown className="size-3 shrink-0" />
         </DropdownMenuTrigger>
@@ -109,6 +129,25 @@ export function ChatFolderPicker({
               >
                 {shortPath(folder, { home, max: 34 })}
               </DropdownMenuLabel>
+              {limit && (
+                <>
+                  {/* not a group label: the path above names the group */}
+                  <p id={why} className="m-0 px-2 py-1 text-muted-foreground">
+                    <span className="text-warning">The node won't start here.</span> It
+                    starts only inside{" "}
+                    {/* in full: "~" would be the home this app runs with */}
+                    <span className="block font-mono wrap-anywhere">{limit}</span>
+                  </p>
+                  <DropdownMenuItem
+                    aria-describedby={why}
+                    onClick={() =>
+                      navigate({ name: "localNodeSettings", item: "host-access" })
+                    }
+                  >
+                    Change host access…
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
           </>

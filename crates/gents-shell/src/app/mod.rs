@@ -256,6 +256,10 @@ pub struct App {
     pub voice_heard: String,
     /// The node the shell is on, as the source last told it.
     pub node: Option<NodeRef>,
+    /// The GraphQL endpoint of the node the shell is on, when it has one.
+    pub graphql: Option<String>,
+    /// The agent the shell opened with, until the node's agents are known.
+    pub(crate) initial_agent_did: Option<String>,
     /// The node before the last switch, for Switch to last node.
     pub last_node: Option<NodeRef>,
     /// Each node left this process, by DID: its tabs, the active one and their sends.
@@ -412,6 +416,8 @@ impl App {
             voice: None,
             voice_heard: String::new(),
             node: None,
+            graphql: None,
+            initial_agent_did: None,
             last_node: None,
             stashed: RapidHashMap::new(),
             selection: None,
@@ -443,6 +449,7 @@ impl App {
             connection: Connection::Connecting,
             ..App::new(set, width, height)
         };
+        app.tabs[0].agent_known = false;
         app.start_view_rows();
         app
     }
@@ -513,6 +520,11 @@ impl App {
                     self.notice = Some(format!("Submission was not sent: {draft}"));
                 }
             }
+            Update::Named { session, name } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.name = name;
+                }
+            }
             Update::Opened { session, lines } => {
                 let file = self.selected_file();
                 self.opened(&session, lines);
@@ -543,10 +555,11 @@ impl App {
                 message,
                 request,
             } => {
-                self.start_failed(tab, message);
+                let message = bang::clean(message.as_bytes());
                 if let Some(request) = request {
-                    self.replied(&request, false);
+                    self.replied(&request, Some(&message));
                 }
+                self.start_failed(tab, message);
                 self.stop_working(tab);
             }
             Update::OpenFailed { session, message } => {
@@ -571,7 +584,7 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
-                let answered = self.replied(&turn, true);
+                let answered = self.replied(&turn, None);
                 let own = sent::follows_turn(answered, self.started_accepted(&turn));
                 if let Some(tab) = self.showing(&session) {
                     if own {
@@ -582,7 +595,7 @@ impl App {
                 }
             }
             Update::Accepted { session, request } => {
-                if self.replied(&request, true) {
+                if self.replied(&request, None) {
                     self.accepted.push(request);
                 }
                 if let Some(id) = self.showing(&session).map(|tab| tab.id) {
@@ -601,6 +614,11 @@ impl App {
                 // Any turn can change the folder. A hidden pane reads it as it is shown again.
                 if self.right_pane_shown() {
                     self.read_tree();
+                }
+            }
+            Update::Recap { session, recap } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.recap = recap;
                 }
             }
             Update::Context { session, context } => {
@@ -770,7 +788,13 @@ impl App {
         }
     }
 
-    pub(crate) fn switch_source(&mut self, node: NodeRef, intents: Sender<Intent>) {
+    pub(crate) fn switch_source(
+        &mut self,
+        node: NodeRef,
+        graphql: String,
+        intents: Sender<Intent>,
+    ) {
+        self.graphql = Some(graphql);
         self.intents = Some(intents);
         self.switch_to(node);
     }
@@ -791,6 +815,7 @@ impl App {
         next.theme = self.theme;
         next.motion = self.motion;
         next.side = self.side;
+        next.graphql = self.graphql.clone();
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (
             std::mem::take(&mut self.tabs),
@@ -844,13 +869,14 @@ impl App {
         *self = next;
     }
 
-    /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; the
-    /// first list that holds the session names the tab.
+    /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; its
+    /// opening names the tab, which an archived session's list never would.
     fn continue_session(&mut self, session: String, agent: Option<String>) {
         let first = &self.tabs[0];
         if first.session.is_some() || first.starting || first.agent_picked {
             return;
         }
+        let explicit = agent.is_some();
         let agent = agent.unwrap_or_else(|| first.agent_id.clone());
         let name = self.agent_name(&agent);
         let first = &mut self.tabs[0];
@@ -858,6 +884,7 @@ impl App {
         first.welcome = false;
         first.agent = name;
         first.agent_id = agent.clone();
+        first.agent_known |= explicit;
         first.opening = Some(Instant::now());
         self.emit(Intent::Open { session, agent });
     }
@@ -874,8 +901,9 @@ impl App {
         };
         tab.reopen(lines);
         tab.opening = None;
-        // The source tells the prompts again after each open.
+        // The source tells the prompts and the recap again after each open.
         tab.prompts.clear();
+        tab.recap = None;
         self.settle();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
         let active = &self.tabs[self.active];
@@ -1070,6 +1098,7 @@ impl App {
             session: Some(session.clone()),
             agent: name,
             agent_id: tab.agent_id.clone(),
+            agent_known: tab.agent_known,
             ..Tab::new_session()
         };
         let agent = shown.agent_id.clone();
@@ -1690,6 +1719,7 @@ impl App {
                         id: tab.id,
                         agent: tab.agent.clone(),
                         agent_id: tab.agent_id.clone(),
+                        agent_known: tab.agent_known,
                         agent_picked: tab.agent_picked,
                         sidebar: tab.sidebar,
                         ..Tab::new_session()
@@ -1888,11 +1918,22 @@ impl App {
         }
         let images = self.tabs[self.active].input.images();
         let message = matches!(sending, Sending::Text | Sending::Steer);
-        if !images.is_empty() && matches!(sending, Sending::Goal) {
+        let reply = message && self.prompt_reply().is_some();
+        if !images.is_empty() && (matches!(sending, Sending::Goal) || reply) {
             self.notice = Some(IMAGES_ONLY_IN_MESSAGES.to_string());
             return;
         }
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
+        if let Some(reply) = self.prompt_reply().filter(|_| message && typed) {
+            if self.says_lost() {
+                return;
+            }
+            self.clear_picks();
+            let tab = &mut self.tabs[self.active];
+            tab.input.clear();
+            tab.scroll = 0;
+            return self.emit(reply);
+        }
         // A message has no agent to go to, so enter opens what connects one. The box keeps
         // what was typed.
         if let Connection::NoAgent(why) = &self.connection {
@@ -1918,6 +1959,7 @@ impl App {
         tab.starting = tab.session.is_none();
         tab.input.clear();
         tab.scroll = 0;
+        tab.recap = None;
         let intent = match sending {
             Sending::Text => self.compose(self.active, text, images, false),
             Sending::Steer => self.compose(self.active, text, images, true),
@@ -2228,6 +2270,7 @@ impl App {
         }
         tab.agent = agent_name;
         tab.agent_id = agent.clone();
+        tab.agent_known = true;
         tab.opening = Some(Instant::now());
         self.activate_tab(self.active);
         self.emit(Intent::Open { session, agent });

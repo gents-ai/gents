@@ -20,6 +20,7 @@ use gents_protocol::output::{
 };
 use gents_protocol::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
+use gents_protocol::session::AgentSession;
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
@@ -45,9 +46,8 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
     roots
         .map(|entry| {
             let session = entry.session;
+            let name = session_name(session).unwrap_or_else(untitled);
             let observation = session.observation.as_ref();
-            let preview = observation.and_then(|seen| seen.preview.as_deref());
-            let name = session_title(session.title.as_ref().map(|title| &title.text), preview);
             let active = observation.map(|seen| seen.last_activity_at.as_str());
             Session {
                 id: session.session_id.clone(),
@@ -67,15 +67,41 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
         .collect()
 }
 
-/// The session's title, or the first line of `preview`.
-fn session_title(title: Option<&String>, preview: Option<&str>) -> String {
+/// Where `session` stands after its latest turn, once that turn has its recap.
+pub(super) fn recap(store: &ClientStore, node: &str, session: &str) -> Option<String> {
+    store
+        .sessions
+        .iter()
+        .filter(|row| row.node_did == node && row.session_id == session)
+        .find_map(|row| {
+            let observation = row.observation.as_ref()?;
+            let recap = observation.recap.as_ref()?;
+            let latest = observation.latest_request.as_ref()?;
+            let text = clean(&recap.text);
+            let text = text.trim();
+            (latest.request_id == recap.request_id && !text.is_empty()).then(|| text.to_owned())
+        })
+}
+
+/// The session's title, or the first line of its preview.
+pub(super) fn session_name(session: &AgentSession) -> Option<String> {
+    let title = session.title.as_ref().map(|title| title.text.as_str());
+    let observation = session.observation.as_ref();
+    named(title, observation.and_then(|seen| seen.preview.as_deref()))
+}
+
+/// `title`, or the first line of `preview`.
+fn named(title: Option<&str>, preview: Option<&str>) -> Option<String> {
     let previewed = preview.and_then(|text| text.lines().next());
-    [title.map(String::as_str), previewed]
+    [title, previewed]
         .into_iter()
         .flatten()
         .map(clean)
         .find(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "untitled".to_string())
+}
+
+fn untitled() -> String {
+    "untitled".to_string()
 }
 
 pub(super) fn day(at: &str, today: NaiveDate) -> Day {
@@ -188,7 +214,7 @@ pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Ag
     };
     Running {
         name,
-        job: session_title(None, child.first.content.as_deref()),
+        job: named(None, child.first.content.as_deref()).unwrap_or_else(untitled),
         status,
         state,
         opens: Opens::Agent(child.scope.session_id.clone()),
@@ -1131,6 +1157,59 @@ mod tests {
             (listed[0].agent.as_str(), listed[0].tab.as_str()),
             ("a", "fix login")
         );
+    }
+
+    #[test]
+    fn a_recap_is_drawn_without_terminal_escapes_or_carriage_returns() {
+        let recapped = |text: &str| {
+            let observation = json!({ "observation": { "last_activity_at": noon(today()),
+                "latest_request": { "request_doc_id": "bae-r1", "request_id": "r1",
+                    "lifecycle_state": "completed" },
+                "recap": { "text": text, "at": noon(today()), "request_id": "r1" } } });
+            let store = ClientStore::from_rows(ClientStoreRows {
+                sessions: vec![session("s1", &noon(today()), observation)],
+                ..Default::default()
+            });
+            recap(&store, "n", "s1")
+        };
+
+        assert_eq!(
+            recapped("\u{1b}]0;owned\u{7}\u{1b}[31mParser\u{1b}[0m fixed.\r Next, ship.\u{1b}[2J")
+                .as_deref(),
+            Some("Parser fixed. Next, ship.")
+        );
+        assert_eq!(recapped("\u{1b}[2J\r "), None);
+    }
+
+    #[test]
+    fn a_recap_shows_only_while_its_turn_is_the_latest() {
+        let observed = |latest: &str| {
+            json!({ "observation": { "last_activity_at": noon(today()),
+                "latest_request": { "request_doc_id": format!("bae-{latest}"),
+                    "request_id": latest, "lifecycle_state": "completed" },
+                "recap": { "text": "Parser fixed. Next, say whether to ship.",
+                    "at": noon(today()), "request_id": "r1" } } })
+        };
+        let store = |latest: &str| {
+            ClientStore::from_rows(ClientStoreRows {
+                sessions: vec![
+                    session("s1", &noon(today()), observed(latest)),
+                    session("s2", &noon(today()), json!({})),
+                ],
+                ..Default::default()
+            })
+        };
+
+        assert_eq!(
+            recap(&store("r1"), "n", "s1").as_deref(),
+            Some("Parser fixed. Next, say whether to ship.")
+        );
+        assert_eq!(
+            recap(&store("r2"), "n", "s1"),
+            None,
+            "a newer turn hides the recap of the one before"
+        );
+        assert_eq!(recap(&store("r1"), "n", "s2"), None);
     }
 
     #[test]

@@ -36,6 +36,7 @@ use crate::eval_supervisor::DEFAULT_MAX_EVAL_STREAMS;
 struct EvalSeamHarness {
     home: crate::test_support::ClientHome,
     eval_home: tempfile::TempDir,
+    state: super::RuntimeHttpState,
     _server: edge::Task<()>,
     base_url: String,
     node_did: String,
@@ -147,6 +148,7 @@ impl EvalSeamHarness {
         Self {
             home,
             eval_home,
+            state: routers.scrape_state,
             _server: server,
             base_url,
             node_did,
@@ -1213,4 +1215,58 @@ async fn eval_http_cancel_batch_partial_cancel_and_stream_cap() {
         .unwrap();
     assert_eq!(detail_a.status, EvalRunStatus::Cancelled);
     assert_eq!(detail_b.status, EvalRunStatus::Completed);
+}
+
+#[nuclei::test]
+async fn eval_launch_and_batch_are_refused_in_fenced_recovery_mode() {
+    use gents_service::boot_sentinel::{BootPosture, RecoveryCause};
+
+    let backend = ScriptedBackend::start_with_plans("scripted-model", vec![]).unwrap();
+    let harness = EvalSeamHarness::start(backend.endpoint()).await;
+    assert!(!harness.state.is_in_recovery_mode());
+
+    harness
+        .state
+        .set_recovery_status(super::RecoveryRuntimeStatus {
+            posture: BootPosture::Recovery {
+                cause: RecoveryCause::Manual,
+            },
+            in_recovery_mode: true,
+            fenced_subsystems: vec!["request_claiming".to_owned()],
+            allow_p2p_in_recovery: false,
+            unclean_streak: 2,
+            latest_bundle: None,
+        });
+    assert!(harness.state.is_in_recovery_mode());
+
+    let launch_req = harness.launch_req(
+        "recovery-blocked-single",
+        "suite-alpha",
+        EvalLaunchScope::Isolated,
+    );
+    let single_resp = harness
+        .post_as(&harness.user_endpoint, EVAL_LAUNCH_PATH, &launch_req)
+        .await;
+    assert_eq!(single_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let single_err: EvalErrorBody = single_resp.json().await.unwrap();
+    assert!(
+        single_err.error.contains("fenced Recovery Mode"),
+        "unexpected single-launch error: {}",
+        single_err.error
+    );
+
+    let batch_req = EvalBatchLaunchRequest {
+        batch_id: "recovery-blocked-batch".into(),
+        runs: vec![launch_req],
+    };
+    let batch_resp = harness
+        .post_as(&harness.user_endpoint, EVAL_LAUNCH_BATCH_PATH, &batch_req)
+        .await;
+    assert_eq!(batch_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let batch_err: EvalErrorBody = batch_resp.json().await.unwrap();
+    assert!(
+        batch_err.error.contains("fenced Recovery Mode"),
+        "unexpected batch-launch error: {}",
+        batch_err.error
+    );
 }

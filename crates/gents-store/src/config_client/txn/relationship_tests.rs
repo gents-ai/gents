@@ -1352,7 +1352,6 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
                 let ids = txn
                     .execute_client_signed_create_batch(
                         "mutation($input: [SessionSearchChunkMutationInputArg!]!) { create_SessionSearchChunk(input: $input) { _docID } }",
-                        "mutation($input: SessionSearchChunkMutationInputArg!) { create_SessionSearchChunk(input: $input) { _docID } }",
                         inputs,
                         gents_protocol::schemas::SESSION_SEARCH_CHUNK,
                     )

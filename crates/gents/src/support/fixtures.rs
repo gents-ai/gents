@@ -590,6 +590,70 @@ pub async fn bind_selected_managed_agent_backend(
     .expect("mark test backend healthy");
 }
 
+pub async fn bind_managed_agent_execution(
+    db: &gents_store::test_support::TestStore,
+    fixture: &super::ManagedAgentFixture,
+    agent_did: &str,
+    execution: gents_documents::InferenceExecution,
+) {
+    use gents_documents::apply_desired_state_plan;
+    use gents_documents::{
+        read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use gents_store::collection::Collection;
+
+    let owner = db.node_identity.did();
+    let execution = serde_json::to_value(gents_documents::InferenceExecution {
+        node_did: owner.to_owned(),
+        execution_id: format!("{agent_did}:execution"),
+        ..execution
+    })
+    .expect("execution document");
+    fixture
+        .access
+        .transact_signed_conflict_rebuild("test.bind_managed_agent_execution", |txn| {
+            let execution = execution.clone();
+            Box::pin(async move {
+                let (_, agent) =
+                    read_desired_state_record_in_txn(txn, Collection::Agent, owner, agent_did)
+                        .await?
+                        .expect("managed test Agent must exist");
+                let profile_id = agent["inference_profile_id"]
+                    .as_str()
+                    .expect("managed Agent inference profile");
+                let (_, mut profile) = read_desired_state_record_in_txn(
+                    txn,
+                    Collection::InferenceProfile,
+                    owner,
+                    profile_id,
+                )
+                .await?
+                .expect("managed Agent inference profile document must exist");
+                profile["execution_id"] = execution["execution_id"].clone();
+                let plan = DesiredStateApplyPlan::new(vec![
+                    DesiredStateApplyDocument {
+                        collection: Collection::InferenceExecution,
+                        add: execution.clone(),
+                        update: execution,
+                    },
+                    DesiredStateApplyDocument {
+                        collection: Collection::InferenceProfile,
+                        add: profile.clone(),
+                        update: profile,
+                    },
+                ])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("bind managed Agent execution as held user");
+}
+
 async fn bind_agent_backend_chain(
     db: &gents_store::test_support::TestStore,
     backend_id: &str,

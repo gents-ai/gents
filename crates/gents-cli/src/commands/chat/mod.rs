@@ -104,6 +104,7 @@ where
             unrestricted_run,
             max_turns,
             write_within,
+            ends_with_answer: true,
             cwd,
             ..Default::default()
         },

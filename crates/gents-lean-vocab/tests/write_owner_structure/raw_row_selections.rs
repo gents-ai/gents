@@ -1,4 +1,4 @@
-use super::support::{cfg_test, named_exceptions, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, named_exceptions, with_inventory};
 use super::view_selections::{derives_deserialize, serde_wire_field};
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
@@ -175,7 +175,7 @@ impl<'ast> Visit<'ast> for Statements<'_> {
     }
 }
 
-fn gaps(parsed: &[(String, syn::File)]) -> BTreeMap<String, usize> {
+fn gaps(parsed: &[(&str, &syn::File)]) -> BTreeMap<String, usize> {
     let mut required = RequiredFields::default();
     for (relative, syntax) in parsed {
         if relative.starts_with("crates/gents-protocol/src/") {
@@ -199,11 +199,10 @@ fn gaps(parsed: &[(String, syn::File)]) -> BTreeMap<String, usize> {
 
 #[test]
 fn a_graphql_document_selects_the_fields_its_row_requires() {
-    let root = repo_root();
     named_exceptions(
         "a_graphql_document_selects_the_fields_its_row_requires",
         OTHER_SELECTIONS,
-        &gaps(&parse_production(&root, production_sources(&root))),
+        &with_inventory(|inventory| gaps(&inventory.production())),
         "field(s) its row requires left out of a GraphQL selection",
         "select every field the row type decodes without a default, or name the selection's other use",
     );
@@ -245,8 +244,8 @@ fn a_selection_without_a_required_field_is_found() {
     .unwrap();
     assert_eq!(
         gaps(&[
-            ("crates/gents-protocol/src/row.rs".to_owned(), row),
-            ("reads.rs".to_owned(), reads),
+            ("crates/gents-protocol/src/row.rs", &row),
+            ("reads.rs", &reads),
         ]),
         BTreeMap::from([("reads.rs::partial".to_owned(), 1)])
     );

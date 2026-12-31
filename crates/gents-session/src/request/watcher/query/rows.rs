@@ -15,6 +15,10 @@ pub(super) fn is_pending(row: &AgentRequestRow) -> bool {
     row.lifecycle_state == Some(RequestLifecycleState::Pending)
 }
 
+pub(super) fn offers_pending(expired: bool, relationships_pending: Option<bool>) -> bool {
+    expired || relationships_pending != Some(true)
+}
+
 pub(super) fn preclaim_signal(row: &AgentRequestRow) -> PreclaimSignal {
     match crate::request::lifecycle::parse_valid_until(
         row.valid_until.as_deref(),

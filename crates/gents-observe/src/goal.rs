@@ -28,6 +28,7 @@ mod observation;
 pub mod operator_resume;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use operator_resume::support as operator_resume_test_support;
+mod question_wait;
 pub mod readiness_gate;
 mod request_assignment;
 mod request_head;
@@ -104,6 +105,7 @@ pub use operator_resume::{
     resume_goal_on_account, resume_goal_request, AccountMove, GoalResumeOnReceipt,
     GoalResumeReceipt,
 };
+pub use question_wait::awaiting_goal_question_ids;
 #[cfg(feature = "embedded-node")]
 pub use readiness_gate::observe_goal_agent;
 pub use readiness_gate::{

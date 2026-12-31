@@ -43,8 +43,9 @@ jobs:
           gate_time() {
             local run_id="$1"
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/attempts/1/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "gate" and .conclusion == "success") | .completed_at' \
-              > "${RUNNER_TEMP}/samples/${run_id}.gate" \
+              --jq '.jobs[] | select(.conclusion == "success") | [.name, .created_at, .started_at, .completed_at] | @tsv' \
+              > "${RUNNER_TEMP}/${run_id}.tmp" \
+              && mv "${RUNNER_TEMP}/${run_id}.tmp" "${RUNNER_TEMP}/samples/${run_id}.gate" \
               || echo "::warning::gate time unavailable for run ${run_id}"
           }
           export -f gate_time

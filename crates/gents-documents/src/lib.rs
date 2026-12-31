@@ -201,11 +201,13 @@ pub use tools::{
 };
 pub use update_tool::{UpdateToolDecl, DOC_ID_ARG};
 pub use write_tool::{
+    is_protected_or_managed_collection, reject_protected_collection_name, undeclared_field_refusal,
+};
+pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,
     WriteToolField, WriteToolFieldFill, WriteToolOutputObligation, WriteToolOutputObligationScope,
     PROTECTED_DATASTORE_COLLECTIONS,
 };
-pub use write_tool::{reject_protected_collection_name, undeclared_field_refusal};
 
 pub use agent_target::AgentTargetDocument;
 pub use agent_tool_config::AgentToolConfig;

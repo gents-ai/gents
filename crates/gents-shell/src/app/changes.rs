@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 
+use super::input::TAB;
 use super::transcript::{wrap_lines, Tab};
 use super::work::{in_range, item, label};
 use super::{first_selectable, App};
@@ -250,7 +251,7 @@ fn diff_tone(line: &str) -> Tone {
 pub(super) fn diff_rows(diff: &str) -> impl Iterator<Item = (String, Tone)> + '_ {
     // Ratatui drops control characters, a tab among them.
     diff.lines().map(|line| {
-        let line = line.replace('\t', "    ");
+        let line = line.replace('\t', TAB);
         let tone = diff_tone(&line);
         (line, tone)
     })
@@ -426,7 +427,7 @@ fn change_lines(changes: &[&Change]) -> Vec<(String, Tone)> {
         };
         // Ratatui drops control characters, a tab among them.
         rows.extend(change.diff.lines().map(|line| {
-            let line = format!("{sign}{}", line.replace('\t', "    "));
+            let line = format!("{sign}{}", line.replace('\t', TAB));
             (format!(" {line}"), diff_tone(&line))
         }));
     }

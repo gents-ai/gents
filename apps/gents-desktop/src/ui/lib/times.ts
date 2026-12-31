@@ -54,3 +54,14 @@ export const timeOfDay = (
 /** A date with its time; by default in full, in figures. */
 export const dateAndTime = (at: Moment, options: Intl.DateTimeFormatOptions = {}) =>
   new Date(at).toLocaleString(undefined, { ...options, ...hours() });
+
+/** The time a message was sent, with its date when that isn't today. Null for
+    one that can't be read. */
+export function messageTime(at: string): string | null {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return null;
+  const time = timeOfDay(date, { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents_documents::inference_defaults::{DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_QUEUE_DEPTH};
 use gents_documents::{
     collection_supports_tenant_id, DesiredStateApplyDocument, DesiredStateApplyPlan,
@@ -131,130 +131,138 @@ impl MultiTenantProvisioner {
     }
 }
 
-#[async_trait]
 impl PooledTenantProvisioner for MultiTenantProvisioner {
-    async fn prepare_wave_home(&self, ctx: &WaveBootstrapContext<'_>) -> Result<()> {
-        let node_did = ctx.node_did;
-        let node_admin_access = ctx.home.client_access(ctx.operator_identity.did())?;
-        let runtime_nac_access =
-            ConfigAccess::local_as(ctx.home.node.clone(), ::identity::Did::new(node_did)?);
-        let planning_access = ConfigAccess::local_as(
-            ctx.home.node.clone(),
-            ::identity::Did::new(ctx.operator_identity.did())?,
-        );
-        let wave_core_packs = prepare_wave_core_packs(ctx)
-            .await
-            .with_context(|| format!("installing shared core packs for wave {}", ctx.wave_id))?;
-        let mut installed_backends: BTreeMap<String, (Value, String)> = BTreeMap::new();
-        let mut wave_agent_dids: BTreeSet<String> = BTreeSet::new();
-        let mut wave_prepared: Vec<(String, PreparedTenant)> =
-            Vec::with_capacity(ctx.spec.trials.len());
+    fn prepare_wave_home<'a>(
+        &'a self,
+        ctx: &'a WaveBootstrapContext<'a>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let node_did = ctx.node_did;
+            let node_admin_access = ctx.home.client_access(ctx.operator_identity.did())?;
+            let runtime_nac_access =
+                ConfigAccess::local_as(ctx.home.node.clone(), ::identity::Did::new(node_did)?);
+            let planning_access = ConfigAccess::local_as(
+                ctx.home.node.clone(),
+                ::identity::Did::new(ctx.operator_identity.did())?,
+            );
+            let wave_core_packs = prepare_wave_core_packs(ctx).await.with_context(|| {
+                format!("installing shared core packs for wave {}", ctx.wave_id)
+            })?;
+            let mut installed_backends: BTreeMap<String, (Value, String)> = BTreeMap::new();
+            let mut wave_agent_dids: BTreeSet<String> = BTreeSet::new();
+            let mut wave_prepared: Vec<(String, PreparedTenant)> =
+                Vec::with_capacity(ctx.spec.trials.len());
 
-        for spec in &ctx.spec.trials {
-            if spec.host_bash {
-                return Err(ClusterError::TenantProvisionFailed {
+            for spec in &ctx.spec.trials {
+                if spec.host_bash {
+                    return Err(ClusterError::TenantProvisionFailed {
+                        trial_id: spec.trial_id.clone(),
+                        detail: format!(
+                            "pooled wave {} refuses trial {} with host_bash enabled",
+                            ctx.wave_id, spec.trial_id
+                        ),
+                    }
+                    .into());
+                }
+                let tenant_id = format!("tenant-{}", spec.trial_id);
+                let prepared = provision_one_tenant(
+                    ctx,
+                    spec,
+                    &tenant_id,
+                    &wave_core_packs,
+                    &node_admin_access,
+                    &runtime_nac_access,
+                    &planning_access,
+                    &mut installed_backends,
+                    &mut wave_agent_dids,
+                )
+                .await
+                .map_err(|error| ClusterError::TenantProvisionFailed {
                     trial_id: spec.trial_id.clone(),
                     detail: format!(
-                        "pooled wave {} refuses trial {} with host_bash enabled",
-                        ctx.wave_id, spec.trial_id
+                        "provisioning pooled tenant {tenant_id} in wave {}: {error:#}",
+                        ctx.wave_id
                     ),
-                }
-                .into());
+                })?;
+                wave_prepared.push((spec.trial_id.clone(), prepared));
             }
-            let tenant_id = format!("tenant-{}", spec.trial_id);
-            let prepared = provision_one_tenant(
-                ctx,
-                spec,
-                &tenant_id,
-                &wave_core_packs,
-                &node_admin_access,
-                &runtime_nac_access,
-                &planning_access,
-                &mut installed_backends,
-                &mut wave_agent_dids,
+
+            gents_store::config_client::reconcile_tool_permissions_as_node(
+                &ctx.home.node,
+                ctx.home.node_identity.as_ref(),
             )
             .await
-            .map_err(|error| ClusterError::TenantProvisionFailed {
-                trial_id: spec.trial_id.clone(),
-                detail: format!(
-                    "provisioning pooled tenant {tenant_id} in wave {}: {error:#}",
-                    ctx.wave_id
-                ),
-            })?;
-            wave_prepared.push((spec.trial_id.clone(), prepared));
-        }
-
-        gents_store::config_client::reconcile_tool_permissions_as_node(
-            &ctx.home.node,
-            ctx.home.node_identity.as_ref(),
-        )
-        .await
-        .with_context(|| {
-            format!(
-                "reconciling deferred tenant tool permissions for wave {}",
-                ctx.wave_id
-            )
-        })?;
-
-        let mut map = self.prepared_guard();
-        for (trial_id, prepared) in wave_prepared {
-            map.insert((ctx.wave_id.to_owned(), trial_id), prepared);
-        }
-        Ok(())
-    }
-
-    async fn lease_tenant(
-        &self,
-        server: &SharedWaveServer<'_>,
-        spec: &TrialSpec,
-        workload: PooledWorkload,
-    ) -> Result<LeasedTenant> {
-        let prepared = self
-            .prepared_guard()
-            .remove(&(server.wave_id.to_owned(), spec.trial_id.clone()))
             .with_context(|| {
                 format!(
-                    "pooled tenant for trial {} was not prepared in wave {}",
-                    spec.trial_id, server.wave_id
+                    "reconciling deferred tenant tool permissions for wave {}",
+                    ctx.wave_id
                 )
             })?;
-        let tenant = TenantHandle::from_cluster(
-            server.cluster,
-            prepared.tenant_user_identity,
-            prepared.tenant_user_capability,
-            prepared.workspace_root.clone(),
-        )?
-        .with_tenant_id(prepared.tenant_id.clone());
 
-        Ok(LeasedTenant {
-            tenant_id: prepared.tenant_id,
-            tenant_doc_id: prepared.tenant_doc_id,
-            trial_id: spec.trial_id.clone(),
-            tenant,
-            agent_did: prepared.agent_did,
-            primary_agent_doc_id: prepared.primary_agent_doc_id,
-            installed_agent_dids: prepared.installed_agent_dids,
-            installed_trigger_ids: prepared.installed_trigger_ids,
-            installed_session_ids: prepared.installed_session_ids,
-            installed_request_ids: prepared.installed_request_ids,
-            workspace_root: prepared.workspace_root,
-            pooled_workload: workload,
-            policy_app_collections: prepared.policy_app_collections,
-            policy_app_doc_ids: prepared.policy_app_doc_ids,
+            let mut map = self.prepared_guard();
+            for (trial_id, prepared) in wave_prepared {
+                map.insert((ctx.wave_id.to_owned(), trial_id), prepared);
+            }
+            Ok(())
         })
     }
 
-    async fn drain_tenant(
-        &self,
-        _server: &SharedWaveServer<'_>,
-        _leased: &LeasedTenant,
-    ) -> Result<()> {
-        Ok(())
+    fn lease_tenant<'a>(
+        &'a self,
+        server: &'a SharedWaveServer<'a>,
+        spec: &'a TrialSpec,
+        workload: PooledWorkload,
+    ) -> BoxFuture<'a, Result<LeasedTenant>> {
+        Box::pin(async move {
+            let prepared = self
+                .prepared_guard()
+                .remove(&(server.wave_id.to_owned(), spec.trial_id.clone()))
+                .with_context(|| {
+                    format!(
+                        "pooled tenant for trial {} was not prepared in wave {}",
+                        spec.trial_id, server.wave_id
+                    )
+                })?;
+            let tenant = TenantHandle::from_cluster(
+                server.cluster,
+                prepared.tenant_user_identity,
+                prepared.tenant_user_capability,
+                prepared.workspace_root.clone(),
+            )?
+            .with_tenant_id(prepared.tenant_id.clone());
+
+            Ok(LeasedTenant {
+                tenant_id: prepared.tenant_id,
+                tenant_doc_id: prepared.tenant_doc_id,
+                trial_id: spec.trial_id.clone(),
+                tenant,
+                agent_did: prepared.agent_did,
+                primary_agent_doc_id: prepared.primary_agent_doc_id,
+                installed_agent_dids: prepared.installed_agent_dids,
+                installed_trigger_ids: prepared.installed_trigger_ids,
+                installed_session_ids: prepared.installed_session_ids,
+                installed_request_ids: prepared.installed_request_ids,
+                workspace_root: prepared.workspace_root,
+                pooled_workload: workload,
+                policy_app_collections: prepared.policy_app_collections,
+                policy_app_doc_ids: prepared.policy_app_doc_ids,
+            })
+        })
     }
 
-    async fn cleanup_wave(&self, wave_id: &str) {
-        self.prepared_guard()
-            .retain(|(stored_wave, _), _| stored_wave != wave_id);
+    fn drain_tenant<'a>(
+        &'a self,
+        _server: &'a SharedWaveServer<'a>,
+        _leased: &'a LeasedTenant,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Ok(()) })
+    }
+
+    fn cleanup_wave<'a>(&'a self, wave_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.prepared_guard()
+                .retain(|(stored_wave, _), _| stored_wave != wave_id);
+        })
     }
 }
 

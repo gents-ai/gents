@@ -114,6 +114,46 @@ fn enter_sends_and_appends_a_sample_reply() {
 }
 
 #[test]
+fn a_recap_draws_faint_after_the_last_turn_until_the_session_moves_on() {
+    let mut app = with_sample_session(App::new(Vim, 132, 36));
+    app.tabs[app.active].session = Some("s1".to_string());
+    let recap = "Parser fixed. Next, say whether to ship.";
+    app.apply(Update::Recap {
+        session: "s1".to_string(),
+        recap: Some(recap.to_string()),
+    });
+
+    let (row, column) = find(&screen(&app), recap).expect("the recap shows");
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::FAINT);
+    let rows = app.conversation_rows(80);
+    let last = rows.last().expect("conversation rows");
+    assert_eq!((last.0.as_str(), last.1), (recap, Tone::Faint));
+
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: Vec::new(),
+    });
+    assert_eq!(find(&screen(&app), recap), None);
+    assert!(app
+        .conversation_rows(80)
+        .iter()
+        .all(|(_, tone)| *tone != Tone::Faint));
+
+    app.apply(Update::Recap {
+        session: "s1".to_string(),
+        recap: Some(recap.to_string()),
+    });
+    press(&mut app, "i");
+    type_text(&mut app, "ship it");
+    press(&mut app, "enter");
+    assert_eq!(
+        find(&screen(&app), recap),
+        None,
+        "a sent message outdates it"
+    );
+}
+
+#[test]
 fn enter_sends_a_draft_with_text_from_the_box_as_typed() {
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "   ");
@@ -3847,8 +3887,11 @@ fn a_row_told_under_the_live_text_shows_its_message_once() {
 /// strip.
 fn assert_unsent(app: &App, text: &str, request: &str) {
     assert_eq!(app.tabs[0].lines, [own(text, request), blank()]);
-    let unsent = [(request.to_string(), text.to_string())];
-    assert_eq!(app.tabs[0].unsent, unsent);
+    let [unsent] = app.tabs[0].unsent.as_slice() else {
+        panic!("expected one unsent message");
+    };
+    assert_eq!(unsent.request, request);
+    assert_eq!(unsent.text, text);
 }
 
 /// A tab on session `s1` that sent "hi", and the identity it sent it under.
@@ -3904,7 +3947,14 @@ fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
     app.tick(now + SEND_DEADLINE);
     assert_unsent(&app, "hi", &request);
+    assert!(find(&screen(&app), "not sent  No reply within 30s").is_some());
     assert!(!app.waiting());
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        request: Some(request),
+        message: " \x1b[0m\x07\t".to_string(),
+    });
+    assert!(find(&screen(&app), "not sent  No reply within 30s").is_some());
 }
 
 #[test]
@@ -3918,6 +3968,7 @@ fn a_message_the_source_cannot_take_is_marked_not_sent() {
     press(&mut app, "enter");
     let request = app.sent[0].request.clone();
     assert_unsent(&app, "hi", &request);
+    assert!(find(&screen(&app), "not sent  The runtime source").is_some());
     assert!(app.tabs[0].input.is_empty(), "the line holds the message");
 }
 

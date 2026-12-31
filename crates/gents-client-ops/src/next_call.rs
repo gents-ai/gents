@@ -62,6 +62,7 @@ fn prefix(resource: &str) -> String {
         "node" => "gents".to_owned(),
         "request" => "gents utils debug request".to_owned(),
         "session" => "gents sessions".to_owned(),
+        "question" => "gents automation question".to_owned(),
         "task" => "gents automation task".to_owned(),
         "goal" => "gents automation goal".to_owned(),
         "mcp-service" => "gents config mcp".to_owned(),
@@ -80,7 +81,7 @@ fn spelling<'a>(resource: &str, verb: &'a str) -> &'a str {
         ("backend" | "profile", "create") => "set",
         ("workspace-root", "publish") => "set",
         ("backend" | "profile" | "workspace-root", "remove") => "rm",
-        ("request" | "session" | "task" | "goal", verb) => verb,
+        ("request" | "session" | "question" | "task" | "goal", verb) => verb,
         (_, "delete") => "rm",
         (_, verb) => verb,
     }
@@ -165,6 +166,7 @@ fn inspect(resource: &str, target: Option<&str>) -> String {
         "request" => "<REQUEST_ID>",
         "session" => "<SESSION_ID>",
         "agent" => "<AGENT_DID>",
+        "question" => "<DOC_ID>",
         "task" => "<TASK_ID>",
         "goal" => {
             return format!(
