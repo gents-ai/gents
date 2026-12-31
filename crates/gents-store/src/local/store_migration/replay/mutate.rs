@@ -7,7 +7,10 @@ use serde_json::{json, Map, Value};
 use super::stage::StagedMigrationWriteCap;
 use super::DerivedAgentEntry;
 use crate::config_client::ConfigAccess;
-use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
+use crate::graphql::{
+    commit_holds_field, document_composite_version, escape_graphql_string, mutation_documents,
+    FIELD_COMMIT_SELECTION,
+};
 use crate::local::store_migration::deployment::{ActorClass, CustodyVerdict};
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
@@ -182,7 +185,7 @@ pub(super) async fn query_field_commit_cid(
     field_name: &str,
 ) -> Result<Option<String>> {
     let query = format!(
-        r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
+        r#"query {{ _commits(docID: "{}") {{ {FIELD_COMMIT_SELECTION} }} }}"#,
         escape_graphql_string(doc_id)
     );
     let response = ConfigAccess::read_local_as_nac_owner(
@@ -198,7 +201,7 @@ pub(super) async fn query_field_commit_cid(
         .and_then(Value::as_array)
         .and_then(|rows| {
             rows.iter()
-                .find(|v| v.get("fieldName").and_then(Value::as_str) == Some(field_name))
+                .find(|v| commit_holds_field(v, field_name))
                 .and_then(|v| v.get("cid").and_then(Value::as_str))
                 .map(str::to_owned)
         }))
