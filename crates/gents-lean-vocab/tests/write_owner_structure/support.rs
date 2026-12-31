@@ -1,7 +1,9 @@
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use syn::{Expr, ExprCall};
 
 pub(crate) fn repo_root() -> PathBuf {
@@ -213,32 +215,205 @@ fn test_module_paths_in(
     }
 }
 
-pub(crate) fn parse_production(root: &Path, sources: Vec<PathBuf>) -> Vec<(String, syn::File)> {
-    let parsed = sources
-        .into_iter()
-        .map(|path| {
-            let source = std::fs::read_to_string(&path).expect("read Rust source");
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            (path, syntax)
-        })
-        .collect::<Vec<_>>();
-    let mut test_modules = Vec::new();
-    for (path, syntax) in &parsed {
-        test_module_paths(path, &syntax.items, &mut test_modules);
+pub(crate) struct SourceFile {
+    pub(crate) path: PathBuf,
+    text: OnceCell<std::io::Result<String>>,
+    syntax: OnceCell<syn::Result<syn::File>>,
+}
+
+impl SourceFile {
+    fn read(&self) -> Result<&str, &std::io::Error> {
+        self.text
+            .get_or_init(|| std::fs::read_to_string(&self.path))
+            .as_deref()
     }
-    parsed
-        .into_iter()
-        .filter(|(path, _)| !test_modules.iter().any(|module| path.starts_with(module)))
-        .map(|(path, syntax)| {
-            let relative = path
-                .strip_prefix(root)
-                .expect("source is in repository")
-                .to_string_lossy()
-                .replace('\\', "/");
-            (relative, syntax)
+
+    fn parse(&self, text: &str) -> &syn::Result<syn::File> {
+        self.syntax.get_or_init(|| syn::parse_file(text))
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        self.read()
+            .unwrap_or_else(|error| panic!("read {}: {error}", self.path.display()))
+    }
+
+    pub(crate) fn syntax(&self) -> &syn::File {
+        self.parse(self.text())
+            .as_ref()
+            .unwrap_or_else(|error| panic!("parse {}: {error}", self.path.display()))
+    }
+
+    pub(crate) fn parsed(&self) -> Option<&syn::File> {
+        self.parse(self.read().ok()?).as_ref().ok()
+    }
+}
+
+pub(crate) struct Inventory {
+    root: PathBuf,
+    files: RefCell<BTreeMap<PathBuf, &'static SourceFile>>,
+    workspace: OnceCell<Vec<&'static SourceFile>>,
+    production: OnceCell<Vec<(String, &'static SourceFile)>>,
+}
+
+impl Inventory {
+    fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            files: RefCell::default(),
+            workspace: OnceCell::new(),
+            production: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn file(&self, path: PathBuf) -> &'static SourceFile {
+        self.files
+            .borrow_mut()
+            .entry(path)
+            .or_insert_with_key(|path| {
+                Box::leak(Box::new(SourceFile {
+                    path: path.clone(),
+                    text: OnceCell::new(),
+                    syntax: OnceCell::new(),
+                }))
+            })
+    }
+
+    pub(crate) fn files(&self, paths: Vec<PathBuf>) -> Vec<&'static SourceFile> {
+        paths.into_iter().map(|path| self.file(path)).collect()
+    }
+
+    pub(crate) fn workspace(&self) -> &[&'static SourceFile] {
+        self.workspace.get_or_init(|| {
+            let mut sources = Vec::new();
+            for directory in ["crates", "apps"] {
+                all_rust_sources(&self.root.join(directory), &mut sources);
+            }
+            self.files(sources)
         })
+    }
+
+    pub(crate) fn production_of(
+        &self,
+        sources: Vec<PathBuf>,
+    ) -> Vec<(String, &'static SourceFile)> {
+        let parsed = self.files(sources);
+        let mut test_modules = Vec::new();
+        for file in &parsed {
+            test_module_paths(&file.path, &file.syntax().items, &mut test_modules);
+        }
+        parsed
+            .into_iter()
+            .filter(|file| {
+                !test_modules
+                    .iter()
+                    .any(|module| file.path.starts_with(module))
+            })
+            .map(|file| {
+                let relative = file
+                    .path
+                    .strip_prefix(&self.root)
+                    .expect("source is in repository")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (relative, file)
+            })
+            .collect()
+    }
+
+    pub(crate) fn production_files(&self) -> &[(String, &'static SourceFile)] {
+        self.production
+            .get_or_init(|| self.production_of(production_sources(&self.root)))
+    }
+
+    pub(crate) fn production(&self) -> Vec<(&str, &'static syn::File)> {
+        syntaxes(self.production_files())
+    }
+}
+
+pub(crate) fn syntaxes<'files>(
+    files: &'files [(String, &'static SourceFile)],
+) -> Vec<(&'files str, &'static syn::File)> {
+    files
+        .iter()
+        .map(|(relative, file)| (relative.as_str(), file.syntax()))
         .collect()
+}
+
+type Job = Box<dyn FnOnce(&Inventory) + Send>;
+
+thread_local! {
+    static ON_OWNER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The threads that each own an inventory. `syn::File` is neither `Send` nor
+/// `Sync`, and with `span-locations` a span resolves its line and column
+/// through the source map of the thread that parsed it, so syntax never
+/// leaves the thread that parsed it: a rule sends the work that reads it to
+/// whichever owner is free. Two owners rather than one let the rules run side
+/// by side; each added owner parses the workspace again for less gain.
+static OWNERS: LazyLock<mpsc::Sender<Job>> = LazyLock::new(|| {
+    let (jobs, queue) = mpsc::channel::<Job>();
+    let queue = Arc::new(Mutex::new(queue));
+    let owners = std::thread::available_parallelism().map_or(1, |cores| cores.get().min(2));
+    for owner in 0..owners {
+        let queue = Arc::clone(&queue);
+        std::thread::Builder::new()
+            .name(format!("source-inventory-{owner}"))
+            .spawn(move || {
+                let inventory = Inventory::new(repo_root());
+                loop {
+                    let Ok(job) = queue
+                        .lock()
+                        .expect("no owner panics holding the queue")
+                        .recv()
+                    else {
+                        break;
+                    };
+                    ON_OWNER.with(|on_owner| on_owner.set(true));
+                    job(&inventory);
+                    ON_OWNER.with(|on_owner| on_owner.set(false));
+                }
+            })
+            .expect("spawn a source inventory thread");
+    }
+    jobs
+});
+
+#[track_caller]
+pub(crate) fn with_inventory<J, R>(job: J) -> R
+where
+    J: FnOnce(&Inventory) -> R + Send + 'static,
+    R: Send + 'static,
+{
+    assert!(
+        !ON_OWNER.with(Cell::get),
+        "with_inventory called from a job already running on an inventory owner"
+    );
+    let (reply, outcome) = mpsc::channel();
+    OWNERS
+        .send(Box::new(move |inventory| {
+            let _ = reply.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                || job(inventory),
+            )));
+        }))
+        .expect("the source inventory thread runs");
+    match outcome.recv().expect("the source inventory thread answers") {
+        Ok(found) => found,
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied());
+            match message {
+                Some(message) => panic!("{message}"),
+                None => std::panic::resume_unwind(panic),
+            }
+        }
+    }
 }
 
 #[test]
@@ -795,18 +970,19 @@ fn named_exceptions_need_a_reason_and_an_exact_count() {
     assert_eq!(failures(&[("a.rs", 2, "why"), ("a.rs", 2, "why")]), 1);
 }
 
-pub(crate) fn production_site_counts(
-    count: impl Fn(&str, &syn::File) -> usize,
-) -> BTreeMap<String, usize> {
-    let root = repo_root();
-    parse_production(&root, production_sources(&root))
-        .into_iter()
-        .map(|(relative, syntax)| {
-            let sites = count(&relative, &syntax);
-            (relative, sites)
-        })
-        .filter(|(_, sites)| *sites > 0)
-        .collect()
+#[track_caller]
+pub(crate) fn production_site_counts<C>(count: C) -> BTreeMap<String, usize>
+where
+    C: Fn(&str, &syn::File) -> usize + Send + 'static,
+{
+    with_inventory(move |inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .map(|(relative, syntax)| (relative.to_owned(), count(relative, syntax)))
+            .filter(|(_, sites)| *sites > 0)
+            .collect()
+    })
 }
 
 /// The Rust expressions a macro invocation holds. Macro input is not parsed

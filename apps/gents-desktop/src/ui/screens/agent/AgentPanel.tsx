@@ -225,7 +225,7 @@ export function AgentPanel({
       </Group>
       {isLocalNode(deployment, bootstrap?.initNodeDid) && (
         <>
-          <LocalServer />
+          <LocalServer pointedAt={item === "host-access" ? item : undefined} />
           <OtherDevices nodeDid={deployment.nodeDid} />
         </>
       )}

@@ -17,6 +17,7 @@ use gents_session::request::lifecycle::{
 use gents_session::request::streaming::DefraStreamWriter;
 use gents_session::session;
 
+mod recap;
 pub(super) mod review;
 
 /// Tracing target of conversation title events; tests observe it by this name.
@@ -28,11 +29,12 @@ const RECENT_TITLE_LIMIT: usize = 5;
 const TITLE_GENERATION_MAX_ATTEMPTS: i64 = 2;
 const TITLE_VISIBLE_MAX_TOKENS: u64 = 24;
 
-async fn flush_received_title_partial(
+async fn flush_received_auxiliary_partial(
     capture: Option<&Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
+    label: &str,
     context: &str,
 ) -> Result<()> {
-    super::request::flush_received_preparation_partial(capture, &format!("title {context}")).await
+    super::request::flush_received_preparation_partial(capture, &format!("{label} {context}")).await
 }
 
 #[derive(Clone)]
@@ -57,6 +59,7 @@ enum AuxiliaryResult {
         parent_requester_did: Option<String>,
     },
     Reviewed(String),
+    Recapped(Box<recap::GeneratedRecap>),
     Skipped,
     Interrupted,
 }
@@ -198,6 +201,22 @@ struct TitleGeneration<'a> {
     call: &'a ProviderCall,
 }
 
+struct TextGeneration<'a> {
+    label: &'static str,
+    request_id: &'a str,
+    prompt: &'a str,
+    config: crate::runtime::agent::loop_stream::LoopConfig,
+    call: &'a ProviderCall,
+    /// Bounds each attempt.
+    timeout: std::time::Duration,
+}
+
+enum TextAttempts {
+    Text(String),
+    Interrupted,
+    Exhausted(anyhow::Error),
+}
+
 impl AuxiliaryTask {
     async fn run(self, request: AgentRequest, shutdown: watch::Receiver<bool>) -> Result<()> {
         self.run_owned(request, shutdown, None).await.map(|_| ())
@@ -333,7 +352,7 @@ impl AuxiliaryTask {
         {
             return result.map(|_| None);
         }
-        let (outcome, title, reply, reason) = match result {
+        let (outcome, title, reply, recap, reason) = match result {
             Ok(AuxiliaryResult::Generated {
                 title,
                 parent_requester_did,
@@ -342,15 +361,35 @@ impl AuxiliaryTask {
                 Some((title, parent_requester_did)),
                 None,
                 None,
+                None,
             ),
-            Ok(AuxiliaryResult::Reviewed(reply)) => {
-                (RequestTerminalOutcome::Completed, None, Some(reply), None)
+            Ok(AuxiliaryResult::Reviewed(reply)) => (
+                RequestTerminalOutcome::Completed,
+                None,
+                Some(reply),
+                None,
+                None,
+            ),
+            Ok(AuxiliaryResult::Recapped(recap)) => (
+                RequestTerminalOutcome::Completed,
+                None,
+                None,
+                Some(recap),
+                None,
+            ),
+            Ok(AuxiliaryResult::Skipped) => {
+                (RequestTerminalOutcome::Completed, None, None, None, None)
             }
-            Ok(AuxiliaryResult::Skipped) => (RequestTerminalOutcome::Completed, None, None, None),
             Ok(AuxiliaryResult::Interrupted) => {
-                (RequestTerminalOutcome::Interrupted, None, None, None)
+                (RequestTerminalOutcome::Interrupted, None, None, None, None)
             }
-            Err(error) => (RequestTerminalOutcome::Failed, None, None, Some(error)),
+            Err(error) => (
+                RequestTerminalOutcome::Failed,
+                None,
+                None,
+                None,
+                Some(error),
+            ),
         };
         let reason_text = reason.as_ref().map(ToString::to_string);
         let terminal = lifecycle
@@ -385,6 +424,13 @@ impl AuxiliaryTask {
                 {
                     tracing::warn!(%error, request_id = %title_request.request_id, "title audit completed but optional session title update failed");
                 }
+            }
+        }
+        if terminal == TerminalizeResult::Won {
+            if let Some(recap) = recap {
+                let access =
+                    managed_agent_access(&self.node, &self.agent_config, &title_request.agent_did)?;
+                recap.store(&access, &title_request).await;
             }
         }
         Ok((terminal == TerminalizeResult::Won)
@@ -450,6 +496,17 @@ impl AuxiliaryTask {
         };
         Box::pin(async {
             lifecycle.begin_owned_execution(writer).await?;
+            if request.purpose == RequestPurpose::Recap {
+                return self
+                    .execute_recap(
+                        &request,
+                        &parent,
+                        &request_call,
+                        shutdown,
+                        &mut interrupt_rx,
+                    )
+                    .await;
+            }
             if request.purpose == RequestPurpose::AccessReview {
                 return self
                     .execute_review(
@@ -561,7 +618,7 @@ impl AuxiliaryTask {
     async fn generate_with_fallback(
         &self,
         generation: TitleGeneration<'_>,
-        mut shutdown: watch::Receiver<bool>,
+        shutdown: watch::Receiver<bool>,
         interrupt_rx: &mut watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
@@ -574,10 +631,59 @@ impl AuxiliaryTask {
             parent_requester_did,
             call,
         } = generation;
+        match self
+            .generate_text(
+                TextGeneration {
+                    label: "title",
+                    timeout: self.agent_config.title_timeout,
+                    request_id,
+                    prompt,
+                    config,
+                    call,
+                },
+                shutdown,
+                interrupt_rx,
+            )
+            .await?
+        {
+            TextAttempts::Text(raw) => Ok(AuxiliaryResult::Generated {
+                title: sanitize_generated_title(&raw, fallback_source),
+                parent_requester_did,
+            }),
+            TextAttempts::Interrupted => Ok(AuxiliaryResult::Interrupted),
+            TextAttempts::Exhausted(last_error) => {
+                let fallback = sanitize_generated_title("", fallback_source);
+                tracing::info!(request_id, title = %fallback, error = %last_error, "using fallback conversation title after provider failures");
+                Ok(AuxiliaryResult::Generated {
+                    title: fallback,
+                    parent_requester_did,
+                })
+            }
+        }
+    }
+
+    /// One bounded model call with its retry attempts, shared by every auxiliary
+    /// request that asks for a short text.
+    async fn generate_text(
+        &self,
+        generation: TextGeneration<'_>,
+        mut shutdown: watch::Receiver<bool>,
+        interrupt_rx: &mut watch::Receiver<
+            Option<gents_session::request::interrupt::InterruptIntent>,
+        >,
+    ) -> Result<TextAttempts> {
+        let TextGeneration {
+            label,
+            request_id,
+            prompt,
+            config,
+            call,
+            timeout,
+        } = generation;
         let mut last_error = None;
         for attempt in 1..=TITLE_GENERATION_MAX_ATTEMPTS {
             if *shutdown.borrow() {
-                return Ok(AuxiliaryResult::Interrupted);
+                return Ok(TextAttempts::Interrupted);
             }
             let mut attempt_config = config.clone();
             attempt_config.provider_call = ProviderCall {
@@ -599,51 +705,53 @@ impl AuxiliaryTask {
                 _ = async {
                     let _ = shutdown.wait_for(|value| *value).await;
                 } => {
-                    flush_received_title_partial(call.capture.as_ref(), "shutdown").await?;
-                    return Ok(AuxiliaryResult::Interrupted);
+                    flush_received_auxiliary_partial(call.capture.as_ref(), label, "shutdown").await?;
+                    return Ok(TextAttempts::Interrupted);
                 }
                 result = super::request::prepare_unless_interrupted(
                     interrupt_rx,
-                    nuclei::time::timeout(self.agent_config.title_timeout, run),
+                    nuclei::time::timeout(timeout, run),
                 ) => match result {
                     Some(result) => result,
                     None => {
-                        flush_received_title_partial(call.capture.as_ref(), "interrupt").await?;
-                        return Ok(AuxiliaryResult::Interrupted);
+                        flush_received_auxiliary_partial(call.capture.as_ref(), label, "interrupt").await?;
+                        return Ok(TextAttempts::Interrupted);
                     }
                 },
             };
             match result {
-                Ok(Ok(raw)) => {
-                    return Ok(AuxiliaryResult::Generated {
-                        title: sanitize_generated_title(&raw, fallback_source),
-                        parent_requester_did,
-                    })
-                }
+                Ok(Ok(raw)) => return Ok(TextAttempts::Text(raw)),
                 Ok(Err(error)) => {
-                    flush_received_title_partial(call.capture.as_ref(), "provider error").await?;
+                    flush_received_auxiliary_partial(
+                        call.capture.as_ref(),
+                        label,
+                        "provider error",
+                    )
+                    .await?;
                     if !title_attempt_is_retryable(&error) {
                         return Err(anyhow::Error::from(error)
-                            .context("title audit provider/output invariant failed"));
+                            .context(format!("{label} audit provider/output invariant failed")));
                     }
                     last_error = Some(anyhow::Error::from(error));
                 }
                 Err(_) => {
-                    flush_received_title_partial(call.capture.as_ref(), "provider timeout").await?;
+                    flush_received_auxiliary_partial(
+                        call.capture.as_ref(),
+                        label,
+                        "provider timeout",
+                    )
+                    .await?;
                     last_error = Some(anyhow::anyhow!(
-                        "title inference timed out after {}s",
-                        self.agent_config.title_timeout.as_secs()
+                        "{label} inference timed out after {}s",
+                        timeout.as_secs()
                     ));
                 }
             }
-            tracing::warn!(request_id, attempt, error = %last_error.as_ref().expect("failed attempt has error"), "title inference failed");
+            tracing::warn!(request_id, attempt, label, error = %last_error.as_ref().expect("failed attempt has error"), "auxiliary inference failed");
         }
-        let fallback = sanitize_generated_title("", fallback_source);
-        tracing::info!(request_id, title = %fallback, error = ?last_error.map(|error| error.to_string()), "using fallback conversation title after provider failures");
-        Ok(AuxiliaryResult::Generated {
-            title: fallback,
-            parent_requester_did,
-        })
+        Ok(TextAttempts::Exhausted(
+            last_error.expect("every attempt failed with an error"),
+        ))
     }
 }
 
@@ -706,3 +814,6 @@ fn sanitize_generated_title(raw_title: &str, fallback_source: &str) -> String {
 
 #[cfg(test)]
 mod owned_tests;
+
+#[cfg(test)]
+mod recap_tests;

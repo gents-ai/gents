@@ -1,4 +1,4 @@
-use super::support::{item_cfg_test, owned_by, parse_production, production_sources, repo_root};
+use super::support::{item_cfg_test, owned_by, repo_root, with_inventory};
 use syn::visit::{self, Visit};
 
 /// Owner and library interfaces: the seams where callers decide behavior by
@@ -129,14 +129,17 @@ fn owner_interfaces_use_thiserror() {
         })
         .collect::<Vec<_>>();
     assert!(missing.is_empty(), "owner modules not found: {missing:?}");
-    let violations = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .filter(|(relative, _)| OWNER_MODULES.iter().any(|owner| owned_by(relative, owner)))
-        .filter(|(_, syntax)| anyhow_sites(syntax) > 0)
-        .map(|(relative, _)| {
-            format!("{relative}: names anyhow; return a module-owned thiserror enum")
-        })
-        .collect::<Vec<_>>();
+    let violations = with_inventory(|inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .filter(|(relative, _)| OWNER_MODULES.iter().any(|owner| owned_by(relative, owner)))
+            .filter(|(_, syntax)| anyhow_sites(syntax) > 0)
+            .map(|(relative, _)| {
+                format!("{relative}: names anyhow; return a module-owned thiserror enum")
+            })
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "owner interface rule failed:\n{}",

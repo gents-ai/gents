@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use crate::app::transcript::{clip, wrap};
+use crate::app::transcript::{clip, drawn, wrap};
 
 /// The columns a continuation line needs under its field before it falls back to the row's text.
 const ROOM: usize = 12;
@@ -25,7 +25,8 @@ where
     let mut lines = Vec::new();
     for (row, text) in rows.iter().enumerate() {
         let text = drawn(text.as_ref());
-        if Span::raw(text.as_str()).width() <= width {
+        if Span::raw(&*text).width() <= width {
+            let text = text.into_owned();
             lines.push(Line { row, text });
             continue;
         }
@@ -54,12 +55,6 @@ where
         text: clip(&drawn(text.as_ref()), usize::from(width)),
     };
     rows.iter().enumerate().map(cut).collect()
-}
-
-/// `row` as the buffer draws it. The buffer drops control characters, each its own grapheme, so
-/// `wrap`'s lines are runs of this text and not of `row`.
-fn drawn(row: &str) -> String {
-    row.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// The column the rest of `row`, from byte `at`, continues under.

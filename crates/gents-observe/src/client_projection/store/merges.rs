@@ -21,6 +21,14 @@ impl ClientStore {
         });
         retire_request_placeholders(&mut rows.requests, &incoming.requests);
         upsert_rows_by_key(&mut rows.requests, incoming.requests, request_merge_key);
+        upsert_rows_by_key(&mut rows.questions, incoming.questions, |row| {
+            row.doc_id.clone()
+        });
+        upsert_rows_by_key(
+            &mut rows.question_answers,
+            incoming.question_answers,
+            |row| row.doc_id.clone(),
+        );
         union_immutable_rows(
             &mut rows.transcript_messages,
             incoming.transcript_messages,
@@ -220,6 +228,8 @@ impl ClientStore {
             runtimes: self.runtimes.clone(),
             node_readiness: self.node_readiness.clone(),
             requests: self.requests.clone(),
+            questions: self.questions.clone(),
+            question_answers: self.question_answers.clone(),
             transcript_messages: self.transcript_messages.clone(),
             output_segments: self.output_segments.clone(),
             sessions: self.sessions.clone(),

@@ -752,6 +752,8 @@ enum ModelScope {
     OneShot,
     #[serde(rename = "access_review")]
     AccessReview,
+    #[serde(rename = "recap")]
+    Recap,
 }
 
 impl From<ModelScope> for CaptureScopeKind {
@@ -763,6 +765,7 @@ impl From<ModelScope> for CaptureScopeKind {
             ModelScope::Title => Self::Title,
             ModelScope::OneShot => Self::OneShot,
             ModelScope::AccessReview => Self::AccessReview,
+            ModelScope::Recap => Self::Recap,
         }
     }
 }

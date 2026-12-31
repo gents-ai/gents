@@ -122,6 +122,7 @@ fn refusal(error: SessionOperationError) -> Response {
         | SessionOperationError::InvalidDid { .. }
         | SessionOperationError::InvalidDocument { .. }
         | SessionOperationError::RevisionOutOfRange { .. }
+        | SessionOperationError::HistorySelection(_)
         | SessionOperationError::ForkSourceBusy { .. }
         | SessionOperationError::ForkTurnOutOfRange { .. }
         | SessionOperationError::ForkMessageNotEditable { .. }

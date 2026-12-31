@@ -1,4 +1,4 @@
-use super::support::{all_rust_sources, repo_root};
+use super::support::with_inventory;
 use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
 
@@ -81,30 +81,24 @@ fn std_hash_sites(syntax: &syn::File) -> usize {
 /// (`into_iter().collect()`, `.into()`), so no file names the std type.
 #[test]
 fn hash_maps_use_rapidhash() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations = sources
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            (std_hash_sites(&syntax) > 0).then(|| {
+    let violations = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter(|file| std_hash_sites(file.syntax()) > 0)
+            .map(|file| {
                 format!(
                     "{}: names a std hash map, set or hasher; use rapidhash",
-                    path.strip_prefix(&root)
+                    file.path
+                        .strip_prefix(inventory.root())
                         .expect("source under repo root")
                         .display()
                 )
             })
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "rapidhash rule failed:\n{}",

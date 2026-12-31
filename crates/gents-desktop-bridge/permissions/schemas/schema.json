@@ -1675,6 +1675,18 @@
           "markdownDescription": "Denies the desktop_provider_usage_read command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_question_observe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-question-observe",
+          "markdownDescription": "Enables the desktop_question_observe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_question_observe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-question-observe",
+          "markdownDescription": "Denies the desktop_question_observe command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_request_attachments command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-request-attachments",
@@ -2341,10 +2353,10 @@
           "markdownDescription": "Client start/shutdown, selected-agent, runtime reconnect, client reset, and application quit\n#### This permission set includes:\n\n- `allow-desktop-client-start`\n- `allow-desktop-client-shutdown`\n- `allow-desktop-set-selected-node`\n- `allow-desktop-node-reconnect`\n- `allow-desktop-app-quit`\n- `allow-desktop-client-reset`"
         },
         {
-          "description": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`",
+          "description": "Session/conversation snapshot, live-delta, question and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`\n- `allow-desktop-question-observe`",
           "type": "string",
           "const": "session-read",
-          "markdownDescription": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`"
+          "markdownDescription": "Session/conversation snapshot, live-delta, question and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`\n- `allow-desktop-question-observe`"
         },
         {
           "description": "Explicit selected-session hydration retry\n#### This permission set includes:\n\n- `allow-desktop-session-reload`",

@@ -43,7 +43,7 @@ pub const AGENT_REQUEST_FIELDS: &str = r#"
                     workspace_owner_node_did
                     workspace_authority
                     workspace_seal_hash
-                    filed_under { node_did session_id }
+                    filed_under_ref: _filed_underID
 "#;
 
 /// The session a row is filed under. DefraDB decided the relation at creation,

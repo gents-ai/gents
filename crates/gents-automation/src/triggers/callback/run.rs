@@ -1265,13 +1265,13 @@ pub(super) async fn callback_for_recovery(
 
 /// Whether a `failed` `CallbackInvocation` is still eligible for retry by the
 /// callback owner, reusing `retry_allowed` and `attempts_allowed`.
-fn failed_invocation_may_retry(
-    callback: &gents_documents::Callback,
+fn failed_invocation_may_retry_for_handler(
+    handler: &gents_documents::CallbackHandler,
     lifecycle_state: &str,
     action_journal: Option<&str>,
     attempts: i64,
 ) -> Result<bool> {
-    let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = &callback.handler else {
+    let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = handler else {
         return Ok(false);
     };
     let attempts = u32::try_from(attempts).unwrap_or(0);
@@ -1282,6 +1282,40 @@ fn failed_invocation_may_retry(
         attempts,
         gents_pack::plugin::attempts_allowed(*max_attempts),
     ))
+}
+
+fn failed_invocation_may_retry(
+    callback: &gents_documents::Callback,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    failed_invocation_may_retry_for_handler(
+        &callback.handler,
+        lifecycle_state,
+        action_journal,
+        attempts,
+    )
+}
+
+/// Whether a `CallbackInvocation` row is final from the callback owner's
+/// perspective given its already-loaded `CallbackHandler`.
+pub fn invocation_is_final_for_handler(
+    handler: &gents_documents::CallbackHandler,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    match lifecycle_state {
+        LIFECYCLE_SUCCEEDED | LIFECYCLE_DENIED => Ok(true),
+        LIFECYCLE_FAILED => Ok(!failed_invocation_may_retry_for_handler(
+            handler,
+            lifecycle_state,
+            action_journal,
+            attempts,
+        )?),
+        _ => Ok(false),
+    }
 }
 
 async fn invocation_is_final_with_loader<F, Fut>(

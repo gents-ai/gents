@@ -58,7 +58,7 @@ def cases : List Case :=
   , intakeCase "unadmitted_is_barrier" [pending 2, pending 3] [3]
   , intakeCase "unsafe_provider_boundary" [pending 2] [2] false
   , intakeCase "stale_active_observation" [pending 2] [2] true (user 9)
-  , intakeCase "foreign_requester_is_barrier"
+  , intakeCase "foreign_requester_is_passed"
       [{ pending 2 with requester := some 2 }, pending 3] [2,3]
   , intakeCase "agent_message_same_authority"
       [{ pending 2 with source := .steering }] [2]
@@ -77,7 +77,7 @@ def cases : List Case :=
       .replace (some 1) [2,3] 0 1 []⟩
   , ⟨"edit_selected_unpublished", { initial [pending 3] with folding := [pending 2] },
       .replace (some 1) [2,3] 0 1 [replacement 4 2]⟩
-  , intakeCase "expired_steering_is_barrier" [{pending 2 with fresh := false}, pending 3] [2,3]
+  , intakeCase "expired_steering_is_passed" [{pending 2 with fresh := false}, pending 3] [2,3]
   , managementCase "expired_pending_edit_rejected" [{pending 2 with fresh := false}] [2] 0 1 [replacement 4 2]
   , managementCase "promote_queued_head" [pending 2 .queue, pending 3 .queue]
       [2,3] 0 1 [replacement 4 2]
@@ -91,12 +91,15 @@ def cases : List Case :=
       [2,3] 0 2 [replacement 4 2, { replacement 5 3 with delivery := .queue }]
   , ⟨"promote_claimed_selection_rejected", { initial [pending 3 .queue] with active := some 2 },
       .replace (some 1) [2,3] 0 1 [replacement 4 3]⟩
+  , intakeCase "other_context_is_passed" [{ pending 2 with turnContext := 7 }, pending 3] [2,3]
+  , intakeCase "other_assignment_is_passed"
+      [{ pending 2 with goalAssignment := some ("goal", "opening") }, pending 3] [2,3]
   ]
 
 theorem intake_and_management_decisions :
     (cases.map fun c => c.after.isSome) =
       [true,true,true,false,false,true,true,true,true,true,false,false,false,false,false,true,true,true,false,
-       true,true,false,false,false,false] := by
+       true,true,false,false,false,false,true,true] := by
   native_decide
 
 theorem selected_exact_contiguous_prefix :
@@ -107,10 +110,13 @@ theorem queued_turn_is_passed_in_place :
     ((cases[1]!).after.map fun s => (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
       some ([3], [2]) := by native_decide
 
-theorem unadmitted_and_foreign_barriers_preserve_pending :
-    ([cases[2]!, cases[5]!].map fun c =>
-      c.after.map fun s => (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
-      [some ([],[2,3]), some ([],[2,3])] := by native_decide
+theorem unadmitted_barrier_preserves_pending :
+    ((cases[2]!).after.map fun s => (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
+      some ([], [2,3]) := by native_decide
+
+theorem foreign_steer_is_passed_in_place :
+    ((cases[5]!).after.map fun s => (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
+      some ([3], [2]) := by native_decide
 
 /-- A steer selected past a queued turn and not published when the turn ends
 returns to its created place: the earlier queued turn runs first. -/
@@ -136,9 +142,9 @@ theorem selected_edit_invalidates_provisional_selection :
       [some (some 1, [], [3]), some (some 1, [], [4,3])] := by native_decide
 
 
-theorem stale_steering_is_barrier :
+theorem stale_steer_is_passed_in_place :
     ((cases[17]!).after.map fun s =>
-      (s.folding.map (·.requestId),s.pending.map (·.requestId))) = some ([],[2,3]) := by
+      (s.folding.map (·.requestId),s.pending.map (·.requestId))) = some ([3],[2]) := by
   native_decide
 
 theorem stale_pending_edit_is_rejected : (cases[18]!).after = none := by native_decide
@@ -162,5 +168,10 @@ theorem promoting_the_last_of_three_retains_the_other_slots_and_active_request :
       (entry.requestId, entry.orderKey, entry.delivery))) =
       some (some 1, [(7,2,.steer), (5,3,.queue), (6,4,.queue)]) := by
   native_decide
+
+theorem passed_steer_is_left_pending_and_next_selected :
+    ([cases[25]!, cases[26]!].map fun c => c.after.map fun s =>
+      (s.folding.map (·.requestId), s.pending.map (·.requestId))) =
+      [some ([3], [2]), some ([3], [2])] := by native_decide
 
 end SessionQueue.ManagementCases

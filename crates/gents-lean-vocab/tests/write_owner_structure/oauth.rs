@@ -1,6 +1,4 @@
-use super::support::{
-    cfg_test, macro_strings, owned_by, parse_production, path_name, production_sources, repo_root,
-};
+use super::support::{cfg_test, macro_strings, owned_by, path_name, with_inventory};
 use syn::visit::{self, Visit};
 use syn::{ExprCall, ExprMethodCall, ItemFn, ItemImpl, ItemMod};
 
@@ -114,24 +112,26 @@ fn oauth_pick_findings(syntax: &syn::File) -> (Vec<String>, usize) {
 
 #[test]
 fn oauth_credential_picks_go_through_the_resolver() {
-    let root = repo_root();
-    let mut violations = Vec::new();
-    for (relative, syntax) in parse_production(&root, production_sources(&root)) {
-        if owned_by(&relative, OAUTH_CREDENTIAL_OWNER) {
-            continue;
+    let violations = with_inventory(|inventory| {
+        let mut violations = Vec::new();
+        for (relative, syntax) in inventory.production() {
+            if owned_by(relative, OAUTH_CREDENTIAL_OWNER) {
+                continue;
+            }
+            let (found, reads) = oauth_pick_findings(syntax);
+            violations.extend(
+                found
+                    .into_iter()
+                    .map(|found| format!("{relative}: {found}")),
+            );
+            if reads > 0 {
+                violations.push(format!(
+                    "{relative}: {reads} OAuthCredential row read(s); pick through inference::auth::credential::resolve_oauth_credential"
+                ));
+            }
         }
-        let (found, reads) = oauth_pick_findings(&syntax);
-        violations.extend(
-            found
-                .into_iter()
-                .map(|found| format!("{relative}: {found}")),
-        );
-        if reads > 0 {
-            violations.push(format!(
-                "{relative}: {reads} OAuthCredential row read(s); pick through inference::auth::credential::resolve_oauth_credential"
-            ));
-        }
-    }
+        violations
+    });
     assert!(
         violations.is_empty(),
         "OAuth credential picks bypass the resolver:\n{}",

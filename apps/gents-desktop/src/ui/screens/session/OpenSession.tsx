@@ -430,7 +430,7 @@ export function OpenSession() {
                 sentTurn={sentTurn}
                 anchorSentTurn={anchorSentTurn}
                 onOwner={setOwner}
-                onSent={addSent}
+                onSent={roomForTicks ? addSent : undefined}
                 workers={workers}
                 parentWork={parentWork}
                 workerActions={workerActions}

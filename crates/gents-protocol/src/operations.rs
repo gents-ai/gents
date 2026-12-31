@@ -13,6 +13,7 @@ pub mod mcp_service;
 pub mod p2p;
 pub mod pack;
 pub mod permission;
+pub mod question;
 pub mod request;
 pub mod schema;
 pub mod service;

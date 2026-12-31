@@ -248,6 +248,21 @@ pub(crate) fn stream_safe_lines<F>(
     root: Option<&Path>,
     path: &Path,
     prefix_len: Option<usize>,
+    on_line: F,
+) -> Option<StreamedSessionMeta>
+where
+    F: FnMut(usize, &str) -> bool,
+{
+    stream_lines_outside_slot(root, path, prefix_len, |_| false, on_line)
+}
+
+/// [`stream_safe_lines`] for a source that rewrites a first line in place: when
+/// `is_slot` names that line, the content digests leave it out.
+pub(crate) fn stream_lines_outside_slot<F>(
+    root: Option<&Path>,
+    path: &Path,
+    prefix_len: Option<usize>,
+    is_slot: fn(&[u8]) -> bool,
     mut on_line: F,
 ) -> Option<StreamedSessionMeta>
 where
@@ -281,17 +296,22 @@ where
         if bytes_read.saturating_add(read) as u64 > MAX_SESSION_FILE_BYTES {
             return None;
         }
+        let slot = line_idx == 0 && is_slot(&buf);
         if let Some(target_len) = prefix_len {
             if prefix_hash.is_none() && bytes_read < target_len {
                 let remaining = target_len - bytes_read;
                 if remaining <= read {
                     let mut prefix_hasher = full_hasher.clone();
-                    prefix_hasher.update(&buf[..remaining]);
+                    if !slot {
+                        prefix_hasher.update(&buf[..remaining]);
+                    }
                     prefix_hash = Some(digest_to_hex(&prefix_hasher.finalize()));
                 }
             }
         }
-        full_hasher.update(&buf);
+        if !slot {
+            full_hasher.update(&buf);
+        }
         bytes_read += read;
 
         let line = String::from_utf8_lossy(&buf);

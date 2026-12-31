@@ -106,3 +106,77 @@ async fn query_inputs_do_not_grow_with_unrelated_completed_requests() {
             .unwrap();
     }
 }
+
+/// Calls an import brought: they name no request of this node and account no tokens.
+async fn imported_calls(access: &gents_store::config_client::ConfigAccess, count: usize) {
+    let inputs = (0..count)
+        .map(|i| {
+            json!({
+                "call_id": format!("imported-{i}"), "request_id": "import:session",
+                "request_doc_id": "import:session", "node_did": "did:test:accounting",
+                "session_id": "session", "call_kind": "inference", "call_seq": i,
+                "queued_at": format!("2026-09-01T00:{:02}:{:02}Z", i / 60, i % 60),
+            })
+        })
+        .collect::<Vec<_>>();
+    let input = gents_protocol::graphql::graphql_input_literal(&json!(inputs)).unwrap();
+    access
+        .write(
+            "context_accounting.imported_fixture",
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+}
+
+#[nuclei::test]
+async fn calls_without_accounting_are_not_paged_through() {
+    let db = gents_store::test_support::TestStore::start(
+        "context-unaccounted-history",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        db.node.clone(),
+        db.node_identity.did().parse().unwrap(),
+    );
+    let own = request(&access, "session", None, "2026-10-01T00:00:00Z").await;
+    imported_calls(&access, 300).await;
+
+    let imported = MeasuredRead::new(&access);
+    let rows = load_latest_session_context_calls(&imported, "did:test:accounting", None, "session")
+        .await
+        .unwrap();
+    assert!(rows.is_empty(), "{rows:?}");
+    // The indexed page, and one request for the two probes of calls that name no session.
+    assert_eq!(imported.queries.load(Ordering::Relaxed), 2);
+
+    // The session goes on after its import.
+    for (sequence, call_id) in ["native-first", "native-second"].into_iter().enumerate() {
+        call(
+            &access,
+            &own,
+            call_id,
+            Some("session"),
+            Some(&format!("2026-10-08T00:00:0{sequence}Z")),
+            Some(i64::try_from(sequence).unwrap()),
+        )
+        .await;
+    }
+    let mixed = MeasuredRead::new(&access);
+    let rows = load_latest_session_context_calls(&mixed, "did:test:accounting", None, "session")
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["call_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["native-second", "native-first"]
+    );
+    // One indexed page, its calls' requests, and the probes.
+    assert_eq!(mixed.queries.load(Ordering::Relaxed), 3);
+}

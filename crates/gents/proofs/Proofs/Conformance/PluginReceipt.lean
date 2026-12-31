@@ -8,7 +8,20 @@ open ToolPolicy.PluginReceipt
 
 attribute [conformance_vocabulary] Terminal.spelling
 
-deriving instance ToJson for Verdict, Receipt, Terminal, Decision
+deriving instance ToJson for Verdict, Receipt, Terminal, Decision, ConfigBatchItem
+
+inductive BatchDecisionKind where
+  | admitted | rejectedNestedBatch | rejectedPluginRun
+  deriving DecidableEq, Repr, ToJson
+
+structure BatchAdmissionInput where
+  items : List ConfigBatchItem
+  deriving ToJson
+
+structure BatchAdmissionOutput where
+  decision : BatchDecisionKind
+  failedIndex : Option Nat
+  deriving ToJson
 
 structure CommitInput where
   terminal : Terminal
@@ -34,5 +47,25 @@ def commits : Family CommitInput CommitOutput where
   model := fun i =>
     let candidate := published i.terminal i.receipt
     { published := candidate, decision := decide i.rowTerminal i.existing candidate }
+
+@[conformance_family]
+def batchAdmission : Family BatchAdmissionInput BatchAdmissionOutput where
+  inputs :=
+    let atoms := [ConfigBatchItem.ordinary, .help, .nestedBatch, .pluginRun]
+    let singles := atoms.map fun a => [a]
+    let pairs := atoms.flatMap fun a => atoms.map fun b => [a, b]
+    let triples := [
+      [.ordinary, .help, .ordinary],
+      [.ordinary, .help, .pluginRun],
+      [.ordinary, .help, .nestedBatch],
+      [.help, .pluginRun, .nestedBatch],
+      [.ordinary, .nestedBatch, .pluginRun]
+    ]
+    (singles ++ pairs ++ triples).map fun items => { items }
+  model := fun i =>
+    match admitBatch i.items with
+    | .admitted => { decision := .admitted, failedIndex := none }
+    | .rejectedNestedBatch idx => { decision := .rejectedNestedBatch, failedIndex := some idx }
+    | .rejectedPluginRun idx => { decision := .rejectedPluginRun, failedIndex := some idx }
 
 end Conformance.PluginReceipt

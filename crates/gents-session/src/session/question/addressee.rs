@@ -4,7 +4,9 @@ use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_admission::{AgentRequestAdmissionKind, RuntimeInternalSourceKind};
 use gents_protocol::row::AgentRequestRow;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
+use gents_store::graphql::escape_graphql_string;
+use rapidhash::{RapidHashMap, RapidHashSet};
 
 /// Lean `Question.Addressee.Admission`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -94,6 +96,36 @@ pub(crate) fn filing_recipient(
     }
 }
 
+/// Lean `Question.Addressee.asksOnly`.
+pub(crate) fn asks_only(reader: &str, lineage: &[Hop], node_owner: Option<&str>) -> bool {
+    match lineage_root(lineage) {
+        LineageRoot::Signed(signer) => signer == reader,
+        LineageRoot::AutomatedTrigger => node_owner == Some(reader),
+        LineageRoot::Other => false,
+    }
+}
+
+/// A request to read and, for a parent, the source its continuation names.
+type Step = (String, Option<Option<String>>);
+
+fn hop(row: &AgentRequestRow, named_source: Option<Option<String>>) -> (Hop, Option<Step>) {
+    let named = named_source.is_none_or(|source| source.as_deref() == Some(&row.request_id));
+    let admission = match named {
+        true => Admission::of(row),
+        false => Admission::Other,
+    };
+    let hop = Hop {
+        admission,
+        signer: row.admission_signer_did.clone().unwrap_or_default(),
+    };
+    let parent = row
+        .caused_by_parent_request_doc_id
+        .clone()
+        .filter(|_| admission == Admission::LocalControl)
+        .map(|parent| (parent, Some(row.runtime_source_request_id.clone())));
+    (hop, parent)
+}
+
 /// Who the claimed `request` asks: the run's signer, the root of
 /// its continuations, or for a trigger run the Node's owner.
 pub(crate) async fn addressee(
@@ -108,20 +140,24 @@ pub(crate) async fn addressee(
         );
         return Ok(filing_recipient(Some(&admitted.signer_did), &[], None));
     }
-    let (lineage, _) = lineage_with_claim(access, &request.request_doc_id).await?;
-    let owner = match lineage_root(&lineage) {
+    let lineage = lineage_with_claim(access, &request.request_doc_id).await?;
+    if lineage.ask_withheld {
+        return Ok(None);
+    }
+    let owner = match lineage_root(&lineage.hops) {
         LineageRoot::AutomatedTrigger => {
             automated_trigger_owner(node, &request.node_did, &request.agent_did).await?
         }
         LineageRoot::Signed(_) | LineageRoot::Other => None,
     };
-    Ok(filing_recipient(None, &lineage, owner.as_deref()))
+    Ok(filing_recipient(None, &lineage.hops, owner.as_deref()))
 }
 
 /// Who a question asked on behalf of the stored request `request_doc_id` is
 /// for, outside a live tool request (a backgrounded MCP task asking for
-/// input): the request's admitted signer once its claim has committed, or else
-/// as [`filing_recipient`] decides from its lineage.
+/// input): `None` when the request withholds asking, else the request's
+/// admitted signer once its claim has committed, or else as
+/// [`filing_recipient`] decides from its lineage.
 pub async fn addressee_for_request_doc(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -129,21 +165,28 @@ pub async fn addressee_for_request_doc(
     node_did: &str,
     agent_did: &str,
 ) -> Result<Option<String>> {
-    let (lineage, head_claimed) = lineage_with_claim(access, request_doc_id).await?;
-    let claimed_signer = match lineage.first() {
+    let lineage = lineage_with_claim(access, request_doc_id).await?;
+    if lineage.ask_withheld {
+        return Ok(None);
+    }
+    let claimed_signer = match lineage.hops.first() {
         Some(Hop {
             admission: Admission::Client,
             signer,
-        }) if head_claimed && !signer.is_empty() => Some(signer.as_str()),
+        }) if lineage.head_claimed && !signer.is_empty() => Some(signer.as_str()),
         _ => None,
     };
-    let owner = match (claimed_signer, lineage_root(&lineage)) {
+    let owner = match (claimed_signer, lineage_root(&lineage.hops)) {
         (None, LineageRoot::AutomatedTrigger) => {
             automated_trigger_owner(node, node_did, agent_did).await?
         }
         _ => None,
     };
-    Ok(filing_recipient(claimed_signer, &lineage, owner.as_deref()))
+    Ok(filing_recipient(
+        claimed_signer,
+        &lineage.hops,
+        owner.as_deref(),
+    ))
 }
 
 /// The owner a trigger's run asks. A Node-tier Agent's run asks the Node's
@@ -162,22 +205,30 @@ pub(crate) async fn automated_trigger_owner(
     }
 }
 
+pub(crate) struct RequestLineage {
+    pub(crate) hops: Vec<Hop>,
+    pub(crate) head_claimed: bool,
+    pub(crate) ask_withheld: bool,
+}
+
 /// The filing request's admission, then each parent's while the request
 /// before it is a continuation: through its stored parent link, and only when
 /// its signed source request is that parent; a parent it does not name reads
-/// as `Other`. Also reports whether the head request has been claimed.
+/// as `Other`. Also reports whether the head request has been claimed and
+/// whether any hop in the continuation lineage withholds asking.
 pub(crate) async fn lineage_with_claim(
     access: &ConfigAccess,
     request_doc_id: &str,
-) -> Result<(Vec<Hop>, bool)> {
+) -> Result<RequestLineage> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Query, Selection,
     };
     use gents_protocol::request_lifecycle::RequestLifecycleState;
-    let mut lineage = Vec::new();
+    let mut hops = Vec::new();
     let mut head_claimed = false;
+    let mut ask_withheld = false;
     let mut seen = rapidhash::RapidHashSet::default();
-    let mut next = Some((request_doc_id.to_owned(), None::<Option<String>>));
+    let mut next: Option<Step> = Some((request_doc_id.to_owned(), None));
     while let Some((doc_id, named_source)) = next.take() {
         if !seen.insert(doc_id.clone()) {
             break;
@@ -185,6 +236,7 @@ pub(crate) async fn lineage_with_claim(
         let query = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
+                .field(fields::INPUT)
                 .field(fields::LIFECYCLE_STATE)
                 .field(fields::EXECUTION_GENERATION)
                 .field(fields::ADMISSION_KIND)
@@ -202,28 +254,92 @@ pub(crate) async fn lineage_with_claim(
         };
         let row: AgentRequestRow =
             serde_json::from_value(row.clone()).context("decode filing request lineage")?;
-        if lineage.is_empty() {
+        if hops.is_empty() {
             head_claimed = row.execution_generation.is_some()
                 && row
                     .lifecycle_state
                     .is_some_and(|state| state != RequestLifecycleState::Pending);
         }
-        let named = named_source.is_none_or(|source| source.as_deref() == Some(&row.request_id));
-        let admission = match named {
-            true => Admission::of(&row),
-            false => Admission::Other,
-        };
-        lineage.push(Hop {
-            admission,
-            signer: row.admission_signer_did.clone().unwrap_or_default(),
-        });
-        if admission == Admission::LocalControl {
-            next = row
-                .caused_by_parent_request_doc_id
-                .map(|parent| (parent, Some(row.runtime_source_request_id.clone())));
+        if row.input.as_ref().is_some_and(|input| input.withhold_ask) {
+            ask_withheld = true;
         }
+        let (hop, parent) = hop(&row, named_source);
+        hops.push(hop);
+        next = parent;
     }
-    Ok((lineage, head_claimed))
+    Ok(RequestLineage {
+        hops,
+        head_claimed,
+        ask_withheld,
+    })
+}
+
+/// The lineage of each of `request_docs`. One that cannot be read to its root
+/// ends early and so has no root.
+pub(crate) async fn lineages_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    request_docs: RapidHashSet<String>,
+) -> Result<RapidHashMap<String, Vec<Hop>>, ConfigClientError> {
+    const BATCH: usize = 200;
+    let mut rows: RapidHashMap<String, AgentRequestRow> = RapidHashMap::default();
+    let mut unread: Vec<String> = request_docs.iter().cloned().collect();
+    let mut known = request_docs.clone();
+    while !unread.is_empty() {
+        let mut parents = Vec::new();
+        for batch in unread.chunks(BATCH) {
+            let ids: Vec<String> = batch
+                .iter()
+                .map(|id| format!("\"{}\"", escape_graphql_string(id)))
+                .collect();
+            let read = txn
+                .cursor_rows(
+                    "AgentRequest",
+                    "_docID request_id admission_kind admission_signer_did runtime_source_kind runtime_source_request_id caused_by_parent_request_doc_id",
+                    &format!("_docID: {{ _in: [{}] }}", ids.join(", ")),
+                )
+                .await?;
+            for value in read {
+                let Some(doc_id) = value["_docID"].as_str().map(str::to_owned) else {
+                    continue;
+                };
+                let Ok(row) = serde_json::from_value::<AgentRequestRow>(value) else {
+                    continue;
+                };
+                if let (_, Some((parent, _))) = hop(&row, None) {
+                    if known.insert(parent.clone()) {
+                        parents.push(parent);
+                    }
+                }
+                rows.insert(doc_id, row);
+            }
+        }
+        unread = parents;
+    }
+    Ok(request_docs
+        .into_iter()
+        .map(|doc_id| {
+            let lineage = read_lineage(&rows, &doc_id);
+            (doc_id, lineage)
+        })
+        .collect())
+}
+
+fn read_lineage(rows: &RapidHashMap<String, AgentRequestRow>, request_doc: &str) -> Vec<Hop> {
+    let mut lineage = Vec::new();
+    let mut seen = RapidHashSet::default();
+    let mut next: Option<Step> = Some((request_doc.to_owned(), None));
+    while let Some((doc_id, named_source)) = next.take() {
+        let Some(row) = rows.get(&doc_id) else {
+            break;
+        };
+        if !seen.insert(doc_id) {
+            break;
+        }
+        let (hop, parent) = hop(row, named_source);
+        lineage.push(hop);
+        next = parent;
+    }
+    lineage
 }
 
 /// The Node document's native owner, as the runtime reading its own Node
@@ -235,34 +351,36 @@ pub(crate) async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Resu
         Some(runtime),
         "question.addressee.node_owner",
         |txn| {
-            Box::pin(async move {
-                let Some((doc_id, _)) = gents_documents::read_desired_state_record_in_txn(
-                    txn,
-                    gents_store::collection::Collection::Node,
-                    node_did,
-                    node_did,
-                )
-                .await?
-                else {
-                    return Ok::<_, anyhow::Error>(None);
-                };
-                let owners = txn
-                    .document_owners("Node", std::slice::from_ref(&doc_id))
-                    .await?;
-                Ok(owners
-                    .into_iter()
-                    .find(|observed| observed.doc_id == doc_id && observed.visible)
-                    .and_then(|observed| observed.owner)
-                    .map(|owner| owner.as_str().to_owned()))
-            })
+            Box::pin(async move { Ok::<_, anyhow::Error>(node_owner_in_txn(txn, node_did).await?) })
         },
     )
     .await
 }
 
+/// The Node document's native owner, or `None` when the caller cannot observe it.
+pub(crate) async fn node_owner_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+) -> Result<Option<String>, ConfigClientError> {
+    let filter = format!(
+        r#"node_did: {{ _eq: "{}" }}"#,
+        escape_graphql_string(node_did)
+    );
+    let nodes = txn.cursor_rows("Node", "_docID", &filter).await?;
+    let Some(doc_id) = nodes.first().and_then(|row| row["_docID"].as_str()) else {
+        return Ok(None);
+    };
+    let owners = txn.document_owners("Node", &[doc_id.to_owned()]).await?;
+    Ok(owners
+        .into_iter()
+        .find(|observed| observed.doc_id == doc_id && observed.visible)
+        .and_then(|observed| observed.owner)
+        .map(|owner| owner.as_str().to_owned()))
+}
+
 #[cfg(test)]
 mod conformance {
-    use super::{filing_recipient, Admission, Hop};
+    use super::{asks_only, filing_recipient, Admission, Hop};
 
     #[test]
     fn a_question_is_addressed_as_the_model_says() {
@@ -280,6 +398,21 @@ mod conformance {
                 &lineage,
                 input.node_owner.as_deref(),
             )
+        });
+    }
+
+    #[test]
+    fn a_reader_has_seen_every_question_as_the_model_says() {
+        gents_lean_vocab::families::question_access_sight::replay::<Admission>(|input| {
+            let lineage: Vec<Hop> = input
+                .lineage
+                .iter()
+                .map(|hop| Hop {
+                    admission: hop.admission,
+                    signer: hop.signer.clone(),
+                })
+                .collect();
+            asks_only(&input.reader, &lineage, input.node_owner.as_deref())
         });
     }
 }

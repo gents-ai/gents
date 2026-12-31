@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run live Engineer evals against a served model and judge them.
 
+  live_engineer_eval.py qualify-smoke RESULT... --denied-control RESULT
+      [--false-failure RUN_ID]... [--regression RUN_ID]...
   live_engineer_eval.py probe --out DIR
   live_engineer_eval.py run --out DIR --scope case|smoke|suites --image TAG [--container-root DIR]
   live_engineer_eval.py run --out DIR --scope ladder --gents BIN [--home DIR]
@@ -48,6 +50,7 @@ command-execution mode and the isolation.
 import argparse
 import collections
 import contextlib
+import datetime
 import json
 import math
 import os
@@ -63,14 +66,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import release_evidence
 import suites
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUITE = "hygiene-smoke"
 CASE = "core-data-tables-totals"
+AGENT_CASE = ("agent-config", "cursor-no-host-tools")
 SMOKE_CASES = (
     ("inference-config", "val-minimal-limits"),
-    ("agent-config", "cursor-no-host-tools"),
+    AGENT_CASE,
     ("hygiene-smoke", "core-data-tables-totals"),
 )
 SMOKE_TRIALS = 3
@@ -774,6 +779,9 @@ def base_result(args, model):
         result["smoke_evidence"] = "harness_error"
         result["smoke_source"] = {key: os.environ.get("GITHUB_" + key.upper())
                                   for key in ("run_id", "run_attempt", "event_name", "ref")}
+        if args.job_started:
+            started = datetime.datetime.fromtimestamp(args.job_started, datetime.timezone.utc)
+            result["smoke_source"]["started_utc"] = started.date().isoformat()
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
     elif args.scope in ("smoke", "suites"):
@@ -893,7 +901,98 @@ def report_unavailable(args, result, reason):
     return SKIPPED if outcome == "skipped" else 1
 
 
+def smoke_grades(path):
+    """Recheck a retained smoke result against its individual grades."""
+    result = json.loads(path.read_text())
+    source = result["smoke_source"]
+    if (result["scope"] != "smoke" or result["trials"] != SMOKE_TRIALS
+            or result["sampling"] != TARGET_SAMPLING or not result["model"]
+            or not source["run_id"] or not source["run_attempt"]
+            or not all(result[field] and all(c in "0123456789abcdef" for c in result[field])
+                       for field in REVISIONS)):
+        raise ValueError(f"{path}: missing fixed smoke configuration or provenance")
+    release_evidence.validate_launch(result)
+    rows = result["trials_detail"]
+    cases = result["cases"]
+    expected = {"/".join(case) for case in SMOKE_CASES}
+    if set(cases) != expected or len(rows) != len(expected) * SMOKE_TRIALS:
+        raise ValueError(f"{path}: wrong smoke cases or trial count")
+    failed = set()
+    for suite, case in SMOKE_CASES:
+        key = f"{suite}/{case}"
+        members = [r for r in rows if (r["suite"], r["case_id"]) == (suite, case)]
+        counts, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
+        release_evidence.validate_trial_seeds(members, result["seed_base"], key)
+        finished, passes = counts
+        if finished != SMOKE_TRIALS or any(suites.count(r["score_bp"]) is None for r in members):
+            raise ValueError(f"{path}: incomplete grades for {key}")
+        verdict = "pass" if passes > SMOKE_TRIALS // 2 else "fail"
+        if (cases[key]["planned"] != SMOKE_TRIALS or cases[key]["finished"] != finished
+                or cases[key]["passes"] != passes or cases[key]["verdict"] != verdict
+                or any(r["split"] != cases[key]["split"] for r in members)):
+            raise ValueError(f"{path}: inconsistent grades for {key}")
+        if verdict == "fail":
+            failed.add(key)
+    expected_outcome = ("graded_failure", "fail") if failed else ("graded_pass", "pass")
+    if (result["smoke_evidence"], result["outcome"]) != expected_outcome:
+        raise ValueError(f"{path}: incomplete or inconsistent smoke evidence")
+    return result, failed
+
+
+def qualify_smoke(args):
+    """A reviewer attributes each red run after inspecting its transcript."""
+    week = {}
+    failed = set()
+    configurations = set()
+    revisions = set()
+    for path in args.results:
+        result, failures = smoke_grades(path)
+        source = result["smoke_source"]
+        run_id = source["run_id"]
+        day = datetime.date.fromisoformat(source["started_utc"])
+        if source["event_name"] != "schedule" or source["ref"] != "refs/heads/main":
+            raise ValueError(f"{path}: expected a scheduled run on main")
+        if run_id in week or day in week.values():
+            raise ValueError(f"{path}: repeated run or day")
+        week[run_id] = day
+        revisions.add(result["gents_revision"])
+        configurations.add((result["model"], result["suites_revision"]))
+        if failures:
+            failed.add(run_id)
+    if len(week) != 7 or (max(week.values()) - min(week.values())).days != 6:
+        raise ValueError("expected seven consecutive UTC days of graded smoke runs")
+    false = set(args.false_failure)
+    regressions = set(args.regression)
+    if false & regressions or (false | regressions) != failed:
+        raise ValueError(f"classify each failed run exactly once: {sorted(failed)}")
+    control, failures = smoke_grades(args.denied_control)
+    if (control["smoke_source"]["event_name"] != "workflow_dispatch"
+            or control["smoke_source"]["run_id"] in week or "/".join(AGENT_CASE) not in failures):
+        raise ValueError("the separate denied control must fail the Agent case by majority")
+    if control["gents_revision"] in revisions:
+        raise ValueError("the denied control must use a separate Gents revision")
+    if configurations != {(control["model"], control["suites_revision"])}:
+        raise ValueError("the week and control must use the same model and suites revision")
+    return {"first_day": min(week.values()).isoformat(), "last_day": max(week.values()).isoformat(),
+            "model": control["model"], "suites_revision": control["suites_revision"],
+            "runs": sorted(week), "false_failures": sorted(false), "regressions": sorted(regressions),
+            "false_failure_rate": len(false) / len(week), "denied_control": control["smoke_source"]["run_id"],
+            "control_revision": control["gents_revision"]}
+
+
 def main():
+    if sys.argv[1:2] == ["qualify-smoke"]:
+        parser = argparse.ArgumentParser(description=qualify_smoke.__doc__)
+        parser.add_argument("results", nargs="+", type=pathlib.Path)
+        parser.add_argument("--denied-control", type=pathlib.Path, required=True,
+                            help="reviewed dispatch on a separate build denying the Engineer manage_agents")
+        parser.add_argument("--false-failure", action="append", default=[])
+        parser.add_argument("--regression", action="append", default=[])
+        try:
+            print(json.dumps(qualify_smoke(parser.parse_args(sys.argv[2:])), indent=2))
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            parser.error(str(error))
+        return 0
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["probe", "run"])
     parser.add_argument("--out", type=pathlib.Path, required=True)

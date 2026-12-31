@@ -3729,8 +3729,11 @@ async fn apply_keyed_family_mutation(
     Ok(())
 }
 
-#[nuclei::test]
+const CASES_AT_ONCE: usize = 4;
+
+#[nuclei::test(threads = 4)]
 async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Result<()> {
+    use futures::{StreamExt as _, TryStreamExt as _};
     use gents_lean_vocab::families::identity_keyed_projection_affected_agents as family;
 
     let entries = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
@@ -3738,70 +3741,81 @@ async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Re
             "description": "Find a probe", "fields": ["name"]}]
     }))?;
 
-    for case in family::cases::<KeyedMutationCollection, KeyedMutationKind>() {
-        let input = &case.input;
-        let (directory, runtime, node, projector) = projection_node_with_projector().await?;
-        let owner = gents_store::config_client::ConfigAccess::local_as(
-            node.clone(),
-            identity::Did::new(runtime.did())?,
-        );
-        let node_value = escape_graphql_string(runtime.did());
-        let mut docs = seed_keyed_family_fixture(
-            &owner,
-            &runtime,
-            directory.path(),
-            &node_value,
-            &entries,
-            input,
-        )
-        .await?;
+    futures::stream::iter(family::cases::<KeyedMutationCollection, KeyedMutationKind>())
+        .map(|case| {
+            let entries = &entries;
+            async move {
+                let input = &case.input;
+                let (directory, runtime, node, projector) =
+                    projection_node_with_projector().await?;
+                let owner = gents_store::config_client::ConfigAccess::local_as(
+                    node.clone(),
+                    identity::Did::new(runtime.did())?,
+                );
+                let node_value = escape_graphql_string(runtime.did());
+                let mut docs = seed_keyed_family_fixture(
+                    &owner,
+                    &runtime,
+                    directory.path(),
+                    &node_value,
+                    entries,
+                    input,
+                )
+                .await?;
 
-        projector.reset_touched_agent_docs();
-        projector.reset_zanzibar_read_counts();
-        apply_keyed_family_mutation(&owner, &runtime, &node_value, &mut docs, input).await?;
+                projector.reset_touched_agent_docs();
+                projector.reset_zanzibar_read_counts();
+                apply_keyed_family_mutation(&owner, &runtime, &node_value, &mut docs, input)
+                    .await?;
 
-        let mut observed = projector
-            .touched_agent_docs()
-            .into_iter()
-            .map(|doc_id| {
-                docs.agent_keys_by_doc
-                    .get(&doc_id)
-                    .cloned()
-                    .unwrap_or_else(|| panic!("unknown touched doc_id {doc_id} in {}", input.name))
-            })
-            .collect::<Vec<_>>();
-        observed.sort();
-        case.check(observed);
-        assert_eq!(
-            projector.zanzibar_read_counts().0,
-            0,
-            "case {} scanned NODE_OBJECT_ID",
-            input.name
-        );
-        let snapshot_grants = || async {
-            let mut grants = std::collections::BTreeMap::new();
-            for (key, did) in &docs.agent_dids {
-                let get = node
-                    .nac_manager()
-                    .check_permission(did, NodePermission::CollectionGet)
-                    .await?;
-                let patch = node
-                    .nac_manager()
-                    .check_permission(did, NodePermission::CollectionPatch)
-                    .await?;
-                grants.insert(key.clone(), (get, patch));
+                let mut observed = projector
+                    .touched_agent_docs()
+                    .into_iter()
+                    .map(|doc_id| {
+                        docs.agent_keys_by_doc
+                            .get(&doc_id)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                panic!("unknown touched doc_id {doc_id} in {}", input.name)
+                            })
+                    })
+                    .collect::<Vec<_>>();
+                observed.sort();
+                case.check(observed);
+                assert_eq!(
+                    projector.zanzibar_read_counts().0,
+                    0,
+                    "case {} scanned NODE_OBJECT_ID",
+                    input.name
+                );
+                let snapshot_grants = || async {
+                    let mut grants = std::collections::BTreeMap::new();
+                    for (key, did) in &docs.agent_dids {
+                        let get = node
+                            .nac_manager()
+                            .check_permission(did, NodePermission::CollectionGet)
+                            .await?;
+                        let patch = node
+                            .nac_manager()
+                            .check_permission(did, NodePermission::CollectionPatch)
+                            .await?;
+                        grants.insert(key.clone(), (get, patch));
+                    }
+                    anyhow::Ok(grants)
+                };
+                let before_reconcile = snapshot_grants().await?;
+                node.database().reconcile_document_projector().await?;
+                let after_reconcile = snapshot_grants().await?;
+                assert_eq!(
+                    after_reconcile, before_reconcile,
+                    "case {} diverged from full reconciliation",
+                    input.name
+                );
+                node.shutdown().await?;
+                anyhow::Ok(())
             }
-            anyhow::Ok(grants)
-        };
-        let before_reconcile = snapshot_grants().await?;
-        node.database().reconcile_document_projector().await?;
-        let after_reconcile = snapshot_grants().await?;
-        assert_eq!(
-            after_reconcile, before_reconcile,
-            "case {} diverged from full reconciliation",
-            input.name
-        );
-        node.shutdown().await?;
-    }
-    Ok(())
+        })
+        .buffer_unordered(CASES_AT_ONCE)
+        .try_collect::<()>()
+        .await
 }

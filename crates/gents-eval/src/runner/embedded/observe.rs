@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures::future::BoxFuture;
 use gents_protocol::output::MessageRole;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::transcript::present_message;
@@ -18,16 +19,20 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::graphql::{first_row, graphql_with_transaction_retry};
 use gents_store::subscription_source::ChangeSubscription;
 
-#[async_trait::async_trait]
 pub trait ObservationHook: Send + Sync {
-    async fn on_state(&self, _state: &str, _session_id: Option<&str>) {}
-    async fn on_interrupt_requested(&self) {}
-    async fn on_tick(&self, _elapsed: Duration) {}
+    fn on_state<'a>(&'a self, _state: &'a str, _session_id: Option<&'a str>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+    fn on_interrupt_requested<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+    fn on_tick<'a>(&'a self, _elapsed: Duration) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
 }
 
 pub struct NoHook;
 
-#[async_trait::async_trait]
 impl ObservationHook for NoHook {}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -538,13 +538,12 @@ impl AgentRuntimeHome {
         )
         .await
         .unwrap();
-        gents_session::session::update_session_title_with_source(
+        gents_session::session::rename_session_on(
             access,
             node_did,
-            Some(user_did),
+            user_did,
             session_id,
             "running runtime fixture",
-            gents_protocol::session::SessionTitleSource::User,
         )
         .await
         .unwrap();

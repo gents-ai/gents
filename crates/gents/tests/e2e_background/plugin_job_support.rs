@@ -21,7 +21,8 @@ use crate::support::accepted_turn::{
     AcceptedTurnSpec, PreparedAcceptedTurn,
 };
 use crate::support::fixtures::{
-    agent_target, bind_selected_managed_agent_backend, configure_agent_tools_as,
+    agent_target, bind_managed_agent_execution, bind_selected_managed_agent_backend,
+    configure_agent_tools_as,
 };
 use crate::support::{managed_agent_fixture, trial_store_at, ManagedAgentFixture};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamChunk, StreamPlan};
@@ -332,65 +333,19 @@ async fn bind_unreached_execution_timeouts(
     fixture: &ManagedAgentFixture,
     agent_dids: &[&str],
 ) {
-    use gents_documents::{
-        apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,
-        DesiredStateApplyPlan,
-    };
-    use gents_store::collection::Collection;
-
-    let owner = db.node_identity.did();
     let unreached_secs = i64::try_from(UNREACHED_DEADLINE.as_secs()).expect("unreached deadline");
     for agent_did in agent_dids {
-        let execution_id = format!("{agent_did}:unreached-execution");
-        fixture
-            .access
-            .transact_signed_conflict_rebuild("test.job_unreached_execution", |txn| {
-                let execution_id = &execution_id;
-                Box::pin(async move {
-                    let (_, agent) =
-                        read_desired_state_record_in_txn(txn, Collection::Agent, owner, agent_did)
-                            .await?
-                            .expect("managed job Agent must exist");
-                    let profile_id = agent["inference_profile_id"]
-                        .as_str()
-                        .expect("managed Agent inference profile");
-                    let (_, mut profile) = read_desired_state_record_in_txn(
-                        txn,
-                        Collection::InferenceProfile,
-                        owner,
-                        profile_id,
-                    )
-                    .await?
-                    .expect("managed Agent inference profile document must exist");
-                    profile["execution_id"] = json!(execution_id);
-                    let execution = json!({
-                        "node_did": owner,
-                        "execution_id": execution_id,
-                        "stream_liveness_timeout_secs": unreached_secs,
-                        "provider_idle_timeout_secs": unreached_secs,
-                    });
-                    let plan = DesiredStateApplyPlan::new(vec![
-                        DesiredStateApplyDocument {
-                            collection: Collection::InferenceExecution,
-                            add: execution.clone(),
-                            update: execution,
-                        },
-                        DesiredStateApplyDocument {
-                            collection: Collection::InferenceProfile,
-                            add: profile.clone(),
-                            update: profile,
-                        },
-                    ])?;
-                    apply_desired_state_plan(
-                        txn,
-                        &plan,
-                        &gents_inference::resolved::ProviderProfilePolicy,
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("bind job agent unreached execution timeouts");
+        bind_managed_agent_execution(
+            db,
+            fixture,
+            agent_did,
+            gents_documents::InferenceExecution {
+                stream_liveness_timeout_secs: Some(unreached_secs),
+                provider_idle_timeout_secs: Some(unreached_secs),
+                ..Default::default()
+            },
+        )
+        .await;
     }
 }
 

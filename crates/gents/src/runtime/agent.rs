@@ -175,6 +175,10 @@ pub struct DocumentRuntimeOptions {
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     pub startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
     pub prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
+    /// When `true`, run only startup recovery sweeps and cleanup without
+    /// opening request admission or spawning agents, triggers, cron, MCP, or
+    /// pack services.
+    pub recovery_mode: bool,
     pub plugin_home: Option<PathBuf>,
     pub native_executables: gents_tools::native::NativeExecutables,
     pub oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
@@ -253,6 +257,7 @@ pub struct Gents {
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
     prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
+    recovery_mode: bool,
     startup_recovery:
         Arc<std::sync::RwLock<Option<gents_protocol::startup_recovery::StartupRecoveryReport>>>,
     #[cfg(test)]
@@ -370,7 +375,17 @@ impl Gents {
             .clone()
             .context("resolved document runtime snapshot is missing its node owner")?;
         let default_agent_did = runtime_node.default_agent_did.clone();
-        let mut agents = resolved_snapshot.agents_with_tools()?;
+        let mut agents = match resolved_snapshot.agents_with_tools() {
+            Ok(agents) => agents,
+            Err(error) if options.recovery_mode => {
+                tracing::warn!(
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "ignoring unresolvable agent tool surfaces while booting in fenced Recovery Mode"
+                );
+                Vec::new()
+            }
+            Err(error) => return Err(error),
+        };
         agents.sort_by(|left, right| {
             let left_is_default = left.agent.agent_did == default_agent_did;
             let right_is_default = right.agent.agent_did == default_agent_did;
@@ -417,6 +432,7 @@ impl Gents {
             startup_build_failure_observer: options.startup_build_failure_observer,
             startup_readiness: options.startup_readiness,
             prior_run_observation: options.prior_run_observation,
+            recovery_mode: options.recovery_mode,
             startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: options.router_dispatch_probe,
@@ -486,6 +502,11 @@ impl Gents {
         &self,
     ) -> Option<gents_protocol::startup_recovery::PriorRunObservation> {
         self.prior_run_observation
+    }
+
+    /// Whether this runtime was constructed in fenced Recovery Mode.
+    pub fn is_recovery_mode(&self) -> bool {
+        self.recovery_mode
     }
 
     pub fn agents(&self) -> &[AgentWithTools] {

@@ -165,7 +165,7 @@ describe("Add node enrollment", () => {
           <AgentsScreen setUpLocal />
         </Profiler>
       ) : route.name === "localNodeSettings" ? (
-        <LocalNodeSettings />
+        <LocalNodeSettings item={route.item} />
       ) : route.name === "nodes" ? (
         <AgentsScreen />
       ) : (
@@ -247,6 +247,19 @@ describe("Add node enrollment", () => {
       nodeDid: FORGE_DID,
       section: "inference",
     });
+  });
+
+  it("opens the row a link is for, also while setup is needed", () => {
+    const { app } = fleet([forge], [FORGE_DID]);
+    const { nav } = fromSessions(app, "/local-node/settings/host-access");
+    expect(nav().route).toEqual({
+      name: "agent",
+      nodeDid: FORGE_DID,
+      section: "agent",
+      item: "host-access",
+    });
+    act(() => nav().back());
+    expect(nav().route).toEqual({ name: "sessions" });
   });
 
   it("opens the nodes page for settings when this machine has no node", () => {

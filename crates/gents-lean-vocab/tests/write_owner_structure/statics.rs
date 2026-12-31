@@ -1,6 +1,5 @@
 use super::support::{
-    cfg_test, item_cfg_test, named_exceptions, parse_production, production_site_counts,
-    production_sources, repo_root,
+    cfg_test, item_cfg_test, named_exceptions, production_site_counts, with_inventory,
 };
 use syn::visit::{self, Visit};
 
@@ -166,18 +165,20 @@ fn process_static_sites(syntax: &syn::File) -> usize {
 /// this test owns the ban: no production site remains and none is admitted.
 #[test]
 fn ambient_request_context_is_banned() {
-    let root = repo_root();
-    let violations = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .filter_map(|(relative, syntax)| {
-            let sites = ambient_context_sites(&relative, &syntax);
-            (sites > 0).then(|| {
-                format!(
-                    "{relative}: {sites} thread_local!/task_local!/shard_local! static(s); pass request context as an argument or field"
-                )
+    let violations = with_inventory(|inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .filter_map(|(relative, syntax)| {
+                let sites = ambient_context_sites(relative, syntax);
+                (sites > 0).then(|| {
+                    format!(
+                        "{relative}: {sites} thread_local!/task_local!/shard_local! static(s); pass request context as an argument or field"
+                    )
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "ambient request context is banned:\n{}",

@@ -1,4 +1,6 @@
 pub mod adapters;
+#[cfg(test)]
+mod bulk_tests;
 pub mod chunking;
 mod env_apply;
 pub mod filter;
@@ -18,7 +20,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use gents_store::config_client::ConfigAccess;
 
 use filter::{decide_env_admission, decide_session_admission, AdmissionDecision};
-use session_apply::{apply_one_session, record_errored_cursor, SessionApplyContext};
+use session_apply::{apply_one_session_resuming, record_errored_cursor, SessionApplyContext};
 use types::{
     decision_reason, env_summary, preview_plan_digest, DiscoveredEnvItem, DiscoveredSession,
     ImportApplyReport, ImportOptions, ImportPreview, ImportRoots, PlannedSession, SkippedItem,
@@ -369,6 +371,26 @@ async fn apply_bounded(
         }
     }
 
+    apply_plan(
+        access,
+        target,
+        options,
+        plan,
+        on_progress,
+        session_concurrency,
+    )
+    .await
+}
+
+/// Writes what `plan` found, against whatever the home holds by now.
+async fn apply_plan(
+    access: &ConfigAccess,
+    target: &ImportTarget<'_>,
+    options: &ImportOptions,
+    plan: EvaluatedPlan,
+    on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
+    session_concurrency: usize,
+) -> Result<ImportApplyReport, ExternalImportError> {
     let agent_doc_id = load_agent_doc_id(access, target.node_did, target.agent_did).await?;
 
     let mut report = ImportApplyReport {
@@ -435,7 +457,7 @@ async fn apply_bounded(
         let session_ctx_ref = &session_ctx;
         let mut results = stream::iter(active_sessions.into_iter().map(
             |(session, cursor, action)| async move {
-                let res = apply_one_session(
+                let res = apply_one_session_resuming(
                     session_ctx_ref,
                     Arc::clone(&session),
                     cursor.as_ref(),

@@ -24,7 +24,9 @@ pub(crate) use documents::{
     create_callback_result, create_pending_invocation, update_invocation, CallbackInvocationDoc,
     CallbackResultDoc,
 };
-pub use run::{invocation_is_final, invocation_is_final_with_access};
+pub use run::{
+    invocation_is_final, invocation_is_final_for_handler, invocation_is_final_with_access,
+};
 pub(crate) use run::{recover_changed_invocations, recover_local_invocations};
 
 pub(crate) const LIFECYCLE_PENDING: &str = "pending";

@@ -1,3 +1,5 @@
+import Mathlib.Data.Multiset.AddSub
+
 namespace SessionSearchIndex
 
 /-- How far a session's durable `AgentMessage` sequence has moved relative to
@@ -28,8 +30,9 @@ inductive TriggerKind where
   | explicitReindex
   deriving DecidableEq, Repr
 
-/-- Whether the unindexed tail contains native (non-`ExternalImport`) messages
-    or only `ExternalImport` messages owned by the external importer. -/
+/-- Who wrote a set of messages, the unindexed tail or a whole session: at
+    least one of them native (non-`ExternalImport`), or only the external
+    importer. -/
 inductive TailOwnership where
   | native
   | externalImportOnly
@@ -223,14 +226,24 @@ theorem fenced_append_contiguous (w cur t : Nat) (cut : CutCheck)
 theorem stale_coverage_retries : decideCommit .alreadyCovered .stale = .retryFromFreshWatermark := by
   rfl
 
-/-- Decision: a forced import can replace the whole active cut only when
-    the external source covers every indexed turn. A continuation beyond
-    that source requires a full session reindex. -/
-def recutImport (cut : CutCheck) (coversIndexed : Bool) : Bool :=
-  cut == .stale && coversIndexed
+/-- Decision: an import owns a session's index when the importer wrote every
+    message of the session, and either the source it read holds every turn the
+    index covers or the last import of it failed. A session continued natively
+    holds turns the source does not. An index reaching past the source was
+    otherwise written by a later read of it, such as another import's. In both
+    cases the import only appends. -/
+def importOwnsIndex (messages : TailOwnership) (sourceCoversIndex lastImportFailed : Bool) : Bool :=
+  messages == .externalImportOnly && (sourceCoversIndex || lastImportFailed)
 
-theorem partial_import_preserves_chunks (cut : CutCheck) :
-    recutImport cut false = false := by cases cut <;> rfl
+/-- An import that owns an index writes the chunks the session should hold at
+    the current cut and that it lacks, and retires those it should not hold.
+    Whatever it held, exactly the chunks it should hold are left. -/
+theorem owned_import_leaves_the_desired_chunks {chunk : Type} [DecidableEq chunk]
+    (held desired : Multiset chunk) :
+    held - (held - desired) + (desired - held) = desired := by
+  ext c
+  simp only [Multiset.count_add, Multiset.count_sub]
+  omega
 
 /-- What asks the sweep scheduler to consider a full sweep of every saved
     session: an event that invalidates the incremental change feed, or the

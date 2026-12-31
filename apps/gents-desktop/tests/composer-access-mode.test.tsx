@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type { AccessModeState } from "@source-inc/gents-desktop-client";
 
@@ -25,8 +25,6 @@ import {
   type AccessModeSeed,
   createAccessModeHarness,
 } from "./ui-harness/accessModeHarness";
-
-beforeEach(() => {});
 
 /* every call the chip makes of the node, so a test waits on the answers
    themselves and not on a clock */
@@ -171,6 +169,8 @@ describe("the composer's access chip", () => {
     show(await chatWith("ask"), { sessionId: CHAT });
     const opened = await openPopover();
     expect(opened).toHaveAccessibleDescription(LINE.ask);
+    for (const id of opened.getAttribute("aria-describedby")!.split(" "))
+      expect(document.getElementById(id)).not.toBeNull();
     expect(
       within(opened).getByRole("group", { name: "Permission mode" }),
     ).toBeVisible();
@@ -245,7 +245,7 @@ describe("the composer's access chip", () => {
     expect(chip()).toHaveTextContent(/^Auto$/);
     expect(api.readAccessMode).toHaveBeenCalledWith(SCOPE);
     expect(popover()).toHaveAccessibleDescription(
-      "Auto · set after the first message Runs routine actions; reviews the rest.",
+      "Auto · from the folder default Runs routine actions; reviews the rest. You can choose a mode once you’ve sent the first message.",
     );
     expect(segments()).toEqual([
       ["Ask", "false", true],
@@ -265,7 +265,7 @@ describe("the composer's access chip", () => {
     await openPopover();
     expect(chip()).toHaveTextContent(/^Permissions$/);
     expect(popover()).toHaveAccessibleDescription(
-      "Not set · set after the first message Runs without asking.",
+      "Not set Runs without asking. You can choose a mode once you’ve sent the first message.",
     );
     expect(segments().map(([, , disabled]) => disabled)).toEqual([true, true, true]);
     expect(screen.queryByRole("button", { name: "Forget all" })).toBeNull();

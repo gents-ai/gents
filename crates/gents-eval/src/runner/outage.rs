@@ -90,7 +90,11 @@ impl ProviderGate {
     }
 
     pub(super) fn suspect(&self) {
-        self.suspect.store(true, Ordering::Relaxed);
+        self.suspect.store(true, Ordering::Release);
+    }
+
+    pub(super) fn is_suspected(&self) -> bool {
+        self.suspect.load(Ordering::Acquire)
     }
 
     pub(super) async fn admit(
@@ -100,7 +104,7 @@ impl ProviderGate {
         spec: &TrialSpec,
         stopped: &CancellationToken,
     ) -> Admission {
-        if !self.suspect.load(Ordering::Relaxed) {
+        if !self.suspect.load(Ordering::Acquire) {
             return Admission::Admitted;
         }
         let _turn = nuclei::select! {
@@ -108,10 +112,10 @@ impl ProviderGate {
             () = stopped.cancelled() => return Admission::Stopped,
             turn = self.turn.lock() => turn,
         };
-        if self.down.load(Ordering::Relaxed) {
+        if self.down.load(Ordering::Acquire) {
             return Admission::ProviderDown;
         }
-        if !self.suspect.load(Ordering::Relaxed) {
+        if !self.suspect.load(Ordering::Acquire) {
             return Admission::Admitted;
         }
         let started = Instant::now();
@@ -125,7 +129,7 @@ impl ProviderGate {
             let limit_secs = self.limit.as_secs();
             match outage_step(answers, waited_secs, limit_secs) {
                 OutageStep::Admit => {
-                    self.suspect.store(false, Ordering::Relaxed);
+                    self.suspect.store(false, Ordering::Release);
                     tracing::info!(
                         run_id,
                         waited_secs,
@@ -147,7 +151,7 @@ impl ProviderGate {
                     }
                 }
                 OutageStep::Stop => {
-                    self.down.store(true, Ordering::Relaxed);
+                    self.down.store(true, Ordering::Release);
                     return Admission::ProviderDown;
                 }
             }

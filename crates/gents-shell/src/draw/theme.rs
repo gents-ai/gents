@@ -155,6 +155,7 @@ pub fn tone(tone: Tone) -> Style {
         Tone::Del => DEL,
         Tone::You => DEFAULT,
         Tone::Reply => DEFAULT,
+        Tone::Faint => FAINT,
         Tone::Code => DEFAULT,
         Tone::File(_) => DEFAULT,
     };

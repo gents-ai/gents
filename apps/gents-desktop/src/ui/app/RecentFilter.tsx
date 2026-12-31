@@ -31,6 +31,7 @@ import {
   useAgentChoices,
   type Option,
 } from "@/ui/screens/SessionFilters";
+import { CustomizeItem } from "./CustomizeNav";
 import { listViews, recentDefault, useListViews } from "./listViews";
 
 /** The side nav's options for its recent sessions: whether sessions other
@@ -144,6 +145,8 @@ export const RecentFilter = memo(function RecentFilter({
             Reset filters
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        <CustomizeItem />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -441,6 +441,7 @@ impl super::RequestInput<RequestAttachment> {
             max_turns: self.max_turns,
             write_within: self.write_within,
             withhold_ask: self.withhold_ask,
+            ends_with_answer: self.ends_with_answer,
         };
         Ok((input, files))
     }

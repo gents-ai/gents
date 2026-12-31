@@ -476,4 +476,30 @@ def wakeNotifications : Family WakeNotificationInput Bool where
     , { background := true, terminal := false, replay := false, changed := false } ]
   model := fun i => wakeNotificationAccepted i.background i.terminal i.replay i.changed
 
+structure ReadParentInput where
+  parentDepth : Nat
+  spawnedByPluginChild : Bool
+  parentState : String
+  hasStartedAt : Bool
+  deriving ToJson
+
+private def readParentAncestries : List (Nat × Bool) :=
+  [ (0, false), (1, false), (ToolPolicy.PluginCalls.maxCompositionDepth - 1, false)
+  , (ToolPolicy.PluginCalls.maxCompositionDepth, false), (0, true) ]
+
+private def readParentStates : List String :=
+  ToolExecution.ToolCallState.all.map (·.toDefraDB) ++ ["unknown"]
+
+@[conformance_family]
+def readParentEligibility : Family ReadParentInput Bool where
+  inputs :=
+    readParentAncestries.flatMap fun (parentDepth, spawnedByPluginChild) =>
+      readParentStates.flatMap fun parentState =>
+        [false, true].map fun hasStartedAt =>
+          { parentDepth, spawnedByPluginChild, parentState, hasStartedAt }
+  model := fun i =>
+    let depth := if i.spawnedByPluginChild then none else some i.parentDepth
+    pluginEffectReadParentEligible depth (ToolExecution.ToolCallState.fromDefraDB? i.parentState)
+      i.hasStartedAt
+
 end Conformance.PluginEffects

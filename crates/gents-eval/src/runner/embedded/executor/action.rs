@@ -42,6 +42,7 @@ pub(super) async fn run(
         scope: env.scope,
         stage,
         since: &since,
+        quiet_for: env.settle_quiet,
     };
     match action {
         StageAction::FireSchedule(selector) => {

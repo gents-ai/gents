@@ -26,11 +26,12 @@ import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback"
 import { NO_PARENT } from "@/ui/screens/parentWork";
 import { NO_WORKERS } from "@/ui/screens/workers";
 import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
-import { createChatDelivery } from "@/hooks/chatDelivery";
+import { CHAT_SEND_DEADLINE_MS, createChatDelivery } from "@/hooks/chatDelivery";
 import { chatDraftOf, loadChatDrafts, saveChatDraft } from "@/hooks/chatDrafts";
 import { attachmentMetadata } from "@/hooks/attachmentMetadata";
 import { writeSession } from "@/hooks/sessionStore";
 import { sessionDraftKey } from "@/hooks/shellView";
+import { SLOW_SEND_NOTICE_MS } from "@/hooks/chatDeliveryQuiet";
 import { node, testApp, withApp } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChat } from "./chat-delivery-fixture";
@@ -43,6 +44,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const NODE = node().nodeDid;
 const SESSION = "session-open";
+/* a send in flight long enough for the composer to draw it */
+const SLOW_SEND_LEFT_MS = CHAT_SEND_DEADLINE_MS - SLOW_SEND_NOTICE_MS;
 
 function selectedTranscript() {
   return function Selected() {
@@ -128,7 +131,7 @@ function keep(
             ...draft,
             failure: { message: "The runtime connection was lost", error: null },
           }
-        : { ...draft, pendingUntil: Date.now() + 60_000 },
+        : { ...draft, pendingUntil: Date.now() + SLOW_SEND_LEFT_MS },
     ),
   );
 }
@@ -245,7 +248,7 @@ describe("a send drawn only in the session it was sent to", () => {
     expect(within(transcript()).queryByText("Sent from here")).toBeNull();
   });
 
-  it("leaves a new session's first message by the composer", () => {
+  it("leaves a new session's slow first message by the composer", () => {
     const { app } = fixture();
     keep(app, request({ requestId: "first", content: "First message" }), {
       selectedSessionId: null,

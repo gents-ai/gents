@@ -147,7 +147,7 @@ pub async fn claim_queue_allows(
         let seek = doc_id_seek_filter(&seen_session_docs);
         let response = txn
             .execute_local_response(&format!(
-                r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}, {session_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} lifecycle_state }} }}"#,
+                r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}, {session_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID lifecycle_state }} }}"#,
                 limit = CLAIM_QUEUE_PAGE_SIZE + 1,
             ))
             .await?;
@@ -211,7 +211,7 @@ pub async fn claim_queue_allows(
             let seek = doc_id_seek_filter(&seen_trigger_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, caused_by_trigger_id: {{ _eq: "{trigger}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} lifecycle_state }} }}"#,
+                    r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, caused_by_trigger_id: {{ _eq: "{trigger}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID lifecycle_state }} }}"#,
                     limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
@@ -344,7 +344,7 @@ async fn claim_receipts_for_requests(
             let seek = doc_id_seek_filter(&seen_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id fire_key trigger_id queued_serial filed_under {{ node_did session_id }} }} }}"#,
+                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id fire_key trigger_id queued_serial filed_under_ref: _filed_underID }} }}"#,
                     limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;

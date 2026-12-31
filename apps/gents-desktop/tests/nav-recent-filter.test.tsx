@@ -1,9 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 
+import { CustomizeNavDialog } from "@/ui/app/CustomizeNav";
 import { NavPanel, RailFlyout } from "@/ui/app/RailFlyout";
 import { navigate } from "@/ui/lib/router";
 import {
@@ -72,6 +73,7 @@ function showNav(list: SessionSummary[] = sessions) {
     testApp({ deployments: [node({ sessions: list })] }),
     <TooltipProvider>
       <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
+      <CustomizeNavDialog />
     </TooltipProvider>,
   );
   const u = userEvent.setup({ pointerEventsCheck: 0 });
@@ -293,5 +295,37 @@ describe("the side nav's recent sessions filter", () => {
     expect(toggleShown(all, ["a"], "a")).toEqual(["a"]);
     expect(isShown([], "a")).toBe(true);
     expect(isShown(["b"], "a")).toBe(false);
+  });
+});
+
+describe("the side nav's section titles", () => {
+  const recent = () => screen.getByRole("button", { name: "Recent" });
+
+  it("fold Recent away and back, and keep it so", async () => {
+    showNav();
+    expect(screen.getByText("Done")).toBeVisible();
+    await userEvent.click(recent());
+    expect(recent()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Done")).toBeNull();
+    expect(screen.queryByText("All sessions")).toBeNull();
+    cleanup();
+    showNav();
+    expect(screen.queryByText("Done")).toBeNull();
+    await userEvent.click(recent());
+    expect(screen.getByText("Done")).toBeVisible();
+  });
+
+  it("have Customize in Recent's menu, there while it is folded", async () => {
+    listViews.foldNav("recent", true);
+    showNav();
+    await userEvent.click(screen.getByRole("button", { name: /Recent sessions/ }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Customize sidebar…" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Customize sidebar" }),
+    ).toBeVisible();
+    /* it is one dialog for the whole app, so it would stay for the next test */
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
   });
 });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appliedGoalResult } from "./goal-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import type { GoalControlRequest } from "@source-inc/gents-desktop-client";
@@ -31,7 +31,6 @@ const REVISION = GOAL_REVISION;
 beforeEach(() => {
   vi.stubGlobal("localStorage", goalDeliveryStorage());
 });
-afterEach(() => vi.unstubAllGlobals());
 
 const goal = (status: string) => observedGoal(goalControl(status), { nodeDid: NODE });
 

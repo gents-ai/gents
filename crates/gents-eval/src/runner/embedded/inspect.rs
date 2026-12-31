@@ -495,4 +495,132 @@ mod tests {
                 .contains("outside the eval runs directory"));
         }
     }
+
+    #[nuclei::test]
+    async fn retained_inspection_and_transcript_export_succeed_after_scratch_prune() {
+        use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
+        use gents_session::request::lifecycle::{
+            build_signed_client_request, submit_client_request, ExecutionOrigin, RequestIdentity,
+            RequestSigner, RequestSpec,
+        };
+
+        let runs = tempfile::tempdir().unwrap();
+        let trial_dir = runs.path().join("trial");
+        let home_dir = trial_dir.join("home");
+        let workspace = trial_dir.join("workspace");
+        let db = crate::support::trial_store_at(&home_dir).await;
+        let signed_home =
+            gents_documents::test_support::SignedHome::enroll(db, "eval-inspect-pruned").await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let (db, user, client) = signed_home.into_parts();
+        let did = db.node_identity.did().to_owned();
+        let request = build_signed_client_request(
+            &client,
+            RequestSpec::new(
+                RequestPurpose::Normal,
+                RequestIdentity {
+                    request_id: "pruned-req".to_owned(),
+                    node_did: did.clone(),
+                    requester_did: Some(user.did().to_owned()),
+                    agent_did: binding.agent_did.clone(),
+                    session_id: "session".to_owned(),
+                    content: "survives scratch pruning".to_owned(),
+                    execution_origin: ExecutionOrigin::Interactive,
+                    created_at: "2026-01-01T00:00:00Z".to_owned(),
+                },
+                AgentRequestAdmissionRecord::client(user.did()),
+            ),
+            RequestSigner::Identity(&user),
+        )
+        .await
+        .unwrap();
+        submit_client_request(&client, &request).await.unwrap();
+        db.node.shutdown().await.expect("shutdown node");
+        drop(db);
+
+        std::fs::create_dir_all(home_dir.join("packs/unpacked")).unwrap();
+        std::fs::write(home_dir.join("packs/unpacked/core.pack"), b"core").unwrap();
+        std::fs::create_dir_all(home_dir.join("plugins/installed")).unwrap();
+        std::fs::write(home_dir.join("plugins/installed/p.wasm"), b"wasm").unwrap();
+        std::fs::create_dir_all(home_dir.join("keys")).unwrap();
+        std::fs::write(home_dir.join("keys/store.key"), b"key").unwrap();
+        std::fs::write(home_dir.join("init.json"), b"{}").unwrap();
+        std::fs::create_dir_all(home_dir.join("eval")).unwrap();
+        std::fs::write(home_dir.join("eval/server.stderr.log"), b"ok\n").unwrap();
+        std::fs::create_dir_all(workspace.join(".gents-tmp")).unwrap();
+        std::fs::write(workspace.join(".gents-tmp/tmp.bin"), b"tmp").unwrap();
+        std::fs::write(workspace.join("artifact.txt"), b"keep").unwrap();
+
+        let caller_workspace = runs.path().join("caller-workspace");
+        std::fs::create_dir_all(caller_workspace.join(".gents-tmp")).unwrap();
+        std::fs::write(caller_workspace.join(".gents-tmp/keep.bin"), b"keep").unwrap();
+
+        let executor = crate::runner::embedded::HostDrivenExecutor::child_process(
+            PathBuf::from("gents"),
+            crate::runner::Placement::dedicated_single(),
+            runs.path().to_path_buf(),
+            gents_store::test_support::test_edge(),
+        )
+        .unwrap()
+        .with_trial_workspace(caller_workspace.clone());
+
+        let (override_ws, override_owned) =
+            executor.workspace_dir_for_trial("caller-trial", &trial_dir);
+        assert_eq!(override_ws, caller_workspace);
+        assert!(!override_owned);
+        crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
+            &[],
+            override_owned.then_some(override_ws.as_path()),
+        );
+
+        let (trial_ws, trial_owned) = executor.workspace_dir_for_trial("owned-trial", &trial_dir);
+        assert_eq!(trial_ws, workspace);
+        assert!(trial_owned);
+        crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
+            std::slice::from_ref(&home_dir),
+            trial_owned.then_some(trial_ws.as_path()),
+        );
+
+        assert!(!home_dir.join("packs").exists());
+        assert!(home_dir.join("plugins/installed/p.wasm").is_file());
+        assert!(!workspace.join(".gents-tmp").exists());
+        assert!(caller_workspace.join(".gents-tmp/keep.bin").is_file());
+        assert!(home_dir.join("data").is_dir());
+        assert!(home_dir.join("keys/store.key").is_file());
+        assert!(home_dir.join("init.json").is_file());
+        assert!(home_dir.join("eval/server.stderr.log").is_file());
+        assert!(workspace.join("artifact.txt").is_file());
+
+        let at = locator(&did, "trial");
+        let requests = inspect_retained_requests(
+            &gents_store::test_support::test_edge(),
+            runs.path(),
+            &at,
+            &user,
+        )
+        .await
+        .unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].request.content.as_deref(),
+            Some("survives scratch pruning")
+        );
+
+        let transcript = crate::runner::embedded::export_retained_transcript(
+            &gents_store::test_support::test_edge(),
+            runs.path(),
+            &at,
+            &user,
+            vec!["pruned-req".to_owned()],
+            crate::runner::embedded::TranscriptOptions {
+                calls: crate::runner::embedded::TranscriptCalls::All,
+                redaction:
+                    gents_observe::observe::adapter_projection::ProjectionRedactionMode::Full,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(transcript.stages.len(), 1);
+        assert_eq!(transcript.stages[0].request_id, "pruned-req");
+    }
 }

@@ -1,6 +1,4 @@
-use super::support::{
-    cfg_test, item_cfg_test, parse_production, path_name, production_sources, repo_root,
-};
+use super::support::{cfg_test, item_cfg_test, path_name, with_inventory};
 use std::collections::BTreeSet;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -160,19 +158,21 @@ fn endpoint_construction_sites(syntax: &syn::File) -> usize {
 /// (`Identity.HeldAudience.recordCredential`).
 #[test]
 fn client_endpoints_are_built_by_their_owner() {
-    let root = repo_root();
-    let violations = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .filter(|(relative, _)| {
-            CLIENT_ENDPOINT_CRATES
-                .iter()
-                .any(|prefix| relative.starts_with(prefix))
-        })
-        .filter(|(_, syntax)| endpoint_construction_sites(syntax) > 0)
-        .map(|(relative, _)| {
-            format!("{relative}: builds a GraphqlEndpoint; use gents_store::config_client::runtime_endpoints::RuntimeEndpoints")
-        })
-        .collect::<Vec<_>>();
+    let violations = with_inventory(|inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .filter(|(relative, _)| {
+                CLIENT_ENDPOINT_CRATES
+                    .iter()
+                    .any(|prefix| relative.starts_with(prefix))
+            })
+            .filter(|(_, syntax)| endpoint_construction_sites(syntax) > 0)
+            .map(|(relative, _)| {
+                format!("{relative}: builds a GraphqlEndpoint; use gents_store::config_client::runtime_endpoints::RuntimeEndpoints")
+            })
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "client endpoint rule failed:\n{}",
@@ -255,15 +255,17 @@ fn stores_claimed_before_the_choice(syntax: &syn::File) -> Vec<String> {
 /// and a function that never checks the choice is not held to it.
 #[test]
 fn a_homes_choice_is_checked_before_its_store_is_claimed() {
-    let root = repo_root();
-    let violations = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .flat_map(|(relative, syntax)| {
-            stores_claimed_before_the_choice(&syntax)
-                .into_iter()
-                .map(move |name| format!("{relative}: `{name}` claims the home's store before checking its document-ACP choice"))
-        })
-        .collect::<Vec<_>>();
+    let violations = with_inventory(|inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .flat_map(|(relative, syntax)| {
+                stores_claimed_before_the_choice(syntax)
+                    .into_iter()
+                    .map(move |name| format!("{relative}: `{name}` claims the home's store before checking its document-ACP choice"))
+            })
+            .collect::<Vec<_>>()
+    });
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 

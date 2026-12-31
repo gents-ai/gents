@@ -323,6 +323,424 @@ mod tool_writes {
         assert_eq!(stamped.tool_row["lifecycle_state"], "failed");
         stamped.finish().await;
     }
+
+    async fn run_config_tool_call(name: &str, home: &tempfile::TempDir, args: Value) -> Finished {
+        let admission = published_admission(PublishedAdmissionOptions {
+            name: name.to_owned(),
+            real_identity: true,
+            ..Default::default()
+        })
+        .await
+        .expect("publish canonical native tool admission");
+        let (node, path, mut call) = (admission.node, admission.path, admission.tool);
+        node.add_collection("type Plain { body: String }")
+            .await
+            .unwrap();
+        let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
+        let node_did = admission.node_did;
+        let agent_did = call.actor().as_str().to_owned();
+        let agent_query = {
+            use gents_protocol::document_query::{
+                fields::agent as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::new()
+                    .field(fields::AGENT_DID)
+                    .field(fields::CREATION_NONCE),
+            )
+            .filter(Filter::eq(fields::AGENT_DID, &agent_did))
+            .limit(2)
+            .render()
+        };
+        let agent_rows = admission.client.read(&agent_query).await.unwrap();
+        let [agent_row] = agent_rows["data"]["Agent"].as_array().unwrap().as_slice() else {
+            panic!("expected one held Agent binding");
+        };
+        let agent_identity = gents_store::identity::resolve_agent_identity(
+            admission.runtime.as_ref(),
+            &gents_protocol::agent_identity::AgentIdentityBinding {
+                agent_did: agent_row["agent_did"].as_str().unwrap().to_owned(),
+                creation_nonce: agent_row["creation_nonce"].as_str().unwrap().to_owned(),
+            },
+        )
+        .unwrap();
+        admission
+            .client
+            .transact_write("test.grant_selected_self_config", |txn| {
+                let owner = node_did.clone();
+                let agent = agent_did.clone();
+                Box::pin(async move {
+                    gents_documents::grant_selected_self_configuration(txn, &owner, &agent).await
+                })
+            })
+            .await
+            .unwrap();
+        let config = gents_tools::surface::SelfConfigToolConfig {
+            enabled: true,
+            agent_did,
+            categories: std::collections::BTreeSet::from([
+                "tools".to_owned(),
+                "profile".to_owned(),
+            ]),
+            ..Default::default()
+        };
+        let tool = gents_tools::builtin::self_config::build_runtime_self_config_tools(
+            Arc::default(),
+            node.clone(),
+            agent_identity,
+            admission.runtime,
+            &config,
+            executor,
+            Arc::new(gents_session::task_run::NoTaskRunService),
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|tool| tool.name() == gents_protocol::tool_names::CONFIG_TOOL_NAME)
+        .unwrap();
+        let doc_id = call.doc_id().unwrap().to_owned();
+        let registry = gents_loop::live_output::LiveToolOutputRegistry::default();
+        let writer = registry.writer_for(doc_id.clone()).await;
+        writer
+            .record_deferred_writes(gents_loop::live_output::DeferredToolWrites::new(
+                "independent host observation",
+            ))
+            .await
+            .unwrap();
+        let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            identity: Some(
+                gents_loop::tool_call_lifecycle::runtime::ToolRequestIdentity::new(
+                    None,
+                    Some(NODE.into()),
+                    None,
+                    None,
+                ),
+            ),
+            live_output: Some(writer),
+            session_id: Some(format!("session-{name}")),
+            ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                None,
+                nuclei::sync::CancellationToken::new(),
+            )
+        }
+        .call();
+        let outcome = gents_loop::tool_call_lifecycle::runtime::call_tool_managed(
+            tool.as_ref(),
+            args.to_string(),
+            &scope_call,
+        )
+        .await;
+        let pending = registry.deferred_writes(&doc_id).await.unwrap();
+        assert_eq!(
+            pending.downcast_ref::<&'static str>(),
+            Some(&"independent host observation"),
+        );
+        call.stage_plugin_receipt(registry.plugin_receipt(&doc_id).await);
+        call.stage_deferred_writes(Some(pending));
+        let result = match outcome {
+            gents_loop::tool_call_lifecycle::ToolOutcome::Completed(text) => {
+                call.complete(&text).await.unwrap();
+                Ok(text)
+            }
+            gents_loop::tool_call_lifecycle::ToolOutcome::Failed { text, class, .. } => {
+                call.fail(&text, class).await.unwrap();
+                Err(text)
+            }
+            other => panic!("unexpected tool outcome: {other:?}"),
+        };
+        let tool_query = {
+            use gents_protocol::document_query::{
+                fields::agent_tool_call as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::new()
+                    .field(fields::LIFECYCLE_STATE)
+                    .field(fields::PLUGIN_EXECUTION_RECEIPT),
+            )
+            .filter(Filter::eq(fields::DOC_ID, &doc_id))
+            .limit(2)
+            .render()
+        };
+        let tool_row = call.access().unwrap().read(&tool_query).await.unwrap()["data"]
+            ["AgentToolCall"][0]
+            .clone();
+        Finished {
+            node,
+            path,
+            tool_row,
+            result,
+        }
+    }
+
+    async fn run_via_config_plugin_run(
+        name: &str,
+        home: &tempfile::TempDir,
+        record: &store::InstalledPlugin,
+        input: Value,
+    ) -> Finished {
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+        run_config_tool_call(
+            name,
+            home,
+            json!({"argv": ["plugin", "run", coordinate], "options": {"input": input}}),
+        )
+        .await
+    }
+
+    #[nuclei::test]
+    async fn config_plugin_run_persists_receipt_and_deferred_writes() {
+        let (home, mut record) = installed_echo();
+        let (declaration, fields) = grant(&["Plain"], &[], &[("Plain", &["body"])]);
+        record.declaration.data = Some(declaration);
+        record.data_collection_fields = fields;
+        store::write_record(home.path(), &record).unwrap();
+
+        let done = run_via_config_plugin_run(
+            "config-plugin-run-receipt-success",
+            &home,
+            &record,
+            json!({"response": "ok", "writes": [insert("Plain", "via-config-run")]}),
+        )
+        .await;
+        assert_eq!(done.tool_row["lifecycle_state"], "completed");
+        assert_eq!(done.bodies("Plain").await, ["via-config-run"]);
+        let text = done.result.as_ref().unwrap();
+        let payload: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(payload["output"]["response"], json!("ok"));
+        assert!(payload["output"].get("writes").is_none());
+        let receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(done.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            receipt.coordinate,
+            format!("{}/{}", record.namespace, record.name)
+        );
+        assert_eq!(receipt.artifact_digest, record.digest);
+        assert_eq!(
+            receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::Success
+        );
+        assert!(receipt.input_digest.starts_with("sha256:"));
+        assert!(receipt.output_digest.is_some());
+        done.finish().await;
+    }
+
+    #[nuclei::test]
+    async fn config_plugin_run_persists_receipt_on_plugin_failure_and_unserved_request() {
+        let (trap_home, trap_record) = installed_plugin(
+            r#"(module (memory (export "memory") 1) (func (export "_start") unreachable))"#,
+            None,
+        );
+        let trapped = run_via_config_plugin_run(
+            "config-plugin-run-receipt-trap",
+            &trap_home,
+            &trap_record,
+            json!({}),
+        )
+        .await;
+        assert_eq!(trapped.tool_row["lifecycle_state"], "failed");
+        assert!(trapped.result.is_err());
+        let trap_receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(trapped.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            trap_receipt.coordinate,
+            format!("{}/{}", trap_record.namespace, trap_record.name)
+        );
+        assert_eq!(trap_receipt.artifact_digest, trap_record.digest);
+        assert_eq!(
+            trap_receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::Failed
+        );
+        assert_eq!(trap_receipt.output_digest, None);
+        trapped.finish().await;
+
+        let (echo_home, echo_record) = installed_echo();
+        let unserved = run_via_config_plugin_run(
+            "config-plugin-run-receipt-unserved",
+            &echo_home,
+            &echo_record,
+            json!({"job_calls": {"requests": [{"id": "a", "child_output": {"slots": ["s"], "offset": 0, "limit": 1}}]}}),
+        )
+        .await;
+        assert_eq!(unserved.tool_row["lifecycle_state"], "failed");
+        assert!(unserved.result.is_err());
+        let unserved_receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(unserved.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            unserved_receipt.coordinate,
+            format!("{}/{}", echo_record.namespace, echo_record.name)
+        );
+        assert_eq!(unserved_receipt.artifact_digest, echo_record.digest);
+        assert_eq!(
+            unserved_receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::ExecutionError
+        );
+        assert_eq!(unserved_receipt.output_digest, None);
+        unserved.finish().await;
+    }
+
+    #[nuclei::test]
+    async fn config_batch_rejects_plugin_run_before_any_operation_runs() {
+        let (home, mut record) = installed_echo();
+        let (declaration, fields) = grant(&["Plain"], &[], &[("Plain", &["body"])]);
+        record.declaration.data = Some(declaration);
+        record.data_collection_fields = fields;
+        store::write_record(home.path(), &record).unwrap();
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+
+        let mixed = run_config_tool_call(
+            "config-batch-rejects-plugin-run-mixed",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {
+                            "argv": ["sampling", "create", "should-not-exist"],
+                            "set": {"temperature": 1}
+                        },
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "should-not-run")]}}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(mixed.tool_row["lifecycle_state"], "failed");
+        assert!(mixed.tool_row["plugin_execution_receipt"].is_null());
+        assert!(mixed.bodies("Plain").await.is_empty());
+        let sampling_query = {
+            use gents_protocol::document_query::{
+                fields::inference_sampling as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::new().field(fields::SAMPLING_ID))
+                .filter(Filter::eq(fields::SAMPLING_ID, "should-not-exist"))
+                .limit(2)
+                .render()
+        };
+        let sampling_rows = ConfigAccess::local(mixed.node.clone())
+            .read(&sampling_query)
+            .await
+            .unwrap();
+        assert_eq!(
+            sampling_rows["data"]["InferenceSampling"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0,
+            "{sampling_rows}"
+        );
+        let mixed_err: Value = serde_json::from_str(mixed.result.as_ref().unwrap_err()).unwrap();
+        let mixed_message = mixed_err["error"].as_str().unwrap();
+        assert!(
+            mixed_message.contains("batch item 1")
+                && mixed_message.contains("plugin run cannot be batched")
+                && mixed_message.contains("no operations ran"),
+            "{mixed_err}"
+        );
+        assert!(
+            mixed_err.get("batch").is_none_or(Value::is_null),
+            "{mixed_err}"
+        );
+        mixed.finish().await;
+
+        let control = run_config_tool_call(
+            "config-batch-control-sampling-create",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {
+                            "argv": ["sampling", "create", "admitted-item"],
+                            "set": {"temperature": 1}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(control.tool_row["lifecycle_state"], "completed");
+        assert!(control.result.is_ok(), "{:?}", control.result);
+        let control_query = {
+            use gents_protocol::document_query::{
+                fields::inference_sampling as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::new().field(fields::SAMPLING_ID))
+                .filter(Filter::eq(fields::SAMPLING_ID, "admitted-item"))
+                .limit(2)
+                .render()
+        };
+        let control_rows = ConfigAccess::local(control.node.clone())
+            .read(&control_query)
+            .await
+            .unwrap();
+        assert_eq!(
+            control_rows["data"]["InferenceSampling"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "{control_rows}"
+        );
+        control.finish().await;
+
+        let pair = run_config_tool_call(
+            "config-batch-rejects-plugin-run-pair",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "first")]}}
+                        },
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "second")]}}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(pair.tool_row["lifecycle_state"], "failed");
+        assert!(pair.tool_row["plugin_execution_receipt"].is_null());
+        assert!(pair.bodies("Plain").await.is_empty());
+        let pair_err: Value = serde_json::from_str(pair.result.as_ref().unwrap_err()).unwrap();
+        let pair_message = pair_err["error"].as_str().unwrap();
+        assert!(
+            pair_message.contains("batch item 0")
+                && pair_message.contains("plugin run cannot be batched")
+                && pair_message.contains("no operations ran"),
+            "{pair_err}"
+        );
+        assert!(
+            pair_err.get("batch").is_none_or(Value::is_null),
+            "{pair_err}"
+        );
+        pair.finish().await;
+
+        let help = run_config_tool_call(
+            "config-batch-allows-plugin-run-help",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {"argv": ["plugin", "run", "--help"]}
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(help.tool_row["lifecycle_state"], "completed");
+        assert!(help.tool_row["plugin_execution_receipt"].is_null());
+        assert!(help.result.is_ok(), "{:?}", help.result);
+        help.finish().await;
+    }
 }
 
 mod job_calls {

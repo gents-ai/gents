@@ -341,5 +341,177 @@ theorem reselection_from_nothing_requires_held (decode : Doc → Option Grants)
   simp [reselectionKeepsGrants, hd, Grants.boundedBy, Grants.bot, hcp] at h
   exact h.1.1.1
 
+theorem pack_authority_admits_pack_introduced_collection :
+    packAuthorityWriteCollectionAdmitted true false false false false = true := rfl
+
+theorem pack_authority_admits_same_pack_exclusive_upgrade :
+    packAuthorityWriteCollectionAdmitted true true true false false = true := rfl
+
+theorem pack_write_collection_requires_pack_authority
+    (preExisting ownedByThisPack ownedByOtherPack protectedOrManaged : Bool) :
+    packAuthorityWriteCollectionAdmitted false preExisting
+      ownedByThisPack ownedByOtherPack protectedOrManaged = false := rfl
+
+theorem pack_write_collection_refuses_pre_existing_unowned
+    (packAuthority ownedByOtherPack protectedOrManaged : Bool) :
+    packAuthorityWriteCollectionAdmitted packAuthority true false
+      ownedByOtherPack protectedOrManaged = false := by
+  cases packAuthority <;> cases ownedByOtherPack <;> cases protectedOrManaged <;> rfl
+
+theorem pack_write_collection_refuses_other_pack_owned
+    (packAuthority preExisting ownedByThisPack protectedOrManaged : Bool) :
+    packAuthorityWriteCollectionAdmitted packAuthority preExisting ownedByThisPack
+      true protectedOrManaged = false := by
+  cases packAuthority <;> cases preExisting <;> cases ownedByThisPack <;>
+    cases protectedOrManaged <;> rfl
+
+theorem pack_write_collection_refuses_protected_or_managed
+    (packAuthority preExisting ownedByThisPack ownedByOtherPack : Bool) :
+    packAuthorityWriteCollectionAdmitted packAuthority preExisting
+      ownedByThisPack ownedByOtherPack true = false := by
+  cases packAuthority <;> cases preExisting <;>
+    cases ownedByThisPack <;> cases ownedByOtherPack <;> rfl
+
+theorem derive_pack_collection_fact_undeclared_is_none
+    (name : String) (i : PackCollectionInputs) (h : i.declaredByThisPack = false) :
+    derivePackCollectionFact name i = none := by
+  simp [derivePackCollectionFact, h]
+
+theorem derive_pack_collection_fact_in_graph_other_pack_refused
+    (name : String) (i : PackCollectionInputs) (f : PackCollectionFact)
+    (packAuthority : Bool)
+    (hother : i.publishedByOtherPackInSameGraph = true)
+    (hderive : derivePackCollectionFact name i = some f) :
+    packAuthorityWriteCollectionAdmitted packAuthority f.preExisting
+      f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged = false := by
+  unfold derivePackCollectionFact at hderive
+  split at hderive
+  · injection hderive with hf
+    rw [← hf]
+    simp [packAuthorityWriteCollectionAdmitted, hother]
+  · exact Option.noConfusion hderive
+
+theorem derive_pack_collection_fact_raced_schema_publish_refused
+    (name : String) (i : PackCollectionInputs) (f : PackCollectionFact)
+    (packAuthority : Bool)
+    (hnotpub : i.publishedByThisPackInThisInstall = false)
+    (hnotintro : i.recordedIntroducedByThisPack = false)
+    (hderive : derivePackCollectionFact name i = some f) :
+    packAuthorityWriteCollectionAdmitted packAuthority f.preExisting
+      f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged = false := by
+  unfold derivePackCollectionFact at hderive
+  split at hderive
+  · injection hderive with hf
+    rw [← hf]
+    simp [packAuthorityWriteCollectionAdmitted, hnotpub, hnotintro]
+  · exact Option.noConfusion hderive
+
+theorem derive_pack_collection_fact_share_owned_non_introducer_refused
+    (name : String) (i : PackCollectionInputs) (f : PackCollectionFact)
+    (packAuthority : Bool)
+    (hlive : i.alreadyLiveBeforeInstall = true)
+    (hnotintro : i.recordedIntroducedByThisPack = false)
+    (hderive : derivePackCollectionFact name i = some f) :
+    packAuthorityWriteCollectionAdmitted packAuthority f.preExisting
+      f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged = false := by
+  unfold derivePackCollectionFact at hderive
+  split at hderive
+  · injection hderive with hf
+    rw [← hf]
+    simp [packAuthorityWriteCollectionAdmitted, hlive, hnotintro]
+  · exact Option.noConfusion hderive
+
+theorem derive_pack_collection_fact_concurrent_other_pack_refused
+    (name : String) (i : PackCollectionInputs) (f : PackCollectionFact)
+    (packAuthority : Bool)
+    (hother : i.recordedDeclaredByOtherPack = true)
+    (hderive : derivePackCollectionFact name i = some f) :
+    packAuthorityWriteCollectionAdmitted packAuthority f.preExisting
+      f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged = false := by
+  unfold derivePackCollectionFact at hderive
+  split at hderive
+  · injection hderive with hf
+    rw [← hf]
+    simp [packAuthorityWriteCollectionAdmitted, hother]
+  · exact Option.noConfusion hderive
+
+theorem Grants.forPackInstall_without_authority (held : Grants)
+    (declared : List PackCollectionFact) (h : held.packAuthority = false) :
+    held.forPackInstall declared = held := by
+  simp [Grants.forPackInstall, h]
+
+theorem Grants.forPackInstall_preserves_operator_flags (held : Grants)
+    (declared : List PackCollectionFact) :
+    (held.forPackInstall declared).packInstall = held.packInstall ∧
+      (held.forPackInstall declared).policy = held.policy ∧
+      (held.forPackInstall declared).packAuthority = held.packAuthority := by
+  cases h : held.packAuthority <;> simp [Grants.forPackInstall, h]
+
+theorem Grants.forPackInstall_admits_introduced (held : Grants)
+    (declared : List PackCollectionFact) (f : PackCollectionFact)
+    (hauth : held.packAuthority = true)
+    (hmem : f ∈ declared)
+    (hfresh : f.preExisting = false)
+    (hother : f.ownedByOtherPack = false)
+    (hunprot : f.protectedOrManaged = false) :
+    ({ Grants.bot with writeCollections := [f.name] } : Grants).boundedBy
+      Grants.bot (held.forPackInstall declared) = true := by
+  simp only [Grants.boundedBy, Grants.bot, Grants.forPackInstall, hauth, ite_true,
+    List.all_cons, List.all_nil, Bool.and_true, Bool.not_false, Bool.true_or,
+    Bool.true_and, Bool.or_eq_true, List.contains_eq_mem, List.mem_append, List.mem_filterMap,
+    decide_eq_true_eq]
+  exact Or.inr (Or.inr ⟨f, hmem,
+    by simp [packAuthorityWriteCollectionAdmitted, hfresh, hother, hunprot]⟩)
+
+theorem Grants.forPackInstall_admits_same_pack_upgrade (held : Grants)
+    (declared : List PackCollectionFact) (f : PackCollectionFact)
+    (hauth : held.packAuthority = true)
+    (hmem : f ∈ declared)
+    (hpre : f.preExisting = true)
+    (hown : f.ownedByThisPack = true)
+    (hother : f.ownedByOtherPack = false)
+    (hunprot : f.protectedOrManaged = false) :
+    ({ Grants.bot with writeCollections := [f.name] } : Grants).boundedBy
+      Grants.bot (held.forPackInstall declared) = true := by
+  simp only [Grants.boundedBy, Grants.bot, Grants.forPackInstall, hauth, ite_true,
+    List.all_cons, List.all_nil, Bool.and_true, Bool.not_false, Bool.true_or,
+    Bool.true_and, Bool.or_eq_true, List.contains_eq_mem, List.mem_append, List.mem_filterMap,
+    decide_eq_true_eq]
+  exact Or.inr (Or.inr ⟨f, hmem,
+    by simp [packAuthorityWriteCollectionAdmitted, hpre, hown, hother, hunprot]⟩)
+
+theorem Grants.forPackInstall_refuses_disallowed_collection (c s held : Grants)
+    (declared : List PackCollectionFact) (col : String)
+    (hmem : col ∈ c.writeCollections)
+    (hnotStored : s.writeCollections.contains col = false)
+    (hnotHeld : held.writeCollections.contains col = false)
+    (hdisallowed : ∀ f ∈ declared, f.name = col →
+      packAuthorityWriteCollectionAdmitted held.packAuthority f.preExisting
+        f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged = false) :
+    c.boundedBy s (held.forPackInstall declared) = false := by
+  apply write_collections_cannot_be_self_widened c s (held.forPackInstall declared) col hmem
+    hnotStored
+  cases hauth : held.packAuthority with
+  | false =>
+      rw [Grants.forPackInstall_without_authority held declared hauth]
+      exact hnotHeld
+  | true =>
+      rw [Grants.forPackInstall, if_pos hauth]
+      simp only [List.contains_eq_mem, List.mem_append, List.mem_filterMap,
+        decide_eq_false_iff_not, not_or]
+      refine ⟨?_, ?_⟩
+      · simpa [List.contains_eq_mem] using hnotHeld
+      · rintro ⟨f, hfmem, hfcond⟩
+        have hbad := hdisallowed f hfmem
+        rw [hauth] at hbad
+        split at hfcond
+        · rename_i hadm
+          have hname : f.name = col := Option.some.inj hfcond
+          have hcontra := hbad hname
+          rw [hauth] at hadm
+          rw [hadm] at hcontra
+          exact Bool.noConfusion hcontra
+        · exact Option.noConfusion hfcond
+
 
 end SelfConfig

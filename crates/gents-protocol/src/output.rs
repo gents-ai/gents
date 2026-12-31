@@ -67,7 +67,8 @@ impl OutputSource {
                         kind: CaptureScopeKind::Compaction
                             | CaptureScopeKind::CompactionFallback
                             | CaptureScopeKind::Title
-                            | CaptureScopeKind::AccessReview,
+                            | CaptureScopeKind::AccessReview
+                            | CaptureScopeKind::Recap,
                         ..
                     },
                     ..

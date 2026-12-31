@@ -58,6 +58,7 @@ pub struct GentsBuilder {
     agents: Vec<PendingAgent>,
     backend_health: gents_inference::backends::health::BackendHealthMap,
     plugin_home: Option<std::path::PathBuf>,
+    recovery_mode: bool,
 }
 
 impl GentsBuilder {
@@ -104,6 +105,11 @@ impl GentsBuilder {
 
     pub fn plugin_home(mut self, home: impl Into<std::path::PathBuf>) -> Self {
         self.plugin_home = Some(home.into());
+        self
+    }
+
+    pub fn recovery_mode(mut self, enabled: bool) -> Self {
+        self.recovery_mode = enabled;
         self
     }
 
@@ -299,6 +305,7 @@ impl GentsBuilder {
             startup_build_failure_observer: None,
             startup_readiness: Default::default(),
             prior_run_observation: None,
+            recovery_mode: self.recovery_mode,
             startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: None,

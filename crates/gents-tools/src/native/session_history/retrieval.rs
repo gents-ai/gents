@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use super::discovery::rows;
 use super::{guided, SessionOptions};
+use crate::external_import::chunking::is_overview;
 
 const DEFAULT_SKETCH_UNITS: usize = 6;
 const MAX_SKETCH_UNITS: usize = 24;
@@ -556,7 +557,7 @@ async fn load_indexed_sketch_candidates(
     to_sequence: Option<u32>,
 ) -> Result<Vec<SketchCandidate>> {
     let rendered = Query::select(Selection::owned(
-        "chunk_index turn_start turn_end text embedding",
+        "chunk_key chunk_index turn_start turn_end text embedding",
     ))
     .filter(Filter::all([
         Filter::eq(session_search_chunk::NODE_DID, node_did),
@@ -577,6 +578,7 @@ async fn load_indexed_sketch_candidates(
     };
 
     let mut all = Vec::new();
+    let mut overviews = Vec::new();
     for row in chunk_rows {
         let chunk_index = row.get("chunk_index").and_then(Value::as_i64).unwrap_or(0);
         let turn_start = row
@@ -611,7 +613,16 @@ async fn load_indexed_sketch_candidates(
         if embedding.is_empty() {
             continue;
         }
-        all.push(SketchCandidate {
+        let chunk_key = row
+            .get("chunk_key")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let kind = if is_overview(chunk_key, chunk_index, i64::from(turn_start)) {
+            &mut overviews
+        } else {
+            &mut all
+        };
+        kind.push(SketchCandidate {
             chunk_index,
             turn_start: turn_start.min(turn_end),
             turn_end: turn_start.max(turn_end),
@@ -621,11 +632,10 @@ async fn load_indexed_sketch_candidates(
         });
     }
 
-    // Prefer body chunks over the synthetic overview chunk (chunk_index 0 spanning the whole session).
-    let has_body_chunks = all.iter().any(|c| c.chunk_index > 0);
-    if has_body_chunks {
-        all.retain(|c| !(c.chunk_index == 0 && c.text.starts_with("Title:")));
-        all.retain(|c| !(c.chunk_index == 0 && c.text.starts_with("Source:")));
+    // The overview spans the whole session: it stands in only when no chunk of
+    // a turn does.
+    if all.is_empty() {
+        all = overviews;
     }
     all.retain(|c| {
         from_sequence.is_none_or(|from| c.turn_end >= from)

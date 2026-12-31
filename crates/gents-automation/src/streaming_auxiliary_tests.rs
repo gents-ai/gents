@@ -42,6 +42,7 @@ fn modeled_scope(name: &str, raw: &Segment) -> (CaptureScope, usize, u32) {
         AuxiliaryKind::CompactionFallback => CaptureScopeKind::CompactionFallback,
         AuxiliaryKind::Title => CaptureScopeKind::Title,
         AuxiliaryKind::AccessReview => CaptureScopeKind::AccessReview,
+        AuxiliaryKind::Recap => CaptureScopeKind::Recap,
     };
     (
         CaptureScope { kind, seq: *scope },

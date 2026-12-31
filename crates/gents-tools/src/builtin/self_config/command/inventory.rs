@@ -359,6 +359,11 @@ impl ConfigCommandTool {
                     .map(ToOwned::to_owned)
             })
             .flatten();
+        let note = if target == SelfConfigTarget::AgentTarget {
+            "Inventory is read-only and does not rebind any agent."
+        } else {
+            "Inventory is read-only, does not rebind any agent, and omits body fields (system_prompt, module, instructions, entries, tool groups); call get for full contents or secret sweeps."
+        };
         ordered! {
             "resource": target.collection_name(),
             "items": selected,
@@ -369,7 +374,7 @@ impl ConfigCommandTool {
                 "truncated": truncated,
                 "next_cursor": next_cursor,
             }),
-            "note": "Inventory is read-only and does not rebind any agent.",
+            "note": note,
             "scope_note": empty_list_scope_note(total, target_resource_name(target)),
         }
         .pretty()

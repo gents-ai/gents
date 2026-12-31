@@ -131,8 +131,8 @@ pub(crate) fn is_queued_turn(row: &AgentRequestRow) -> bool {
 }
 
 /// Stands where a pending request this version cannot read arrived (Lean
-/// `BoundaryInputKind.unreadable`). It carries no queue input, so
-/// [`boundary_candidate`] stops at it.
+/// `BoundaryInputKind.unreadable`). It carries no queue input, so no boundary
+/// walk passes it.
 pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
     AgentRequestRow {
         doc_id: Some(doc_id),
@@ -140,11 +140,10 @@ pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
     }
 }
 
-pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentRequestRow> {
-    let mut passed_queue = false;
-    for row in rows {
+/// The next steer from `from` on.
+fn boundary_candidate_from(rows: &[AgentRequestRow], from: usize) -> Option<usize> {
+    for (index, row) in rows.iter().enumerate().skip(from) {
         if is_queued_turn(row) {
-            passed_queue = true;
             continue;
         }
         let queue = row.input.as_ref().and_then(|input| input.queue.as_ref())?;
@@ -152,11 +151,14 @@ pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentReque
             || !matches!(queue.source, QueueSource::User | QueueSource::Steering)
             || queue.policy != QueuePolicy::Append
             || queue.background_completion_wake_version.is_some()
+            || row.execution_origin.as_deref() != Some("interactive")
         {
             return None;
         }
         let direct_steer = row.admission_kind.as_deref() != Some("runtime-internal")
             && row.runtime_source_kind.is_none()
+            && row.caused_by_trigger_id.is_none()
+            && row.caused_by_source_doc_id.is_none()
             && match queue.source {
                 QueueSource::User => true,
                 QueueSource::Steering => {
@@ -165,9 +167,26 @@ pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentReque
                 }
                 _ => false,
             };
-        return (!passed_queue || direct_steer).then_some(row);
+        return direct_steer.then_some(index);
     }
     None
+}
+
+/// Lean `SessionQueue.boundaryCandidate`: a steer that does not fit stays pending.
+pub(crate) fn steering_boundary<'a>(
+    head: &AgentRequest,
+    rows: &'a [AgentRequestRow],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<&'a AgentRequestRow> {
+    let mut from = 0;
+    loop {
+        let index = boundary_candidate_from(rows, from)?;
+        let row = &rows[index];
+        if steering_compatible(head, row, now) {
+            return Some(row);
+        }
+        from = index + 1;
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -180,27 +199,32 @@ pub enum SteerAdmissionRefusal {
     Blocked,
 }
 
+/// Lean `QueuedSteering.agentSteerReachable`.
 pub fn steer_reachable(
     head: &AgentRequest,
-    mut pending: Vec<AgentRequestRow>,
+    pending: Vec<AgentRequestRow>,
     candidate_doc_id: &str,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), SteerAdmissionRefusal> {
-    while let Some(row) = boundary_candidate(&pending) {
-        if !steering_compatible(head, row, now) {
-            return Err(SteerAdmissionRefusal::Incompatible);
-        }
+    let mut from = 0;
+    loop {
+        let index =
+            boundary_candidate_from(&pending, from).ok_or(SteerAdmissionRefusal::Blocked)?;
+        let row = &pending[index];
         let id = row
             .doc_id
             .as_deref()
             .ok_or(SteerAdmissionRefusal::Blocked)?;
+        let compatible = steering_compatible(head, row, now);
         if id == candidate_doc_id {
-            return Ok(());
+            return if compatible {
+                Ok(())
+            } else {
+                Err(SteerAdmissionRefusal::Incompatible)
+            };
         }
-        let id = id.to_owned();
-        pending.retain(|row| row.doc_id.as_deref() != Some(id.as_str()));
+        from = index + 1;
     }
-    Err(SteerAdmissionRefusal::Blocked)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -228,10 +252,8 @@ pub async fn steering_snapshot(
     pending_request_doc_ids.sort();
     let mut inputs = Vec::new();
     let mut remaining = rows;
-    while let Some(row) = boundary_candidate(&remaining) {
-        if !steering_compatible(head, row, chrono::Utc::now()) {
-            break;
-        }
+    let now = chrono::Utc::now();
+    while let Some(row) = steering_boundary(head, &remaining, now) {
         let id = row.doc_id.clone().unwrap_or_default();
         let request = AgentRequest::try_from(row.clone())?;
         let verified = match agent_identity {
@@ -363,60 +385,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boundary_selection_matches_lean() {
-        gents_lean_vocab::families::contracts_steering_boundary_selection::replay::<String>(
-            |case| {
-                let rows = case
-                    .inputs
-                    .iter()
-                    .map(|input| {
-                        if input.kind == "unreadable" {
-                            return unreadable_marker(input.id.to_string());
-                        }
-                        let (delivery, source, parent) = match input.kind.as_str() {
-                            "queued" => (QueueDelivery::Queue, QueueSource::User, None),
-                            "user_steer" => (QueueDelivery::Steer, QueueSource::User, None),
-                            "blocked" => (QueueDelivery::Steer, QueueSource::Goal, None),
-                            "agent_steer" => (
-                                QueueDelivery::Steer,
-                                QueueSource::Steering,
-                                Some("tool".to_owned()),
-                            ),
-                            other => panic!("unknown boundary kind {other}"),
-                        };
-                        AgentRequestRow {
-                            doc_id: Some(input.id.to_string()),
-                            request_id: input.id.to_string(),
-                            execution_origin: Some("interactive".to_owned()),
-                            caused_by_parent_request_doc_id: parent
-                                .as_ref()
-                                .map(|_| "request".to_owned()),
-                            caused_by_parent_tool_call_doc_id: parent,
-                            input: Some(RequestInput {
-                                queue: Some(RequestQueue {
-                                    delivery,
-                                    source,
-                                    policy: QueuePolicy::Append,
-                                    position: None,
-                                    key: None,
-                                    queued_after_request_id: None,
-                                    interrupted_request_id: None,
-                                    background_completion_wake_version: None,
-                                }),
-                                ..RequestInput::default()
-                            }),
-                            ..AgentRequestRow::default()
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let actual =
-                    boundary_candidate(&rows).map(|row| row.request_id.parse::<u64>().unwrap());
-                actual
-            },
-        );
-    }
-
-    #[test]
     fn a_direct_steer_passes_any_readable_queued_row() {
         let row = |id: &str,
                    queue: RequestQueue,
@@ -499,8 +467,62 @@ mod tests {
                 ),
             ];
             assert_eq!(
-                boundary_candidate(&rows).and_then(|row| row.doc_id.as_deref()),
-                Some("steer")
+                boundary_candidate_from(&rows, 0).map(|index| rows[index].doc_id.as_deref()),
+                Some(Some("steer"))
+            );
+        }
+    }
+
+    #[test]
+    fn an_indirect_input_stops_the_walk_with_or_without_a_queued_turn() {
+        let row = |id: &str, queue: RequestQueue| AgentRequestRow {
+            doc_id: Some(id.to_owned()),
+            request_id: id.to_owned(),
+            admission_kind: Some("client".to_owned()),
+            execution_origin: Some("interactive".to_owned()),
+            input: Some(RequestInput {
+                queue: Some(queue),
+                ..RequestInput::default()
+            }),
+            ..AgentRequestRow::default()
+        };
+        let steer_queue = |delivery: QueueDelivery| RequestQueue {
+            delivery,
+            source: QueueSource::User,
+            policy: QueuePolicy::Append,
+            key: None,
+            queued_after_request_id: None,
+            interrupted_request_id: None,
+            background_completion_wake_version: None,
+            position: None,
+        };
+        let queued = row("queued", steer_queue(QueueDelivery::Queue));
+        let steer = row("steer", steer_queue(QueueDelivery::Steer));
+        for indirect in [
+            AgentRequestRow {
+                admission_kind: Some("runtime-internal".to_owned()),
+                ..steer.clone()
+            },
+            AgentRequestRow {
+                runtime_source_kind: Some("local-control".to_owned()),
+                ..steer.clone()
+            },
+            AgentRequestRow {
+                caused_by_trigger_id: Some("trigger".to_owned()),
+                ..steer.clone()
+            },
+            AgentRequestRow {
+                caused_by_source_doc_id: Some("source".to_owned()),
+                ..steer.clone()
+            },
+        ] {
+            assert_eq!(
+                boundary_candidate_from(&[indirect.clone(), steer.clone()], 0),
+                None
+            );
+            assert_eq!(
+                boundary_candidate_from(&[queued.clone(), indirect, steer.clone()], 0),
+                None
             );
         }
     }

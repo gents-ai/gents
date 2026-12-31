@@ -44,7 +44,6 @@ nuclei = { workspace = true }
 
 [dev-dependencies]
 gents-loop = { path = ".", features = ["schema-gen"] }
-gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 
 [lints]

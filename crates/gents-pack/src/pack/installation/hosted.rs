@@ -226,6 +226,13 @@ impl HostedPackStage {
         })?
     }
 
+    pub fn sync_applied_collections(
+        &mut self,
+        applied: &super::super::collection_ownership::AppliedPackGraphSchemas,
+    ) {
+        Arc::make_mut(&mut self.graph).sync_applied_collections(applied);
+    }
+
     async fn apply_owned(
         mut self,
         access: &ConfigAccess,

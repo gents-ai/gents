@@ -146,7 +146,9 @@ pub use txn::configuration_rows::ConfigurationRows;
 #[cfg(feature = "embedded-node")]
 pub use txn::reconcile_tool_permissions_as_node;
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{
+    ActorRelationship, ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn,
+};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool
@@ -879,10 +881,18 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ConfigurationReadUnsupported)
     }
+
+    async fn collection_version(&self, _collection: &str) -> Result<Option<Value>> {
+        Ok(None)
+    }
 }
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigAccess {
+    async fn collection_version(&self, collection: &str) -> Result<Option<Value>> {
+        Self::collection_version(self, collection).await
+    }
+
     async fn execute_configuration_read(
         &self,
         node_did: &str,
@@ -912,6 +922,10 @@ impl ConfigRead for ConfigAccess {
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigApplyTxn<'_> {
+    async fn collection_version(&self, collection: &str) -> Result<Option<Value>> {
+        Self::collection_version(self, collection).await
+    }
+
     async fn execute_configuration_read(
         &self,
         node_did: &str,

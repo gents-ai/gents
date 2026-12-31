@@ -39,7 +39,7 @@ pub(super) enum StageSubmission {
         remaining: Option<Duration>,
     },
     /// A seed the automation had to skip (`already_quiet = true`, since
-    /// `SeedStep::Pass` already proved `SETTLE_QUIET`), or a callback delivery
+    /// `SeedStep::Pass` already proved the quiet window), or a callback delivery
     /// that settled without creating a request (`already_quiet = false`).
     Skipped { already_quiet: bool },
     Failed {
@@ -176,33 +176,42 @@ pub(super) async fn seed_and_await_fire(
     trusted_schema: Option<&SeedSigningTarget>,
 ) -> Result<(Option<String>, StageSubmission)> {
     await_event_sources(node).await?;
+    let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     seed_and_await_fire_ready(
-        node,
-        access,
+        &FireWait {
+            node,
+            access,
+            scope,
+            stage,
+            since: &since,
+            quiet_for: super::settle::SETTLE_QUIET,
+        },
         evaluator_did,
-        scope,
-        stage,
         trusted_schema,
         true,
     )
     .await
 }
 
+/// `wait.since` precedes the seed document's write.
 pub(super) async fn seed_and_await_fire_ready(
-    node: &NodeHandle,
-    access: &ConfigAccess,
+    wait: &FireWait<'_>,
     evaluator_did: &str,
-    scope: &TrialScopeHandle,
-    stage: &StageSpec,
     trusted_schema: Option<&SeedSigningTarget>,
     seen_prompt_stage: bool,
 ) -> Result<(Option<String>, StageSubmission)> {
+    let FireWait {
+        node,
+        access,
+        scope,
+        stage,
+        ..
+    } = *wait;
     let seed = stage.seed.as_ref().context("stage has no seed document")?;
     anyhow::ensure!(
         !seed.expired_client_request,
         "expired client requests are trial fixtures, not event seeds"
     );
-    let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     let doc_id = match create_document_with_signing(
         access,
         "eval.trial.seed_document",
@@ -229,13 +238,7 @@ pub(super) async fn seed_and_await_fire_ready(
     scope.record_seed_doc(&doc_id);
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
     let submission = await_fire(
-        &FireWait {
-            node,
-            access,
-            scope,
-            stage,
-            since: &since,
-        },
+        wait,
         &mut Watched::Seed {
             doc_id: &doc_id,
             collection: &seed.collection,
@@ -253,6 +256,7 @@ pub(super) struct FireWait<'a> {
     pub(super) scope: &'a TrialScopeHandle,
     pub(super) stage: &'a StageSpec,
     pub(super) since: &'a str,
+    pub(super) quiet_for: Duration,
 }
 
 /// What a stage caused and now watches fire.
@@ -278,6 +282,7 @@ impl Watched<'_> {
                     doc_id,
                     wait.stage.expect_fire,
                     quiet,
+                    wait.quiet_for,
                 )
                 .await
             }
@@ -424,9 +429,15 @@ async fn observe_seed(
     doc_id: &str,
     expect_fire: bool,
     quiet: &mut Quiet,
+    quiet_for: Duration,
 ) -> Result<SeedRead> {
     let fires = failed_fires(access, scope, since, Some(doc_id)).await?;
-    let quiet = !expect_fire && quiet.observe(request_counts(access, scope).await?, Instant::now());
+    let quiet = !expect_fire
+        && quiet.observe(
+            request_counts(access, scope).await?,
+            Instant::now(),
+            quiet_for,
+        );
     let fired = fired_request(access, scope, doc_id).await?;
     Ok(SeedRead {
         fires,

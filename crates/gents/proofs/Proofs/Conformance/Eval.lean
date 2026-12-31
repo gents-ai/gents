@@ -259,9 +259,10 @@ end Conformance.Eval
 namespace Eval
 
 deriving instance Lean.ToJson for TargetAgentAvailability, QuiescenceRequestState,
-  TrialTerminationAction, BreakerDelta, NodeOauthFreezeDecision, EvalHostActionDecision
+  QuiescenceWindow, TrialTerminationAction, BreakerDelta, NodeOauthFreezeDecision,
+  EvalHostActionDecision
 
-attribute [conformance_function] requestBlocksQuiescence trialTerminationAction breakerDelta
-  nodeOauthFreezeDecision evalHostActionDecision
+attribute [conformance_function] requestBlocksQuiescence settleQuietWindow trialTerminationAction
+  breakerDelta nodeOauthFreezeDecision evalHostActionDecision
 
 end Eval
