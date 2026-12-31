@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 
 use super::bang;
 #[cfg(unix)]
-use super::bang::tests::{Held, TELLS_ITS_SIGNAL};
+use super::bang::tests::{Held as HeldPipe, TELLS_ITS_SIGNAL};
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
 use super::work::{self, Work};
@@ -7544,7 +7544,7 @@ async fn voice_off_with_voice_off_says_it_is_already_off() {
 async fn closing_sends_one_hang_up_then_kills(script: &str) {
     let node = ChatNode::new().await;
     for work in [Ok(node.work()), Err("jobs are off".to_string())] {
-        let held = Held::new();
+        let held = HeldPipe::new();
         let folder = tempfile::tempdir().unwrap();
         let groups = bang::Groups::default();
         let launch = Launch {
@@ -7609,7 +7609,7 @@ async fn closing_the_shell_kills_a_job_that_outlives_its_leader_s_hang_up() {
 async fn a_node_switch_stops_a_running_command_on_a_node_and_on_a_lost_one() {
     let node = ChatNode::new().await;
     for work in [Ok(node.work()), Err("jobs are off".to_string())] {
-        let held = Held::new();
+        let held = HeldPipe::new();
         let folder = tempfile::tempdir().unwrap();
         let groups = bang::Groups::default();
         let launch = Launch {
