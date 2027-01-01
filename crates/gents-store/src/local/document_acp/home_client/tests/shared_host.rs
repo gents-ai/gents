@@ -9,7 +9,11 @@ use gents_protocol::schemas::{
     NETWORK_NAME,
 };
 
-use crate::config_client::{ClientSigningCapability, ConfigAccess, GraphqlEndpoint};
+use crate::config_client::user_write::UserWriteRefusal;
+use crate::config_client::{
+    prepare_pack_evidence, ClientSigningCapability, ConfigAccess, ConfigClientError,
+    GraphqlEndpoint, PackApprovalScope, PackEvidenceError, PackMutation,
+};
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{BackendProtectionError, FreshBackendStore};
 use crate::local::document_acp::{
@@ -24,6 +28,7 @@ use crate::local::store_key::StoreKey;
 use crate::local::store_migration::{read_manifest, write_manifest, StoreMigrationError};
 use crate::node_extension::Extensions;
 use crate::schema::catalog::{ensure, BaselineCollection, Catalog, SchemaError};
+use crate::test_support::doubles::UnusedPackApprover;
 use crate::test_support::{
     observe_until, relationships, test_edge, NoToolSources, STALL_CEILING, UNREACHED_DEADLINE,
 };
@@ -942,6 +947,87 @@ async fn a_client_home_is_created_only_with_its_owners_key() -> anyhow::Result<(
             .await?
             .is_none());
     }
+    host.shutdown().await?;
+    Ok(())
+}
+
+/// The create `key` signed for `scope`, made as its User in the verified pack
+/// transaction of `access`.
+async fn create_as_pack(
+    access: &ConfigAccess,
+    key: &ClientSigningCapability,
+    scope: &PackApprovalScope,
+    create: &PackMutation,
+) -> Result<serde_json::Value, PackEvidenceError> {
+    let evidence = prepare_pack_evidence(access, key, scope, create).await?;
+    access
+        .transact_verified_pack_with_approver(
+            "test.shared_vera.verified_pack_create",
+            scope.clone(),
+            Arc::new(UnusedPackApprover),
+            |txn| {
+                let evidence = evidence.clone();
+                Box::pin(async move { txn.apply(scope, create, evidence).await })
+            },
+        )
+        .await
+        .map_err(|failed| failed.error)
+}
+
+/// A User write a verified pack transaction makes in the runtime's own
+/// process on a Vera home is forwarded under the delegation the User's key
+/// mints at the client endpoint its writes travel through, and is refused
+/// when that endpoint is absent or holds no delegation audience
+/// (`Identity.UserDelegation.admit`).
+#[nuclei::test]
+async fn a_verified_pack_write_carries_the_delegation_its_client_endpoint_mints(
+) -> anyhow::Result<()> {
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
+    let a = Client::create(&host).await?;
+    let owner = a.owner_key().await?;
+    let owner_did = identity::Did::new(owner.did())?;
+    let scope = PackApprovalScope {
+        node_did: a.home.did().to_owned(),
+        pack_digests: vec!["sha256:fixture".into()],
+        nonce: "session".into(),
+    };
+    let create = PackMutation::Create {
+        collection: "Node".into(),
+        input: serde_json::json!({"node_did": a.home.did(), "enabled": true}),
+    };
+    let embedded = || ConfigAccess::local_as(a.node().clone(), owner_did.clone());
+    let endpoint = || {
+        GraphqlEndpoint::as_principal(a.home.graphql_endpoint(), owner.did())
+            .with_client_signing_capability(owner.clone())
+    };
+
+    let without_audience = embedded().with_client_signed_writes_through(endpoint()?)?;
+    for access in [embedded(), without_audience] {
+        let refused = create_as_pack(&access, &owner, &scope, &create)
+            .await
+            .expect_err("a User write was made on a Vera home without a delegation");
+        assert!(
+            matches!(
+                &refused,
+                PackEvidenceError::Config(error) if matches!(
+                    **error,
+                    ConfigClientError::UserWrite(UserWriteRefusal::DelegationRequired)
+                )
+            ),
+            "{refused:?}"
+        );
+    }
+
+    let delegating = embedded().with_client_signed_writes_through(
+        endpoint()?.with_reported_delegation_audience(status_reports(
+            DocumentAcp::Vera,
+            node_delegation_audience(a.node()),
+        ))?,
+    )?;
+    let created = create_as_pack(&delegating, &owner, &scope, &create).await?;
+    crate::graphql::created_doc_id(&created, "Node")?;
+
+    close(a.home).await?;
     host.shutdown().await?;
     Ok(())
 }
