@@ -20,28 +20,6 @@ where
     }
 }
 
-fn second_column_first<'a>(
-    cells: impl Iterator<Item = (u16, u16, &'a Cell)>,
-) -> impl Iterator<Item = (u16, u16, &'a Cell)> {
-    let mut cells = cells.peekable();
-    let mut held = None;
-    std::iter::from_fn(move || {
-        if held.is_some() {
-            return held.take();
-        }
-        let cell = cells.next()?;
-        let (x, y, drawn) = cell;
-        if drawn.symbol().contains('\u{FE0F}') && drawn.cell_width() > 1 {
-            let second = cells
-                .next_if(|next| next.0 == x + 1 && next.1 == y)
-                .unwrap_or((x + 1, y, &Cell::EMPTY));
-            held = Some(cell);
-            return Some(second);
-        }
-        Some(cell)
-    })
-}
-
 impl<W> Backend for Screen<W>
 where
     W: Write,
@@ -52,7 +30,40 @@ where
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
-        self.0.draw(second_column_first(content))
+        let mut cells = content.peekable();
+        while cells.peek().is_some() {
+            let mut missing = None;
+            let mut held = None;
+            self.0.draw(std::iter::from_fn(|| {
+                if missing.is_some() {
+                    return None;
+                }
+                if held.is_some() {
+                    return held.take();
+                }
+                let cell = cells.next()?;
+                let (x, y, drawn) = cell;
+                if drawn.symbol().contains('\u{FE0F}') && drawn.cell_width() > 1 {
+                    let Some(next_x) = x.checked_add(1) else {
+                        return Some(cell);
+                    };
+                    if let Some(second) = cells.next_if(|next| next.0 == next_x && next.1 == y) {
+                        held = Some(cell);
+                        return Some(second);
+                    }
+                    missing = Some((next_x, y, drawn));
+                    return None;
+                }
+                Some(cell)
+            }))?;
+            if let Some((next_x, y, drawn)) = missing {
+                let mut blank = Cell::EMPTY;
+                blank.set_style(drawn.style());
+                self.0
+                    .draw([(next_x, y, &blank), (next_x - 1, y, drawn)].into_iter())?;
+            }
+        }
+        Ok(())
     }
 
     fn append_lines(&mut self, n: u16) -> io::Result<()> {
@@ -115,7 +126,7 @@ mod tests {
     const WIDTH: u16 = 64;
 
     /// The characters a terminal shows after the frames are drawn over each other.
-    fn shown(frames: &[&str]) -> String {
+    fn rendered(frames: &[&str]) -> Term<VoidListener> {
         let mut sent = Vec::new();
         let viewport = Viewport::Fixed(Rect::new(0, 0, WIDTH, 1));
         let options = TerminalOptions { viewport };
@@ -134,9 +145,26 @@ mod tests {
         let mut term = Term::new(Config::default(), &size, VoidListener);
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, &sent);
+        term
+    }
+
+    fn shown(frames: &[&str]) -> String {
+        let term = rendered(frames);
         let row = &term.grid()[Line(0)];
         let text: String = (0..WIDTH.into()).map(|at| row[Column(at)].c).collect();
         text.trim_end().to_owned()
+    }
+
+    #[test]
+    fn a_wide_emoji_preserves_the_background_in_its_second_column() {
+        for (frames, column) in [(["界abc", "a🗣️ Jody"], 2), (["      ", "🗣️ Jody"], 1)]
+        {
+            let term = rendered(&frames);
+            assert_eq!(
+                term.grid()[Line(0)][Column(column)].bg,
+                term.grid()[Line(0)][Column(column - 1)].bg
+            );
+        }
     }
 
     #[test]
