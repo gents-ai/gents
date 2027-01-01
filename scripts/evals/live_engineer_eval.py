@@ -218,7 +218,7 @@ def wait_all(processes, deadline):
     statuses = []
     for process, log in processes:
         try:
-            statuses.append(process.wait(timeout=max(1, deadline - time.monotonic())))
+            statuses.append(process.wait(timeout=max(0, deadline - time.monotonic())))
         except subprocess.TimeoutExpired:
             end_group(process)
             process.wait()
@@ -655,15 +655,17 @@ def run_full_ladder(args, out, home, work, result):
     expected = planned_slots(args, rungs)
     homes = [home / f"s{index}" for index in range(1, args.shards + 1)]
     ports = free_ports(len(homes))
-    started = time.monotonic()
+    deadline = time.monotonic() + args.eval_timeout
     processes = []
     slots, extra = divmod(args.concurrency, args.shards)
     for index, (shard_home, port) in enumerate(zip(homes, ports), 1):
+        if time.monotonic() >= deadline:
+            break
         processes.append(launch(args, shard_home, out / f"ladder-s{index}.log", work / f"{TARGET}.json", "all",
                                 slots + (index <= extra), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
         if index < args.shards:
-            time.sleep(args.stagger)
-    statuses = wait_all(processes, started + args.eval_timeout)
+            time.sleep(min(args.stagger, max(0, deadline - time.monotonic())))
+    statuses = wait_all(processes, deadline) + [None] * (args.shards - len(processes))
     result["launcher_exits"] = statuses
     cases, usage, failing_slots = {}, [], []
     divergences = result.setdefault("divergences", [])
