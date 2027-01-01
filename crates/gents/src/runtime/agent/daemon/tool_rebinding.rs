@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -83,6 +84,7 @@ pub(super) struct RequestToolRebinding {
     request: ToolRequestContext,
     bound: nuclei::sync::Mutex<Bound>,
     staged: std::sync::Mutex<Option<Staged>>,
+    pending_own_rebind: AtomicBool,
     in_flight_selection: Arc<super::in_flight_selection::InFlightSelection>,
 }
 
@@ -114,27 +116,67 @@ impl RequestToolRebinding {
                 held,
             }),
             staged: std::sync::Mutex::new(None),
+            pending_own_rebind: AtomicBool::new(false),
             in_flight_selection,
         }
     }
 
     /// The loop's side: the staged toolset, whose hook bindings replace the
-    /// request's as the loop takes it.
+    /// request's as the loop takes it. If an earlier own-Tools commit timed
+    /// out as `Unpublished` and a current generation has since published,
+    /// stages it opportunistically without waiting so stale detached surfaces
+    /// are dropped on the next turn.
     pub(super) fn loop_rebinding(self: &Arc<Self>, hook: DefraSessionHook) -> ToolRebinding {
         let rebinding = self.clone();
         Arc::new(move || {
-            let staged = rebinding
-                .staged
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
+            let rebinding = rebinding.clone();
             let hook = hook.clone();
             Box::pin(async move {
-                let staged = staged?;
+                let staged = rebinding
+                    .staged
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                let staged = match staged {
+                    Some(staged) => staged,
+                    None => rebinding.try_stage_published_pending().await?,
+                };
                 hook.rebind_tools(staged.bindings);
                 Some(staged.rebound)
             })
         })
+    }
+
+    async fn try_stage_published_pending(&self) -> Option<Staged> {
+        if !self.pending_own_rebind.load(Ordering::Acquire) {
+            return None;
+        }
+        let mut bound = self.bound.lock().await;
+        if let Some(staged) = self
+            .staged
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            return Some(staged);
+        }
+        let snapshots = self.source.active_snapshots.receiver()?;
+        let snapshot = snapshots.borrow().clone();
+        let observed = observe(&snapshot, bound.generation, &self.agent_did).await;
+        if answer(
+            observed.publication,
+            observed.visible,
+            observed.versions_current,
+            true,
+        ) != Answer::Rebind
+        {
+            return None;
+        }
+        let _ = self.stage(&snapshot, &mut bound).await;
+        self.staged
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 
     async fn rebind(&self) -> ToolsRebinding {
@@ -143,6 +185,7 @@ impl RequestToolRebinding {
             return ToolsRebinding::NotOwn;
         }
         let Some(mut snapshots) = self.source.active_snapshots.receiver() else {
+            self.pending_own_rebind.store(true, Ordering::Release);
             return ToolsRebinding::Unpublished;
         };
         let deadline = nuclei::time::Instant::now() + REBINDING_WAIT;
@@ -158,15 +201,21 @@ impl RequestToolRebinding {
             ) {
                 Answer::Rebind => return self.stage(&snapshot, &mut bound).await,
                 Answer::Keep => {
-                    return observed
-                        .unavailable
-                        .map_or(ToolsRebinding::Unpublished, |reason| {
+                    return match observed.unavailable {
+                        Some(reason) => {
+                            self.pending_own_rebind.store(false, Ordering::Release);
                             ToolsRebinding::Unrunnable { reason }
-                        })
+                        }
+                        None => {
+                            self.pending_own_rebind.store(true, Ordering::Release);
+                            ToolsRebinding::Unpublished
+                        }
+                    };
                 }
                 Answer::Wait => {
                     nuclei::select! {
                         changed = snapshots.changed() => if changed.is_err() {
+                            self.pending_own_rebind.store(true, Ordering::Release);
                             return ToolsRebinding::Unpublished;
                         },
                         () = nuclei::time::sleep_until(deadline) => {}
@@ -184,6 +233,7 @@ impl RequestToolRebinding {
             snapshot.tool_configs.get(&self.agent_did),
             snapshot.tool_surfaces.get(&self.agent_did),
         ) else {
+            self.pending_own_rebind.store(true, Ordering::Release);
             return ToolsRebinding::Unpublished;
         };
         let tools = match SlotTools::build(&self.source.tool_runtime, agent, surface).await {
@@ -198,6 +248,7 @@ impl RequestToolRebinding {
                         error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
                         "transient store failure while rebinding tools; keeping current tools until next request"
                     );
+                    self.pending_own_rebind.store(true, Ordering::Release);
                     return ToolsRebinding::Unpublished;
                 }
                 return ToolsRebinding::Unrunnable {
@@ -243,6 +294,7 @@ impl RequestToolRebinding {
             configuration: agent.configuration.clone(),
             held: adopted,
         };
+        self.pending_own_rebind.store(false, Ordering::Release);
         rebound
     }
 }
