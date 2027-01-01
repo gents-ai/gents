@@ -41,13 +41,13 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) -> Option<St
         let (pin, rows) = app.pinned(app.visible_rows(Pane::Agent, app.conversation_rect(area)));
         let (shown, marks, tools) = app.conversation(rows.width);
         chat(&shown, &marks, tab.scroll, rows, buf);
-        if let Some(row) = pin.and_then(|start| app.pin_row(start, rows.width)) {
+        if let Some((row, marks)) = pin.and_then(|start| app.pin_row(start, rows.width)) {
             let pin = Rect {
                 y: rows.y - 1,
                 height: 1,
                 ..rows
             };
-            chat(&[(row, Tone::You)], &[], 0, pin, buf);
+            chat(&[(row, Tone::You)], &[marks], 0, pin, buf);
         }
         let first = first_line(shown.len(), rows.height, tab.scroll);
         let stops = app.esc_stops() && app.size.0 >= NARROW_W;

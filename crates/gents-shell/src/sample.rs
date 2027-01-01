@@ -32,6 +32,8 @@ pub enum Tone {
     Code,
     /// A changed file in the conversation, which opens that file's diff.
     File(usize),
+    /// A span of a row that opens something: a web URL, or a changed file's path.
+    Link,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

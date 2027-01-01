@@ -1,6 +1,7 @@
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 
+use super::markdown::Marks;
 use super::transcript::{bubble, bubble_room, clip, says_not_sent};
 use super::App;
 use crate::draw::agent::first_line;
@@ -70,7 +71,7 @@ impl App {
 
     /// The pin, `width` columns wide, as a row of the message whose rows start at `start`: its
     /// text on one line, without the row saying it was not sent.
-    pub(crate) fn pin_row(&self, start: usize, width: u16) -> Option<String> {
+    pub(crate) fn pin_row(&self, start: usize, width: u16) -> Option<(String, Marks)> {
         let row = start.checked_sub(self.welcome_rows().len())?;
         let line = self.tabs[self.active].line_at(width, row)?;
         let text = match says_not_sent(line) {
@@ -79,7 +80,7 @@ impl App {
         };
         let width = usize::from(width);
         let rows = bubble(&pin_text(text, bubble_room(width)), width);
-        rows.into_iter().nth(1).map(|(row, _)| row)
+        rows.into_iter().nth(1).map(|(row, marks, _)| (row, marks))
     }
 }
 

@@ -1,12 +1,16 @@
 use std::cmp::Reverse;
 
 use super::input::TAB;
-use super::transcript::{wrap_lines, Tab};
+use super::markdown::{Look, Marks};
+use super::transcript::{drawn, marked_lines, Tab};
 use super::work::{in_range, item, label};
 use super::{first_selectable, App};
 use crate::keys::in_key_set;
 use crate::sample::{note, RowAction, Scope, SidebarRow, Tone, View, DIFF_BACK_ROW};
 use crate::source::{Change, ChangeKind};
+
+/// A row of a turn's card: its text, tone and marks.
+type CardRow = (String, Tone, Marks);
 
 /// The changes to one shown path: one turn's in `Tab::files`, every turn's once merged, or one
 /// working-tree change. The mark is its first change's.
@@ -70,8 +74,8 @@ fn file_row(indent: &str, file: &File, width: usize) -> String {
 }
 
 /// The turn's header, its first files, how many more the Diff view lists, and a blank,
-/// wrapped to `width`.
-fn card(files: &[File], turn: &str, width: usize) -> Vec<(String, Tone)> {
+/// wrapped to `width`. A file's path is marked as a link.
+fn card(files: &[File], turn: &str, width: usize) -> Vec<CardRow> {
     let listed: Vec<(usize, &File)> = files
         .iter()
         .enumerate()
@@ -83,21 +87,26 @@ fn card(files: &[File], turn: &str, width: usize) -> Vec<(String, Tone)> {
     let shown = &listed[..listed.len().min(CARD_FILES)];
     let path_width = shown.iter().map(|(_, file)| file.path.chars().count());
     let path_width = path_width.max().unwrap_or(0);
-    let mut rows = vec![(counted(&header, "  ", added, removed), Tone::Label)];
-    rows.extend(
-        shown
-            .iter()
-            .map(|&(index, file)| (file_row("  ", file, path_width), Tone::File(index))),
-    );
+    let mut rows = vec![(counted(&header, "  ", added, removed), Tone::Label, None)];
+    rows.extend(shown.iter().map(|&(index, file)| {
+        let indent = "  ";
+        let at = indent.len() + file.mark.len_utf8() + " ".len();
+        let path = at..at + drawn(&file.path).len();
+        let row = file_row(indent, file, path_width);
+        (row, Tone::File(index), Some(path))
+    }));
     if listed.len() > CARD_FILES {
         let more = listed.len() - CARD_FILES;
-        rows.push((format!("  … {more} more in Diff"), Tone::Label));
+        rows.push((format!("  … {more} more in Diff"), Tone::Label, None));
     }
-    rows.push((String::new(), Tone::Plain));
+    rows.push((String::new(), Tone::Plain, None));
     rows.into_iter()
-        .flat_map(|(text, tone)| {
-            let wrapped = wrap_lines(&text, width);
-            wrapped.into_iter().map(move |row| (row, tone))
+        .flat_map(|(text, tone, path)| {
+            let link = path.map(|path| (path, Look::toned(Tone::Link)));
+            let wrapped = marked_lines(&text, &link.into_iter().collect(), width);
+            wrapped
+                .into_iter()
+                .map(move |(row, marks, _)| (row, tone, marks))
         })
         .collect()
 }
@@ -314,7 +323,7 @@ impl Tab {
 
     /// Each ended turn's card, wrapped to `width`, with the line its rows go before: the first
     /// message from you after the turn's last change, or the end. Sorted by that line.
-    pub(super) fn cards(&self, width: usize) -> Vec<(usize, Vec<(String, Tone)>)> {
+    pub(super) fn cards(&self, width: usize) -> Vec<(usize, Vec<CardRow>)> {
         let files = self.files();
         let mut last: Vec<(&str, usize)> = Vec::new();
         for (at, line) in self.lines.iter().enumerate() {

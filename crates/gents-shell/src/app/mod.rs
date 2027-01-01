@@ -5,6 +5,7 @@ pub mod form;
 mod history;
 pub mod input;
 pub mod layers;
+mod links;
 pub(crate) mod markdown;
 mod mouse;
 mod picks;

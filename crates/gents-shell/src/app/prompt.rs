@@ -4,6 +4,7 @@ use ratatui::layout::Rect;
 
 use super::bang::SHELL_PLACEHOLDER;
 use super::changes::diff_rows;
+use super::links;
 use super::markdown::Look;
 use super::picks::DiffRead;
 use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
@@ -268,6 +269,7 @@ impl App {
             rows.push((head + &spent.unwrap_or_default(), Tone::Label));
             if let Some(reasoning) = reasoning(tab) {
                 let shown = clip(&format!("  {reasoning}"), usize::from(width));
+                marks.push(links::column_marks(&shown).collect());
                 rows.push((shown, Tone::Label));
             }
         }
