@@ -162,13 +162,7 @@ impl ClientStore {
         incoming: Vec<AgentRequestRow>,
     ) -> Self {
         let mut rows = self.to_rows();
-        rows.sessions.retain(|row| {
-            !scopes.iter().any(|scope| {
-                row.node_did == scope.node_did
-                    && row.session_id == scope.session_id
-                    && row.requester_did == scope.requester_did
-            })
-        });
+        rows.sessions.retain(|row| !session_in_scopes(row, scopes));
         rows.sessions.extend(sessions);
         rows.requests
             .retain(|row| !scopes.iter().any(|scope| request_in_scope(row, scope)));
@@ -259,6 +253,18 @@ impl ClientStore {
                 .clone(),
         }
     }
+}
+
+/// Whether `session` is the session row of one of `scopes`.
+pub(crate) fn session_in_scopes(
+    session: &AgentSession,
+    scopes: &std::collections::BTreeSet<gents_protocol::session::SessionScope>,
+) -> bool {
+    scopes.iter().any(|scope| {
+        session.node_did == scope.node_did
+            && session.session_id == scope.session_id
+            && session.requester_did == scope.requester_did
+    })
 }
 
 pub(crate) fn request_in_scope(

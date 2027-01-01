@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -12,11 +13,12 @@ use gents_observe::client_projection::canonical_output::CanonicalLiveText;
 use gents_observe::client_projection::observe::{
     change_subscription, requeue, reread, retry, settle_collection_reload, settle_node_reload,
     snapshot_retry_delay, CollectionSettlement, ObservedStore, ObservedStores, Requeue, Reread,
-    Retry, Settlement,
+    Retry, Settlement, StoreReadFence,
 };
 use gents_observe::client_projection::query::{
-    load_active_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
-    load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
+    load_active_node_snapshot_keeping_sessions, load_active_node_snapshot_on, load_partial_read_on,
+    load_session_compaction_entries_on, load_session_live_text_on,
+    load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -30,7 +32,7 @@ use gents_protocol::operations::session::{SessionArchiveInput, SessionRef};
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
-use gents_protocol::session::SessionScope;
+use gents_protocol::session::{AgentSession, SessionScope};
 use gents_session::plugin_approval::Request;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::attachments::read_attachment;
@@ -44,7 +46,9 @@ use gents_shell::source::{
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::agent_session::load_agent_session_owner;
-use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
+use gents_store::config_client::{
+    ConfigAccess, ConfigClientError, GraphqlSubscription, SubscriptionEnd,
+};
 use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
 use nuclei::sync::CancellationToken;
@@ -163,10 +167,11 @@ pub(super) async fn run(
     }
     // The node replays nothing, so the feed is open before the first read.
     let mut failed = None;
+    let subscribed = nuclei::time::Instant::now();
     for collection in CHAT {
         let document = change_subscription(collection, Some(&source.principal));
         let changes = watch(&work, &document, true).await;
-        if let Some(error) = source.chat_watched(collection, changes) {
+        if let Some(error) = source.chat_watched(collection, changes, subscribed) {
             failed.get_or_insert(error);
         }
     }
@@ -346,6 +351,14 @@ const QUESTIONS_READ: u64 = 200;
 const CHAT_REST: Duration = Duration::from_millis(250);
 const CHAT_REST_MAX: Duration = Duration::from_secs(2);
 
+/// A chat feed renews its bearer without a read, but every this many renewals it is renewed with
+/// one, every five minutes at the default lifetime: the node drops events when a subscriber
+/// falls behind, and only a read finds what a dropped one named.
+const RENEWALS_PER_READ: u32 = 10;
+/// How long a replaced feed is still heard: what the node sent it before the replacement opened
+/// may still be on its way.
+const REPLACED_FEED_HEARD: Duration = Duration::from_secs(1);
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -484,6 +497,8 @@ enum Watched {
     Ended(Feed, Option<String>),
     /// The subscription's bearer is due for renewal: subscribe again and reread.
     Renew(Feed),
+    /// A chat feed was renewed without a read.
+    Renewed,
     Read(Box<Read>),
     Asked(Box<Asked>),
     /// The sent replies' requests as read again.
@@ -586,23 +601,99 @@ impl<T> Shown<T> {
 
 /// Ends when the source does, which drops the subscription and its connection.
 async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSender<Watched>) {
-    let ended = loop {
+    loop {
         nuclei::select! {
-            change = changes.recv() => match change {
-                Ok(Some(change)) => {
-                    let _ = watching.send(Watched::Changed(feed, change));
-                }
-                Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
-                    let _ = watching.send(Watched::Renew(feed));
-                    return;
-                }
-                Ok(None) => break None,
-                Err(error) => break Some(format!("{error:#}")),
+            received = changes.recv() => if !heard(&changes, received, feed, &watching) {
+                return;
             },
             () = watching.closed() => return,
         }
+    }
+}
+
+/// Tells what a feed's stream gave; false once it is over.
+fn heard(
+    changes: &Changes,
+    received: std::result::Result<Option<Value>, ConfigClientError>,
+    feed: Feed,
+    watching: &mpsc::UnboundedSender<Watched>,
+) -> bool {
+    let told = match received {
+        Ok(Some(change)) => {
+            let _ = watching.send(Watched::Changed(feed, change));
+            return true;
+        }
+        Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => Watched::Renew(feed),
+        Ok(None) => Watched::Ended(feed, None),
+        Err(error) => Watched::Ended(feed, Some(format!("{error:#}"))),
     };
-    let _ = watching.send(Watched::Ended(feed, ended));
+    let _ = watching.send(told);
+    false
+}
+
+/// [`forward`] for a chat feed. At its renewal the replacement opens while the old stream still
+/// delivers, as the desktop's observer renews its set, so nothing goes unheard and nothing is
+/// read again: a renewal that read would read the whole node, every session, twice a minute.
+/// A replacement that fails leaves the old stream, which the node ends at its bearer's expiry
+/// and which is then renewed with a read. The renewal is due a period after `opened`, when the
+/// stream was asked for, not after the read that opened it landed.
+async fn forward_chat(
+    work: Work,
+    runtime: Handle,
+    node: String,
+    collection: &'static str,
+    mut changes: Changes,
+    mut opened: nuclei::time::Instant,
+    watching: mpsc::UnboundedSender<Watched>,
+) {
+    let feed = Feed::Chat(collection);
+    let document = change_subscription(collection, Some(&node));
+    let mut renewals = 0;
+    while let Some(period) = changes.take_renewal() {
+        renewals += 1;
+        let due = opened + period;
+        let replacement = async {
+            nuclei::time::sleep_until(due).await;
+            match renewals < RENEWALS_PER_READ {
+                true => {
+                    opened = nuclei::time::Instant::now();
+                    Some(work.access().subscribe(&document).await)
+                }
+                false => None,
+            }
+        };
+        let mut replacement = std::pin::pin!(replacement);
+        let replacement = loop {
+            nuclei::select! {
+                received = changes.recv() => if !heard(&changes, received, feed, &watching) {
+                    return;
+                },
+                replacement = &mut replacement => break replacement,
+                () = watching.closed() => return,
+            }
+        };
+        match replacement {
+            Some(Ok(next)) => {
+                let _ = watching.send(Watched::Renewed);
+                let mut replaced = std::mem::replace(&mut changes, next);
+                let watching = watching.clone();
+                runtime.spawn(async move {
+                    let heard = async {
+                        while let Ok(Some(change)) = replaced.recv().await {
+                            let _ = watching.send(Watched::Changed(feed, change));
+                        }
+                    };
+                    let _ = nuclei::time::timeout(REPLACED_FEED_HEARD, heard).await;
+                });
+            }
+            Some(Err(_)) => break,
+            None => {
+                let _ = watching.send(Watched::Renew(feed));
+                return;
+            }
+        }
+    }
+    forward(changes, feed, watching).await;
 }
 
 fn not_live(error: &str) -> String {
@@ -666,6 +757,8 @@ type Edits = RapidHashMap<String, Option<Vec<Change>>>;
 struct ChatRead {
     /// The chat subscriptions it opened first, those that were not live.
     changes: Vec<(&'static str, Option<Result<Changes, String>>)>,
+    /// When it asked for them.
+    subscribed: nuclei::time::Instant,
     /// How the whole node's read settled, with its error, when the node was stale.
     node: Option<(Settlement, Option<String>)>,
     /// The stale scopes' read and how it settled, when the node was not stale.
@@ -717,12 +810,13 @@ async fn read_chat(
     edits: Edits,
 ) -> ChatRead {
     let mut changes = Vec::with_capacity(subscribe.len());
+    let subscribed = nuclei::time::Instant::now();
     for collection in subscribe {
         let document = change_subscription(collection, Some(&node));
         changes.push((collection, watch(&work, &document, true).await));
     }
     let access = work.access();
-    let node_read = match stale.node {
+    let mut node_read = match stale.node {
         true => Some(read_node(&access, &node, &store).await),
         false => None,
     };
@@ -731,8 +825,20 @@ async fn read_chat(
         false => {
             let captured = store.capture_read();
             let read = load_partial_read_on(&access, &node, &stale.scopes).await;
+            let rows = read.as_ref().map(|read| read.sessions.clone());
+            let rows = rows.unwrap_or_default();
             let scopes = stale.scopes.clone();
-            Some(settle_collection_reload(&store, &captured, scopes, read))
+            match settle_collection_reload(&store, &captured, scopes, read) {
+                // A scope with a trigger-caused request derives only with the node's rows. Its
+                // session rows are all the change moved in the list, so the others are kept.
+                CollectionSettlement::Deferred => {
+                    let scopes = &stale.scopes.scopes;
+                    let read = reread_node(&access, &node, &store, &captured, scopes, rows);
+                    node_read = Some(read.await);
+                    None
+                }
+                settled => Some(settled),
+            }
         }
     };
     let observed = store.snapshot();
@@ -742,6 +848,7 @@ async fn read_chat(
     }
     ChatRead {
         changes,
+        subscribed,
         node: node_read,
         scopes: scopes.map(|settled| (stale.scopes, settled)),
         sessions,
@@ -809,6 +916,22 @@ pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
         RequestLifecycleState::Superseded => Some(Ending::Replaced),
         _ => None,
     }
+}
+
+/// [`read_node`] keeping the store's session rows but those of `scopes`, which `rows` replace,
+/// published through the fence captured before `rows` were read.
+async fn reread_node(
+    access: &ConfigAccess,
+    node: &str,
+    store: &ObservedStore,
+    captured: &StoreReadFence,
+    scopes: &BTreeSet<SessionScope>,
+    rows: Vec<AgentSession>,
+) -> (Settlement, Option<String>) {
+    let kept = store.snapshot();
+    let read = load_active_node_snapshot_keeping_sessions(access, node, &kept, scopes, rows).await;
+    let error = read.as_ref().err().map(|error| format!("{error:#}"));
+    (settle_node_reload(store, captured, read), error)
 }
 
 /// The node's read, published through the fence captured before it, with its error.
@@ -2348,6 +2471,12 @@ impl Source {
                 self.chat_live.remove(collection);
                 self.reread_chat(stale(&self.principal, collection, None));
             }
+            // A feed that failed to open is tried again with the next renewal of another.
+            Watched::Renewed => {
+                if self.feed_failed {
+                    self.reread_chat(Stale::default());
+                }
+            }
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
             Watched::Replied(rows) => self.replied(rows),
@@ -2654,13 +2783,18 @@ impl Source {
         &mut self,
         collection: &'static str,
         changes: Option<Result<Changes, String>>,
+        subscribed: nuclei::time::Instant,
     ) -> Option<String> {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
-                let watching = self.watching.clone();
-                self.runtime
-                    .spawn(forward(changes, Feed::Chat(collection), watching));
+                if let Ok(work) = self.work.clone() {
+                    let (runtime, node) = (self.runtime.clone(), self.principal.clone());
+                    let watching = self.watching.clone();
+                    self.runtime.spawn(forward_chat(
+                        work, runtime, node, collection, changes, subscribed, watching,
+                    ));
+                }
                 if collection == "AgentRequest" {
                     self.reread_replies();
                 }
@@ -2761,7 +2895,7 @@ impl Source {
         self.chatting = false;
         let mut failed = None;
         for (collection, changes) in read.changes {
-            if let Some(error) = self.chat_watched(collection, changes) {
+            if let Some(error) = self.chat_watched(collection, changes, read.subscribed) {
                 failed.get_or_insert(error);
             }
         }
