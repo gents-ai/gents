@@ -8,8 +8,8 @@ use gents_protocol::operations::p2p::EnrollmentLevel;
 use super::enrollment_grant::{
     grant_enrollment_authority, load_enrollment_grant_receipts, principal,
     request_is_denied_in_txn, resolve_level_with_reader, EnrollmentGrantError,
-    EnrollmentGrantOutcome, EnrollmentGrantTuple, EnrollmentGrantWithdrawal, EnrollmentLevelError,
-    NODE_ADMINISTRATOR_RELATION,
+    EnrollmentGrantOutcome, EnrollmentGrantReceipt, EnrollmentGrantWithdrawal,
+    EnrollmentLevelError, NODE_ADMINISTRATOR_RELATION,
 };
 use super::{IdentityError, NodeIdentity};
 use crate::config_client::{ConfigAccess, ConfigClientError};
@@ -324,28 +324,15 @@ pub async fn grant_as_approver(
             let receipts = load_enrollment_grant_receipts(approval.runtime, candidate.as_str())
                 .await
                 .map_err(EnrollmentApprovalError::Grant)?;
-            if let Some(existing) = receipts
+            retry_level = receipts
                 .iter()
                 .find(|receipt| receipt.request_id == request.request_id && !receipt.withdrawn)
-            {
-                let requested_agents: Vec<String> = existing
-                    .requested
-                    .iter()
-                    .filter_map(|tuple| match tuple {
-                        EnrollmentGrantTuple::AgentInvoker(doc_id) => Some(doc_id.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                if !requested_agents.is_empty() {
-                    retry_level = EnrollmentLevel::Participant {
-                        agents: requested_agents,
-                    };
-                    &retry_level
-                } else {
-                    approval.level
+                .map(EnrollmentGrantReceipt::level);
+            match &retry_level {
+                Some(level @ EnrollmentLevel::Participant { agents }) if !agents.is_empty() => {
+                    level
                 }
-            } else {
-                approval.level
+                _ => approval.level,
             }
         }
         other => other,

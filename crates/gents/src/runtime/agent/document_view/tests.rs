@@ -2408,3 +2408,122 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
         "editing only DatastoreToolSurface must invalidate SelectedConfiguration::current_in(DatastoreToolSurface) so live tool rebinding fires"
     );
 }
+
+#[nuclei::test]
+async fn document_runtime_view_resolves_and_executes_surface_delete_tool() {
+    let env = DocumentViewEnv::new("docview-surface-delete").await;
+    let node_did = env.node_did().to_owned();
+    let agent_did = env.agent_did.clone();
+    let node_access =
+        ConfigAccess::local_as(env.node.clone(), identity::Did::new(&node_did).unwrap());
+    node_access
+        .add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store()
+                .render("type Ticket { slug: String status: String }"),
+        )
+        .await
+        .unwrap();
+
+    let surface_doc = serde_json::json!({
+        "node_did": node_did,
+        "surface_id": "tickets-delete",
+        "display_name": "Tickets Delete",
+        "enabled": true,
+        "entries": {
+            "entries": [{
+                "kind": "delete",
+                "tool_name": "delete_ticket",
+                "collection": "Ticket",
+                "description": "Delete a ticket by slug.",
+                "key_fields": ["slug"]
+            }]
+        }
+    });
+    env.access
+        .transact_write("test.docview.delete_surface", |txn| {
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            let surface_doc = surface_doc.clone();
+            Box::pin(async move {
+                let (_, mut tools_doc) = read_desired_state_record_in_txn(
+                    txn,
+                    Collection::Tools,
+                    &node_did,
+                    &format!("{agent_did}:tools"),
+                )
+                .await?
+                .expect("default agent Tools document");
+                tools_doc["datastore"] = serde_json::json!({
+                    "datastore_tool_surface_ids": ["tickets-delete"]
+                });
+                let plan = DesiredStateApplyPlan::new(vec![
+                    DesiredStateApplyDocument {
+                        collection: Collection::DatastoreToolSurface,
+                        add: surface_doc.clone(),
+                        update: surface_doc,
+                    },
+                    DesiredStateApplyDocument {
+                        collection: Collection::Tools,
+                        add: tools_doc.clone(),
+                        update: tools_doc,
+                    },
+                ])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let view = env.load_view().await;
+    let snapshot = env.resolve_view(&view).await;
+    let surface = snapshot
+        .tool_surfaces
+        .get(&agent_did)
+        .expect("resolved agent tool surface");
+    assert!(
+        surface.tool_names().contains(&"delete_ticket".to_owned()),
+        "resolved DocumentRuntimeView surface must advertise kind: \"delete\" tool; got {:?}",
+        surface.tool_names()
+    );
+    let created = node_access
+        .write(
+            "test.docview.seed_ticket_delete",
+            r#"mutation { create_Ticket(input: { slug: "t-del-1", status: "open" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let doc_id = gents_store::graphql::created_doc_id(&created, "Ticket")
+        .unwrap()
+        .to_owned();
+
+    let resolved_agent = snapshot
+        .agents
+        .get(&agent_did)
+        .expect("resolved default agent");
+    let tool_runtime = gents_tools::surface::ToolRuntimeContext::oneshot_with_node_did(
+        env.node.clone(),
+        &node_did,
+    )
+    .for_agent(resolved_agent);
+    let built_tools = surface.build_tools(&tool_runtime).await.unwrap();
+    let delete_tool = built_tools
+        .iter()
+        .find(|tool| tool.name() == "delete_ticket")
+        .expect("built ToolSurface must include delete_ticket");
+    let result = delete_tool
+        .call(
+            serde_json::json!({"slug": "t-del-1"}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["deleted"], true);
+    assert_eq!(parsed["document_id"], doc_id);
+    assert_eq!(parsed["collection"], "Ticket");
+}

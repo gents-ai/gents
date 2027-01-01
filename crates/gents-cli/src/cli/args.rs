@@ -315,6 +315,9 @@ pub(crate) enum Command {
     /// Write the CLI and configuration reference bundle for this build.
     #[command(name = "__docs-bundle", hide = true)]
     DocsBundle(DocsBundleArgs),
+    #[cfg(feature = "vera")]
+    #[command(name = "__vera-cluster-trust", hide = true)]
+    VeraClusterTrust { genesis: PathBuf },
     /// Execute one typed JSON desktop sidecar operation over stdin/stdout.
     #[command(name = "__desktop-op", hide = true)]
     DesktopOp,

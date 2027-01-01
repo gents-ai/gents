@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use gents_protocol::file_changes::{StoredFileChanges, StoredFileImage};
+use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use gents_protocol::transcript::TranscriptFactRef;
 
 use super::super::*;
@@ -62,6 +63,59 @@ async fn real_pre_governed_lineage_4_home_migrates_all_collections_cids_signatur
     let promoted = open_encrypted_node(&fixture.data, &fixture.key, fixture.node.did()).await?;
     assert!(promoted.get_collection("MailboxItem")?.is_none());
 
+    let target_household = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let node_did = identity::Did::new(fixture.node.did())?;
+    let nodes = exec_as(&promoted, &fixture.owner, "{ Node { _docID node_did } }").await?;
+    let node_rows = gents_protocol::graphql::graphql_rows_from_response(&nodes, "Node");
+    assert_eq!(node_rows.len(), 1);
+    let new_node_id = node_rows[0]["_docID"].as_str().unwrap();
+    let promoted_acp = promoted.document_acp();
+    assert!(
+        promoted_acp
+            .check_named_permission(
+                &node_did,
+                "create_tenant",
+                target_household,
+                "nodes",
+                new_node_id
+            )
+            .await?
+    );
+    assert!(
+        !promoted_acp
+            .check_named_permission(&node_did, "update", target_household, "nodes", new_node_id)
+            .await?
+    );
+    let node_rels = promoted_acp
+        .list_relationships(&fixture.owner, target_household, "nodes", new_node_id)
+        .await?;
+    assert!(node_rels
+        .iter()
+        .any(|r| r.relation == "tenant_creator" && r.subject == fixture.node.did()));
+    assert!(!node_rels
+        .iter()
+        .any(|r| r.relation == "administrator" && r.subject == fixture.node.did()));
+
+    let tenants = exec_as(
+        &promoted,
+        &fixture.owner,
+        "{ Tenant { _docID tenant_id _nodeID } }",
+    )
+    .await?;
+    let tenant_rows = gents_protocol::graphql::graphql_rows_from_response(&tenants, "Tenant");
+    assert_eq!(tenant_rows.len(), 1);
+    assert_eq!(tenant_rows[0]["_nodeID"], new_node_id);
+    let new_tenant_id = tenant_rows[0]["_docID"].as_str().unwrap();
+    let tenant_rels = promoted_acp
+        .list_relationships(&node_did, target_household, "tenants", new_tenant_id)
+        .await?;
+    assert!(tenant_rels
+        .iter()
+        .any(|r| r.relation == "tenant_owner" && r.subject == fixture.owner.as_str()));
+    assert!(!tenant_rels
+        .iter()
+        .any(|r| r.relation == "mailbox_recipient"));
+
     let agents = exec_as(&promoted, &fixture.owner, "{ Agent { _docID agent_did } }").await?;
     let agent_rows = gents_protocol::graphql::graphql_rows_from_response(&agents, "Agent");
     assert_eq!(agent_rows.len(), 1);
@@ -74,13 +128,23 @@ async fn real_pre_governed_lineage_4_home_migrates_all_collections_cids_signatur
     let cursors = exec_as(
         &promoted,
         &fixture.owner,
-        "{ ExternalImportCursor { _agentID } }",
+        "{ ExternalImportCursor { _docID _agentID } }",
     )
     .await?;
     let cursor_rows =
         gents_protocol::graphql::graphql_rows_from_response(&cursors, "ExternalImportCursor");
     assert_eq!(cursor_rows.len(), 1);
     assert_eq!(cursor_rows[0]["_agentID"], new_agent_id);
+    let new_cursor_id = cursor_rows[0]["_docID"].as_str().unwrap();
+    let cursor_rels = promoted_acp
+        .list_relationships(
+            &agent_did,
+            target_household,
+            "agent_children",
+            new_cursor_id,
+        )
+        .await?;
+    assert!(!cursor_rels.iter().any(|r| r.relation == "working_agent"));
 
     let reqs = exec_as(
         &promoted,

@@ -26,7 +26,7 @@ def report(run_id, usage):
                 "definition": {"definition_id": "s1-definition"}},
         "cells": [{"cell_id": "engineer", "counts": {"pass": 1}, "usage": usage, "slots": [{
             "case_id": "s1-case", "trial_index": 0, "class": "pass", "score_bp": 10000,
-            "latest": {"trial_id": "trial-1", "attempt": 1},
+            "latest": {"trial_id": "trial-1", "attempt": 1, "stages": [{"stage_id": "build", "request_id": "r1"}]},
         }]}],
     }}
 
@@ -264,9 +264,9 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         record = {
             "run_id": "run-1", "case_id": "s1-case", "split": "train",
             "definition_id": "s1-definition", "cell_id": "engineer", "trial_index": 0,
-            "trial_id": "trial-1", "attempt": 1, "class": "pass",
+            "trial_id": "trial-1", "attempt": 1, "class": "pass", "score_bp": 10000,
             "stages": [{
-                "stage_id": "build",
+                "stage_id": "build", "request_id": "r1",
                 "transcript": {
                     "request_id": "r1", "tool_calls": {"total": 2},
                     "usage": {"input_tokens": 100, "output_tokens": 40},
@@ -300,14 +300,48 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             "stage_id": "build", "tool_calls": 5, "input_tokens": 150, "output_tokens": 50,
         }])
 
-        record["trial_id"] = "another-trial"
-        with patch.object(orchestrate.subprocess, "run", side_effect=fake_export):
-            run.settle(slot_id, 1, 0, "exited", attempt_eval, spec)
-        slot = orchestrate.slot_summary(run, slot_id)
-        self.assertEqual(slot["class"], "pass")
-        self.assertIn("export_jsonl_error", slot)
-        self.assertNotIn("stage_usage", slot)
-        self.assertFalse((run.dir / "exports" / f"{slot_id}.jsonl").exists())
+        report_path = attempt_eval / "home/eval/runs/run-1/report.json"
+        view = orchestrate.load(report_path)
+        trial = view["report"]["cells"][0]["slots"][0]
+        for target, key, value in (
+            (trial["latest"], "trial_id", "another-trial"),
+            (trial["latest"]["stages"][0], "request_id", "another-request"),
+            (trial, "score_bp", 9000),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = value
+                write(report_path, view)
+                slot = orchestrate.slot_summary(run, slot_id)
+                self.assertEqual(slot["class"], "pass")
+                self.assertIn("export_jsonl_error", slot)
+                self.assertNotIn("stage_usage", slot)
+                target[key] = original
+        write(report_path, view)
+        export = run.dir / "exports" / f"{slot_id}.jsonl"
+        for replacement in ("", None):
+            with self.subTest(replacement=replacement):
+                if replacement is None:
+                    export.unlink()
+                else:
+                    write(export, replacement)
+                slot = orchestrate.slot_summary(run, slot_id)
+                self.assertIn("export_jsonl_error", slot)
+                self.assertNotIn("stage_usage", slot)
+
+        for target, key in ((record, "trial_id"), (record["stages"][0], "stage_id"),
+                            (record["stages"][0]["transcript"], "request_id")):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = "mismatch"
+                with patch.object(orchestrate.subprocess, "run", side_effect=fake_export):
+                    run.settle(slot_id, 1, 0, "exited", attempt_eval, spec)
+                slot = orchestrate.slot_summary(run, slot_id)
+                self.assertEqual(slot["class"], "pass")
+                self.assertIn("export_jsonl_error", slot)
+                self.assertNotIn("stage_usage", slot)
+                self.assertFalse(export.exists())
+                target[key] = original
 
     def test_start_script_stages_run_ladder_without_entrypoint(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"

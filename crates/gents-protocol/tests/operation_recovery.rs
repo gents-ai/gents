@@ -770,6 +770,9 @@ lean_map!(LeanSessionError => SessionOperationError {
     RemoteNodeUnsupported => SessionOperationError::RemoteNodeUnsupported {
         node_did: "did:key:n".into(),
     },
+    NodeAdministratorRequired => SessionOperationError::NodeAdministratorRequired {
+        node_did: "did:key:n".into(),
+    },
     ResumeBlocked => SessionOperationError::ResumeBlocked {
         session_id: "s-1".into(),
         blocker: ResumeBlocker::Requests,

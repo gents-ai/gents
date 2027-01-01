@@ -117,13 +117,13 @@ impl ToolsOperationError {
 }
 
 /// Shared guidance pointing callers to `DatastoreToolSurface` for scoped
-/// `query`/`create`/`upsert`/`update` (not `delete`) tools when they do not
-/// hold operator-managed `datastore.write_collections`.
+/// `query`/`create`/`upsert`/`update`/`delete` tools when they do not hold
+/// operator-managed `datastore.write_collections`.
 pub fn datastore_tool_surface_write_hint(holds_tools: bool) -> &'static str {
     if holds_tools {
-        "for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach its ID via Tools.datastore.datastore_tool_surface_ids"
+        "for scoped query/create/upsert/update/delete tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach its ID via Tools.datastore.datastore_tool_surface_ids"
     } else {
-        "ask an operator or Engineer to configure a DatastoreToolSurface (Tools.datastore.datastore_tool_surface_ids) for scoped query/create/upsert/update tools"
+        "ask an operator or Engineer to configure a DatastoreToolSurface (Tools.datastore.datastore_tool_surface_ids) for scoped query/create/upsert/update/delete tools"
     }
 }
 

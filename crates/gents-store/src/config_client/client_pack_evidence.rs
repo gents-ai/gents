@@ -265,6 +265,7 @@ pub(super) fn verify_pack_relationship(
 
 async fn snapshot(
     txn: &ConfigApplyTxn<'_>,
+    schema: &schema::CollectionVersion,
     doc_id: &str,
 ) -> Result<ClientUpdateSnapshot, ConfigClientError> {
     let request = db::stream::signing::update::history_request(doc_id);
@@ -276,7 +277,7 @@ async fn snapshot(
         .await?;
     let response: query::QueryResponse =
         serde_json::from_value(value).map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-    db::stream::signing::update::snapshot_from_response(doc_id, &response)
+    db::stream::signing::update::snapshot_from_response(schema, doc_id, &response)
         .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))
 }
 
@@ -308,18 +309,19 @@ pub async fn prepare_pack_evidence(
     if access.actor_did().as_deref() != Some(actor.did()) {
         return Err(PackEvidenceError::Mismatch);
     }
+    let schema = trusted_schema(mutation, access.home_policy_ids().await?)?;
+    let trusted = &schema;
     let observed = match mutation {
         PackMutation::Create { .. } => None,
         PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => Some(
             access
                 .transact_readonly("pack.prepare_client_evidence", |txn| {
-                    Box::pin(async move { snapshot(txn, doc_id).await })
+                    Box::pin(async move { snapshot(txn, trusted, doc_id).await })
                 })
                 .await?,
         ),
     };
-    let ids = access.home_policy_ids().await?;
-    prepare_pack_evidence_observed(actor, scope, mutation, observed, ids).await
+    prepare_pack_evidence_observed(actor, scope, mutation, schema, observed).await
 }
 
 /// Use the caller's transaction snapshot, including its earlier staged writes.
@@ -332,14 +334,14 @@ pub async fn prepare_pack_evidence_in_txn(
     if txn.actor_did() != Some(actor.did()) {
         return Err(PackEvidenceError::Mismatch);
     }
+    let schema = trusted_schema(mutation, txn.home_policy_ids().await?)?;
     let observed = match mutation {
         PackMutation::Create { .. } => None,
         PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => {
-            Some(snapshot(txn, doc_id).await?)
+            Some(snapshot(txn, &schema, doc_id).await?)
         }
     };
-    let ids = txn.home_policy_ids().await?;
-    prepare_pack_evidence_observed(actor, scope, mutation, observed, ids).await
+    prepare_pack_evidence_observed(actor, scope, mutation, schema, observed).await
 }
 
 /// Build from the transaction's history response, verifying its native blocks
@@ -352,39 +354,44 @@ pub async fn prepare_pack_evidence_from_history(
     history: Option<Value>,
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> Result<PackEvidence, PackEvidenceError> {
-    let observed = match (mutation, history) {
+    let history = match (mutation, history) {
         (PackMutation::Create { .. }, None) => None,
         (
             PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. },
             Some(history),
-        ) => {
-            let doc_id = doc_id.clone();
+        ) => Some((doc_id.clone(), history)),
+        _ => return Err(PackEvidenceError::Mismatch),
+    };
+    let schema = trusted_schema(mutation, ids)?;
+    let observed = match history {
+        None => None,
+        Some((doc_id, history)) => {
+            let schema = schema.clone();
             Some(
                 nuclei::task::spawn_blocking(move || {
                     let response: query::QueryResponse = serde_json::from_value(history)
                         .map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-                    db::stream::signing::update::snapshot_from_response(&doc_id, &response).map_err(
-                        |source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)),
-                    )
+                    db::stream::signing::update::snapshot_from_response(&schema, &doc_id, &response)
+                        .map_err(|source| {
+                            ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
+                        })
                 })
                 .join()
                 .await
                 .map_err(|error| PackEvidenceError::Join(error.to_string()))??,
             )
         }
-        _ => return Err(PackEvidenceError::Mismatch),
     };
-    prepare_pack_evidence_observed(actor, scope, mutation, observed, ids).await
+    prepare_pack_evidence_observed(actor, scope, mutation, schema, observed).await
 }
 
 async fn prepare_pack_evidence_observed(
     actor: &ClientSigningCapability,
     scope: &PackApprovalScope,
     mutation: &PackMutation,
+    schema: schema::CollectionVersion,
     observed: Option<ClientUpdateSnapshot>,
-    ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> Result<PackEvidence, PackEvidenceError> {
-    let schema = trusted_schema(mutation, ids)?;
     let requested = mutation.clone();
     let signing = (*actor.config).clone();
     let graph =
@@ -480,7 +487,7 @@ pub(super) async fn verify_pack_evidence(
     let observed = match mutation {
         PackMutation::Create { .. } => None,
         PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => {
-            Some(snapshot(txn, doc_id).await?)
+            Some(snapshot(txn, &schema, doc_id).await?)
         }
     };
     let mutation = mutation.clone();
@@ -552,16 +559,16 @@ impl ConfigApplyTxn<'_> {
             pack_digests: vec!["stored".into()],
             nonce: "stored".into(),
         };
+        let schema = trusted_schema(mutation, self.home_policy_ids().await?)?;
         let evidence = prepare_pack_evidence_observed(
             signer,
             &scope,
             mutation,
-            Some(snapshot(self, doc_id).await?),
-            self.home_policy_ids().await?,
+            schema.clone(),
+            Some(snapshot(self, &schema, doc_id).await?),
         )
         .await?;
-        let observed = snapshot(self, doc_id).await?;
-        let schema = trusted_schema(mutation, self.home_policy_ids().await?)?;
+        let observed = snapshot(self, &schema, doc_id).await?;
         let requested = mutation.clone();
         let graph = nuclei::task::spawn_blocking(move || match (requested, evidence.graph) {
             (PackMutation::Update { doc_id, input, .. }, PackGraphEvidence::Update(evidence)) => {

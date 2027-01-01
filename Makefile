@@ -510,6 +510,7 @@ gate-run:
 	$(GATE) run "$(JOB)" --base $(BASE)
 
 gate-selftest:
+	python3 scripts/ci/test_qualify_vera_cluster.py
 	python3 scripts/ci/test_gate.py
 	python3 scripts/ci/test_test_env.py
 	python3 scripts/ci/test_runner_preflight.py

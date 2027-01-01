@@ -243,6 +243,24 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 report = self.report((*case, 3, 3), **fields)
                 check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
 
+    def test_all_grades_cannot_hide_a_stopped_or_failed_launcher(self):
+        case = ("first", "case-a", "train")
+
+        def accepted(**fields):
+            report = self.report((*case, 3, 3), **fields)
+            return check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))["passed"]
+
+        ladder = dict(scope="ladder", shards=2, stopped_at_deadline=0)
+        self.assertTrue(accepted(**ladder, launcher_exits=[0, 0]))
+        for exits in ([0, 1], [None, 0], [0], [False, 0], None):
+            with self.subTest(exits=exits), self.assertRaisesRegex(ValueError, "launcher"):
+                accepted(**ladder, outcome="fail", launcher_exits=exits)
+        stopped = dict(stopped_at_deadline=True, outcome="fail")
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            accepted(**stopped)
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            accepted(scope="smoke", smoke_runs=[{**self.configuration, **stopped, "divergences": []}])
+
     def test_smoke_runs_must_match_the_report_revisions(self):
         case = ("first", "case-a", "train")
         run = {**self.configuration, "divergences": []}

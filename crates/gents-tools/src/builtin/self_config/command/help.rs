@@ -868,7 +868,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "datastore get",
                 "datastore [preview] create|edit  set: surface fields",
             ],
-            notes: "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.",
+            notes: "Named surface entries are create, upsert, update, delete or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP; delete removes at most one doc by _docID or key_fields (optional fields for key fills) under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update/delete source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.",
             next: "active on your next top-level tool call (exit script first; other agents on next request).",
         },
         "agent-target" => Page {
@@ -1482,7 +1482,7 @@ fn verb_rule(resource: &str) -> &'static str {
         "schedule" => "A source alone starts no work: add a Task and a Trigger linking them. {kind: \"once\", at: \"<RFC 3339 UTC>\"} fires once after at, then disarms itself.",
         "event-source" => "A source alone starts no work: add a Task and a Trigger linking them.",
         "agent" => "set.system_prompt replaces the selected Context's prompt; set.enabled false disables the agent. The default agent stays enabled and an agent cannot disable itself.",
-        "datastore" => "Named surface entries are create, upsert, update or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
+        "datastore" => "Named surface entries are create, upsert, update, delete or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
         _ => "",
     }
 }

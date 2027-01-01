@@ -12,6 +12,7 @@ deriving instance ToJson for Outcome
 deriving instance ToJson for Stored
 deriving instance ToJson for Update.MatchCount
 deriving instance ToJson for Update.Outcome
+deriving instance ToJson for Delete.Outcome
 
 structure Input where
   collection : String
@@ -170,5 +171,95 @@ def updateToolCall : Family UpdateCallInput UpdateCallOutput where
     { exposed := Update.exposed i.fields i.keys
       outcome := Update.call i.collection i.fields i.keys i.supplied request i.matchCount i.acpAllowsUpdate
       written := Update.written i.collection i.fields i.keys i.supplied request i.matchCount i.acpAllowsUpdate }
+
+structure DeleteDeclarationInput where
+  collection : String
+  managed : Bool
+  fields : List Field
+  keys : List String
+  deriving ToJson
+
+@[conformance_family]
+def deleteDeclaration : Family DeleteDeclarationInput Bool where
+  inputs :=
+    [ ⟨"Ticket", false, [], []⟩
+    , ⟨"Ticket", false, [], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .correlation⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .sourceField⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", true, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", true, .correlation⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .caller⟩], ["requester_did"]⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .literal⟩], ["requester_did"]⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .correlation⟩], ["requester_did"]⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .sourceField⟩], ["requester_did"]⟩
+    , ⟨"Ticket", false, [⟨"status", false, .caller⟩], []⟩
+    , ⟨"Ticket", false, [⟨"status", false, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [], ["ticket_id", "ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .caller⟩, ⟨"ticket_id", false, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"_docID", false, .caller⟩], ["_docID"]⟩
+    , ⟨"Ticket", false, [], ["_docID"]⟩
+    , ⟨"Ticket", false, [], ["_signer"]⟩
+    , ⟨"EvalRun", false, [], []⟩
+    , ⟨"Agent", true, [], []⟩ ]
+  model := fun d => Delete.wellFormedDeclaration d.collection d.managed d.fields d.keys
+
+structure DeleteCallInput where
+  collection : String
+  managed : Bool
+  fields : List Field
+  keys : List String
+  supplied : List String
+  correlation : Bool
+  captured : List Captured
+  matchCount : Update.MatchCount
+  acpAllowsDelete : Bool
+  deriving ToJson
+
+structure DeleteCallOutput where
+  exposed : List String
+  outcome : Delete.Outcome
+  deletedCount : Nat
+  deriving ToJson
+
+private def deleteKeyedSourceFill : List Field :=
+  [⟨"ticket_id", false, .sourceField⟩]
+
+private def deleteKeyedCorrFill : List Field :=
+  [⟨"run_id", false, .correlation⟩]
+
+private def deleteKeyedLitFill : List Field :=
+  [⟨"status", false, .literal⟩]
+
+@[conformance_family]
+def deleteToolCall : Family DeleteCallInput DeleteCallOutput where
+  inputs :=
+    [ ⟨"EvalRun", false, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Agent", true, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID", "bogus"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .none, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .one, false⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .none, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .several, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .one, false⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], [], false, [nonEmpty "ticket_id"], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], ["ticket_id"], false, [nonEmpty "ticket_id"], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id"], true, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id", "run_id"], true, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedLitFill, ["ticket_id", "status"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedLitFill, ["ticket_id", "status"], ["ticket_id", "status"], false, [], .one, true⟩ ]
+  model := fun i =>
+    let request : Request := ⟨i.correlation, i.captured⟩
+    let outcome := Delete.call i.collection i.managed i.fields i.keys i.supplied request i.matchCount i.acpAllowsDelete
+    { exposed := Delete.exposed i.fields i.keys
+      outcome := outcome
+      deletedCount := if outcome == .deleted then 1 else 0 }
 
 end Conformance.DatastoreWrite

@@ -32,6 +32,7 @@ const PRIMITIVES: &[&str] = &[
 const COMPUTED: &[(&str, usize, &str)] = &[
     ("crates/gents-documents/src/desired_state/selection.rs", 1, "the collection is a desired-state configuration `Collection`, which has no session"),
     ("crates/gents-pack/src/actor/runner.rs", 1, "pack actor mutations refuse every runtime collection (`is_runtime_collection`) and only mutate manifest-declared pack collections"),
+    ("crates/gents-session/src/defra_tools/defra_write/delete.rs", 3, "the bounded delete tool refuses every protected and Gents-managed collection (`validate_write_collection`) before executing any mutation"),
     ("crates/gents-session/src/request/hooks/native.rs", 2, "a hook writes only collections its plugin manifest owns, and no manifest owns a core collection (`hooks::effect::validate`)"),
     ("crates/gents-store/src/config_client/client_pack_evidence.rs", 1, "pack evidence deletes only `clientSignedDeleteCollection`, which excludes the session (Lean `client_delete_excludes_session`)"),
     ("crates/gents-store/src/config_client/transport_sentinel.rs", 1, "revocation deletes only fixed `device_groups` and `nodes` transport relationships, never a session"),

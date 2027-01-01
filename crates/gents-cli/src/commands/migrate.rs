@@ -105,6 +105,8 @@ pub(crate) async fn migrate(args: MigrateArgs) -> Result<()> {
     let node_identity = load_initialized_home_identity(&home_dir, &config)
         .context("loading node identity for store migration")?;
 
+    gents_service::process_resources::prepare()?;
+
     let store_lock = gents_store::local::home::acquire_store_at(
         &home_dir,
         &data_dir,

@@ -100,6 +100,14 @@ def validate_launch(report):
     if report.get("scope") == "smoke" and not smoke_runs:
         raise ValueError("missing smoke runs")
     for run in (report, *smoke_runs):
+        if run.get("stopped_at_deadline"):
+            raise ValueError("launch stopped at the deadline")
+        if run.get("scope") == "ladder":
+            exits = run.get("launcher_exits")
+            shards = run.get("shards")
+            if (type(shards) is not int or shards < 1 or not isinstance(exits, list)
+                    or len(exits) != shards or any(type(code) is not int or code != 0 for code in exits)):
+                raise ValueError("expected a successful launcher exit for every ladder shard")
         if run is not report:
             for field in ("gents_revision", "suites_revision"):
                 if run.get(field) != report[field]:

@@ -110,7 +110,8 @@ fn refusal(error: SessionOperationError) -> Response {
         SessionOperationError::NotFound { .. } => StatusCode::NOT_FOUND,
         SessionOperationError::Ambiguous { .. } => StatusCode::CONFLICT,
         SessionOperationError::RequesterMismatch { .. }
-        | SessionOperationError::RequesterMissing { .. } => StatusCode::FORBIDDEN,
+        | SessionOperationError::RequesterMissing { .. }
+        | SessionOperationError::NodeAdministratorRequired { .. } => StatusCode::FORBIDDEN,
         SessionOperationError::Passthrough(_)
             if gents_store::config_client::access_error(&error)
                 .is_some_and(|error| error.is_permission_denied() || error.is_create_refused()) =>

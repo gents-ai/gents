@@ -1885,3 +1885,83 @@ async fn store_lock_release_guards_wait_for_directory_locks() {
         "release guard must drop before StoreRelease resolves"
     );
 }
+
+#[test]
+fn home_entries_retires_peer_key_staging_tmp_and_retains_locks() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let p2p_tmp = home.join(format!(
+        "{P2P_SECRET_KEY_FILE_NAME}.0123456789abcdef0123456789abcdef.tmp"
+    ));
+    let hub_tmp = home.join(format!(
+        "{HUB_SECRET_KEY_FILE_NAME}.fedcba9876543210fedcba9876543210.tmp"
+    ));
+    let p2p_lock = home.join(P2P_SECRET_KEY_LOCK_FILE_NAME);
+    let hub_lock = home.join(HUB_SECRET_KEY_LOCK_FILE_NAME);
+    let unrelated = home.join("p2p-secret-key.notes.tmp");
+    for path in [&p2p_tmp, &hub_tmp, &p2p_lock, &hub_lock, &unrelated] {
+        fs::write(path, b"fixture").unwrap();
+    }
+    let entries = home_entries(home, &[]).unwrap();
+    assert!(entries.owned.contains(&p2p_tmp));
+    assert!(entries.owned.contains(&hub_tmp));
+    assert!(entries.retained.contains(&p2p_lock));
+    assert!(entries.retained.contains(&hub_lock));
+    assert!(entries.retained.contains(&unrelated));
+}
+
+#[test]
+fn store_compatibility_refuses_legacy_32_byte_peer_keys_without_modifying_them() {
+    use crate::local::store_compat::{store_compatibility_from_files, StoreCompatibility};
+    use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
+
+    for name in [P2P_SECRET_KEY_FILE_NAME, HUB_SECRET_KEY_FILE_NAME] {
+        let temp = tempfile::tempdir().unwrap();
+        let key = temp.path().join(name);
+        let original = [0x2a_u8; 32];
+        fs::write(&key, original).unwrap();
+        assert_eq!(
+            store_compatibility_from_files(temp.path()).unwrap(),
+            Some(StoreCompatibility::Refused(IncompatibleStore {
+                kind: IncompatibleStoreKind::LegacyPeerKey,
+                data_path: key.clone(),
+            }))
+        );
+        assert_eq!(fs::read(&key).unwrap(), original);
+
+        fs::write(&key, [0x2a_u8; 64]).unwrap();
+        assert_eq!(
+            store_compatibility_from_files(temp.path()).unwrap(),
+            Some(StoreCompatibility::Absent)
+        );
+    }
+}
+
+#[nuclei::test(threads = 2)]
+async fn foreign_version_store_takes_precedence_over_legacy_peer_key() {
+    use crate::local::store_compat::{check_home_store, StoreCompatibility};
+    use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
+
+    let temp = tempfile::tempdir().unwrap();
+    let data = default_data_dir(temp.path());
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("MANIFEST"), b"REGOMAN").unwrap();
+    fs::write(
+        data.join(format!(
+            "{}{}",
+            crate::local::store_migration::MARKER_PREFIX,
+            crate::local::store_migration::LINEAGE_VERSION + 1
+        )),
+        b"",
+    )
+    .unwrap();
+    fs::write(temp.path().join(P2P_SECRET_KEY_FILE_NAME), [0x2a_u8; 32]).unwrap();
+
+    assert_eq!(
+        check_home_store(temp.path()).await.unwrap(),
+        StoreCompatibility::Refused(IncompatibleStore {
+            kind: IncompatibleStoreKind::ForeignVersion,
+            data_path: data,
+        })
+    );
+}

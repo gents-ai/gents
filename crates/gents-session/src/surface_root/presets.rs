@@ -101,6 +101,12 @@ pub fn classify_tools(
                     .iter()
                     .map(|tool| tool.tool_name.clone()),
             )
+            .chain(
+                merged
+                    .delete_tools
+                    .iter()
+                    .map(|tool| tool.tool_name.clone()),
+            )
             .collect(),
     }))
 }

@@ -3861,3 +3861,123 @@ async fn p2p_status_is_populated_as_soon_as_status_returns_200() -> Result<()> {
     .await?;
     Ok(())
 }
+
+/// Over the HTTP CLI a peer that names Agents is refused, and a member whose
+/// operator enrollment was revoked is admitted as a peer once the
+/// administration that revocation still owes is withdrawn, by grant and by
+/// approval alike.
+#[nuclei::test(threads = 2)]
+async fn http_enrollment_admits_a_peer_after_settling_a_revoked_operator() -> Result<()> {
+    async fn served(label: &str) -> Result<(CliInitializedMockHome, ServeProcess, String)> {
+        let home = CliServedMockHome::builder(label).initialize()?;
+        let (mut serve, port, _readiness) = p2p_bind::spawn_observed_server(
+            home.home_dir(),
+            allocate_port()?,
+            &["--p2p-bind-addr", "127.0.0.1", "--p2p-port", "0"],
+            "127.0.0.1:0".parse()?,
+        )
+        .await?;
+        let graphql = graphql_url(port);
+        wait_for_port(port, &mut serve)?;
+        wait_for_runtime_ready(
+            &graphql,
+            home.node_did(),
+            gents_store::test_support::STALL_CEILING,
+        )
+        .await?;
+        Ok((home, serve, graphql))
+    }
+    fn enrollment(home: &CliInitializedMockHome, args: &[&str]) -> Result<Value> {
+        run_cli_json(
+            home.home_dir(),
+            &[&["runtime", "p2p", "enrollment"], args].concat(),
+        )
+    }
+
+    let (approver, _approver_serve, graphql) = served("enrollment-approver").await?;
+    let (joiner, _joiner_serve, _) = served("enrollment-joiner").await?;
+    let join = || -> Result<String> {
+        let offer = enrollment(&approver, &["offer"])?;
+        let token = offer["token"]
+            .as_str()
+            .with_context(|| format!("the approver offers no enrollment: {offer}"))?;
+        let requested = enrollment(&joiner, &["request", token])?;
+        let request_id = requested["request_id"]
+            .as_str()
+            .with_context(|| format!("the request names no id: {requested}"))?
+            .to_owned();
+        let pending = enrollment(&approver, &["pending"])?;
+        anyhow::ensure!(
+            pending["pending"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["request_id"] == request_id)),
+            "request {request_id} is not pending: {pending}"
+        );
+        Ok(request_id)
+    };
+    let owner = gents_store::config_client::ConfigAccess::Graphql(
+        support::graphql::served_endpoint(&graphql),
+    );
+    let nodes = support::graphql::graphql_query(&graphql, "{ Node { _docID } }").await?;
+    let node_doc = support::graphql::first_graphql_row(&nodes, "Node")?["_docID"]
+        .as_str()
+        .context("the Node has a document id")?
+        .to_owned();
+    let member = identity::Did::new(joiner.node_did())?;
+    let administers =
+        || owner.observe_actor_relationship("Node", &node_doc, "administrator", &member);
+
+    let first = join()?;
+    let refused = run_cli_failure_stderr(
+        approver.home_dir(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "approve",
+            &first,
+            "--level",
+            "peer",
+            "--agent",
+            "worker",
+        ],
+    )?;
+    assert!(refused.contains("a peer uses no Agent"), "{refused}");
+    let operator = enrollment(&approver, &["approve", &first, "--level", "operator"])?;
+    assert_eq!(operator["granted"]["level"], "operator", "{operator}");
+    assert_eq!(operator["granted"]["candidate_did"], member.as_str());
+    assert!(administers().await?);
+
+    enrollment(&approver, &["revoke", &first])?;
+    assert!(
+        administers().await?,
+        "the runtime's revocation leaves the administration owed to its owner's client"
+    );
+
+    let second = join()?;
+    let granted = enrollment(&approver, &["grant", &second, "--level", "peer"])?;
+    assert_eq!(
+        (
+            &granted["level"],
+            &granted["recorded"],
+            &granted["reissued"]
+        ),
+        (&json!("peer"), &json!([]), &json!(false)),
+        "{granted}"
+    );
+    assert!(!administers().await?);
+    let approved = enrollment(&approver, &["approve", &second, "--level", "peer"])?;
+    assert_eq!(
+        (
+            &approved["granted"]["level"],
+            &approved["granted"]["recorded"],
+            &approved["granted"]["reissued"]
+        ),
+        (&json!("peer"), &json!([]), &json!(true)),
+        "{approved}"
+    );
+    assert!(!administers().await?);
+    let pending = enrollment(&approver, &["pending"])?;
+    assert_eq!(pending["pending"], json!([]), "{pending}");
+    Ok(())
+}

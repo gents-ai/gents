@@ -1,4 +1,3 @@
-#[cfg(feature = "embedded-node")]
 pub(crate) mod addressee;
 #[cfg(feature = "embedded-node")]
 mod filing;

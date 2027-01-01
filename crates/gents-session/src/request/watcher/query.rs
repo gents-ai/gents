@@ -630,6 +630,36 @@ impl DefraWatcher {
         parked
     }
 
+    async fn owed_marker_visibility(
+        &self,
+        access: &gents_store::config_client::ConfigAccess,
+        row: &AgentRequestRow,
+        session_doc: Option<&str>,
+    ) -> anyhow::Result<Option<bool>> {
+        use crate::session::interrupt_marker::{parent_owed, read_in_txn};
+        let Some(session) = session_doc else {
+            return Ok(None);
+        };
+        if !is_pending(row)
+            || preclaim_signal(row) != PreclaimSignal::None
+            || gents_store::local::document_acp::node_delegation_audience(&self.node).is_none()
+        {
+            return Ok(None);
+        }
+        let node = self.node.clone();
+        access
+            .transact_readonly("watcher.interrupt_grant", |txn| {
+                let node = &node;
+                Box::pin(async move {
+                    if !parent_owed(txn, node, session).await? {
+                        return Ok(None);
+                    }
+                    Ok(Some(read_in_txn(txn, session).await?.is_some()))
+                })
+            })
+            .await
+    }
+
     async fn hydrate_rows_by_agent(
         &self,
         missing: &[(&str, &str)],
@@ -700,6 +730,18 @@ impl DefraWatcher {
                     continue;
                 }
             };
+            let sessions = response
+                .pointer("/data/AgentRequest")
+                .and_then(|rows| rows.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|value| {
+                    Some((
+                        value["_docID"].as_str()?,
+                        value["filed_under"]["_docID"].as_str()?,
+                    ))
+                })
+                .collect::<RapidHashMap<_, _>>();
             match parse_active_runtime_rows(response.get("data")) {
                 Ok((rows, malformed)) => {
                     for doc_id in &doc_ids {
@@ -710,7 +752,21 @@ impl DefraWatcher {
                     }
                     for row in rows {
                         if let Some(doc_id) = row.doc_id.clone() {
-                            hydrated_cache.insert(doc_id, HydratedCandidate::Row(Box::new(row)));
+                            let candidate = match self
+                                .owed_marker_visibility(
+                                    &access,
+                                    &row,
+                                    sessions.get(doc_id.as_str()).copied(),
+                                )
+                                .await
+                            {
+                                Ok(visible) => HydratedCandidate::observed(row, visible),
+                                Err(error) => {
+                                    tracing::warn!(%doc_id, %error, "could not observe interrupt grant");
+                                    HydratedCandidate::FetchFailed
+                                }
+                            };
+                            hydrated_cache.insert(doc_id, candidate);
                         }
                     }
                 }
@@ -732,7 +788,7 @@ impl DefraWatcher {
         let mut hydrated_cache = RapidHashMap::new();
         loop {
             let (pending_candidates, malformed) =
-                select_claimable_pending_candidates(rows, &quarantined_doc_ids);
+                select_claimable_pending_candidates(rows, &quarantined_doc_ids, &hydrated_cache);
             let mut reselect = false;
             for row in malformed {
                 let Some(doc_id) = &row.doc_id else { continue };
@@ -792,7 +848,8 @@ impl DefraWatcher {
                         reselect = true;
                         continue;
                     }
-                    Some(HydratedCandidate::FetchFailed) | None => continue,
+                    Some(HydratedCandidate::WaitingForGrant | HydratedCandidate::FetchFailed)
+                    | None => continue,
                 };
                 if !is_pending(hydrated) {
                     continue;
@@ -976,9 +1033,21 @@ async fn load_backend_waits(
 
 #[derive(Debug)]
 enum HydratedCandidate {
+    WaitingForGrant,
     Row(Box<AgentRequestRow>),
     Quarantined,
     FetchFailed,
+}
+
+impl HydratedCandidate {
+    fn observed(row: AgentRequestRow, owed_marker_visible: Option<bool>) -> Self {
+        let expired = preclaim_signal(&row) == PreclaimSignal::Terminal;
+        if offers_pending(expired, Some(owed_marker_visible == Some(false))) {
+            Self::Row(Box::new(row))
+        } else {
+            Self::WaitingForGrant
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1053,6 +1122,7 @@ fn replays_pending_request(purpose: gents_protocol::request_admission::RequestPu
 fn select_claimable_pending_candidates<'a>(
     rows: &'a [AgentRequestRow],
     quarantined_doc_ids: &RapidHashSet<String>,
+    hydrated: &RapidHashMap<String, HydratedCandidate>,
 ) -> (Vec<&'a AgentRequestRow>, Vec<&'a AgentRequestRow>) {
     let blocked_sessions = rows
         .iter()
@@ -1095,7 +1165,13 @@ fn select_claimable_pending_candidates<'a>(
                 let replays = expired
                     || (row.purpose.is_some_and(replays_pending_request)
                         && (auxiliary || (!session_blocked && !pending_session_seen)));
-                if replays && offers_pending(expired, row.relationships_pending) {
+                let pending_grant = row.doc_id.as_ref().is_some_and(|id| {
+                    matches!(hydrated.get(id), Some(HydratedCandidate::WaitingForGrant))
+                });
+                if replays
+                    && offers_pending(expired, row.relationships_pending)
+                    && (expired || !pending_grant)
+                {
                     claimable.push(row);
                 }
             }
@@ -1117,7 +1193,11 @@ mod tests {
 
     fn claimable_pending_rows(data: &serde_json::Value) -> Vec<AgentRequestRow> {
         let (rows, _) = parse_active_runtime_rows(Some(data)).unwrap();
-        let (claimable, _) = select_claimable_pending_candidates(&rows, &RapidHashSet::default());
+        let (claimable, _) = select_claimable_pending_candidates(
+            &rows,
+            &RapidHashSet::default(),
+            &Default::default(),
+        );
         claimable.into_iter().cloned().collect()
     }
 
@@ -1194,6 +1274,37 @@ mod tests {
                 legal: ranked[0].request_id == "wake",
             }
         });
+    }
+
+    #[test]
+    fn generated_interrupt_grants_gate_the_watcher_offer() {
+        for case in
+            gents_lean_vocab::families::event_delivery_watcher_waits_for_interrupt_grant::cases()
+        {
+            let input = &case.input;
+            let mut row = pending_row(
+                "request",
+                "session",
+                "2026-08-12T21:00:00Z",
+                None,
+                "interactive",
+            );
+            if input.expired {
+                row["valid_until"] = serde_json::json!("2000-01-01T00:00:00Z");
+            }
+            let rows = claimable_pending_rows(&serde_json::json!({"AgentRequest":[row]}));
+            let mut hydrated = super::RapidHashMap::default();
+            hydrated.insert(
+                rows[0].doc_id.clone().unwrap(),
+                super::HydratedCandidate::observed(
+                    rows[0].clone(),
+                    input.parent_owed.then_some(input.marker_visible),
+                ),
+            );
+            let (offered, _) =
+                select_claimable_pending_candidates(&rows, &RapidHashSet::default(), &hydrated);
+            case.check(offered.is_empty());
+        }
     }
 
     #[test]

@@ -81,7 +81,7 @@ fn capture_native_in(
     // Inactive homes may have a different configuration schema. Their standard
     // credential paths do not require decoding configuration or walking data.
     for home in inactive_runtime_homes(&homes)? {
-        paths.extend(standard_runtime_credentials(&home));
+        paths.extend(standard_runtime_credentials(&home)?);
     }
     if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
         let config = PathBuf::from(config);
@@ -170,7 +170,7 @@ fn inactive_runtime_homes(_homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
 }
 
 fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
-    let mut paths = standard_runtime_credentials(home);
+    let mut paths = standard_runtime_credentials(home)?;
     match std::fs::symlink_metadata(gents_store::local::home::init_config_path(home)) {
         Ok(_) => {
             let config = gents_store::local::home::read_init_config::<serde_json::Value, serde_json::Value>(home)?
@@ -183,18 +183,43 @@ fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn standard_runtime_credentials(home: &Path) -> Vec<PathBuf> {
-    vec![
+fn standard_runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
+    use gents_store::local::home::{
+        is_secret_key_tmp_file_name, HUB_SECRET_KEY_FILE_NAME, P2P_SECRET_KEY_FILE_NAME,
+    };
+    let mut paths = vec![
         gents_store::local::home::keys_dir(home),
-        home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
-        home.join(gents_store::local::home::P2P_SECRET_KEY_TMP_FILE_NAME),
-        home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
-        home.join(gents_store::local::home::HUB_SECRET_KEY_TMP_FILE_NAME),
+        home.join(P2P_SECRET_KEY_FILE_NAME),
+        home.join(HUB_SECRET_KEY_FILE_NAME),
         gents_store::local::home::init_config_path(home),
         // Maintenance plans/binaries act as the operator and cold backups
         // contain identity keys. Bounded commands cannot inspect or alter them.
         home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME),
-    ]
+    ];
+    match std::fs::read_dir(home) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry
+                    .with_context(|| format!("inspecting credentials in {}", home.display()))?;
+                if entry.file_name().to_str().is_some_and(|name| {
+                    is_secret_key_tmp_file_name(P2P_SECRET_KEY_FILE_NAME, name)
+                        || is_secret_key_tmp_file_name(HUB_SECRET_KEY_FILE_NAME, name)
+                }) {
+                    paths.push(entry.path());
+                }
+            }
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) => {}
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("inspecting credentials in {}", home.display()))
+        }
+    }
+    Ok(paths)
 }
 
 impl CredentialProtection {

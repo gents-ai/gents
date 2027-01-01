@@ -218,6 +218,21 @@ pub struct VeraClusterTrust {
 }
 
 impl VeraClusterTrust {
+    #[cfg(feature = "vera")]
+    pub fn read_genesis(path: &Path) -> Result<Self> {
+        let trust = vera_domain::GenesisTrust::read(path).map_err(|error| {
+            DocumentAcpError::InvalidClusterTrust {
+                reason: format!("reading genesis at {}: {error}", path.display()),
+            }
+        })?;
+        Self {
+            chain_id: trust.chain_id,
+            consensus_key: vera_domain::encode_consensus_key(&trust.consensus_key),
+            finality_transition: None,
+        }
+        .into_validated()
+    }
+
     pub fn validate(&self) -> Result<()> {
         validate_chain_id(self.chain_id)?;
         validate_consensus_key(&self.consensus_key)?;

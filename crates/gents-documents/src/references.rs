@@ -639,6 +639,7 @@ impl ConfigReferences {
                 validate_surface_tool_names(
                     &merged.write_tools,
                     &merged.update_tools,
+                    &merged.delete_tools,
                     &merged.query_tools,
                     &cli_names,
                     &[],

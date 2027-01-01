@@ -1,11 +1,15 @@
 use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
-use rapidhash::RapidHashMap;
-use serde_json::{json, Map, Value};
+use futures::stream::{self, StreamExt as _};
+use rapidhash::{HashMapExt, RapidHashMap};
+use serde_json::{Map, Value};
 
 use super::acp_replay::{resolve_subject_if_ready, SubjectResolution};
-use super::mutate::execute_mutation_as;
+use super::mutate::{
+    apply_verified_updates_batch, json_map_byte_len, VerifiedUpdateEntry,
+    PHASE1_CREATE_BATCH_MAX_BYTES, PHASE2_UPDATE_BATCH_MAX_DOCS,
+};
 use super::payload_rewrite::{
     remap_json_any_keys, remap_json_typed_keys, rewrite_json_string_doc_ids,
 };
@@ -14,8 +18,12 @@ use super::rewrite::CONTROL_JSON_DOC_ID_KEYS;
 use super::stage::StagedMigrationWriteCap;
 use super::{DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill};
 use crate::config_client::ConfigAccess;
-use crate::graphql::{escape_graphql_string, mutation_documents};
-use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
+use crate::graphql::escape_graphql_string;
+use crate::local::backend_protection::migration_worker_count;
+use crate::local::store_migration::catalog::{
+    edges_for_collection, resolve_field_reference, Collection, FieldReferenceResolution,
+    ReplayPhase,
+};
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
@@ -29,7 +37,7 @@ pub(super) async fn execute_phase2_backfill(
     pending_acp: Vec<PendingAcpRelationship>,
     event_source_cursors: Vec<(String, String, identity::Did, ActorClass)>,
     remap: &RemapTable,
-    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
+    derived_agents: &Arc<RapidHashMap<String, DerivedAgentEntry>>,
 ) -> Result<usize> {
     tracing::info!(
         pending_acp = pending_acp.len(),
@@ -72,6 +80,8 @@ pub(super) async fn execute_phase2_backfill(
         applied += 1;
     }
 
+    let mut actor_groups: Vec<(identity::Did, ActorClass, Vec<VerifiedUpdateEntry>)> = Vec::new();
+    let mut actor_index: RapidHashMap<(String, u8), usize> = RapidHashMap::new();
     for item in items {
         let mut update_input = Map::new();
         for (field, raw_val) in item.deferred_fields {
@@ -79,9 +89,27 @@ pub(super) async fn execute_phase2_backfill(
                 let target_edge = edges_for_collection(item.collection)
                     .find(|e| e.phase == ReplayPhase::Phase2Mutable && e.field == field);
                 let new_id = if let Some(edge) = target_edge {
-                    remap
-                        .lookup_typed(old_id, edge.target, &item.collection_name, &field)?
-                        .to_owned()
+                    let mapped = remap.docs.get(old_id);
+                    match resolve_field_reference(
+                        item.collection,
+                        &field,
+                        old_id,
+                        mapped.map(|e| e.collection),
+                    ) {
+                        FieldReferenceResolution::Remap => mapped
+                            .map(|e| e.new_doc_id.clone())
+                            .unwrap_or_else(|| old_id.to_owned()),
+                        FieldReferenceResolution::PreserveVerbatim => old_id.to_owned(),
+                        FieldReferenceResolution::RefuseUnresolved
+                        | FieldReferenceResolution::RefuseWrongCollection => {
+                            return Err(StoreMigrationError::UnresolvedReference {
+                                collection: item.collection_name,
+                                field,
+                                old_id: old_id.to_owned(),
+                                expected_target: edge.target.sdl_name().to_owned(),
+                            });
+                        }
+                    }
                 } else {
                     remap.lookup_any(old_id).unwrap_or(old_id).to_owned()
                 };
@@ -99,27 +127,83 @@ pub(super) async fn execute_phase2_backfill(
         if update_input.is_empty() {
             continue;
         }
-        apply_verified_update(
-            staged,
-            provider,
-            write_cap,
-            nac_owner,
-            &item.owner_did,
-            item.actor_class,
-            derived_agents,
-            &item.collection_name,
-            &item.new_doc_id,
+        let key = (
+            item.owner_did.as_str().to_owned(),
+            actor_class_key(item.actor_class),
+        );
+        let group_idx = match actor_index.get(&key).copied() {
+            Some(idx) => idx,
+            None => {
+                let idx = actor_groups.len();
+                actor_index.insert(key, idx);
+                actor_groups.push((item.owner_did, item.actor_class, Vec::new()));
+                idx
+            }
+        };
+        actor_groups[group_idx].2.push(VerifiedUpdateEntry {
+            collection_name: item.collection_name,
+            new_doc_id: item.new_doc_id,
             update_input,
-        )
-        .await?;
-        applied += 1;
+        });
+    }
+
+    let mut update_batches: Vec<(identity::Did, ActorClass, Vec<VerifiedUpdateEntry>)> = Vec::new();
+    for (owner_did, actor_class, entries) in actor_groups {
+        let mut batch: Vec<VerifiedUpdateEntry> = Vec::with_capacity(PHASE2_UPDATE_BATCH_MAX_DOCS);
+        let mut batch_bytes = 0usize;
+        for entry in entries {
+            let entry_bytes = json_map_byte_len(&entry.update_input);
+            if !batch.is_empty()
+                && (batch.len() >= PHASE2_UPDATE_BATCH_MAX_DOCS
+                    || batch_bytes.saturating_add(entry_bytes) > PHASE1_CREATE_BATCH_MAX_BYTES)
+            {
+                update_batches.push((owner_did.clone(), actor_class, std::mem::take(&mut batch)));
+                batch_bytes = 0;
+            }
+            batch_bytes = batch_bytes.saturating_add(entry_bytes);
+            batch.push(entry);
+        }
+        if !batch.is_empty() {
+            update_batches.push((owner_did, actor_class, batch));
+        }
+    }
+
+    let concurrency = migration_worker_count();
+    let batch_results: Vec<Result<usize>> = stream::iter(update_batches)
+        .map(|(owner_did, actor_class, batch)| {
+            let staged = Arc::clone(staged);
+            let nac_owner = nac_owner.clone();
+            let derived_agents = Arc::clone(derived_agents);
+            let count = batch.len();
+            nuclei::spawn(async move {
+                apply_verified_updates_batch(
+                    &staged,
+                    provider,
+                    write_cap,
+                    &nac_owner,
+                    &owner_did,
+                    actor_class,
+                    &derived_agents,
+                    batch,
+                )
+                .await?;
+                Ok(count)
+            })
+            .join()
+        })
+        .buffer_unordered(concurrency)
+        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
+        .collect()
+        .await;
+    for res in batch_results {
+        applied += res?;
     }
 
     for (cursor_doc_id, source_collection, owner_did, actor_class) in event_source_cursors {
         let head = query_arrival_head(staged, nac_owner, &source_collection).await?;
         let mut patch = Map::new();
         patch.insert("after".to_owned(), Value::String(head));
-        apply_verified_update(
+        apply_verified_updates_batch(
             staged,
             provider,
             write_cap,
@@ -127,9 +211,11 @@ pub(super) async fn execute_phase2_backfill(
             &owner_did,
             actor_class,
             derived_agents,
-            "EventSourceCursor",
-            &cursor_doc_id,
-            patch,
+            vec![VerifiedUpdateEntry {
+                collection_name: "EventSourceCursor".to_owned(),
+                new_doc_id: cursor_doc_id,
+                update_input: patch,
+            }],
         )
         .await?;
         applied += 1;
@@ -137,6 +223,15 @@ pub(super) async fn execute_phase2_backfill(
 
     tracing::info!(applied, "completed phase 2 backfill");
     Ok(applied)
+}
+
+fn actor_class_key(class: ActorClass) -> u8 {
+    match class {
+        ActorClass::User => 0,
+        ActorClass::Node => 1,
+        ActorClass::ManagedAgent => 2,
+        ActorClass::ExternalActor => 3,
+    }
 }
 
 fn remap_deferred_json(
@@ -192,51 +287,6 @@ fn remap_deferred_json(
             )?;
         }
         _ => remap_json_any_keys(val, CONTROL_JSON_DOC_ID_KEYS, remap),
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn apply_verified_update(
-    staged: &Arc<EmbeddedNode>,
-    provider: AcpProvider,
-    write_cap: Option<StagedMigrationWriteCap>,
-    nac_owner: &identity::Did,
-    owner_did: &identity::Did,
-    actor_class: ActorClass,
-    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
-    collection_name: &str,
-    new_doc_id: &str,
-    update_input: Map<String, Value>,
-) -> Result<()> {
-    let mutation = format!(
-        "mutation($docID: [ID!], $input: {collection_name}MutationInputArg!) {{ update_{collection_name}(docID: $docID, input: $input) {{ _docID }} }}"
-    );
-    let variables = json!({
-        "docID": [new_doc_id],
-        "input": Value::Object(update_input),
-    });
-    let response = execute_mutation_as(
-        staged,
-        provider,
-        write_cap,
-        nac_owner,
-        owner_did,
-        actor_class,
-        derived_agents,
-        collection_name,
-        &mutation,
-        &variables,
-    )
-    .await?;
-    let rows = mutation_documents(&response, &format!("update_{collection_name}"))
-        .map_err(|e| StoreMigrationError::Replay(e.to_string()))?
-        .unwrap_or_default();
-    if rows.len() != 1 || rows[0].get("_docID").and_then(Value::as_str) != Some(new_doc_id) {
-        return Err(StoreMigrationError::Replay(format!(
-            "phase2 update_{collection_name} affected {} rows (expected 1 for {new_doc_id})",
-            rows.len()
-        )));
     }
     Ok(())
 }

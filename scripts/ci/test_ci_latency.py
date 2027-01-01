@@ -108,6 +108,24 @@ class LatencyPublisherTests(unittest.TestCase):
         self.assertIn("| `lint` | 1 | 48s | 48s |", report)
         self.assertIn("| `PR workflow start-to-gate` | 1 | 102s |", report)
 
+    def test_late_runs_show_last_finishes_including_ties(self):
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=1)
+
+        def at(seconds):
+            return (start + timedelta(seconds=seconds)).isoformat()
+
+        (self.samples / "run-dates.tsv").write_text(f"1\t{at(0)}\n")
+        (self.samples / "1.gate").write_text(
+            f"lint\t{at(10)}\t{at(2500)}\t{at(2600)}\n"
+            f"build\t{at(1000)}\t{at(2000)}\t{at(2700)}\n"
+            f"gate\t{at(2701)}\t{at(2702)}\t{at(2710)}\n"
+            f"test\t{at(200)}\t{at(2500)}\t{at(2700)}\n")
+        self.publish()
+        report = self.summary.read_text()
+        self.assertIn("| 1 | `build` | 1000s | 1000s | 700s | 10s | 2710s |", report)
+        self.assertIn("| 1 | `test` | 200s | 2300s | 200s | 10s | 2710s |", report)
+        self.assertNotIn("| 1 | `lint`", report)
+
     def test_inconsistent_and_overflowing_timings_do_not_displace_valid_samples(self):
         self.artifact("a", "1", "test:desktop", 10**400)
         self.artifact("b", "1", "test:desktop", 12)

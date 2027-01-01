@@ -77,3 +77,11 @@ pub(super) struct PendingAcpRelationship {
     pub(super) relation: String,
     pub(super) raw_subject: String,
 }
+
+pub(super) struct AcpVerifyEntry {
+    pub(super) collection: Collection,
+    pub(super) old_doc_id: String,
+    pub(super) owner_did: identity::Did,
+    pub(super) node_did: Option<String>,
+    pub(super) relationships: Vec<acp::DocumentRelationship>,
+}

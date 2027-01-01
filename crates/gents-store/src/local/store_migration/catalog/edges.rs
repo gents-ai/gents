@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use super::Collection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +133,6 @@ pub const FK_EDGES: &[FkEdge] = &[
     ),
     acp(C::AgentMemory, "_agentID", C::Agent),
     p1(C::AgentMemory, "session_doc_id", C::AgentSession),
-    p2(C::AgentMemory, "request_doc_id", C::AgentRequest),
     acp(C::AgentMessage, "_filed_underID", C::AgentSession),
     p1(C::AgentMessage, "session_doc_id", C::AgentSession),
     p1(C::AgentMessage, "request_doc_id", C::AgentRequest),
@@ -192,16 +193,6 @@ pub const FK_EDGES: &[FkEdge] = &[
     p1(C::RenderedRequest, "session_doc_id", C::AgentSession),
     acp(C::SourceReceipt, "_nodeID", C::Node),
     p1(C::SourceReceipt, "_workspaceID", C::SourceWorkspace),
-    p1(
-        C::SourceReceipt,
-        "caused_by_request_doc_id",
-        C::AgentRequest,
-    ),
-    p1(
-        C::SourceReceipt,
-        "caused_by_tool_call_doc_id",
-        C::AgentToolCall,
-    ),
     p1(C::ToolFileChange, "tool_call_doc_id", C::AgentToolCall),
     p1(C::ToolFileChange, "request_doc_id", C::AgentRequest),
     p1(C::ToolFileContent, "tool_call_doc_id", C::AgentToolCall),
@@ -230,4 +221,90 @@ pub fn edges_for_collection(collection: Collection) -> impl Iterator<Item = &'st
     FK_EDGES
         .iter()
         .filter(move |edge| edge.source == collection)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldReferenceKind {
+    StrictDocId(Collection),
+    RequestOrImportCoord,
+    SegmentRequestOrForkOrImport,
+    ProvenanceDocId(Collection),
+    LogicalId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldReferenceResolution {
+    Remap,
+    PreserveVerbatim,
+    RefuseUnresolved,
+    RefuseWrongCollection,
+}
+
+pub fn is_import_coord(value: &str) -> bool {
+    value.starts_with("import:")
+}
+
+pub fn field_reference_kind(collection: Collection, field: &str) -> FieldReferenceKind {
+    match (collection, field) {
+        (Collection::SourceReceipt, "_workspaceID" | "workspace") => {
+            FieldReferenceKind::ProvenanceDocId(Collection::SourceWorkspace)
+        }
+        (Collection::InferenceCall, "request_doc_id") => FieldReferenceKind::RequestOrImportCoord,
+        (Collection::AgentOutputSegment, "request_doc_id") => {
+            FieldReferenceKind::SegmentRequestOrForkOrImport
+        }
+        _ => match FK_EDGES
+            .iter()
+            .find(|edge| edge.source == collection && edge.field == field)
+        {
+            Some(edge) => FieldReferenceKind::StrictDocId(edge.target),
+            None => FieldReferenceKind::LogicalId,
+        },
+    }
+}
+
+pub fn resolve_field_reference(
+    collection: Collection,
+    field: &str,
+    value: &str,
+    mapped_collection: Option<Collection>,
+) -> FieldReferenceResolution {
+    match field_reference_kind(collection, field) {
+        FieldReferenceKind::LogicalId => FieldReferenceResolution::PreserveVerbatim,
+        FieldReferenceKind::StrictDocId(expected) => match mapped_collection {
+            Some(actual) if actual == expected => FieldReferenceResolution::Remap,
+            Some(_) => FieldReferenceResolution::RefuseWrongCollection,
+            None => FieldReferenceResolution::RefuseUnresolved,
+        },
+        FieldReferenceKind::RequestOrImportCoord => {
+            if is_import_coord(value) {
+                FieldReferenceResolution::PreserveVerbatim
+            } else {
+                match mapped_collection {
+                    Some(Collection::AgentRequest) => FieldReferenceResolution::Remap,
+                    Some(_) => FieldReferenceResolution::RefuseWrongCollection,
+                    None => FieldReferenceResolution::RefuseUnresolved,
+                }
+            }
+        }
+        FieldReferenceKind::SegmentRequestOrForkOrImport => {
+            if is_import_coord(value) {
+                FieldReferenceResolution::PreserveVerbatim
+            } else {
+                match mapped_collection {
+                    Some(Collection::AgentRequest | Collection::AgentOutputSegment) => {
+                        FieldReferenceResolution::Remap
+                    }
+                    Some(_) => FieldReferenceResolution::RefuseWrongCollection,
+                    None => FieldReferenceResolution::RefuseUnresolved,
+                }
+            }
+        }
+        FieldReferenceKind::ProvenanceDocId(expected) => match mapped_collection {
+            Some(actual) if actual == expected => FieldReferenceResolution::Remap,
+            Some(_) => FieldReferenceResolution::RefuseWrongCollection,
+            None => FieldReferenceResolution::PreserveVerbatim,
+        },
+    }
 }

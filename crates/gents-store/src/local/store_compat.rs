@@ -5,7 +5,9 @@ use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use sha2::{Digest as _, Sha256};
 
-use crate::local::home::{default_data_dir, keys_dir, read_init_config, HomeError};
+use crate::local::home::{
+    default_data_dir, keys_dir, legacy_peer_key_in_home, read_init_config, HomeError,
+};
 #[cfg(feature = "embedded-node")]
 use crate::local::storage_backend::incompatible_store;
 use crate::local::storage_backend::incompatible_store_kind;
@@ -155,6 +157,9 @@ pub fn store_compatibility_from_files(
         return Ok(Some(refused(kind, data)));
     }
     if !data.join("MANIFEST").is_file() {
+        if let Some(key) = legacy_peer_key_file(home)? {
+            return Ok(Some(refused(IncompatibleStoreKind::LegacyPeerKey, key)));
+        }
         return Ok(Some(StoreCompatibility::Absent));
     }
     Ok(None)
@@ -188,6 +193,9 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
                 return Ok(refused(IncompatibleStoreKind::UnsupportedOrCorrupt, data));
             }
         }
+    }
+    if let Some(key) = legacy_peer_key_file(home)? {
+        return Ok(refused(IncompatibleStoreKind::LegacyPeerKey, key));
     }
     let ids = crate::local::document_acp::recorded_policy_ids(&data).map_err(|error| {
         StoreCompatibilityError::Check {
@@ -321,6 +329,13 @@ pub(crate) async fn check_copy(
         },
     )
     .await
+}
+
+fn legacy_peer_key_file(home: &Path) -> Result<Option<PathBuf>, StoreCompatibilityError> {
+    legacy_peer_key_in_home(home).map_err(|source| StoreCompatibilityError::Io {
+        path: home.to_path_buf(),
+        source,
+    })
 }
 
 /// A key file in the home's key folder that other users can read: a node

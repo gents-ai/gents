@@ -790,10 +790,10 @@ impl FakeGraphql {
             client: net::http::Client::new(gents_store::test_support::test_edge()),
             queries: watch::channel(Vec::new()).0,
             streams: Mutex::default(),
+            refused: Mutex::default(),
             held: watch::channel(false).0,
             node_reads_held: watch::channel(false).0,
             held_answers: Mutex::default(),
-            refused: Mutex::default(),
         });
         let app = Router::new().fallback(serve).with_state(shared.clone());
         gents_store::test_support::spawn_test_router_on(listener, app).detach();
@@ -872,8 +872,11 @@ impl FakeGraphql {
         data.insert(collection.to_string(), json!([row]));
         let event = format!("event: next\ndata: {}\n\n", json!({ "data": data }));
         let streams = self.shared.streams.lock().unwrap();
-        for (_, stream) in streams.iter().filter(|(query, _)| query == document) {
-            stream.send(Ok(Bytes::from(event.clone()))).unwrap();
+        // A replaced subscription's stream stays listed after the shell closed it.
+        let open = |(query, stream): &&(String, Chunks)| query == document && !stream.is_closed();
+        for (_, stream) in streams.iter().filter(open) {
+            // The shell may close it between the filter and the send.
+            let _ = stream.send(Ok(Bytes::from(event.clone())));
         }
     }
 
@@ -2190,26 +2193,28 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
         });
         searches.count()
     };
-    // Another session's call rereads this one's transcript, not its context: none was found.
+    // Neither another session's call nor a message change searches its context again: none
+    // was found. `found_none` is what that one search posted.
     let found_none = searches();
     assert!(found_none > 0, "{:?}", fake.queries());
-    fake.node
-        .text(&request, 1, MessageRole::Assistant, "done")
-        .await;
     call_changed(&fake, "s2");
-    shell.until(is_item).await;
-    fake.node
-        .text(&request, 2, MessageRole::User, "again")
-        .await;
-    fake.chat_changed("AgentMessage");
-    shell.until(is_item).await;
-    assert_eq!(searches(), found_none);
-
     accounted_call(&fake.node, &request, "c1", 1, 84_312).await;
+    // One feed delivers in order, so the other session's call is heard before this one.
     call_changed(&fake, "s1");
     shell
         .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
         .await;
+    // A read that tells this message also carried whatever was owed before it.
+    fake.node
+        .text(&request, 1, MessageRole::Assistant, "done")
+        .await;
+    fake.chat_changed("AgentMessage");
+    shell.until(is_item).await;
+    assert_eq!(
+        searches(),
+        2 * found_none,
+        "one more search, for its own call"
+    );
 }
 
 /// Calls made while their feed was down are told to nobody, so the read that opens it again
@@ -2233,6 +2238,112 @@ async fn a_context_is_read_again_once_its_calls_feed_is_back() {
     fake.chat_changed("AgentMessage");
     shell
         .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
+        .await;
+}
+
+/// What changed while a feed was down is told to nobody, so the read that opens it again reads
+/// every open session, not only those the change that started it names.
+#[nuclei::test]
+async fn a_session_is_read_again_once_a_failed_feed_is_back() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentMessage");
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+    open(&shell, "s1");
+    shell.until(|update| is_opened(update, "s1")).await;
+
+    let node = &fake.node;
+    node.text(&request, 1, MessageRole::Assistant, "missed reply")
+        .await;
+    fake.scope_changed("AgentToolCall", "another", OWNER);
+    shell
+        .until(|update| format!("{update:?}").contains("missed reply"))
+        .await;
+}
+
+/// A rename made while the session feed was down is told to nobody, so the read that opens the
+/// feed again reads the node.
+#[nuclei::test]
+async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentSession");
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    fake.node
+        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
+        .await;
+    fake.scope_changed("AgentToolCall", "another", OWNER);
+    shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
+        })
+        .await;
+}
+
+/// A feed that failed to open is tried again at the next renewal of another, with no change
+/// to ask for it and long before the renewal that reads.
+#[nuclei::test]
+async fn a_failed_feed_is_opened_again_at_the_next_renewal() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentSession");
+    let mut work = fake.work();
+    work.endpoint = work.endpoint.with_bearer_lifetime(Duration::from_secs(2));
+    let shell = open_shell(work);
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    fake.node
+        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
+        .await;
+    shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
+        })
+        .await;
+    assert!(fake.subscribed(&change_subscription("AgentRequest", Some(OWNER))) < 10);
+}
+
+/// A renewal opens the new subscription before it drops the old, so it reads nothing: the node's
+/// sessions are read once, and again only when a change asks.
+#[nuclei::test]
+async fn a_renewed_chat_feed_reads_nothing_again() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let mut work = fake.work();
+    work.endpoint = work.endpoint.with_bearer_lifetime(Duration::from_secs(2));
+    let shell = open_shell(work);
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    let sessions = change_subscription("AgentSession", Some(OWNER));
+    let requests = change_subscription("AgentRequest", Some(OWNER));
+    fake.posted(&sessions, 3).await;
+    fake.posted(&requests, 3).await;
+    assert_eq!(fake.node_reads(), 1);
+
+    // A change on a renewed feed is still heard.
+    fake.node.session("s2", "a").await;
+    fake.scope_changed("AgentSession", "s2", OWNER);
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 2))
         .await;
 }
 
@@ -2999,6 +3110,114 @@ async fn a_trigger_caused_requests_change_patches_its_row() {
     let read = shell.until(turn_ended).await;
     assert_eq!(read.last(), Some(&ended("s1", "t1")));
     fake.hold_node_reads(false);
+}
+
+/// A change to a session with a trigger-caused request reads that session's row again and keeps
+/// the listed rows of the others.
+#[nuclei::test]
+async fn a_trigger_caused_sessions_change_rereads_its_row_alone() {
+    let node = ChatNode::new().await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    for session in ["s1", "s2"] {
+        node.session(session, "a").await;
+        node.request_with(session, &format!("t-{session}"), "processing", caused)
+            .await;
+    }
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 2))
+        .await;
+
+    // `s1`'s new title is announced by no change, so only a read of every session would list it.
+    for session in ["s1", "s2"] {
+        let title = format!(r#"{{ text: "new {session}", source: "generated" }}"#);
+        fake.node
+            .run(&format!(
+                r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}, input: {{ title: {title} }}) {{ _docID }} }}"#
+            ))
+            .await;
+    }
+    fake.scope_changed("AgentSession", "s2", OWNER);
+
+    let named = |listed: &[gents_shell::source::Session], id: &str| {
+        let session = listed.iter().find(|session| session.id == id);
+        session.map(|session| session.name.clone())
+    };
+    let read = shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if named(listed, "s2").as_deref() == Some("new s2"))
+        })
+        .await;
+    let Some(Update::Sessions(listed)) = read.last() else {
+        panic!("the sessions last");
+    };
+    assert_ne!(named(listed, "s1").as_deref(), Some("new s1"));
+    assert_eq!(listed.len(), 2);
+    assert_eq!(
+        fake.node_reads(),
+        2,
+        "the trigger-caused rows needed the node's"
+    );
+}
+
+/// Sessions added, renamed, archived and given children, read while the other rows are kept, list
+/// as a shell opened afterwards lists them. A session's parent never changes.
+#[nuclei::test]
+async fn kept_session_rows_list_as_a_fresh_read_does() {
+    let node = ChatNode::new().await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    let mut heads = Vec::new();
+    for session in ["renamed", "archived", "parent"] {
+        node.session(session, "a").await;
+        let id = format!("t-{session}");
+        heads.push(node.request_with(session, &id, "processing", caused).await);
+    }
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if listed.len() == 3))
+        .await;
+
+    let update = |session: &str, input: Value| {
+        let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+        format!(
+            r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}, input: {input}) {{ _docID }} }}"#
+        )
+    };
+    let title = json!({ "title": { "text": "new name", "source": "generated" } });
+    fake.node.run(&update("renamed", title)).await;
+    let archived = json!({ "archived_at": "2026-11-05T12:00:00Z", "archive_revision": 1 });
+    fake.node.run(&update("archived", archived)).await;
+    fake.node.session("added", "b").await;
+    fake.node
+        .request_with("added", "t-added", "processing", caused)
+        .await;
+    fake.node.child(&heads[2], "child", "b").await;
+
+    let fresh = open_shell(fake.node.work());
+    let told = fresh
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+    let Some(Update::Sessions(expected)) = told.last().cloned() else {
+        panic!("the sessions last");
+    };
+    let listed = expected.iter().map(|session| session.id.as_str());
+    let mut listed = listed.collect::<Vec<_>>();
+    listed.sort();
+    assert_eq!(listed, ["added", "parent", "renamed"]);
+
+    for session in ["renamed", "archived", "added", "parent"] {
+        fake.scope_changed("AgentSession", session, OWNER);
+    }
+    fake.scope_changed("AgentSession", "child", agent_identity("a").did());
+    shell
+        .until(|update| matches!(update, Update::Sessions(listed) if *listed == expected))
+        .await;
+    assert!(
+        fake.node_reads() > 1,
+        "the trigger-caused rows needed the node's"
+    );
 }
 
 /// A sent turn's own line, reply and end are read from its session's scope and transcript, so

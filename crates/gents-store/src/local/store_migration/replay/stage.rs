@@ -12,12 +12,14 @@ use super::phase2::execute_phase2_backfill;
 use super::verify_probes::{run_pre_seal_verification, VerificationInput};
 use super::{DerivedAgentEntry, MigrationExecutionContext, ResolvedCustomCollection, ResolvedDoc};
 use crate::local::backend_protection::{
-    configure_temporary_node, with_default_pool_held, BackendProtectionError,
+    configure_migration_node, migration_regolith_options, with_default_pool_held,
+    BackendProtectionError,
 };
 use crate::local::document_acp::{self, VeraConnection};
 use crate::local::storage_backend::StoreMemory;
 use crate::local::store_key::persistent_builder;
 use crate::local::store_migration::attachments::ExtractedAttachment;
+use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
 use crate::local::store_migration::fs_ops::sync_tree;
@@ -44,13 +46,14 @@ pub(super) struct StageBuildInput<'a> {
     pub(super) source_doc_counts: &'a RapidHashMap<String, usize>,
     pub(super) quarantined_counts: &'a RapidHashMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
-    pub(super) ordered_docs: &'a [ResolvedDoc],
+    pub(super) ordered_docs: Vec<ResolvedDoc>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
+    pub(super) source_collection_names: &'a RapidHashMap<String, String>,
     pub(super) extracted_attachments: &'a [ExtractedAttachment],
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
-    pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
-    pub(super) spill: &'a SpillStore,
+    pub(super) derived_agents: Arc<RapidHashMap<String, DerivedAgentEntry>>,
+    pub(super) spill: Arc<SpillStore>,
     pub(super) ctx: &'a MigrationExecutionContext,
     pub(super) connection: &'a VeraConnection,
     pub(super) target_ids: &'static HomePolicyIds,
@@ -59,7 +62,7 @@ pub(super) struct StageBuildInput<'a> {
 fn compute_independent_expected_counts(
     source_doc_counts: &RapidHashMap<String, usize>,
     quarantined_counts: &RapidHashMap<String, usize>,
-    ordered_docs: &[ResolvedDoc],
+    replayed_durable_counts: &BTreeMap<String, usize>,
     custom_collections: &[ResolvedCustomCollection],
     inserted_attachments: usize,
 ) -> Result<BTreeMap<String, usize>> {
@@ -74,12 +77,7 @@ fn compute_independent_expected_counts(
         expected.insert(col_name.clone(), surviving);
     }
 
-    let mut replayed: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in ordered_docs {
-        *replayed
-            .entry(entry.doc.collection.sdl_name().to_owned())
-            .or_default() += 1;
-    }
+    let mut replayed = replayed_durable_counts.clone();
     for col in custom_collections {
         replayed.insert(col.schema.name.clone(), col.docs.len());
     }
@@ -134,6 +132,7 @@ pub(super) async fn build_and_probe_stage(
     let node_did = node_identity.did().to_owned();
     let nac_owner_clone = input.nac_owner.clone();
     let document_acp = input.manifest.document_acp;
+    let from_lineage = input.manifest.lineage;
     let provider = input.provider;
     let write_cap = (provider == AcpProvider::Local).then(StagedMigrationWriteCap::new);
     let source_policy_ids = input.manifest.policy_ids.clone();
@@ -145,19 +144,33 @@ pub(super) async fn build_and_probe_stage(
     let ordered_docs = input.ordered_docs;
     let custom_collections = input.custom_collections;
     let custom_policies = input.custom_policies;
+    let source_collection_names = input.source_collection_names;
     let extracted_attachments = input.extracted_attachments;
     let tool_file_versions = input.tool_file_versions;
     let derived_agents = input.derived_agents;
     let spill = input.spill;
-    let external_owners = collect_external_owners(ordered_docs, custom_collections);
+    let external_owners = collect_external_owners(&ordered_docs, custom_collections);
+    let mut replayed_durable_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut expected_agents = rapidhash::RapidHashSet::default();
+    for entry in &ordered_docs {
+        *replayed_durable_counts
+            .entry(entry.doc.collection.sdl_name().to_owned())
+            .or_default() += 1;
+        if entry.doc.collection == Collection::Agent {
+            if let Some(did) = entry.doc.meta.get("agent_did") {
+                expected_agents.insert(did.to_owned());
+            }
+        }
+    }
 
     let outcome = with_default_pool_held(
         async move {
-            let builder = configure_temporary_node(
+            let builder = configure_migration_node(
                 persistent_builder(&stage_path, &key, StoreMemory::SERVER)
                     .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
                 "defra-mig-stage",
             )
+            .with_regolith_options(migration_regolith_options())
             .with_storage_durability(storage::backends::DurabilityMode::Eventual)
             .with_node_identity_did(node_did.clone())
             .with_node_acp_owner(nac_owner_clone.as_str());
@@ -206,7 +219,7 @@ pub(super) async fn build_and_probe_stage(
                     &staged,
                     &nac_owner_clone,
                     &node_did,
-                    derived_agents,
+                    &derived_agents,
                     extra_nac_grants,
                     &external_owners,
                 )
@@ -220,17 +233,19 @@ pub(super) async fn build_and_probe_stage(
 
                 let mut p1_ctx = Phase1Context {
                     staged: &staged,
+                    from_lineage,
                     provider,
                     write_cap,
                     nac_owner: &nac_owner_clone,
-                    node_identity: node_identity.as_ref(),
+                    node_identity: &node_identity,
                     source_policy_ids: &source_policy_ids,
                     custom_policies,
-                    derived_agents,
+                    source_collection_names,
+                    derived_agents: &derived_agents,
                     target_schemas: &mut target_schemas,
                     target_ids,
                     tool_file_versions,
-                    spill,
+                    spill: &spill,
                 };
                 let p1 = execute_phase1_replay(
                     &mut p1_ctx,
@@ -240,6 +255,7 @@ pub(super) async fn build_and_probe_stage(
                 )
                 .await?;
 
+                let target_schemas = Arc::new(target_schemas);
                 let phase2_count = execute_phase2_backfill(
                     &staged,
                     provider,
@@ -249,7 +265,7 @@ pub(super) async fn build_and_probe_stage(
                     p1.pending_acp,
                     p1.event_source_cursors,
                     &p1.remap,
-                    derived_agents,
+                    &derived_agents,
                 )
                 .await?;
 
@@ -258,15 +274,17 @@ pub(super) async fn build_and_probe_stage(
                 let expected_counts = compute_independent_expected_counts(
                     source_doc_counts,
                     quarantined_counts,
-                    ordered_docs,
+                    &replayed_durable_counts,
                     custom_collections,
                     p1.inserted_attachments,
                 )?;
                 let checks = run_pre_seal_verification(&VerificationInput {
                     staged: &staged,
+                    from_lineage,
                     nac_owner: &nac_owner_clone,
                     node_did: &node_did,
-                    ordered_docs,
+                    acp_verify_entries: &p1.acp_verify_entries,
+                    expected_agents: &expected_agents,
                     custom_collections,
                     expected_counts: &expected_counts,
                     extra_nac_grants,

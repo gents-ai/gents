@@ -248,7 +248,6 @@ def fkEdges : List FkEdge := [
   ⟨.agentToolCall, "plugin_parent_tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.agentMemory, "agent", .agent, .phase1Immutable, true⟩,
   ⟨.agentMemory, "session_doc_id", .agentSession, .phase1Immutable, false⟩,
-  ⟨.agentMemory, "request_doc_id", .agentRequest, .phase2Mutable, false⟩,
   ⟨.agentMessage, "filed_under", .agentSession, .phase1Immutable, true⟩,
   ⟨.agentMessage, "session_doc_id", .agentSession, .phase1Immutable, false⟩,
   ⟨.agentMessage, "request_doc_id", .agentRequest, .phase1Immutable, false⟩,
@@ -287,8 +286,6 @@ def fkEdges : List FkEdge := [
   ⟨.renderedRequest, "session_doc_id", .agentSession, .phase1Immutable, false⟩,
   ⟨.sourceReceipt, "node", .node, .phase1Immutable, true⟩,
   ⟨.sourceReceipt, "workspace", .sourceWorkspace, .phase1Immutable, false⟩,
-  ⟨.sourceReceipt, "caused_by_request_doc_id", .agentRequest, .phase1Immutable, false⟩,
-  ⟨.sourceReceipt, "caused_by_tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.toolFileChange, "tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.toolFileChange, "request_doc_id", .agentRequest, .phase1Immutable, false⟩,
   ⟨.toolFileContent, "tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
@@ -307,6 +304,7 @@ def fkEdges : List FkEdge := [
   ⟨.toolFileInventory, "request_doc_id", .agentRequest, .phase1Immutable, false⟩,
   ⟨.agentRequest, "terminal_output.message_doc_id", .agentMessage, .phase2Mutable, false⟩,
   ⟨.agentMessage, "publication.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
+  ⟨.agentMessage, "publication.origin_message_doc_id", .agentMessage, .phase1Immutable, false⟩,
   ⟨.toolFileChange, "file_changes.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.agentMessage, "blocks.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.agentOutputSegment, "source.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
@@ -359,5 +357,183 @@ theorem mailbox_item_retired_with_zero_dependents :
   have ht := durable_edges_stay_within_durable e h hd
   rw [he] at ht
   contradiction
+
+/-- How staged migration resolves a non-empty scalar field value on `(c, field)`:
+- `strictDocId target`: production always writes a live `target` DefraDB `_docID`;
+  unresolved or wrong-collection values fail closed.
+- `requestOrImportCoord`: normal runtime writes an `AgentRequest._docID`, while
+  `external_import` writes a synthetic `import:<session_id>` logical coordinate
+  (preserved verbatim); any non-import value must resolve to `AgentRequest`.
+- `segmentRequestOrForkOrImport`: normal runtime writes an `AgentRequest._docID`,
+  `external_import` writes `import:<session_id>` (preserved verbatim), and session
+  fork copies write the origin closing `AgentOutputSegment._docID` (remapped as
+  `AgentOutputSegment`).
+- `provenanceDocId target`: production writes a `target` DefraDB `_docID` that
+  may outlive deletion of its target (e.g. `SourceReceipt._workspaceID`); a live
+  target remaps strictly (rejecting wrong collections) and a deleted target
+  preserves the historical ID verbatim.
+- `logicalId`: non-`_docID` scalar or audited logical request identifier
+  (`SourceReceipt.caused_by_request_doc_id`, `SourceReceipt.caused_by_tool_call_doc_id`,
+  `AgentMemory.request_doc_id` where writers store `runtime.request_id` UUIDs);
+  always preserved verbatim. -/
+inductive FieldReferenceKind where
+  | strictDocId (target : Collection)
+  | requestOrImportCoord
+  | segmentRequestOrForkOrImport
+  | provenanceDocId (target : Collection)
+  | logicalId
+  deriving BEq, DecidableEq
+
+/-- Outcome of resolving a non-empty scalar reference field during staged replay. -/
+inductive FieldReferenceResolution where
+  | remap
+  | preserveVerbatim
+  | refuseUnresolved
+  | refuseWrongCollection
+  deriving BEq, DecidableEq, Repr, Lean.ToJson
+
+/-- Synthetic request coordinate written by `external_import` on imported
+`InferenceCall` and `AgentOutputSegment` rows (`import:<session_id>`). -/
+def isImportCoord (value : String) : Bool :=
+  value.startsWith "import:"
+
+/-- Matches a GraphQL scalar field name (including `_<rel>ID` for ACP parents)
+against a catalog `FkEdge`. -/
+def edgeMatchesGraphqlField (e : FkEdge) (field : String) : Bool :=
+  if e.acpParent then
+    field == "_" ++ e.field ++ "ID" || field == e.field
+  else
+    field == e.field
+
+/-- Reference kind for any durable `(collection, graphqlField)` pair. -/
+def fieldReferenceKind (c : Collection) (field : String) : FieldReferenceKind :=
+  match c, field with
+  | .sourceReceipt, "_workspaceID" => .provenanceDocId .sourceWorkspace
+  | .sourceReceipt, "workspace" => .provenanceDocId .sourceWorkspace
+  | .inferenceCall, "request_doc_id" => .requestOrImportCoord
+  | .agentOutputSegment, "request_doc_id" => .segmentRequestOrForkOrImport
+  | _, _ =>
+    match fkEdges.find? (fun e => e.source == c && edgeMatchesGraphqlField e field) with
+    | some e => .strictDocId e.target
+    | none => .logicalId
+
+/-- Pure resolution decision for one non-empty scalar field value given whether
+it exists in the staged remap table and under which collection. -/
+def resolveFieldReference
+    (c : Collection)
+    (field : String)
+    (value : String)
+    (mappedCollection : Option Collection) : FieldReferenceResolution :=
+  match fieldReferenceKind c field with
+  | .logicalId => .preserveVerbatim
+  | .strictDocId expected =>
+    match mappedCollection with
+    | some actual => if actual == expected then .remap else .refuseWrongCollection
+    | none => .refuseUnresolved
+  | .requestOrImportCoord =>
+    if isImportCoord value then .preserveVerbatim
+    else match mappedCollection with
+      | some .agentRequest => .remap
+      | some _ => .refuseWrongCollection
+      | none => .refuseUnresolved
+  | .segmentRequestOrForkOrImport =>
+    if isImportCoord value then .preserveVerbatim
+    else match mappedCollection with
+      | some .agentRequest => .remap
+      | some .agentOutputSegment => .remap
+      | some _ => .refuseWrongCollection
+      | none => .refuseUnresolved
+  | .provenanceDocId expected =>
+    match mappedCollection with
+    | some actual => if actual == expected then .remap else .refuseWrongCollection
+    | none => .preserveVerbatim
+
+theorem audited_logical_and_mixed_field_kinds :
+    fieldReferenceKind .sourceReceipt "caused_by_request_doc_id" = .logicalId ∧
+    fieldReferenceKind .sourceReceipt "caused_by_tool_call_doc_id" = .logicalId ∧
+    fieldReferenceKind .agentMemory "request_doc_id" = .logicalId ∧
+    fieldReferenceKind .sourceReceipt "_workspaceID" = .provenanceDocId .sourceWorkspace ∧
+    fieldReferenceKind .inferenceCall "request_doc_id" = .requestOrImportCoord ∧
+    fieldReferenceKind .agentOutputSegment "request_doc_id" = .segmentRequestOrForkOrImport ∧
+    fieldReferenceKind .agentMemory "session_doc_id" = .strictDocId .agentSession ∧
+    fieldReferenceKind .agentMessage "request_doc_id" = .strictDocId .agentRequest ∧
+    fieldReferenceKind .toolFileChange "tool_call_doc_id" = .strictDocId .agentToolCall ∧
+    fieldReferenceKind .toolFileContent "tool_call_doc_id" = .strictDocId .agentToolCall := by
+  native_decide
+
+theorem logical_fields_always_preserve (value : String) (mapped : Option Collection) :
+    resolveFieldReference .sourceReceipt "caused_by_request_doc_id" value mapped = .preserveVerbatim ∧
+    resolveFieldReference .sourceReceipt "caused_by_tool_call_doc_id" value mapped = .preserveVerbatim ∧
+    resolveFieldReference .agentMemory "request_doc_id" value mapped = .preserveVerbatim := by
+  obtain ⟨h1, h2, h3, _⟩ := audited_logical_and_mixed_field_kinds
+  unfold resolveFieldReference
+  rw [h1, h2, h3]
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem strict_doc_id_never_preserves_missing (c target : Collection) (field value : String)
+    (h : fieldReferenceKind c field = .strictDocId target) :
+    resolveFieldReference c field value none = .refuseUnresolved := by
+  unfold resolveFieldReference
+  rw [h]
+
+theorem provenance_workspace_preserves_deleted_and_rejects_wrong_type
+    (value : String) (actual : Collection) (hne : actual ≠ .sourceWorkspace) :
+    resolveFieldReference .sourceReceipt "_workspaceID" value none = .preserveVerbatim ∧
+    resolveFieldReference .sourceReceipt "_workspaceID" value (some .sourceWorkspace) = .remap ∧
+    resolveFieldReference .sourceReceipt "_workspaceID" value (some actual) = .refuseWrongCollection := by
+  have hKind : fieldReferenceKind .sourceReceipt "_workspaceID" = .provenanceDocId .sourceWorkspace :=
+    by native_decide
+  have hBeq : (actual == .sourceWorkspace) = false := beq_eq_false_iff_ne.mpr hne
+  unfold resolveFieldReference
+  rw [hKind]
+  exact ⟨rfl, rfl, by simp [hBeq]⟩
+
+structure FieldReferenceCase where
+  collection : Collection
+  field : String
+  value : String
+  mappedCollection : Option Collection
+  deriving BEq, DecidableEq, Lean.ToJson
+
+def fieldReferenceResolutionCases : List FieldReferenceCase :=
+  [ -- Audited logical UUID fields: preserved verbatim
+    ⟨.sourceReceipt, "caused_by_request_doc_id", "c651deed-fec4-4439-81e2-1cb498013320", none⟩
+  , ⟨.sourceReceipt, "caused_by_request_doc_id", "bae-accidental-id", some .agentRequest⟩
+  , ⟨.sourceReceipt, "caused_by_tool_call_doc_id", "tc-uuid-1", none⟩
+  , ⟨.agentMemory, "request_doc_id", "c651deed-fec4-4439-81e2-1cb498013320", none⟩
+  , ⟨.agentMemory, "request_doc_id", "bae-req", some .agentRequest⟩
+    -- Provenance-only SourceReceipt._workspaceID: remaps if live, preserves if deleted, refuses wrong type
+  , ⟨.sourceReceipt, "_workspaceID", "bae-ws-live", some .sourceWorkspace⟩
+  , ⟨.sourceReceipt, "_workspaceID", "bae-ws-deleted", none⟩
+  , ⟨.sourceReceipt, "_workspaceID", "bae-wrong", some .agent⟩
+    -- Mixed InferenceCall.request_doc_id (live AgentRequest or external_import coordinate)
+  , ⟨.inferenceCall, "request_doc_id", "import:ext:claude:sess-1", none⟩
+  , ⟨.inferenceCall, "request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.inferenceCall, "request_doc_id", "bae-req-missing", none⟩
+  , ⟨.inferenceCall, "request_doc_id", "bae-wrong", some .agentSession⟩
+    -- Mixed AgentOutputSegment.request_doc_id (AgentRequest, forked AgentOutputSegment, or external_import)
+  , ⟨.agentOutputSegment, "request_doc_id", "import:ext:claude:sess-1", none⟩
+  , ⟨.agentOutputSegment, "request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.agentOutputSegment, "request_doc_id", "bae-seg-origin", some .agentOutputSegment⟩
+  , ⟨.agentOutputSegment, "request_doc_id", "bae-seg-missing", none⟩
+  , ⟨.agentOutputSegment, "request_doc_id", "bae-wrong", some .agentSession⟩
+    -- Strict DefraDB _docID FKs: remap on match, refuse on missing or wrong collection
+  , ⟨.agentMessage, "request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.agentMessage, "request_doc_id", "import:ext:claude:sess-1", none⟩
+  , ⟨.agentMessage, "request_doc_id", "bae-req-missing", none⟩
+  , ⟨.agentMessage, "request_doc_id", "bae-wrong", some .agentToolCall⟩
+  , ⟨.agentMemory, "session_doc_id", "bae-sess-1", some .agentSession⟩
+  , ⟨.agentMemory, "session_doc_id", "bae-sess-missing", none⟩
+  , ⟨.toolFileChange, "tool_call_doc_id", "bae-tc-1", some .agentToolCall⟩
+  , ⟨.toolFileChange, "tool_call_doc_id", "bae-tc-missing", none⟩
+  , ⟨.toolFileContent, "tool_call_doc_id", "bae-tc-1", some .agentToolCall⟩
+  , ⟨.questionAnswer, "question_doc_id", "bae-q-1", some .question⟩
+  , ⟨.questionAnswer, "reply_request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.renderedRequest, "request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.workspaceReceipt, "produced_by_request_doc_id", "bae-req-1", some .agentRequest⟩
+  , ⟨.sourceReceipt, "_nodeID", "bae-node-1", some .node⟩
+  , ⟨.sourceReceipt, "_nodeID", "bae-node-missing", none⟩
+    -- Unlisted non-FK scalar fields: preserved verbatim
+  , ⟨.agentRequest, "request_id", "c651deed-fec4-4439-81e2-1cb498013320", none⟩ ]
 
 end StoreMigration

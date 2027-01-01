@@ -23,6 +23,7 @@ REPO_ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
                            capture_output=True, text=True).stdout.strip()
 DATA_BRANCH = "origin/ci-latency-data"
 DATA_FILE = "latency.jsonl"
+TARGET_SECONDS = 45 * 60
 
 
 def samples(since_days, input_file=None):
@@ -52,6 +53,28 @@ def sparkline(values):
     return "".join(blocks[min(7, int((v - low) / (high - low) * 7))] for v in values)
 
 
+def late_runs(gates):
+    rows = []
+    for gate in gates:
+        if gate["total_seconds"] <= TARGET_SECONDS:
+            continue
+        for job in gate.get("last_jobs", []):
+            rows.append(
+                f"| {gate['run_id']} | `{job['job']}` | {job['before_creation']:.0f}s | "
+                f"{job['wait']:.0f}s | {job['execution']:.0f}s | "
+                f"{gate['after_jobs']:.0f}s | {gate['total_seconds']:.0f}s |"
+            )
+    if not rows:
+        return []
+    return [
+        "", "## Recent PR runs over 45 minutes", "",
+        "Last successful jobs before the gate, including ties. Each row spans workflow creation "
+        "to gate completion. Before creation includes upstream work and scheduling.",
+        "", "| Run | Job | Before creation | Creation to start | Execution | After job | Total |",
+        "|---|---|---|---|---|---|---|", *rows,
+    ]
+
+
 def table(samples, last):
     by_job = defaultdict(list)
     for sample in samples:
@@ -68,11 +91,13 @@ def table(samples, last):
                      f"`{sparkline(totals)}` |")
     gates = by_job.get("PR workflow start-to-gate", [])
     if gates:
-        within = sum(row["total_seconds"] <= 45 * 60 for row in gates)
+        within = sum(row["total_seconds"] <= TARGET_SECONDS for row in gates)
         lines += ["", f"Successful first-attempt PR workflows reaching the gate within 45 minutes "
                   f"of workflow creation (including queue time): {within}/{len(gates)} in this window."]
         delays = defaultdict(list)
-        for row in sorted(gates, key=lambda s: s["_ts"])[-last:]:
+        recent_gates = sorted(gates, key=lambda s: s["_ts"])[-last:]
+        lines.extend(late_runs(recent_gates))
+        for row in recent_gates:
             for delay in row.get("start_delays", []):
                 delays[delay["job"]].append(delay["seconds"])
         if delays:
