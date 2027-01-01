@@ -535,7 +535,11 @@ pub fn change_subscription(collection: &str, node_did: Option<&str>) -> String {
             " session_id requester_did caused_by_trigger_id"
         }
         gents_protocol::schemas::AGENT_SESSION_NAME => " session_id requester_did",
-        gents_protocol::schemas::GOAL_NAME => " session_id",
+        gents_protocol::schemas::GOAL_NAME
+        | gents_protocol::schemas::INFERENCE_CALL_NAME
+        | gents_protocol::schemas::AGENT_MESSAGE_NAME
+        | gents_protocol::schemas::AGENT_TOOL_CALL_NAME
+        | gents_protocol::schemas::AGENT_OUTPUT_SEGMENT_NAME => " session_id",
         _ => "",
     };
     let filter = node_did.map_or(String::new(), |node| {

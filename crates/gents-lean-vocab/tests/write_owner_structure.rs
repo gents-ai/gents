@@ -1,3 +1,5 @@
+#[path = "write_owner_structure/build_paths.rs"]
+mod build_paths;
 #[path = "write_owner_structure/captured_rows.rs"]
 mod captured_rows;
 #[path = "write_owner_structure/classifiers.rs"]

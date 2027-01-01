@@ -66,6 +66,7 @@ mod tools;
 mod trigger_budget_contract;
 
 pub use tool_modes::{BashMode, FileToolMode};
+mod delete_tool;
 mod trigger;
 #[cfg(feature = "embedded-node")]
 mod unattended_admission;
@@ -170,6 +171,7 @@ pub use inference_profile::{
 #[cfg(feature = "embedded-node")]
 pub use inference_profile::{list_inference_profile_records, load_inference_profile};
 
+pub use delete_tool::DeleteToolDecl;
 pub use serde_helpers::deserialize_default_on_null;
 pub use serde_helpers::deserialize_dual_shape;
 #[cfg(feature = "schema-gen")]

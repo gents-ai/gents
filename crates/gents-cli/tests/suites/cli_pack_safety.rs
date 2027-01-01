@@ -140,8 +140,7 @@ async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated()
 
     // Install actual plugin bytes through the existing local pack owner, then
     // remotely install an exact pin through the runtime's guarded graph owner.
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/packs/job_plugin_fixture");
+    let fixture = fixture_pack_dir("job_plugin_fixture");
     run_cli_json(
         &home,
         &["config", "pack", "install", fixture.to_str().unwrap()],
@@ -355,8 +354,7 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
     wait_for_runtime_ready(&graphql, &owner, Duration::from_secs(30)).await?;
     wait_for_runtime_state_graphql(&home, &graphql, Duration::from_secs(30)).await?;
 
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/packs/job_plugin_fixture");
+    let fixture = fixture_pack_dir("job_plugin_fixture");
     let plugin_pack = temp.path().join("plugin-only");
     let fixture_copy = fixture.clone();
     let plugin_copy = plugin_pack.clone();

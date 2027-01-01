@@ -84,6 +84,13 @@ impl ToolSurfaceExplanation {
                 .map(|decl| decl.tool_name.clone()),
         );
         builder.include_many(
+            "delete_tools",
+            surface
+                .delete_tools
+                .iter()
+                .map(|decl| decl.tool_name.clone()),
+        );
+        builder.include_many(
             "query_tools",
             surface
                 .query_tools
@@ -562,6 +569,10 @@ fn policy_summary(policy: &ToolPolicySurface) -> BTreeMap<String, Vec<String>> {
     summary.insert(
         "write_tools".to_string(),
         vec![format!("scope:{}", policy.write_tools.kind())],
+    );
+    summary.insert(
+        "delete_tools".to_string(),
+        vec![format!("scope:{}", policy.delete_tools.kind())],
     );
     summary.insert(
         "query_tools".to_string(),

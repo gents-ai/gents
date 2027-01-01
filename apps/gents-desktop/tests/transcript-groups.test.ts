@@ -449,3 +449,11 @@ describe("a short thought", () => {
     expect(isShortThought(" \n ")).toBe(false);
   });
 });
+
+it("counts each character of a thought written without spaces as a word", () => {
+  expect(isShortThought("テストは成功。")).toBe(true);
+  expect(
+    isShortThought("テストはすべて成功し、ページは以前と同じように開きます。"),
+  ).toBe(false);
+  expect(isShortThought("Run the tests, then open 設定")).toBe(true);
+});

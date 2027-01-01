@@ -678,6 +678,7 @@ inductive SessionError where
   | invalidDocument
   | requesterMissing
   | revisionOutOfRange
+  | historySelection
   | requesterMismatch
   | forkSourceBusy
   | forkTurnOutOfRange
@@ -704,6 +705,7 @@ def sessionErrorCode (error : SessionError) : String :=
   | .invalidDocument => "session_invalid_document"
   | .requesterMissing => "session_requester_missing"
   | .revisionOutOfRange => "archive_revision_out_of_range"
+  | .historySelection => "history_selection_invalid"
   | .requesterMismatch => "session_requester_mismatch"
   | .forkSourceBusy => "fork_source_busy"
   | .forkTurnOutOfRange => "fork_turn_out_of_range"
@@ -724,7 +726,8 @@ def sessionNextCall (error : SessionError) : Option NextCall :=
   | .passthrough => none
   | .forkTurnOutOfRange | .forkMessageNotEditable | .forkChildNotCanonical
   | .crossAgentForkUnavailable => some (NextCall.verbHelp "session" "fork")
-  | .fieldRequired | .invalidDid | .revisionOutOfRange => some (NextCall.resourceHelp "session")
+  | .fieldRequired | .invalidDid | .revisionOutOfRange | .historySelection =>
+    some (NextCall.resourceHelp "session")
   | .identityRequired | .forkClientMismatch | .remoteNodeUnsupported =>
       some (NextCall.inspect "node")
   | .notFound | .ambiguous | .requesterMismatch => some (NextCall.list "session")

@@ -47,6 +47,8 @@ fn what_a_person_reads_names_no_internals() {
     for text in [
         DeviceHubError::Runtime(edge::EdgeError::Closed).to_string(),
         DeviceHubError::Start(p2p::error::Error::Transport("bind".into()).into()).to_string(),
+        DeviceHubError::LegacyPeerKey(std::path::PathBuf::from("/tmp/p2p-secret-key")).to_string(),
+        DeviceHubError::InspectKey(std::io::Error::other("io")).to_string(),
     ] {
         let lowered = text.to_lowercase();
         for internal in ["vera", "defradb", "pinc", "hub", "edge"] {
@@ -252,7 +254,7 @@ async fn stopping_a_hub_closes_its_scope_and_finishes_its_task() {
 #[nuclei::test(threads = 4)]
 async fn a_running_hub_admits_a_new_member_and_revokes_it_on_removal() -> anyhow::Result<()> {
     use defra_node::defra_pinc::{
-        generate_seed, peer_id_from_seed, spawn_endpoint, PincEndpointConfig,
+        peer_id_from_seeds, spawn_endpoint, PeerSeeds, PincEndpointConfig,
     };
     use p2p::topics::DefraTopic;
     use p2p::transport::P2PTransport;
@@ -260,12 +262,12 @@ async fn a_running_hub_admits_a_new_member_and_revokes_it_on_removal() -> anyhow
     let edge = gents_store::test_support::test_edge();
     let mut hub = run_device_hub(&edge, &directory.path().join("hub.key"), loopback(), []).await?;
     let ticket = hub.ticket().to_owned();
-    let seed = generate_seed()?;
-    let member = peer_id_from_seed(&seed)?.as_str().to_owned();
+    let seeds = PeerSeeds::generate()?;
+    let member = peer_id_from_seeds(&seeds)?.as_str().to_owned();
     hub.refresh([member.clone()]).await?;
     assert_eq!(hub.ticket(), ticket);
     let scope = edge.scope();
-    let mut config = PincEndpointConfig::new(seed, loopback());
+    let mut config = PincEndpointConfig::new(seeds, loopback());
     config.hubs = vec![ticket.clone()];
     let (transport, _, _, task) = spawn_endpoint(config, scope.edge().clone()).await?;
     assert!(transport.subscribe(DefraTopic::collection("first")).await?);
@@ -278,5 +280,37 @@ async fn a_running_hub_admits_a_new_member_and_revokes_it_on_removal() -> anyhow
     scope.close();
     task.await?;
     hub.stop().await;
+    Ok(())
+}
+
+#[nuclei::test(threads = 2)]
+async fn legacy_32_byte_peer_key_is_refused_and_left_untouched() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let key = directory.path().join("p2p-secret-key");
+    let original = [0x5a_u8; 32];
+    std::fs::write(&key, original)?;
+    let edge = gents_store::test_support::test_edge();
+
+    let peer_error = device_peer_id(&edge, &key)
+        .await
+        .expect_err("legacy 32-byte key must be refused");
+    assert!(
+        matches!(peer_error, DeviceHubError::LegacyPeerKey(ref path) if path == &key),
+        "{peer_error:?}"
+    );
+
+    let hub_error = run_device_hub(&edge, &key, loopback(), [])
+        .await
+        .expect_err("legacy 32-byte hub key must be refused");
+    assert!(
+        matches!(hub_error, DeviceHubError::LegacyPeerKey(ref path) if path == &key),
+        "{hub_error:?}"
+    );
+
+    assert_eq!(std::fs::read(&key)?, original);
+    assert!(
+        !directory.path().join("p2p-secret-key.lock").exists(),
+        "refusal must not create a lock file"
+    );
     Ok(())
 }

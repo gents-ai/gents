@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::builtin::defra_query::CollectionScope;
 use crate::native::{CommandExecutionMode, CommandNetworkMode};
 use gents_documents::{
-    AgentTargetDocument, AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl,
-    WriteToolField,
+    AgentTargetDocument, AgentToolConfig, DeleteToolDecl, QueryToolDecl, UpdateToolDecl,
+    WriteToolDecl, WriteToolField,
 };
 use gents_session::surface_root::ToolNodeOperationPolicy;
 
@@ -223,6 +223,7 @@ pub struct ToolPolicySurface {
     pub agent_targets: EndpointScope<(String, String), ()>,
     pub background_tools: EndpointScope<String, ()>,
     pub write_tools: EndpointScope<(String, String), BTreeSet<String>>,
+    pub delete_tools: EndpointScope<(String, String), BTreeSet<String>>,
     pub query_tools: EndpointScope<(String, String), BTreeSet<String>>,
     pub plugin_tools: EndpointScope<String, ()>,
 }
@@ -286,6 +287,7 @@ impl ToolPolicySurface {
             schema_management: self.schema_management,
             query_tools: !self.query_tools.is_deny_all(),
             write_tools: !self.write_tools.is_deny_all(),
+            delete_tools: !self.delete_tools.is_deny_all(),
             session_history: self.session_history,
             goal_tools: self.include_goal_tools(),
             goal_create: self.include_goal_creation(),
@@ -331,6 +333,7 @@ impl ToolPolicySurface {
             agent_targets: EndpointScope::none(),
             background_tools: EndpointScope::none(),
             write_tools: EndpointScope::none(),
+            delete_tools: EndpointScope::none(),
             query_tools: EndpointScope::none(),
             plugin_tools: EndpointScope::none(),
         }
@@ -376,6 +379,7 @@ impl ToolPolicySurface {
             agent_targets: EndpointScope::all(),
             background_tools: EndpointScope::all(),
             write_tools: EndpointScope::all(),
+            delete_tools: EndpointScope::all(),
             query_tools: EndpointScope::all(),
             plugin_tools: EndpointScope::all(),
         }
@@ -487,6 +491,7 @@ impl ToolPolicySurface {
                     .map(|name| name.trim().to_string()),
             ),
             write_tools: write_scope_from_selection(selection),
+            delete_tools: delete_scope_from_decls(&selection.delete_tools),
             query_tools: query_scope_from_decls(&selection.query_tools),
             plugin_tools: if selection.plugin_tools.is_empty() {
                 EndpointScope::none()
@@ -541,6 +546,11 @@ impl ToolPolicySurface {
             write_tools: self
                 .write_tools
                 .meet_with(&other.write_tools, |left, right| {
+                    left.intersection(right).cloned().collect()
+                }),
+            delete_tools: self
+                .delete_tools
+                .meet_with(&other.delete_tools, |left, right| {
                     left.intersection(right).cloned().collect()
                 }),
             query_tools: self
@@ -693,6 +703,36 @@ impl ToolPolicySurface {
             .collect()
     }
 
+    pub fn delete_decls_for_runtime(&self, decls: &[DeleteToolDecl]) -> Vec<DeleteToolDecl> {
+        decls
+            .iter()
+            .filter_map(|decl| {
+                let key = (
+                    decl.tool_name.trim().to_string(),
+                    decl.collection.trim().to_string(),
+                );
+                match &self.delete_tools {
+                    EndpointScope::None => None,
+                    EndpointScope::All => Some(decl.clone()),
+                    EndpointScope::Only(grants) => grants.get(&key).and_then(|fields| {
+                        let all_granted = if decl.targets_by_doc_id() {
+                            fields.contains(gents_documents::DOC_ID_ARG)
+                        } else {
+                            decl.effective_key_fields()
+                                .iter()
+                                .all(|key| fields.contains(key.trim()))
+                                && decl
+                                    .fields
+                                    .iter()
+                                    .all(|field| fields.contains(field.name.trim()))
+                        };
+                        (all_granted && decl.is_well_formed()).then(|| decl.clone())
+                    }),
+                }
+            })
+            .collect()
+    }
+
     pub fn query_decls_for_runtime(&self, decls: &[QueryToolDecl]) -> Vec<QueryToolDecl> {
         decls
             .iter()
@@ -817,6 +857,38 @@ fn write_scope_from_decls(
             .map(|field| field.name.trim().to_string())
             .filter(|field| !field.is_empty())
             .collect::<BTreeSet<_>>();
+        grants.insert(
+            (
+                decl.tool_name.trim().to_string(),
+                decl.collection.trim().to_string(),
+            ),
+            fields,
+        );
+    }
+    EndpointScope::Only(grants)
+}
+
+fn delete_scope_from_decls(
+    delete_tools: &[DeleteToolDecl],
+) -> EndpointScope<(String, String), BTreeSet<String>> {
+    let mut grants = BTreeMap::new();
+    for decl in delete_tools {
+        let mut fields = decl
+            .fields
+            .iter()
+            .map(|field| field.name.trim().to_string())
+            .filter(|field| !field.is_empty())
+            .collect::<BTreeSet<_>>();
+        if decl.targets_by_doc_id() {
+            fields.insert(gents_documents::DOC_ID_ARG.to_owned());
+        } else {
+            fields.extend(
+                decl.effective_key_fields()
+                    .iter()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty()),
+            );
+        }
         grants.insert(
             (
                 decl.tool_name.trim().to_string(),

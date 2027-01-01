@@ -144,7 +144,7 @@ impl Types {
     }
 }
 
-pub(super) fn export(dir: &Path) -> Result<(), String> {
+pub(super) fn export(crate_dir: &Path, dir: &Path) -> Result<(), String> {
     let mut types = Types {
         files: BTreeMap::new(),
         imports: BTreeSet::new(),
@@ -160,7 +160,7 @@ pub(super) fn export(dir: &Path) -> Result<(), String> {
             return Err(format!("ambiguous binding {name}"));
         }
     }
-    let source_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tauri_commands");
+    let source_dir = crate_dir.join("src/tauri_commands");
     let mut commands = BTreeMap::new();
     for entry in std::fs::read_dir(source_dir).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();

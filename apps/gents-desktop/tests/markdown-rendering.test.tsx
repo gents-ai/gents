@@ -128,3 +128,16 @@ describe("Markdown render boundary", () => {
     check("Replaced\n\n    Now indented");
   });
 });
+
+it("lets a list or table start on the side its text does", () => {
+  const { container } = render(
+    <Markdown>
+      {"3. ثلاثة\n4. أربعة\n\n- [ ] نقطة\n\n| أ | ب |\n| --- | --- |\n| 1 | 2 |"}
+    </Markdown>,
+  );
+  const list = container.querySelector("ol")!;
+  expect(list.start).toBe(3);
+  expect(container.querySelector("ul")).toHaveClass("contains-task-list");
+  for (const each of container.querySelectorAll("ol, ul, table"))
+    expect(each).toHaveAttribute("dir", "auto");
+});

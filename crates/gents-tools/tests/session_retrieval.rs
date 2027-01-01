@@ -30,7 +30,7 @@ async fn session_retrieval_search_exchange_oneline_sketch_scan_and_range_transcr
     let db = AgentHome::start("session-retrieval").await;
     let temp = tempfile::tempdir().expect("tempdir");
     let base = temp.path();
-    let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_dir = gents_store::test_support::manifest_dir();
     let repo_str = repo_dir.to_string_lossy().into_owned();
 
     // Multi-topic imported Claude session with 10 turns spanning 3 distinct topics

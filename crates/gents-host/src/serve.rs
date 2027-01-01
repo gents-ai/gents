@@ -624,6 +624,7 @@ async fn serve_foreground(
         .unwrap_or_else(|| default_data_dir(&home_dir));
     let needs_staged_migration =
         gents_store::local::store_migration::admit_startup_store(&data_dir)?;
+    preflight_peer_keys(&home_dir, args.p2p_secret_key_path.as_deref())?;
     let prune_home = home_dir.clone();
     match nuclei::task::spawn_blocking(move || {
         gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
@@ -2658,12 +2659,13 @@ fn resolve_server_p2p_config(
             ..Default::default()
         },
         ..home_pinc_config(
+            home_dir,
             secret_key_path,
             args.p2p_bind_addr,
             args.p2p_port,
             args.p2p_public_addrs.clone(),
             gents_shared_home::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
-        )
+        )?
     }))
 }
 
@@ -2683,12 +2685,13 @@ pub fn offline_device_channel_config(
     let settings = gents_service::network_settings::NetworkSettings::read(home)?;
     let listed = gents_shared_home::listed_hubs(data)?;
     Ok(Some(home_pinc_config(
+        home,
         default_p2p_secret_key_path(home),
         settings.p2p_bind_addr,
         settings.p2p_port,
         settings.p2p_public_addrs,
         gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
-    )))
+    )?))
 }
 
 #[cfg(feature = "vera")]
@@ -2703,23 +2706,61 @@ pub fn offline_pairing_channel_config(
     );
     let settings = gents_service::network_settings::NetworkSettings::read(home)?;
     let listed = gents_shared_home::listed_hubs(data)?;
-    Ok(home_pinc_config(
+    home_pinc_config(
+        home,
         default_p2p_secret_key_path(home),
         Some(bind.ip()),
         Some(bind.port()),
         settings.p2p_public_addrs,
         gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
-    ))
+    )
+}
+
+fn refuse_legacy_peer_key(home_dir: &Path, path: &Path) -> Result<()> {
+    if gents_store::local::home::is_legacy_peer_key_file(path)
+        .with_context(|| format!("inspecting {}", path.display()))?
+    {
+        let home_p2p = default_p2p_secret_key_path(home_dir);
+        let home_hub = home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME);
+        if path == home_p2p || path == home_hub {
+            return Err(
+                gents_protocol::operations::install_repair::IncompatibleStore {
+                    kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::LegacyPeerKey,
+                    data_path: path.to_path_buf(),
+                }
+                .into(),
+            );
+        }
+        anyhow::bail!(
+            "{} is an older 32-byte peer key file which this version cannot load. Nothing in it was changed. Remove or replace that key file to generate a new peer key",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn preflight_peer_keys(home_dir: &Path, custom_key: Option<&Path>) -> Result<()> {
+    refuse_legacy_peer_key(home_dir, &default_p2p_secret_key_path(home_dir))?;
+    refuse_legacy_peer_key(
+        home_dir,
+        &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+    )?;
+    if let Some(custom) = custom_key {
+        refuse_legacy_peer_key(home_dir, custom)?;
+    }
+    Ok(())
 }
 
 fn home_pinc_config(
+    home_dir: &Path,
     secret_key_path: PathBuf,
     bind_addr: Option<IpAddr>,
     port: Option<u16>,
     public_addrs: Vec<SocketAddr>,
     hubs: Vec<String>,
-) -> defra_node::PincConfig {
-    defra_node::PincConfig {
+) -> Result<defra_node::PincConfig> {
+    refuse_legacy_peer_key(home_dir, &secret_key_path)?;
+    Ok(defra_node::PincConfig {
         bind: SocketAddr::new(
             bind_addr.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
             port.unwrap_or(0),
@@ -2732,7 +2773,7 @@ fn home_pinc_config(
         load_persisted_collections: true,
         rebroadcast_on_merge: false,
         ..Default::default()
-    }
+    })
 }
 
 /// Upper bound matching `nuclei::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
@@ -2946,6 +2987,7 @@ fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
     let preset = match args.store_memory.unwrap_or_default() {
         StoreMemoryArg::Server => StoreMemory::SERVER,
         StoreMemoryArg::Desktop => StoreMemory::DESKTOP,
+        StoreMemoryArg::Eval => StoreMemory::EVAL,
     };
     Ok(StoreMemory {
         block_cache_bytes: mib_or(
@@ -2959,6 +3001,8 @@ fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
             preset.write_buffer_bytes,
         )?,
         write_buffers: args.write_buffers.map_or(preset.write_buffers, usize::from),
+        compaction_workers: preset.compaction_workers,
+        defradb_workers: preset.defradb_workers,
     })
 }
 
@@ -3157,6 +3201,10 @@ mod server_key_tests {
             StoreMemory::DESKTOP
         );
         assert_eq!(
+            store_memory(&parse_server(&["--store-memory", "eval"])).unwrap(),
+            StoreMemory::EVAL
+        );
+        assert_eq!(
             store_memory(&parse_server(&[
                 "--store-memory",
                 "desktop",
@@ -3172,6 +3220,7 @@ mod server_key_tests {
                 block_cache_bytes: 128 * 1024 * 1024,
                 write_buffer_bytes: 4 * 1024 * 1024,
                 write_buffers: 3,
+                ..StoreMemory::DESKTOP
             }
         );
         for flag in ["--block-cache-mb", "--write-buffer-mb", "--write-buffers"] {
@@ -3218,6 +3267,83 @@ mod server_key_tests {
             fs::metadata(&key).unwrap().permissions().mode() & 0o777,
             0o644
         );
+    }
+
+    #[test]
+    fn a_legacy_32_byte_p2p_key_exits_with_the_incompatible_store_status() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let key = home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME);
+        let original = [0x11_u8; 32];
+        fs::write(&key, original).unwrap();
+        let args = parse_server(&[]);
+
+        let error = preflight_peer_keys(home, args.p2p_secret_key_path.as_deref())
+            .expect_err("legacy 32-byte home key must be refused");
+        let store =
+            gents_store::local::storage_backend::incompatible_store(error.as_ref(), Path::new(""))
+                .expect("typed refusal");
+        assert_eq!(
+            store.kind,
+            gents_protocol::operations::install_repair::IncompatibleStoreKind::LegacyPeerKey
+        );
+        assert_eq!(
+            gents_service::native_service::incompatible_store_exit_code(store.kind),
+            gents_service::native_service::INCOMPATIBLE_STORE_EXIT_CODE
+        );
+        assert_eq!(fs::read(&key).unwrap(), original);
+        assert!(!home
+            .join(gents_store::local::home::P2P_SECRET_KEY_LOCK_FILE_NAME)
+            .exists());
+    }
+
+    #[test]
+    fn a_legacy_32_byte_hub_key_is_refused_before_p2p_key_creation() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let hub_key = home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME);
+        let original = [0x22_u8; 32];
+        fs::write(&hub_key, original).unwrap();
+        let args = parse_server(&["--always-on", "127.0.0.1:9999"]);
+
+        let error = preflight_peer_keys(home, args.p2p_secret_key_path.as_deref())
+            .expect_err("legacy 32-byte hub key must be refused before startup");
+        let store =
+            gents_store::local::storage_backend::incompatible_store(error.as_ref(), Path::new(""))
+                .expect("typed refusal");
+        assert_eq!(
+            store.kind,
+            gents_protocol::operations::install_repair::IncompatibleStoreKind::LegacyPeerKey
+        );
+        assert_eq!(fs::read(&hub_key).unwrap(), original);
+        assert!(!home
+            .join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
+            .exists());
+        assert!(!home
+            .join(gents_store::local::home::HUB_SECRET_KEY_LOCK_FILE_NAME)
+            .exists());
+    }
+
+    #[test]
+    fn a_legacy_32_byte_custom_key_refusal_never_suggests_deleting_its_parent_dir() {
+        let home_dir = tempfile::tempdir().unwrap();
+        let external_dir = tempfile::tempdir().unwrap();
+        let custom = external_dir.path().join("custom.key");
+        let original = [0x33_u8; 32];
+        fs::write(&custom, original).unwrap();
+        let args = parse_server(&["--p2p-secret-key-path", custom.to_str().unwrap()]);
+
+        let error = preflight_peer_keys(home_dir.path(), args.p2p_secret_key_path.as_deref())
+            .expect_err("legacy 32-byte custom key must be refused");
+        assert!(
+            gents_store::local::storage_backend::incompatible_store(error.as_ref(), Path::new(""))
+                .is_none(),
+            "external key must not produce home-level rm -rf advice"
+        );
+        let text = error.to_string();
+        assert!(text.contains(&custom.display().to_string()), "{text}");
+        assert!(!text.contains("rm -rf"), "{text}");
+        assert_eq!(fs::read(&custom).unwrap(), original);
     }
 
     #[test]

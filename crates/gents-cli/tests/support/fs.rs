@@ -357,7 +357,7 @@ pub async fn assert_runtime_init_state(
 }
 
 pub fn workspace_root() -> Result<std::path::PathBuf> {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .parent()
         .and_then(std::path::Path::parent)
         .map(std::path::Path::to_path_buf)

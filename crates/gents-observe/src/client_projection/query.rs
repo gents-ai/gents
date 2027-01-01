@@ -38,8 +38,9 @@ mod snapshot_loaders;
 pub use collection_roots::{load_collection_roots_on, replace_collection_roots, CollectionRoot};
 pub use partial_read::{load_partial_read_on, replace_partial_read, PartialRead};
 pub use snapshot_loaders::{
-    load_inference_configuration, load_node_scoped_snapshot_with_connections,
-    load_node_snapshot_on, require_visible_node, SnapshotReadError,
+    load_active_node_snapshot_on, load_inference_configuration,
+    load_node_scoped_snapshot_with_connections, load_node_snapshot_on, require_visible_node,
+    SnapshotReadError,
 };
 
 #[cfg(any(test, feature = "test-fixtures"))]

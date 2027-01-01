@@ -28,7 +28,7 @@ pub fn text_msg(role: &str, text: &str) -> Message {
 }
 
 pub fn test_reduction_admission() -> ReductionAdmission {
-    ReductionAdmission::required(1, 0)
+    ReductionAdmission::required(1, 1_000_000)
 }
 
 pub fn required_reduction(result: &ReductionResult) -> ExactReduction<'_> {

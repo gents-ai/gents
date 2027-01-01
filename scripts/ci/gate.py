@@ -3,7 +3,8 @@
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
   gate.py run JOB                            run one job (fmt, lint[:<pass>], lint-variants[:<variant>], lean-contract,
-                                             contract, ts-*, test:<group>, build:<archive>, shard:<archive>[:<index>])
+                                             contract, ts-*, test:<group>, build:<archive>, shard:<archive>[:<index>],
+                                             vera:<archive>[:<partition>])
   gate.py all [--base REF] [--skip-missing]  preflight, then run the selected jobs
   gate.py packages GROUP...                  list the crates of test groups
   gate.py verdict                            decide the `gate` job from NEEDS
@@ -178,6 +179,8 @@ PACKAGE_FEATURES = {
 # libtest name filters (empty selects every test)}. The feature brings in a
 # Vera node and changes what other crates see of gents-store, so these run in
 # their own build beside the package's or the archive's, never by enabling it there.
+# With GATE_PORTABLE_SHARDS above zero that build is its own job (`vera:portable`),
+# which starts with `build:portable` and which nothing waits for.
 VERA_TESTS = {
     "gents-store": {("--lib",): (
         "local::document_acp::",
@@ -203,14 +206,22 @@ VERA_TESTS = {
         "reach::",
         "role::",
         "terms::",
+        "test_support::shared_home::",
         "voter::",
     )},
     "gents-tools": {("--lib",): ("surface::source_policy::embedded_vera_tests::",)},
     "gents-toolcalls": {("--lib",): ("call::lifecycle::recovery::vera_tests::",)},
     "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
     "gents-cli": {
-        ("--lib",): (),
-        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+        ("--lib",): (
+            "cli::args::bulletin::",
+            "cli::args::tests::",
+            "cli::tests::",
+            "commands::bulletin::",
+            "commands::docs_bundle::tests::",
+            "commands::p2p::shared_pairing::",
+        ),
+        ("--test", "integration"): ("cli_runtime::cli_home_document_access::vera_tests::",),
     },
 }
 
@@ -909,24 +920,19 @@ DEFAULT_PARTITION_WEIGHT = 5
 # in a bucket that already compiles the deep chain).
 PARTITION_DEPTH_FLOOR_WEIGHT = 450
 PARTITION_DEPTH_PENALTY = 200
-# Two balanced Vera partitions when `gents-cli` (depth 13, pulls in gents-eval
-# and the full workspace stack) is selected alongside lower-layer Vera crates
-# (depth <= 9, led by gents-shared-home's ~2,100 test CPU-s): isolating
-# `gents-cli` keeps the deep compile chain off the heavy store/shared-home/runtime
-# test shard without doubling the deep build.
-VERA_UPPER_PACKAGES = frozenset({"gents-cli"})
+# gents-shared-home's 129 Vera tests took 2,584 of the six crates' 3,388 test
+# CPU-seconds (run 53032168579: gents-cli 360, gents-tools 271, gents-store 126,
+# gents 40, gents-toolcalls 7) and build nothing above the store, so they run
+# alone; the other crates share one build up to gents-cli.
+VERA_ALONE = frozenset({"gents-shared-home"})
 
 
 def vera_partitions(packages):
-    """Split selected Vera packages into 1 or 2 balanced (partition_name, packages) tuples."""
+    """The selected Vera packages as one or two disjoint builds, each in package order."""
     selected = vera_tests(packages).split()
-    if not selected:
-        return []
-    lower = [package for package in selected if package not in VERA_UPPER_PACKAGES]
-    upper = [package for package in selected if package in VERA_UPPER_PACKAGES]
-    if lower and upper:
-        return [("vera-1", lower), ("vera-2", upper)]
-    return [("vera", selected)]
+    alone = [package for package in selected if package in VERA_ALONE]
+    rest = [package for package in selected if package not in VERA_ALONE]
+    return [part for part in (alone, rest) if part]
 
 
 def parse_depths(metadata):
@@ -1126,19 +1132,30 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                                      bool(AFTERBURNER & set(selected))))
     for entry in matrix:
         jobs[entry["job"]] = True
-    archives, shards = [], []
+    archives, shards, vera = [], [], []
     count = portable_shards()
     portable_names = {group.name for group in portable}
     if count:
-        # `only` names a portable group as test:<group> or the whole archive.
+        grouped = [entry for entry in matrix
+                   if entry["job"] == f"test:{entry['group']}" and entry["group"] in portable_names]
+        # `only` names a portable group as test:<group>, which selects its
+        # crates' archive and Vera tests, or the whole archive, or every Vera test.
         whole = only and {f"build:{ARCHIVE}", f"shard:{ARCHIVE}"} & only
-        archived = [package for entry in matrix if entry["job"] == f"test:{entry['group']}"
-                    and entry["group"] in portable_names
-                    and (not only or whole or entry["job"] in only)
+        vera_units = {item for item in (only or ()) if item.startswith(f"vera:{ARCHIVE}:")}
+        every_vera = only and (f"vera:{ARCHIVE}" in only or bool(vera_units))
+        archived = [package for entry in grouped if not only or whole or entry["job"] in only
                     for package in entry["packages"].split()]
-        for entry in matrix:
-            if entry["job"] == f"test:{entry['group']}" and entry["group"] in portable_names:
-                jobs.pop(entry["job"], None)
+        parts = vera_partitions([package for entry in grouped if not only or every_vera or entry["job"] in only
+                                 for package in entry["packages"].split()])
+        # The Vera tests build and run in their own jobs from the start of the
+        # run, on any free portable runner: inside the build job they held the
+        # archive, and so every slice, back for 24.5 minutes (run 53032168579).
+        vera = [{"archive": ARCHIVE, "run": True, "packages": " ".join(packages), "timeout": 60, "go": False,
+                 "partition": index, "partitions": len(parts), **placement("portable")}
+                for index, packages in enumerate(parts, 1)
+                if not vera_units or f"vera:{ARCHIVE}" in only or f"vera:{ARCHIVE}:{index}" in vera_units]
+        for entry in grouped:
+            jobs.pop(entry["job"], None)
         matrix = [entry for entry in matrix if entry["job"] in jobs]
         if archived:
             # At most one slice per crate with tests, so every slice runs some.
@@ -1148,38 +1165,29 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # from the minisforums costs more than the tests (1.24 GB: 3.5 min
             # up, 14 min down in dispatch 43775099812).
             single = count == 1
-            groups = host_groups("portable")
             go = bool(AFTERBURNER & set(archived))
             entry = {"archive": ARCHIVE, "run": single, "packages": " ".join(archived),
                      "timeout": 150 if single else 90, "go": go}
-            vera = vera_tests(archived)
             # The slice that runs in the build job splits into up to the role's
             # `partitions` disjoint crate partitions; each job builds and links
             # only its own crates from the runner's compiler cache and kept
             # target tree and runs all of their tests there, on any free
-            # portable runner. The Vera feature tests run in their own parallel
-            # partition against the runner's shared target tree and compiler
-            # cache instead of adding a serial tail onto partition 1.
+            # portable runner.
             count_partitions = min(partitions("portable"), tested_crates) if single else 0
             buckets = partition_crates(archived, count_partitions, workspace_depths()) if count_partitions > 1 else []
             if len(buckets) > 1:
                 archives += [{**entry, **placement("portable"),
                               "packages": " ".join(bucket),
                               "go": bool(AFTERBURNER & set(bucket)),
-                              "vera": "",
                               "partition": index, "partitions": len(buckets)}
                              for index, bucket in enumerate(buckets, 1)]
-                for vera_partition, vera_pkgs in vera_partitions(vera.split()):
-                    archives.append({
-                        "archive": ARCHIVE, "run": True, "packages": "", "vera": " ".join(vera_pkgs),
-                        "timeout": 60, "go": False, "partition": vera_partition, **placement("portable"),
-                    })
             else:
-                archives.append({**entry, **placement("portable"), "vera": vera})
-            # Slices alternate between host groups, so one run's slices split across hosts.
+                archives.append({**entry, **placement("portable")})
+            # Slices compile nothing, so like the partitions they take any free
+            # portable runner instead of waiting for one host group's.
             shards = [] if single else [
                 {"archive": ARCHIVE, "index": index, "count": count, "timeout": 90, "go": go,
-                 **placement("portable", host_group=groups[(index - 1) % len(groups)] if groups else None)}
+                 **placement("portable")}
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:
@@ -1196,6 +1204,8 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     if archives:
         jobs[f"build:{ARCHIVE}"] = True
         jobs[f"shard:{ARCHIVE}"] = bool(shards)
+    if vera:
+        jobs[f"vera:{ARCHIVE}"] = True
     desktop_ui = [{"suite": "unit", "unit": "ts-unit"}] if jobs.get("ts-unit") else []
     if jobs.get("ts-mobile-perf"):
         desktop_ui.append({"suite": "mobile-perf", "unit": "ts-mobile-perf"})
@@ -1206,6 +1216,8 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         entry["unit"] = entry["job"]
     for entry in archives:
         entry["unit"] = f"build:{entry['archive']}" + (f":{entry['partition']}" if entry.get("partition") else "")
+    for entry in vera:
+        entry["unit"] = f"vera:{entry['archive']}:{entry['partition']}"
     placed = {role: placement(role) for role in WORKFLOW_ROLES}
     return {
         "tier": tier,
@@ -1218,6 +1230,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "matrix": matrix,
         "archives": archives,
         "shards": shards,
+        "vera": vera,
         "desktop_ui": desktop_ui,
         "lint_passes": lint_passes,
         "lint_variants": lint_variants,
@@ -2317,7 +2330,7 @@ def run_native(entry, packages):
         native_tests(label, unified_packages, target_flags, " | ".join(terms), expected,
                      extra_features=extra_features, lean=None if packages else lean)
     finally:
-        if lean:
+        if lean is not None:
             lean.stop()
 
 
@@ -2462,20 +2475,37 @@ def run_build(selection, name, partition=None):
     """
     entries = [entry for entry in selection["archives"] if entry["archive"] == name]
     if partition is None:
-        base = next((entry for entry in entries if entry.get("packages")), entries[0])
-        entry = {key: value for key, value in base.items() if key not in ("partition", "partitions")}
-        entry["packages"] = " ".join(dict.fromkeys(pkg for item in entries for pkg in item.get("packages", "").split()))
-        entry["vera"] = " ".join(dict.fromkeys(pkg for item in entries for pkg in item.get("vera", "").split()))
+        if not entries:
+            fail(f"build {name} is not selected by this plan")
+        entry = {key: value for key, value in entries[0].items() if key not in ("partition", "partitions")}
+        entry["packages"] = " ".join(dict.fromkeys(pkg for item in entries for pkg in item["packages"].split()))
         entry["go"] = any(item.get("go") for item in entries)
     else:
         entry = next((entry for entry in entries if entry.get("partition") == partition), None)
         if entry is None:
             fail(f"build {name}:{partition} is not selected by this plan")
-    lean = LeanContract.start() if entry.get("run") or entry.get("vera") else None
+    lean = LeanContract.start() if entry.get("run") else None
     try:
         build_and_run(entry, name, lean)
     finally:
-        if lean:
+        if lean is not None:
+            lean.stop()
+
+
+def run_vera(selection, name, partition=None):
+    """The Vera tests of the portable crates: `vera:<name>:<partition>` runs one
+    partition's build, `vera:<name>` (`make gate`) all of them in one."""
+    entries = [entry for entry in selection["vera"] if entry["archive"] == name
+               and partition in (None, entry["partition"])]
+    if not entries:
+        fail(f"vera {name}{'' if partition is None else f':{partition}'} is not selected by this plan")
+    if not system_preflight():
+        return
+    lean = LeanContract.start()
+    try:
+        run_vera_tests([package for entry in entries for package in entry["packages"].split()], lean=lean)
+    finally:
+        if lean is not None:
             lean.stop()
 
 
@@ -2645,17 +2675,10 @@ def build_and_run(entry, name, lean):
     if entry.get("run"):
         build_here(entry, name, lean, packages)
     else:
-        build_archive(entry, name, lean, packages)
+        build_archive(name, packages)
 
 
 def build_here(entry, name, lean, packages):
-    if not packages:
-        vera_pkgs = entry.get("vera", "").split()
-        if vera_pkgs:
-            run_vera_tests(vera_pkgs, lean=lean)
-        elif lean is not None:
-            lean.wait()
-        return
     selection = build_arguments(packages)
     # One `cargo nextest list --message-format json` builds every test binary
     # of the selection, writes Cargo's timing report and emits the test list
@@ -2682,11 +2705,9 @@ def build_here(entry, name, lean, packages):
         # Tests that would otherwise `cargo build` a helper binary use the one built beside them.
         os.environ["GENTS_TEST_BINARIES_PREBUILT"] = "1"
         nextest(["run", *selection, *test_run_arguments(entry)], label=f"run {name}")
-    if built:
-        run_vera_tests(entry.get("vera", "").split())
 
 
-def build_archive(entry, name, lean, packages):
+def build_archive(name, packages):
     source = ROOT
     if os.environ.get("GITHUB_ACTIONS") and os.environ.get("RUNNER_TEMP"):
         source = Path(os.environ["RUNNER_TEMP"]) / ARCHIVE_SOURCE
@@ -2703,12 +2724,8 @@ def build_archive(entry, name, lean, packages):
     show_timings(Path(os.environ.get("CARGO_TARGET_DIR") or source / "target") / "cargo-timings" / "cargo-timing.html")
     if not built:
         return
-    if check_listing(name, packages, ["--archive-file", str(archive), "--workspace-remap", str(source)], source,
-                     output=output) is None:
-        return
-    built = lean is None or lean.wait()
-    if built:
-        run_vera_tests(entry.get("vera", "").split())
+    check_listing(name, packages, ["--archive-file", str(archive), "--workspace-remap", str(source)], source,
+                  output=output)
 
 
 def check_listing(name, packages, selection, source, output=None, listed=None):
@@ -2881,11 +2898,11 @@ def local_prerequisites(selection, job):
             tools.update(DIRECT_JOBS.get(entry["unit"], (None, {}))[1])
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
-    if job in ("contract", "lean-contract") or job.startswith(("build:", "test:")):
+    if job in ("contract", "lean-contract") or job.startswith(("build:", "test:", "vera:")):
         tools[LEAN_PREREQUISITE] = (("lake", "--version"), None, None, ROOT / PROOFS)
     if job == "contract" and (lake := os.environ.get("LAKE", "lake")) != "lake":
         tools[f"LAKE ({lake})"] = ((lake, "--version"), None, None, ROOT / PROOFS)
-    if job.startswith(("build:", "shard:")) or job in {f"test:{NATIVE}", f"test:{MACOS_ONLY}"}:
+    if job.startswith(("build:", "shard:", "vera:")) or job in {f"test:{NATIVE}", f"test:{MACOS_ONLY}"}:
         tools[NEXTEST_PREREQUISITE] = (("cargo", "nextest", "--version"),)
     if job == "lint-variants":
         variants = {entry["variant"] for entry in selection.get("lint_variants", [])}
@@ -2929,13 +2946,13 @@ def missing_local_prerequisites(selection):
 
 def run(selection, job):
     keep_core_packs_fresh()
-    if job.startswith(("shard:", "build:")) and job.count(":") == 2:
+    if job.startswith(("shard:", "build:", "vera:")) and job.count(":") == 2:
         prefix, name, raw_index = job.split(":")
         if f"{prefix}:{name}" not in selection["jobs"]:
             print(f"gate: {prefix}:{name} is not selected by this plan; nothing to do")
             return
         index = int(raw_index) if raw_index.isdigit() else raw_index
-        (run_shard if prefix == "shard" else run_build)(selection, name, index)
+        {"shard": run_shard, "build": run_build, "vera": run_vera}[prefix](selection, name, index)
         return
     if job.startswith("lint:"):
         if job in DIRECT_JOBS and "lint" not in selection["jobs"]:
@@ -2965,6 +2982,8 @@ def run(selection, job):
         run_build(selection, job[6:])
     elif job.startswith("shard:"):
         run_shard(selection, job[6:])
+    elif job.startswith("vera:"):
+        run_vera(selection, job[5:])
     else:
         fail(f"unknown job {job}")
 
@@ -2977,7 +2996,7 @@ WORKFLOW_JOBS = {
     "ts-fuzz": "desktop-ui-bombadil",
 }
 # Matrix jobs: a plan job `<prefix>:<name>` runs in the workflow job `<prefix>`.
-MATRIX_JOBS = ("test", "build", "shard")
+MATRIX_JOBS = ("test", "build", "shard", "vera")
 ALWAYS = ("plan", "repository-guard", "publish-control-tests", "triage-hygiene")
 
 
@@ -3053,6 +3072,9 @@ def reuse_units(selection):
         if entry.get("run"):
             units.append({"unit": entry["unit"], "job": f"build:{entry['archive']}", "slice": placed(entry),
                           "closure": "gated", "runs_on": entry["runs_on"]})
+    for entry in selection.get("vera", []):
+        units.append({"unit": entry["unit"], "job": f"vera:{entry['archive']}", "slice": placed(entry),
+                      "closure": "gated", "runs_on": entry["runs_on"]})
     return units
 
 
@@ -3109,7 +3131,7 @@ def apply_reuse(selection, members, lookup, repository=None, entries=None):
         info["run"] = found.get(info["key"])
     reused = {unit for unit, info in keys.items() if info["run"]}
     selection["reuse"] = keys
-    for name in ("matrix", "archives", "desktop_ui", "lint_passes", "lint_variants"):
+    for name in ("matrix", "archives", "vera", "desktop_ui", "lint_passes", "lint_variants"):
         selection[name] = [entry for entry in selection[name] if entry["unit"] not in reused]
     selection["run"] = sorted(job for job in selection["jobs"] if job not in reused_jobs(selection))
     return selection
@@ -3183,6 +3205,7 @@ def emit(selection):
             handle.write(f"tests={'true' if selection['matrix'] else 'false'}\n")
             handle.write(f"archives={json.dumps({'include': selection['archives']})}\n")
             handle.write(f"shards={json.dumps({'include': selection['shards']})}\n")
+            handle.write(f"vera={json.dumps({'include': selection['vera']})}\n")
             handle.write(f"desktop_ui={json.dumps({'include': selection['desktop_ui']})}\n")
             handle.write(f"lint_passes={json.dumps({'include': selection['lint_passes']})}\n")
             handle.write(f"lint_variants={json.dumps({'include': selection['lint_variants']})}\n")
@@ -3212,12 +3235,11 @@ def emit(selection):
                                  f"{entry['partition']} of {entry['partitions']} on {entry['runs_on'][-1]}: "
                                  f"{entry['packages']}\n")
                     continue
-                if entry.get("partition"):
-                    handle.write(f"- `build:{entry['archive']}:{entry['partition']}`, running vera tests "
-                                 f"on {entry['runs_on'][-1]}: {entry['vera']}\n")
-                    continue
                 handle.write(f"- `build:{entry['archive']}`, then {len(selection['shards'])} "
                              f"`shard:{entry['archive']}` slices: {entry['packages']}\n")
+            for entry in selection["vera"]:
+                handle.write(f"- `{entry['unit']}`, the Vera tests of partition {entry['partition']} of "
+                             f"{entry['partitions']} on {entry['runs_on'][-1]}: {entry['packages']}\n")
             if selection.get("reuse"):
                 handle.write("\n### Reuse\n\nA unit is skipped only if an identical input key passed before on "
                              "the same platform.\n\n")

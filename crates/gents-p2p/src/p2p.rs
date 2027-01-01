@@ -30,9 +30,11 @@ mod peer_match_tests {
 
     #[test]
     fn peer_id_from_addr_extracts_canonical_pinc_peer_id() {
-        let peer_a = defra_node::defra_pinc::peer_id_from_seed(&[1; 32])
-            .expect("peer id from seed")
-            .to_string();
+        let peer_a = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([1; 32], [1; 32]),
+        )
+        .expect("peer id from seed")
+        .to_string();
         let addr_a = format!("{peer_a}@127.0.0.1:19201");
 
         assert_eq!(peer_id_from_addr(&addr_a).as_deref(), Some(peer_a.as_str()));

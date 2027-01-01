@@ -144,13 +144,13 @@ pub fn source_output_segments_filter(
     source: &OutputSource,
 ) -> Result<String, CanonicalRowError> {
     let request = request_output_segments_filter(scope);
-    let discriminator = graphql_input_literal(&output_source_discriminator(source))?;
-    Ok(format!("{request}, source: {discriminator}"))
+    let key = graphql_input_literal(&source.canonical_key().into())?;
+    Ok(format!("{request}, source_key: {{ _eq: {key} }}"))
 }
 
-/// DefraDB indexes JSON leaves, not whole objects. Readers must check complete
-/// typed source equality after this discriminator lookup, without a row limit
-/// that could hide conflicting observations of the same source.
+/// The segments `source_key`, indexed with the request, names. Readers must check
+/// complete typed source equality, without a row limit that could hide conflicting
+/// observations of the same source.
 pub fn source_output_segments_query(
     scope: RequestOutputScope<'_>,
     source: &OutputSource,
@@ -177,21 +177,6 @@ pub fn output_segment_document_query(node_did: &str, session_id: &str, doc_id: &
         escape_graphql_string(doc_id),
         filed_under_filter(node_did, session_id)
     )
-}
-
-/// DefraDB JSON filters match indexed scalar leaves. This discriminator may
-/// also match another typed source; callers must verify full source equality.
-pub fn output_source_discriminator(source: &OutputSource) -> Value {
-    match source {
-        OutputSource::ProviderTurn { turn_index, .. } => {
-            serde_json::json!({"turn_index": {"_eq": turn_index}})
-        }
-        OutputSource::ToolCall { tool_call_doc_id }
-        | OutputSource::ToolEffectArguments { tool_call_doc_id } => {
-            serde_json::json!({"tool_call_doc_id": {"_eq": tool_call_doc_id}})
-        }
-        OutputSource::Authored { key } => serde_json::json!({"key": {"_eq": key}}),
-    }
 }
 
 pub fn request_output_facts_query(scope: RequestOutputScope<'_>) -> String {
@@ -297,6 +282,27 @@ pub fn is_runtime_context_key(message_key: &str) -> bool {
         message_key.split(':').collect::<Vec<_>>().as_slice(),
         ["authored", request, "context"] if !request.is_empty()
     )
+}
+
+pub fn folded_request_doc_id(key: &str) -> Option<&str> {
+    key.strip_prefix("folded:").filter(|doc| !doc.is_empty())
+}
+
+pub fn user_request_doc_id(message_key: &str) -> Option<&str> {
+    let mut parts = message_key.splitn(3, ':');
+    let prefix = parts.next()?;
+    let request_doc_id = parts.next()?;
+    let kind = parts.next()?;
+    if prefix != "authored" || request_doc_id.is_empty() {
+        return None;
+    }
+    if kind == "prompt" {
+        return Some(request_doc_id);
+    }
+    if let Some(doc) = folded_request_doc_id(kind) {
+        return Some(doc);
+    }
+    None
 }
 
 pub fn output_segment_create_variables(

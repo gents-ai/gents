@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
 import { shortPath } from "@/ui/lib/paths";
@@ -47,16 +47,28 @@ export function Row({
   description,
   htmlFor,
   error,
+  pointed,
   children,
 }: {
   label: ReactNode;
   description?: ReactNode;
   htmlFor?: string;
   error?: ReactNode;
+  /** set on a row a link elsewhere can lead to */
+  pointed?: ReturnType<typeof usePointedAt>;
   children?: ReactNode;
 }) {
   return (
-    <FieldRow className="max-md:flex-col max-md:items-stretch max-md:gap-3">
+    <FieldRow
+      ref={pointed?.row}
+      tabIndex={pointed && -1}
+      className={cn(
+        "max-md:flex-col max-md:items-stretch max-md:gap-3",
+        pointed &&
+          "transition-colors duration-500 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 focus-visible:ring-inset",
+        pointed?.marked && "bg-accent",
+      )}
+    >
       <FieldContent>
         <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
         {description && (
@@ -69,6 +81,36 @@ export function Row({
       {children}
     </FieldRow>
   );
+}
+
+/** Shows someone the row a link brought them to: scrolls it into view, marks
+    it for a moment, and puts focus on its button, or on the row where it has
+    none. Waits until `ready`, when the row's content is known. */
+export function usePointedAt(asked: boolean, ready: boolean) {
+  const row = useRef<HTMLDivElement>(null);
+  const [marked, setMarked] = useState(false);
+  useEffect(() => {
+    const el = row.current;
+    if (!asked || !ready || !el) return;
+    /* the page goes to its own top as it opens, after this runs */
+    const frame = requestAnimationFrame(() =>
+      el.scrollIntoView?.({
+        block: "center",
+        behavior: reducedMotion() ? "auto" : "smooth",
+      }),
+    );
+    /* someone may have started typing while the row was read */
+    if (!document.activeElement?.matches("input, textarea, [contenteditable]"))
+      (el.querySelector("button") ?? el).focus({ preventScroll: true });
+    setMarked(true);
+    const done = setTimeout(() => setMarked(false), 2_000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(done);
+      setMarked(false);
+    };
+  }, [asked, ready]);
+  return { row, marked };
 }
 
 export function StackedRow({

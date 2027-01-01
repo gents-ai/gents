@@ -1275,7 +1275,7 @@ mod tests {
                 "the self-config tool set names {name}"
             );
         }
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let dir = gents_store::test_support::manifest_dir()
             .join("../gents-tools")
             .join("src/builtin/self_config");
         let mut scanned = 0;
@@ -1321,7 +1321,7 @@ mod tests {
                 );
             }
         }
-        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let crates = gents_store::test_support::manifest_dir().join("..");
         let root = crates.join("gents-tools/src");
         let calls = crates.join("gents-toolcalls/src");
         let mut files = Vec::new();

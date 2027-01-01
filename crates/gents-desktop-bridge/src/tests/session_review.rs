@@ -1,5 +1,7 @@
 //! A running Agent edits real files; the person keeps or undoes the result.
 
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use gents_inference::test_support::scripted_backend::{
@@ -7,6 +9,7 @@ use gents_inference::test_support::scripted_backend::{
 };
 use gents_protocol::session_review::{ReviewUndoRequest, ReviewUndone, SessionReview};
 
+use gents_session::workspace::{git, init_test_repo};
 use gents_store::config_client::ConfigAccess;
 
 use super::support::RunningDesktop;
@@ -91,12 +94,85 @@ async fn undo(desktop: &RunningDesktop, path: &Path, from: usize) -> anyhow::Res
         .await
 }
 
+fn file_state(path: &Path) -> (Vec<u8>, u32) {
+    let mode = fs::metadata(path).unwrap().permissions().mode();
+    (fs::read(path).unwrap(), mode)
+}
+
+#[derive(Debug, PartialEq)]
+struct Neighbours {
+    text: (Vec<u8>, u32),
+    edited: (Vec<u8>, u32),
+    binary: (Vec<u8>, u32),
+    index: String,
+}
+
+async fn neighbours(root: &Path) -> Neighbours {
+    let root = root.to_owned();
+    nuclei::task::spawn_blocking(move || {
+        assert_eq!(
+            git(&root, &["ls-files", "--others", "--", "local.bin"]),
+            "local.bin"
+        );
+        Neighbours {
+            text: file_state(&root.join("clean.txt")),
+            edited: file_state(&root.join("edited.txt")),
+            binary: file_state(&root.join("local.bin")),
+            index: git(
+                &root,
+                &[
+                    "ls-files",
+                    "--stage",
+                    "--",
+                    "clean.txt",
+                    "edited.txt",
+                    "local.bin",
+                ],
+            ),
+        }
+    })
+    .await
+}
+
+async fn edit_neighbours(root: &Path) {
+    let root = root.to_owned();
+    nuclei::task::spawn_blocking(move || {
+        init_test_repo(&root, &[]);
+        fs::write(
+            root.join(".git/info/attributes"),
+            "clean.txt text eol=crlf\n",
+        )
+        .unwrap();
+        let text = root.join("clean.txt");
+        let edited = root.join("edited.txt");
+        fs::write(&text, b"line\n").unwrap();
+        fs::write(&edited, b"base\n").unwrap();
+        git(&root, &["add", "-f", "clean.txt", "edited.txt"]);
+        git(&root, &["commit", "-m", "Track neighbours"]);
+
+        let normalized = fs::read(&text).unwrap();
+        fs::write(&text, b"line\r\n").unwrap();
+        assert_ne!(fs::read(&text).unwrap(), normalized);
+        assert!(git(&root, &["diff", "--name-only", "--", "clean.txt"]).is_empty());
+
+        fs::write(&edited, b"staged\n").unwrap();
+        git(&root, &["add", "-f", "edited.txt"]);
+        fs::write(&edited, b"staged\nunstaged\n").unwrap();
+        assert_eq!(
+            git(&root, &["status", "--porcelain", "--", "edited.txt"]),
+            "MM edited.txt"
+        );
+        fs::write(root.join("local.bin"), [0, 255, 128, 10]).unwrap();
+    })
+    .await;
+}
+
 #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path().canonicalize().unwrap();
     let (existing, created) = (root.join("existing.txt"), root.join("created.txt"));
-    std::fs::write(&existing, "one\ntwo\n").unwrap();
+    gents_store::test_support::write_executable_script(&existing, "one\ntwo\n").unwrap();
 
     let desktop = RunningDesktop::start_with_files(
         vec![
@@ -137,6 +213,9 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
     desktop.publish_endpoint();
 
     run(&desktop, "req_first", "REVIEW-FIRST").await;
+    let original = file_state(&existing);
+    assert_eq!(original.0, b"ONE\ntwo\n");
+    assert_eq!(original.1 & 0o111, 0o111);
     run(&desktop, "req_second", "REVIEW-SECOND").await;
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\nTWO\n");
     let listed = review(&desktop).await;
@@ -145,20 +224,23 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
     assert_eq!(calls(&listed, &existing).len(), 2);
     assert_eq!(calls(&listed, &created).len(), 1);
 
+    edit_neighbours(&root).await;
+    let before = neighbours(&root).await;
+
     // The person's own edit on top is never overwritten.
     std::fs::write(&existing, "ONE\nTWO\nmine\n").unwrap();
-    let refused = undo(&desktop, &existing, 0).await.unwrap_err();
+    let refused = undo(&desktop, &existing, 1).await.unwrap_err();
     assert!(refused.to_string().contains("changed after"), "{refused:#}");
     assert_eq!(
         std::fs::read_to_string(&existing).unwrap(),
         "ONE\nTWO\nmine\n"
     );
+    assert_eq!(neighbours(&root).await, before);
 
     // So is a permission change, which Undo would otherwise restore over.
-    use std::os::unix::fs::PermissionsExt as _;
     std::fs::write(&existing, "ONE\nTWO\n").unwrap();
     let mode = std::fs::metadata(&existing).unwrap().permissions().mode();
-    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(mode | 0o111)).unwrap();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(mode & !0o111)).unwrap();
     let refused = undo(&desktop, &existing, 0).await.unwrap_err();
     assert!(refused.to_string().contains("changed after"), "{refused:#}");
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\nTWO\n");
@@ -169,7 +251,8 @@ async fn an_agents_edits_are_listed_across_turns_and_undone_only_while_untouched
         undo(&desktop, &existing, 1).await.unwrap(),
         ReviewUndone::Restored
     );
-    assert_eq!(std::fs::read_to_string(&existing).unwrap(), "ONE\ntwo\n");
+    assert_eq!(file_state(&existing), original);
+    assert_eq!(neighbours(&root).await, before);
 
     // A file the Agent created is removed.
     assert_eq!(

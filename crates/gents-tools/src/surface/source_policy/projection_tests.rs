@@ -3819,3 +3819,102 @@ async fn keyed_projection_affected_agents_matches_the_lean_model() -> anyhow::Re
         .try_collect::<()>()
         .await
 }
+
+#[nuclei::test]
+async fn datastore_delete_surface_grants_and_revokes_document_delete() -> anyhow::Result<()> {
+    let (_directory, runtime, node) = projection_node().await?;
+    let binding = gents_store::identity::provision_agent_identity(&runtime)?;
+    let agent_signer = gents_store::identity::resolve_agent_identity(&runtime, &binding)?;
+    let node_value = escape_graphql_string(runtime.did());
+    let agent_value = escape_graphql_string(agent_signer.did());
+    let nonce = escape_graphql_string(&binding.creation_nonce);
+    let owner = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(runtime.did())?,
+    );
+    let query_only_entries = serde_json::json!({
+        "entries": [{
+            "kind": "query",
+            "tool_name": "list_notes",
+            "collection": "Note",
+            "fields": ["title"]
+        }]
+    });
+    let with_delete_entries = serde_json::json!({
+        "entries": [
+            {
+                "kind": "query",
+                "tool_name": "list_notes",
+                "collection": "Note",
+                "fields": ["title"]
+            },
+            {
+                "kind": "delete",
+                "tool_name": "delete_note",
+                "collection": "Note"
+            }
+        ]
+    });
+    for mutation in [
+        format!(
+            r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{node_value}",surface_id:"notes",enabled:true,entries:{}}}) {{_docID}} }}"#,
+            gents_protocol::graphql::graphql_input_literal(&query_only_entries)?
+        ),
+        format!(
+            r#"mutation {{ create_Tools(input: {{node_did:"{node_value}",tools_id:"tools",datastore:{{datastore_tool_surface_ids:["notes"]}}}}) {{_docID}} }}"#
+        ),
+        format!(
+            r#"mutation {{ create_AgentContext(input: {{node_did:"{node_value}",context_id:"context",tools_id:"tools"}}) {{_docID}} }}"#
+        ),
+        format!(
+            r#"mutation {{ create_Agent(input: {{node_did:"{node_value}",agent_did:"{agent_value}",creation_nonce:"{nonce}",context_id:"context",enabled:true}}) {{_docID}} }}"#
+        ),
+    ] {
+        owner
+            .write("test.tool_projection.delete_seed", &mutation)
+            .await?;
+    }
+    let agent = identity::Did::new(agent_signer.did())?;
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent, NodePermission::DocumentDelete)
+            .await?,
+        "query-only DatastoreToolSurface must NOT grant DocumentDelete"
+    );
+
+    owner
+        .write(
+            "test.tool_projection.add_delete",
+            &format!(
+                r#"mutation {{ update_DatastoreToolSurface(filter: {{node_did:{{_eq:"{node_value}"}},surface_id:{{_eq:"notes"}}}}, input: {{entries:{}}}) {{_docID}} }}"#,
+                gents_protocol::graphql::graphql_input_literal(&with_delete_entries)?
+            ),
+        )
+        .await?;
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent, NodePermission::DocumentDelete)
+            .await?,
+        "adding a delete entry to DatastoreToolSurface must grant DocumentDelete"
+    );
+
+    owner
+        .write(
+            "test.tool_projection.remove_delete",
+            &format!(
+                r#"mutation {{ update_DatastoreToolSurface(filter: {{node_did:{{_eq:"{node_value}"}},surface_id:{{_eq:"notes"}}}}, input: {{entries:{}}}) {{_docID}} }}"#,
+                gents_protocol::graphql::graphql_input_literal(&query_only_entries)?
+            ),
+        )
+        .await?;
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent, NodePermission::DocumentDelete)
+            .await?,
+        "removing the delete entry from DatastoreToolSurface must revoke DocumentDelete"
+    );
+    node.shutdown().await?;
+    Ok(())
+}

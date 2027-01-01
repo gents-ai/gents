@@ -16,7 +16,7 @@ struct Peer {
 
 impl Peer {
     fn spawn(directory: &std::path::Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+        let mut child = Command::new(crate::support::host_binary())
             .arg("--editor-checkpoints")
             .arg(directory)
             .envs(homes::ProcessHomes::under(directory.parent().unwrap()).env())
@@ -136,7 +136,7 @@ async fn checkpoint_process_rejects_bootstrap_fields_and_never_initializes_clien
     assert!(!peer.child.wait().await.unwrap().success());
     assert!(!unopened.exists());
     assert!(!directory.join("editor-undo.v1.json").exists());
-    let status = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let status = Command::new(crate::support::host_binary())
         .arg("--editor-checkpoints")
         .arg(&directory)
         .envs(homes::ProcessHomes::under(directory.parent().unwrap()).env())

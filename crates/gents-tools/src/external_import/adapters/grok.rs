@@ -617,7 +617,7 @@ mod tests {
     fn grok_adapter_discovers_trusted_folders_skills_and_filtered_chat_history() {
         let temp = tempfile::tempdir().expect("tempdir");
         let grok_dir = temp.path().join(".grok");
-        let real_repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let real_repo = gents_store::test_support::manifest_dir();
         let real_repo_str = real_repo.to_string_lossy().into_owned();
 
         fs::create_dir_all(&grok_dir).unwrap();

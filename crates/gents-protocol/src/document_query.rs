@@ -157,37 +157,6 @@ impl Expr {
         }
     }
 
-    #[inline(never)]
-    fn json_compare(
-        field: &'static str,
-        path: &'static [&'static str],
-        operator: &'static str,
-        variable_type: &'static str,
-        value: Value,
-    ) -> Self {
-        for name in path {
-            crate::graphql::validate_graphql_name(name)
-                .expect("JSON path keys are declared GraphQL names");
-        }
-        let (leaf, parents) = path.split_last().expect("JSON path has a leaf");
-        let mut expr = Self::Compare {
-            field: leaf,
-            operator,
-            variable_type: Cow::Borrowed(variable_type),
-            value,
-        };
-        for parent in parents.iter().rev() {
-            expr = Self::Nested {
-                field: parent,
-                inner: Box::new(expr),
-            };
-        }
-        Self::Nested {
-            field,
-            inner: Box::new(expr),
-        }
-    }
-
     fn null(field: &'static str, operator: &'static str) -> Self {
         Self::Null { field, operator }
     }
@@ -262,7 +231,7 @@ impl Expr {
         Self::Not(Box::new(self))
     }
 
-    /// The related document or JSON value this one condition is on.
+    /// The related document this one condition is on.
     fn nested(&self) -> Option<&'static str> {
         match self {
             Self::Nested { field, .. } => Some(field),
@@ -334,31 +303,6 @@ impl Expr {
     }
 }
 
-pub struct JsonPath<C, K> {
-    field: Field<C, kind::Json>,
-    path: &'static [&'static str],
-    kind: PhantomData<fn() -> K>,
-}
-
-impl<C, K> JsonPath<C, K> {
-    pub const fn new(field: Field<C, kind::Json>, path: &'static [&'static str]) -> Self {
-        assert!(!path.is_empty(), "JSON path must have a leaf");
-        Self {
-            field,
-            path,
-            kind: PhantomData,
-        }
-    }
-}
-
-impl<C, K> Clone for JsonPath<C, K> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<C, K> Copy for JsonPath<C, K> {}
-
 /// A filter over collection `C`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Filter<C> {
@@ -386,35 +330,6 @@ impl<C> Filter<C> {
             "_eq",
             K::GRAPHQL,
             value.into_json(),
-        ))
-    }
-
-    #[inline(always)]
-    pub fn json_eq<K, V>(path: JsonPath<C, K>, value: V) -> Self
-    where
-        K: Kind,
-        V: Scalar<K>,
-    {
-        Self::wrap(Expr::json_compare(
-            path.field.name(),
-            path.path,
-            "_eq",
-            K::GRAPHQL,
-            value.into_json(),
-        ))
-    }
-
-    #[inline(always)]
-    pub fn json_like<V>(path: JsonPath<C, kind::Str>, pattern: V) -> Self
-    where
-        V: Scalar<kind::Str>,
-    {
-        Self::wrap(Expr::json_compare(
-            path.field.name(),
-            path.path,
-            "_like",
-            kind::Str::GRAPHQL,
-            pattern.into_json(),
         ))
     }
 
@@ -624,6 +539,13 @@ where
 }
 
 /// Rows filed under any of one node's sessions.
+///
+/// The node condition excludes, under `_not`, every other value and the lack
+/// of one. DefraDB finds the sessions of a condition on a relation through an
+/// index one of its comparisons offers: beside `session_id: {_in}`,
+/// `node_did: {_eq}` offers the node's, and every session the node holds is
+/// read. The `null` case is separate because DefraDB fails `_ne` on a field
+/// an object lacks.
 pub fn filed_under_sessions<C, V, I>(node_did: &str, session_ids: I) -> Filter<C>
 where
     C: gents_schemas::FiledUnderSession,
@@ -631,22 +553,24 @@ where
     I: IntoIterator<Item = V>,
 {
     use gents_schemas::fields::agent_session as session;
+    let another_node = Expr::compare(
+        session::NODE_DID.name(),
+        "_ne",
+        kind::Str::GRAPHQL,
+        Value::String(node_did.to_owned()),
+    );
+    let no_node = Expr::null(session::NODE_DID.name(), "_eq");
     Filter::wrap(Expr::Nested {
         field: "filed_under",
         inner: Box::new(Expr::Group {
             operator: "_and",
             members: vec![
-                Expr::compare(
-                    session::NODE_DID.name(),
-                    "_eq",
-                    kind::Str::GRAPHQL,
-                    Value::String(node_did.to_owned()),
-                ),
                 Expr::any_of(
                     session::SESSION_ID.name(),
                     kind::Str::GRAPHQL,
                     session_ids.into_iter().map(Scalar::into_json).collect(),
                 ),
+                Expr::group("_or", vec![another_node, no_node]).negate(),
             ],
         }),
     })
@@ -808,11 +732,12 @@ fn conjuncts<'a>(members: &'a [Expr], required: &mut Vec<&'a Expr>) {
     }
 }
 
-/// A conjunction of comparisons on distinct fields renders as sibling keys,
-/// the form DefraDB plans against a composite index; `_and` is kept for a
-/// field that appears twice and for nested groups. A condition on a related
-/// document stays beside that `_and`: inside it DefraDB loads every related
-/// document before it filters.
+/// A conjunction of conditions on distinct keys renders as sibling keys, the
+/// form DefraDB plans against a composite index and the only one it accepts
+/// inside a condition on a related document; `_and` is kept for a key that
+/// appears twice and for nested groups. A condition on a related document
+/// stays beside that `_and`: inside it DefraDB loads every related document
+/// before it filters.
 fn distinct_leaves(members: &[&Expr]) -> bool {
     let mut fields = Vec::with_capacity(members.len());
     for member in members {
@@ -821,7 +746,8 @@ fn distinct_leaves(members: &[&Expr]) -> bool {
             | Expr::Null { field, .. }
             | Expr::Contains { field, .. }
             | Expr::Nested { field, .. } => *field,
-            Expr::Group { .. } | Expr::Not(_) => return false,
+            Expr::Not(_) => "_not",
+            Expr::Group { .. } => return false,
         };
         if fields.contains(&field) {
             return false;

@@ -28,7 +28,7 @@ const PROMPT: &str = "Give one short greeting in plain text. Do not call any too
 
 fn open_shell(home: &Path) -> Result<Session> {
     let home = home.to_str().context("home is not UTF-8")?;
-    let traces = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_shell_live");
+    let traces = gents_store::test_support::target_tmp_dir().join("cli_shell_live");
     let context = ExecutionContext {
         trace: Some(TraceOptions {
             mode: TraceMode::OnFailure,

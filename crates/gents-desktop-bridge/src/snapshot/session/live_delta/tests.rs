@@ -357,7 +357,6 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
         .map(|row| {
             let mut value = serde_json::to_value(&row.segment).unwrap();
             value["_docID"] = serde_json::json!(row.doc_id);
-            value["filed_under"] = filed_under.clone();
             value
         })
         .collect();

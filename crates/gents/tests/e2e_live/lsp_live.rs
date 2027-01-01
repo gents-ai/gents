@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gents_documents::{
     BashMode, BashTools, FileToolMode, FileTools, HostTools, IntegrationTools, LspTools, Tools,
@@ -15,7 +15,7 @@ use crate::support::snapshots::fetch_tool_call_payloads_for_request_as;
 use crate::support::trial_store;
 
 fn lsp_config() -> String {
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let workspace = gents_store::test_support::manifest_dir().join("../..");
     let pack = std::env::var_os("GENTS_LSP_RUST_PACK_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| workspace.join("../packs/packs/gents/lsp_rust"));
@@ -63,7 +63,8 @@ async fn lsp_live_model_uses_rust_analyzer() {
     let files_root = root.clone();
     nuclei::task::spawn_blocking(move || {
         std::fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust-toolchain.toml"),
+            gents_store::test_support::manifest_dir()
+            .join("../../rust-toolchain.toml"),
             files_root.join("rust-toolchain.toml"),
         ).expect("give the LSP workspace the repository's installed toolchain selection");
         std::fs::create_dir(files_root.join("src")).unwrap();

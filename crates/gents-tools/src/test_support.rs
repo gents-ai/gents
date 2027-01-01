@@ -163,9 +163,7 @@ pub fn native_fs_runner() -> PathBuf {
                     .find(|path| path.is_file())
                     .expect("the test build did not include gents-fs-runner");
             }
-            let manifest_dir = PathBuf::from(
-                std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-            );
+            let manifest_dir = gents_store::test_support::manifest_dir();
             let repo_root = manifest_dir
                 .ancestors()
                 .nth(2)

@@ -681,6 +681,24 @@ pub fn composite_commits_selection(doc_id: &str) -> String {
     )
 }
 
+/// The `_commits` columns a field-commit pick reads.
+pub const FIELD_COMMIT_SELECTION: &str = "cid height fieldName fields";
+
+/// Whether a `_commits` row is a commit of `field_name`. DefraDB names a field
+/// commit after its field, but may list the one block holding a document's
+/// plaintext `@immutable` fields once, as `_immutable`, naming them in `fields`.
+pub fn commit_holds_field(commit: &Value, field_name: &str) -> bool {
+    commit.get("fieldName").and_then(Value::as_str) == Some(field_name)
+        || commit
+            .get("fields")
+            .and_then(Value::as_array)
+            .is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|field| field.as_str() == Some(field_name))
+            })
+}
+
 pub fn response_has_documents(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::Array(items) => !items.is_empty(),

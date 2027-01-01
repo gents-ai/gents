@@ -194,6 +194,34 @@ async fn codex_responses_projection_matches_the_terminal_rewritten_body() {
     assert_eq!(projected_body, sent_body(&model, &terminal, &request).await);
 }
 
+#[nuclei::test]
+async fn codex_responses_projection_matches_the_terminal_rewritten_body_for_promoted_instructions()
+{
+    let terminal = RecordingTransport::default();
+    let transport = crate::clients::chatgpt_codex::ChatGptCodexHttpClient::with_inner(
+        Arc::new(StaticBearer::new("test-oauth-token")),
+        terminal.clone(),
+    );
+    let model = responses_model(transport, ResponsesDialect::ChatGptCodex, None);
+    let mut request = core_request("codex-visible reasoning");
+    let long_preamble = "You are Gents. ".repeat(16);
+    request.chat_history[0] = Message::system(long_preamble.clone());
+    let counter = ProviderInputCounter::new(
+        BackendProviderKind::ChatGptCodex,
+        OpenAiWireApi::Responses,
+        "test-model",
+    );
+    let projected_body = counter.project_body(&request).expect("provider body");
+    let wire_body = sent_body(&model, &terminal, &request).await;
+
+    assert_eq!(projected_body, wire_body);
+    let leading = &wire_body["input"][0];
+    assert_eq!(leading["type"], "message");
+    assert_eq!(leading["role"], "developer");
+    assert_eq!(leading["content"][0]["type"], "input_text");
+    assert_eq!(leading["content"][0]["text"], long_preamble);
+}
+
 fn xai_model(terminal: &RecordingTransport) -> impl ProviderModel {
     responses_model(
         crate::clients::xai_grok::XaiGrokOAuthHttpClient::with_inner(

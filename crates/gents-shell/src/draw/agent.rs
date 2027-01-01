@@ -1173,15 +1173,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_in_a_reply_neither_breaks_its_rows_nor_moves_its_styles() {
+    fn a_tab_in_a_reply_takes_four_columns_before_styling_and_wrapping() {
         let tab = tab_with(&[("field\t`état` ok", Tone::Reply)]);
-        assert_eq!(rows_at(&tab, 80), ["fieldétat ok"]);
-        assert_eq!(tab.marked_rows(80).1, [vec![(5..9, code())]]);
-        let long = format!("key:\t{}→ next", "x".repeat(74));
+        assert_eq!(rows_at(&tab, 80), ["field    état ok"]);
+        assert_eq!(tab.marked_rows(80).1, [vec![(9..13, code())]]);
+        let long = format!("key:\t{}→ next", "x".repeat(75));
         let tab = tab_with(&[(long.as_str(), Tone::Reply)]);
-        let first = format!("key:{}→", "x".repeat(74));
-        assert_eq!(rows_at(&tab, 80), [first.as_str(), "next"]);
-        assert_eq!(tab.marked_rows(80).1, [Vec::new(), Vec::new()]);
+        let second = format!("{}→", "x".repeat(75));
+        assert_eq!(rows_at(&tab, 80), ["key:", second.as_str(), "next"]);
+        assert_eq!(tab.marked_rows(80).1, [Vec::new(), Vec::new(), Vec::new()]);
     }
 
     #[test]

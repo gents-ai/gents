@@ -478,7 +478,7 @@ mod tests {
     }
 
     fn canary_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        gents_store::test_support::manifest_dir()
             .join("../gents/tests/fixtures/eval_runner/canary_pack")
     }
 
