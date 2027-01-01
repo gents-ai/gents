@@ -881,9 +881,9 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         .await
         .unwrap();
     assert!(
-        !view.has_unresolved_agent_references(),
+        !view.has_unresolved_agent_references(false),
         "permanently invalid inference selection is not a pending document: {:?}",
-        view.pending_visibility_details()
+        view.pending_visibility_details(false)
     );
 }
 
@@ -1679,4 +1679,31 @@ async fn a_disabled_agent_starts_a_new_failure_episode_when_it_fails_again() {
         2,
         "a disabled agent that fails again starts a new failure episode"
     );
+}
+
+#[nuclei::test]
+async fn missing_sampling_settles_and_recovers_after_repair() {
+    let fixture = AgentRuntimeHome::start(
+        "sampling-repair",
+        None,
+        "http://127.0.0.1:8115/v1",
+        1,
+        "healthy",
+    )
+    .await;
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let agent_did = watched.agent.default_agent_did().to_string();
+    let mut watcher = watched.spawn(watched.subscribe(), TEST_CONTROL_WATCHER_TIMING, None);
+    super::startup_recovery::set_sampling(&fixture, Some("missing")).await;
+    let absent = watcher
+        .next_proposal("a missing sampling record must settle")
+        .await;
+    assert_eq!(
+        absent.unavailable_agents[&agent_did].public_reason,
+        AgentReadinessUnavailableReason::InferenceProfileInvalid
+    );
+    super::startup_recovery::set_sampling(&fixture, None).await;
+    let back = watcher.next_proposal("repair must restore the agent").await;
+    assert!(back.agents.contains_key(&agent_did));
+    watcher.stop().await;
 }

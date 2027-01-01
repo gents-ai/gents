@@ -217,11 +217,11 @@ impl DocumentRuntimeView {
         }
     }
 
-    pub(crate) fn has_unresolved_agent_references(&self) -> bool {
-        !self.pending_visibility_details().is_empty()
+    pub(crate) fn has_unresolved_agent_references(&self, settled: bool) -> bool {
+        !self.pending_visibility_details(settled).is_empty()
     }
 
-    pub(crate) fn pending_visibility_details(&self) -> Vec<String> {
+    pub(crate) fn pending_visibility_details(&self, settled: bool) -> Vec<String> {
         let mut details = Vec::new();
         if let Some(id) = self.default_agent_did() {
             if !self.agents.contains_key(id) {
@@ -236,6 +236,7 @@ impl DocumentRuntimeView {
                 self,
                 &record.tenant_id,
                 &record.value,
+                settled,
                 &mut details,
             );
         }

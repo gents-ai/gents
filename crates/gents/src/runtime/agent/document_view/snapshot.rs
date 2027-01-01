@@ -70,6 +70,8 @@ enum InferenceSelectionError {
     #[error(transparent)]
     UnknownKind(#[from] UnknownKindBackend),
     #[error(fmt = gents_protocol::error_chain::held)]
+    Sampling(anyhow::Error),
+    #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
 
@@ -478,10 +480,15 @@ fn ensure_inference_available(
     Ok(())
 }
 
+pub(super) fn wait_for_reference(sampling: bool, settled: bool) -> bool {
+    !(sampling && settled)
+}
+
 pub(super) fn collect_unresolved_behavior_references(
     view: &DocumentRuntimeView,
     tenant_id: &str,
     agent_config: &AgentDocument,
+    settled: bool,
     details: &mut Vec<String>,
 ) {
     let scope = view.node.value.node_did.as_str();
@@ -507,8 +514,15 @@ pub(super) fn collect_unresolved_behavior_references(
         }
         Ok(())
     })();
-    if let Err(InferenceSelectionError::Other(error)) = result {
-        details.push(format!("agent {}: {error:#}", agent_config.agent_did));
+    if let Err(error) = result {
+        if !matches!(error, InferenceSelectionError::UnknownKind(_))
+            && wait_for_reference(
+                matches!(error, InferenceSelectionError::Sampling(_)),
+                settled,
+            )
+        {
+            details.push(format!("agent {}: {error:#}", agent_config.agent_did));
+        }
     }
 }
 
@@ -611,7 +625,8 @@ fn select_inference_documents<'a>(
         .sampling_id
         .as_deref()
         .map(|id| owned_doc!(&view.inference_sampling, tenant_id, id, scope))
-        .transpose()?;
+        .transpose()
+        .map_err(InferenceSelectionError::Sampling)?;
     let execution = profile
         .execution_id
         .as_deref()

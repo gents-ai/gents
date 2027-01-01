@@ -17,10 +17,18 @@ An unusable tool surface, or host tools whose root the Agent cannot read, is a
 failed admission, rather than deferred availability. -/
 def allowsStartup : Reason → Bool
   | .agentDisabled | .backendNotConfigured | .backendDisabled
-  | .backendTemporarilyUnavailable | .credentialsRequired => true
-  | .runtimeConfigurationInvalid | .subscriptionNotEntitled | .inferenceProfileInvalid
+  | .backendTemporarilyUnavailable | .credentialsRequired | .inferenceProfileInvalid => true
+  | .runtimeConfigurationInvalid | .subscriptionNotEntitled
   | .toolConfigurationInvalid | .toolSurfaceUnavailable | .workspaceRootReaderMissing
   | .executorStartFailed => false
+
+/-- A profile's sampling record may arrive separately. Once the visibility
+window ends, publish the unavailable Agent so pending requests receive the
+same refusal as after startup. Other missing references retain their gate. -/
+def waitForReference (sampling settled : Bool) : Bool :=
+  !(sampling && settled)
+
+theorem missing_sampling_settles : waitForReference true true = false := rfl
 
 /-- Whether an unavailable Agent makes the node report itself degraded. A
 disabled Agent is off by choice, its owner's or a not-enabled pack's

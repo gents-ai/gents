@@ -1444,9 +1444,9 @@ async fn runtime_snapshot_skips_an_unknown_provider_kind_backend() {
 
     let view = env.load_view().await;
     assert!(
-        !view.has_unresolved_agent_references(),
+        !view.has_unresolved_agent_references(false),
         "an agent_config on an unknown kind is unavailable, not pending: {:?}",
-        view.pending_visibility_details()
+        view.pending_visibility_details(false)
     );
     let snapshot = env.resolve_view(&view).await;
     assert!(
@@ -2407,4 +2407,11 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
             .unwrap(),
         "editing only DatastoreToolSurface must invalidate SelectedConfiguration::current_in(DatastoreToolSurface) so live tool rebinding fires"
     );
+}
+
+#[test]
+fn pending_references_follow_the_visibility_window() {
+    gents_lean_vocab::families::runtime_startup_degraded_wait_for_reference::replay(|input| {
+        snapshot::wait_for_reference(input.sampling, input.settled)
+    });
 }

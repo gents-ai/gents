@@ -282,7 +282,8 @@ pub(super) async fn run_control_watcher_with_timing(
                     ).await {
                         Ok(reloaded) => {
                             document_view = reloaded;
-                            pending_visibility = document_view.has_unresolved_agent_references();
+                            let settled = settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() >= deadline);
+                            pending_visibility = document_view.has_unresolved_agent_references(settled);
                             resync_required = false;
                         }
                         Err(error) => {
@@ -322,7 +323,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 if pending_visibility
                     && settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() >= deadline)
                 {
-                    let pending_details = document_view.pending_visibility_details();
+                    let pending_details = document_view.pending_visibility_details(true);
                     let pending_summary = super::router::format_pending_visibility_error(&pending_details);
                     tracing::warn!(
                         node_did = %node_did,
