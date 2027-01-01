@@ -153,7 +153,10 @@ export function groupTranscript(
   return out;
 }
 
-export const thoughtWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+/* a word, or a character of a script written without spaces between words */
+const WORDS =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]|[^\s\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]+/gu;
+export const thoughtWords = (text: string) => text.match(WORDS)?.length ?? 0;
 
 const SHORT_THOUGHT_WORDS = 12;
 

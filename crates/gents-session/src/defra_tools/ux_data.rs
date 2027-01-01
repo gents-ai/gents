@@ -18,7 +18,9 @@ use serde_json::{json, Map, Value};
 
 use crate::defra_tools::defra_query::bounded::BoundedQueryParams;
 use crate::defra_tools::defra_query::BoundedQueryTool;
-use crate::defra_tools::defra_write::{BoundedUpdateParams, BoundedUpdateTool};
+use crate::defra_tools::defra_write::{
+    BoundedDeleteParams, BoundedDeleteTool, BoundedUpdateParams, BoundedUpdateTool,
+};
 use gents_documents::ux_page::{self, UxListing};
 use gents_documents::{
     list_datastore_tool_surfaces, page_data_call_allowed, DatastoreToolSurfaceDocument,
@@ -47,6 +49,7 @@ fn kind_of(entry: &SurfaceToolDecl) -> &'static str {
         SurfaceToolDecl::Create(decl) if decl.key_fields.is_some() => "upsert",
         SurfaceToolDecl::Create(_) => "create",
         SurfaceToolDecl::Update(_) => "update",
+        SurfaceToolDecl::Delete(_) => "delete",
         SurfaceToolDecl::Query(_) => "query",
     }
 }
@@ -130,7 +133,7 @@ fn args_object(args: Value) -> Result<Map<String, Value>> {
 }
 
 /// Runs one declared tool of one declared surface for the Page listed as `ux`,
-/// answering `{"kind": "query" | "create" | "upsert" | "update", "output": <the tool's own result>}`.
+/// answering `{"kind": "query" | "create" | "upsert" | "update" | "delete", "output": <the tool's own result>}`.
 pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
     let UxDataCall {
         ux,
@@ -158,6 +161,26 @@ pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
             let raw = Tool::call(
                 &update,
                 BoundedUpdateParams(args),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await?;
+            serde_json::from_str(&raw)
+                .with_context(|| format!("tool {tool:?} answered something other than JSON"))?
+        }
+        SurfaceToolDecl::Delete(decl) => {
+            let page_id = ux_page::page_id(&ux)
+                .with_context(|| format!("{ux:?} is not a page document listing"))?
+                .to_owned();
+            let mut delete = BoundedDeleteTool::new(access.clone(), decl.clone())
+                .declared_by(Some(surface.clone()))
+                .with_visible_page_owner(node_did.clone(), page_id);
+            if matches!(access, ConfigAccess::Graphql(_)) {
+                let schema = page_create_schema(access, &decl.collection).await?;
+                delete = delete.with_ux_client_schema(schema);
+            }
+            let raw = Tool::call(
+                &delete,
+                BoundedDeleteParams(args),
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await?;
@@ -235,7 +258,7 @@ async fn watch_declaration(access: &ConfigAccess, request: &UxDataCall) -> Resul
     )?;
     match entry {
         SurfaceToolDecl::Query(decl) => Ok(decl.clone()),
-        SurfaceToolDecl::Create(_) | SurfaceToolDecl::Update(_) => {
+        SurfaceToolDecl::Create(_) | SurfaceToolDecl::Update(_) | SurfaceToolDecl::Delete(_) => {
             bail!("only declared queries may be observed")
         }
     }

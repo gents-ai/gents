@@ -177,6 +177,36 @@ impl SelectedConfiguration {
             .map(|doc| (doc.collection, doc.doc_id.clone()))
             .collect()
     }
+
+    pub fn has_datastore_tool_surfaces(&self) -> bool {
+        self.documents
+            .iter()
+            .any(|doc| doc.collection == gents_store::collection::Collection::DatastoreToolSurface)
+    }
+
+    pub fn same_retained_non_surface_roots(&self, other: &Self) -> bool {
+        fn roots(
+            config: &SelectedConfiguration,
+        ) -> Vec<(gents_store::collection::Collection, &str)> {
+            let mut ids: Vec<(gents_store::collection::Collection, &str)> = config
+                .documents
+                .iter()
+                .filter(|doc| {
+                    matches!(
+                        doc.collection,
+                        gents_store::collection::Collection::Agent
+                            | gents_store::collection::Collection::AgentContext
+                            | gents_store::collection::Collection::Tools
+                            | gents_store::collection::Collection::Skill
+                    )
+                })
+                .map(|doc| (doc.collection, doc.doc_id.as_str()))
+                .collect();
+            ids.sort_unstable();
+            ids
+        }
+        roots(self) == roots(other)
+    }
 }
 
 #[derive(Clone)]

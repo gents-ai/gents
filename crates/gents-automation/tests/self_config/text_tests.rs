@@ -773,7 +773,7 @@ async fn target_id_fills_a_positional_id() {
 #[nuclei::test]
 async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
     let (_fixture, tools) = authenticated_setup("surface-mutation-help", &["tools"]).await;
-    for kind in ["update", "delete"] {
+    for kind in ["update", "remove"] {
         let failure = structured_failure(
             &tools,
             json!({"argv":["datastore","preview","create"],"target_id":"shipments",
@@ -786,7 +786,7 @@ async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
         let help = ok(&tools, recovery).await;
         let help = help.as_str().unwrap();
         assert!(
-            help.contains("Named surface entries are create, upsert, update or query"),
+            help.contains("Named surface entries are create, upsert, update, delete or query"),
             "{help}"
         );
         assert!(

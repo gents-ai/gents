@@ -165,7 +165,7 @@ mod tests {
             assert!(!allow_navigation(main.as_ref(), &url));
             assert!(!allow_navigation(explorer.as_ref(), &url));
         }
-        let proofs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents/proofs");
+        let proofs = gents_store::test_support::manifest_dir().join("../gents/proofs");
         let output = gents_lean_contract::run_prepared_generator(
             &proofs,
             "Proofs.Conformance.DesktopShellSecurity:olean",

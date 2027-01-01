@@ -140,7 +140,7 @@ fn resolve_fixture_root(root: PathBuf) -> PathBuf {
     if root.exists() || root.is_absolute() {
         return root;
     }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../..")
         .join(root)
 }

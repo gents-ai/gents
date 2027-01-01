@@ -2144,10 +2144,7 @@ async fn rust_analyzer_starts_and_reports_ready() {
     {
         return;
     }
-    let src = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-    )
-    .join("tests/fixtures/lsp_rust_workspace");
+    let src = gents_store::test_support::manifest_dir().join("tests/fixtures/lsp_rust_workspace");
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("src")).unwrap();
     // rust-analyzer prefers Cargo.toml over rust-project.json. An isolated
@@ -2163,15 +2160,11 @@ async fn rust_analyzer_starts_and_reports_ready() {
     // the host binary from the same toolchain checked above; resolving the
     // rustup proxy relative to the temporary project can select a different
     // default toolchain with no rust-analyzer component installed.
-    server.command = super::admit::admit_command(
-        "rust-analyzer",
-        &std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-        ),
-    )
-    .expect("repository rust-analyzer must pass host executable admission")
-    .to_string_lossy()
-    .into_owned();
+    server.command =
+        super::admit::admit_command("rust-analyzer", &gents_store::test_support::manifest_dir())
+            .expect("repository rust-analyzer must pass host executable admission")
+            .to_string_lossy()
+            .into_owned();
     let config = sample_config(
         root.path().to_path_buf(),
         FileToolMode::ReadOnly,
@@ -2241,12 +2234,10 @@ async fn rust_analyzer_hover_on_gents_crate() {
     {
         return;
     }
-    let workspace_root = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-    )
-    .join("../..")
-    .canonicalize()
-    .expect("workspace root");
+    let workspace_root = gents_store::test_support::manifest_dir()
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root");
     let auth = workspace_root.join("crates/gents/src/tools/native/lsp/auth.rs");
     let policy = workspace_root.join("crates/gents-loop/src/tool_policy.rs");
     let advertised_line = first_line_containing(&auth, "pub fn lsp_advertised");

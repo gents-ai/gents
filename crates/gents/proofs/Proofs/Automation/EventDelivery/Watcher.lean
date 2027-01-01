@@ -1,3 +1,4 @@
+import Proofs.Session.SessionQueue.InterruptGeneration
 import Proofs.Automation.EventDelivery.Contract
 import Proofs.Automation.EventDelivery.Properties
 import Proofs.Session.Identity.DelegatedPublicationCases
@@ -167,6 +168,70 @@ def deliveredClaim (awaited : Bool) : Bool :=
 theorem delivered_claim_follows_the_offer (awaited : Bool) :
     deliveredClaim awaited = offersPending false (if awaited then .awaited else .published) := by
   cases awaited <;> native_decide
+
+/-- A committed client's request and session can become visible before its
+interrupt marker's parent grant. External premise: a Vera node can still owe
+that exact add to the provider when the request is readable. The watcher
+observes the grant first, then the marker as the Agent. If the grant settled
+between those reads, the marker is already readable. If it is still missing,
+the next access change wakes the watcher. A live request waiting for the
+grant keeps its place without taking a cooldown mark. Expiry always reaches
+settlement. The claim makes the same decision and still requires its own
+marker read by id. A missing marker without an outstanding grant reaches
+the ordinary refusal. -/
+def waitsForInterruptGrant (expired parentOwed markerVisible : Bool) : Bool :=
+  !offersPending expired (if parentOwed && !markerVisible then .awaited else .published)
+
+inductive MarkerObservation where
+  | found | noSession | unreadable
+  deriving DecidableEq, Repr, Lean.ToJson
+
+inductive InterruptAdmission where
+  | defer | uncovered | record
+  deriving DecidableEq, Repr, Lean.ToJson
+
+open SessionQueue.InterruptGeneration in
+/-- A live claim samples the session owner's outstanding grant before reading
+the marker. Expiry has already been settled. The generation is recorded by
+`claimRecord`; its value does not affect admission. External premise: once
+the provider drops the owed entry for a settled grant, a subsequent marker
+read reflects the grant. -/
+def interruptClaim (parentOwed : Bool) (read : MarkerObservation) (createsSession : Bool) :
+    InterruptAdmission :=
+  if waitsForInterruptGrant false parentOwed (read != .unreadable) then .defer
+  else
+    let marker := match read with
+      | .found => MarkerRead.found 0
+      | .noSession => MarkerRead.noSession
+      | .unreadable => MarkerRead.unreadable
+    if (claimRecord marker createsSession).isSome then .record else .uncovered
+
+theorem only_owed_unreadable_waits (owed createsSession : Bool) :
+    interruptClaim owed .unreadable createsSession =
+      (if owed then .defer else .uncovered) := by
+  cases owed <;> rfl
+
+open SessionQueue.InterruptGeneration in
+theorem recording_requires_a_generation (owed createsSession : Bool) (read : MarkerRead) :
+    interruptClaim owed (match read with
+      | .found _ => .found | .noSession => .noSession | .unreadable => .unreadable)
+      createsSession = .record ↔ (claimRecord read createsSession).isSome = true := by
+  cases read <;> cases owed <;> cases createsSession <;>
+    simp [interruptClaim, waitsForInterruptGrant, offersPending, claimRecord]
+
+theorem awaiting_marker_withholds_live_request :
+    waitsForInterruptGrant false true false = true := rfl
+
+theorem visible_marker_needs_no_wait (expired parentOwed : Bool) :
+    waitsForInterruptGrant expired parentOwed true = false := by
+  cases expired <;> cases parentOwed <;> rfl
+
+theorem no_owed_grant_reaches_claim (expired markerVisible : Bool) :
+    waitsForInterruptGrant expired false markerVisible = false := by
+  cases expired <;> rfl
+
+theorem expired_requests_reach_expiry (parentOwed markerVisible : Bool) :
+    waitsForInterruptGrant true parentOwed markerVisible = false := rfl
 
 theorem mark_is_taken_only_by_handle
     (w : World) (d : DocId) (a : Action) (w' : World)

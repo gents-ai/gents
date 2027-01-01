@@ -383,11 +383,44 @@ pub const CLIENT_CONFIG_FILE_NAME: &str = "client.json";
 /// The built-in shell's own client-local choices, such as its key set.
 pub const SHELL_CONFIG_FILE_NAME: &str = "shell.json";
 pub const P2P_SECRET_KEY_FILE_NAME: &str = "p2p-secret-key";
-pub const P2P_SECRET_KEY_TMP_FILE_NAME: &str = "p2p-secret-key.tmp";
+pub const P2P_SECRET_KEY_LOCK_FILE_NAME: &str = "p2p-secret-key.lock";
 /// The key of the hub an always-on device runs for its account's other
 /// devices (`gents server --always-on`).
 pub const HUB_SECRET_KEY_FILE_NAME: &str = "hub-secret-key";
-pub const HUB_SECRET_KEY_TMP_FILE_NAME: &str = "hub-secret-key.tmp";
+pub const HUB_SECRET_KEY_LOCK_FILE_NAME: &str = "hub-secret-key.lock";
+
+/// Byte length of an older Ed25519-only P2P peer key file that upstream would
+/// otherwise rewrite in place with a fresh ML-DSA seed.
+pub const LEGACY_PEER_KEY_LEN: u64 = 32;
+
+/// Matches the temporary sibling files `defra_pinc::load_or_generate_seeds`
+/// writes (`<base>.<32-hex-uuid>.tmp`) while staging a key file.
+pub fn is_secret_key_tmp_file_name(base: &str, name: &str) -> bool {
+    name.strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|mid| mid.len() == 32 && mid.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+pub fn is_legacy_peer_key_file(path: &Path) -> std::io::Result<bool> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.is_file() && metadata.len() == LEGACY_PEER_KEY_LEN),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn legacy_peer_key_in_home(home: &Path) -> std::io::Result<Option<PathBuf>> {
+    for path in [
+        home.join(P2P_SECRET_KEY_FILE_NAME),
+        home.join(HUB_SECRET_KEY_FILE_NAME),
+    ] {
+        if is_legacy_peer_key_file(&path)? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
 pub const PACKS_DIR_NAME: &str = "packs";
 pub const ALLOWED_DIRS_FILE_NAME: &str = "allowed-dirs.json";
 pub const ALLOWED_DIRS_LOCK_FILE_NAME: &str = "allowed-dirs.lock";
@@ -454,9 +487,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     CLIENT_CONFIG_FILE_NAME,
     SHELL_CONFIG_FILE_NAME,
     P2P_SECRET_KEY_FILE_NAME,
-    P2P_SECRET_KEY_TMP_FILE_NAME,
     HUB_SECRET_KEY_FILE_NAME,
-    HUB_SECRET_KEY_TMP_FILE_NAME,
     PACKS_DIR_NAME,
     PLUGINS_DIR_NAME,
     PLUGIN_BUILDS_DIR_NAME,
@@ -495,6 +526,8 @@ pub const RUNTIME_HOME_LOCK_FILES: &[&str] = &[
     WORKSPACE_APPROVALS_LOCK_FILE_NAME,
     PLUGIN_APPROVALS_LOCK_FILE_NAME,
     SCRATCH_LOCK_FILE_NAME,
+    P2P_SECRET_KEY_LOCK_FILE_NAME,
+    HUB_SECRET_KEY_LOCK_FILE_NAME,
 ];
 
 /// Independently supervised maintenance retains its receipts, executables and

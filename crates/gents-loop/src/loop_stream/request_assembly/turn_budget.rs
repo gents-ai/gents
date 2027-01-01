@@ -378,12 +378,17 @@ async fn reduce_and_rebuild(
             )
         }
         TurnCompactionOutcome::CannotFit => {
-            return Err(
-                StreamingError::Completion(CompletionError::RequestError(Box::new(
-                    crate::compaction::ReductionError::CannotFit,
-                )))
-                .into(),
-            );
+            let mut history = state.history.clone();
+            let mut new_messages = state.new_messages.clone();
+            let unreduced = assemble_provider_request(
+                &mut history,
+                &mut new_messages,
+                tools,
+                config,
+                state.replay,
+            )
+            .await?;
+            return Err(exceeds_budget(&unreduced, config, provider_budget)?);
         }
     };
     let compacted_prompt = compacted.pop().ok_or_else(|| {
@@ -432,12 +437,7 @@ async fn reduce_and_rebuild(
             provider_budget,
             "provider input remains over threshold after reduction"
         );
-        return Err(
-            StreamingError::Completion(CompletionError::RequestError(Box::new(
-                crate::compaction::ReductionError::CannotFit,
-            )))
-            .into(),
-        );
+        return Err(exceeds_budget(&rebuilt, config, provider_budget)?);
     }
 
     let reduction_key = match staged {
@@ -495,6 +495,10 @@ async fn reduce_and_rebuild(
     };
     *state.history = rebuilt_history;
     *state.new_messages = rebuilt_new_messages;
+    super::retain_required(
+        &mut state.replay.required,
+        state.history.iter().chain(state.new_messages.iter()),
+    );
     config.context_calibration.invalidate_anchor();
     if let Some(reduction_key) = reduction_key {
         state.reduction_chain_keys.push(reduction_key.clone());
@@ -509,6 +513,48 @@ async fn reduce_and_rebuild(
             pre_compaction_input_tokens: Some(pre_compaction_tokens),
         },
     ))
+}
+
+/// The failure of a request no reduction brings under `budget`: only what
+/// cannot be reduced is left, and these are its sizes.
+fn exceeds_budget(
+    request: &CompletionRequest,
+    config: &LoopConfig,
+    budget: usize,
+) -> Result<crate::error::LoopStreamError, crate::error::LoopStreamError> {
+    let projection =
+        completion_request_input_components(request, config.provider_input_counter.as_ref())?;
+    let calibrated = |tokens| config.context_calibration.calibrated(tokens);
+    let system_prompt = match config.preamble.as_deref() {
+        Some(preamble) => config
+            .provider_input_counter
+            .estimate_message_request(&[Message::System {
+                content: preamble.to_owned(),
+            }])
+            .map_err(|error| {
+                StreamingError::Completion(CompletionError::RequestError(Box::new(error)))
+            })?,
+        None => 0,
+    };
+    let tool_schemas = projection
+        .components
+        .tool_schemas
+        .saturating_add(projection.components.output_schema);
+    let prompt = projection
+        .estimated_input_tokens
+        .saturating_sub(system_prompt)
+        .saturating_sub(tool_schemas);
+    Ok(
+        StreamingError::Completion(CompletionError::RequestError(Box::new(
+            crate::compaction::ReductionError::FixedInputExceedsBudget {
+                system_prompt: calibrated(system_prompt),
+                tool_schemas: calibrated(tool_schemas),
+                prompt: calibrated(prompt),
+                budget,
+            },
+        )))
+        .into(),
+    )
 }
 
 fn turn_compaction_failure(

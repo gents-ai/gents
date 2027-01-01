@@ -54,132 +54,104 @@ theorem pairSafeBoundary_pending_empty (msgs : List MessageRow) (limit : Nat) :
   · rw [h]; rfl
   · exact of_decide_eq_true (List.mem_filter.mp h).2
 
-def protectedPairSafeBoundary (msgs : List MessageRow) (rawIndex maxPrefix : Nat) : Option Nat :=
-  let split := min (pairSafeBoundary msgs rawIndex) (pairSafeBoundary msgs maxPrefix)
-  if split == 0 then none else some split
-
-theorem protectedPairSafeBoundary_bounded (msgs : List MessageRow)
-    (rawIndex maxPrefix split : Nat)
-    (h : protectedPairSafeBoundary msgs rawIndex maxPrefix = some split) :
-    split ≤ maxPrefix := by
-  dsimp [protectedPairSafeBoundary] at h
-  split_ifs at h
-  cases h
-  exact (Nat.min_le_right _ _).trans (pairSafeBoundary_le msgs maxPrefix)
-
-theorem protectedPairSafeBoundary_pair_closed (msgs : List MessageRow)
-    (rawIndex maxPrefix split : Nat)
-    (h : protectedPairSafeBoundary msgs rawIndex maxPrefix = some split) :
-    pendingAfter ∅ (msgs.take split) = ∅ := by
-  dsimp [protectedPairSafeBoundary] at h
-  split_ifs at h
-  cases h
-  rcases Nat.le_total (pairSafeBoundary msgs rawIndex)
-    (pairSafeBoundary msgs maxPrefix) with hle | hle
-  · simpa [Nat.min_eq_left hle] using
-      pairSafeBoundary_pending_empty msgs rawIndex
-  · simpa [Nat.min_eq_right hle] using
-      pairSafeBoundary_pending_empty msgs maxPrefix
-
-inductive ProtectedReplaySplitError where
-  | cannotFit
-  | misalignedAssistantProjection
-  | replay (error : PromptAssembly.ClaudeMap.MapError)
+/-- How the reducer may split a running request's view. -/
+inductive ReplayShape where
+  /-- Keep a pair-safe recent tail verbatim. -/
+  | keepRecent
+  /-- Reduce everything but the trailing authored messages. A retained thinking
+  turn would follow a changed prefix, so the open tool loop is closed. -/
+  | closeLoop
   deriving DecidableEq, Repr
 
-def prepareProtectedReplayCheckpoint (msgs : List MessageRow)
-    (rawIndex maxPrefix : Nat)
-    (required : List PromptAssembly.ClaudeMap.ReplayTag)
+def replayReductionShape (required : List PromptAssembly.ClaudeMap.ReplayTag)
     (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) :
-    Except ProtectedReplaySplitError PromptAssembly.ClaudeMap.ReplayCheckpoint :=
-  if rows.length != (msgs.filter (fun row => row.role == .assistant)).length then
-    .error .misalignedAssistantProjection
-  else
-    match protectedPairSafeBoundary msgs rawIndex maxPrefix with
-    | none => .error .cannotFit
-    | some split =>
-        let assistantSplit := (msgs.take split |>.filter (fun row => row.role == .assistant)).length
-        (PromptAssembly.ClaudeMap.prepareReplayCheckpoint required rows assistantSplit).mapError .replay
-
-theorem preparedProtectedReplayCheckpoint_uses_replay_owner
-    (msgs : List MessageRow) (rawIndex maxPrefix : Nat)
-    (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow)
-    (checkpoint : PromptAssembly.ClaudeMap.ReplayCheckpoint)
-    (h : prepareProtectedReplayCheckpoint msgs rawIndex maxPrefix
-      required rows = .ok checkpoint) :
-    ∃ split, protectedPairSafeBoundary msgs rawIndex maxPrefix = some split ∧
-      split ≤ maxPrefix ∧
-      rows.length = (msgs.filter (fun row => row.role == .assistant)).length ∧
-      PromptAssembly.ClaudeMap.prepareReplayCheckpoint required rows
-        (msgs.take split |>.filter (fun row => row.role == .assistant)).length =
-          .ok checkpoint := by
-  unfold prepareProtectedReplayCheckpoint at h
-  split_ifs at h with haligned
-  cases hs : protectedPairSafeBoundary msgs rawIndex maxPrefix with
-    | none => simp [hs] at h
-    | some split =>
-        simp only [hs] at h
-        cases hp : PromptAssembly.ClaudeMap.prepareReplayCheckpoint required rows
-            (msgs.take split |>.filter (fun row => row.role == .assistant)).length with
-        | error error => simp [hp, Except.mapError] at h
-        | ok prepared =>
-            simp [hp, Except.mapError] at h
-            cases h
-            exact ⟨split, rfl,
-              protectedPairSafeBoundary_bounded msgs rawIndex maxPrefix split hs,
-              by simpa only [bne_iff_ne, ne_eq, not_not] using haligned, hp⟩
-
-def replayReductionCeiling (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) :
-    Except PromptAssembly.ClaudeMap.MapError (Option Nat) :=
+    Except PromptAssembly.ClaudeMap.MapError ReplayShape :=
   match PromptAssembly.ClaudeMap.prepareReplayCheckpoint required rows 0 with
   | .error error => .error error
-  | .ok _ => .ok (if required.isEmpty then none else some 0)
+  | .ok _ => .ok (if required.isEmpty then .keepRecent else .closeLoop)
 
-theorem replayReductionCeiling_open_round_is_zero
+theorem replayReductionShape_open_round_closes_the_loop
     (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) (ceiling : Option Nat)
+    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) (shape : ReplayShape)
     (hopen : required ≠ [])
-    (h : replayReductionCeiling required rows = .ok ceiling) :
-    ceiling = some 0 := by
+    (h : replayReductionShape required rows = .ok shape) :
+    shape = .closeLoop := by
   have hnonempty : required.isEmpty = false := by
     cases required with
     | nil => exact absurd rfl hopen
     | cons _ _ => rfl
-  unfold replayReductionCeiling at h
+  unfold replayReductionShape at h
   split at h
   · simp at h
   · simp only [hnonempty, Bool.false_eq_true, if_false, Except.ok.injEq] at h
     exact h.symm
 
-theorem replayReductionCeiling_closed_round_is_unbounded
-    (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) (ceiling : Option Nat)
-    (hclosed : required = [])
-    (h : replayReductionCeiling required rows = .ok ceiling) :
-    ceiling = none := by
-  subst hclosed
-  unfold replayReductionCeiling at h
+theorem replayReductionShape_without_required_keeps_recent
+    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) (shape : ReplayShape)
+    (h : replayReductionShape [] rows = .ok shape) :
+    shape = .keepRecent := by
+  unfold replayReductionShape at h
   split at h
   · simp at h
   · simp only [List.isEmpty_nil, if_true, Except.ok.injEq] at h
     exact h.symm
 
-theorem protectedPairSafeBoundary_zero (msgs : List MessageRow) (rawIndex : Nat) :
-    protectedPairSafeBoundary msgs rawIndex 0 = none := by
-  have h : pairSafeBoundary msgs 0 = 0 := Nat.le_zero.mp (pairSafeBoundary_le msgs 0)
-  simp [protectedPairSafeBoundary, h]
+/-- A message a person or the runtime authored: not a tool result, and not an
+earlier checkpoint. -/
+def isAuthored (isCheckpoint : MessageRow → Bool) (row : MessageRow) : Bool :=
+  decide (row.role = .user ∧ row.kind = .ordinary) && !isCheckpoint row
 
-theorem openRoundReduction_cannot_fit (msgs : List MessageRow) (rawIndex : Nat)
-    (required : List PromptAssembly.ClaudeMap.ReplayTag)
-    (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow)
-    (haligned : rows.length = (msgs.filter (fun row => row.role == .assistant)).length) :
-    prepareProtectedReplayCheckpoint msgs rawIndex 0 required rows =
-      .error .cannotFit := by
-  have hne : (rows.length != (msgs.filter (fun row => row.role == .assistant)).length)
-      = false := by simp [haligned]
-  simp [prepareProtectedReplayCheckpoint, hne, protectedPairSafeBoundary_zero]
+/-- The split that closes the loop: everything before the trailing authored
+messages is reduced. `none` when nothing precedes them, or a call before them
+has no result yet. -/
+def closedLoopSplit (isCheckpoint : MessageRow → Bool) (msgs : List MessageRow) : Option Nat :=
+  let split := msgs.length - (msgs.reverse.takeWhile (isAuthored isCheckpoint)).length
+  if split ≠ 0 ∧ pendingAfter ∅ (msgs.take split) = ∅ then some split else none
+
+theorem closedLoopSplit_pair_closed (isCheckpoint : MessageRow → Bool)
+    (msgs : List MessageRow) (split : Nat)
+    (h : closedLoopSplit isCheckpoint msgs = some split) :
+    split ≠ 0 ∧ pendingAfter ∅ (msgs.take split) = ∅ := by
+  unfold closedLoopSplit at h
+  dsimp only at h
+  split_ifs at h with hsplit
+  cases h
+  exact hsplit
+
+/-- Nothing retained is a model turn, so no retained thinking follows the
+checkpoint. -/
+theorem closedLoopSplit_retains_only_authored (isCheckpoint : MessageRow → Bool)
+    (msgs : List MessageRow) (split : Nat)
+    (h : closedLoopSplit isCheckpoint msgs = some split) :
+    ∀ row ∈ msgs.drop split, row.role = .user := by
+  unfold closedLoopSplit at h
+  dsimp only at h
+  split_ifs at h
+  cases h
+  intro row hrow
+  have hsuffix : msgs.drop (msgs.length - (msgs.reverse.takeWhile (isAuthored isCheckpoint)).length)
+      = (msgs.reverse.takeWhile (isAuthored isCheckpoint)).reverse := by
+    have hsplit : msgs
+        = (msgs.reverse.dropWhile (isAuthored isCheckpoint)).reverse
+          ++ (msgs.reverse.takeWhile (isAuthored isCheckpoint)).reverse := by
+      rw [← List.reverse_append, List.takeWhile_append_dropWhile, List.reverse_reverse]
+    have hlength : msgs.length - (msgs.reverse.takeWhile (isAuthored isCheckpoint)).length
+        = (msgs.reverse.dropWhile (isAuthored isCheckpoint)).reverse.length := by
+      have := congrArg List.length hsplit
+      simp only [List.length_append, List.length_reverse] at this ⊢
+      omega
+    calc msgs.drop (msgs.length - (msgs.reverse.takeWhile (isAuthored isCheckpoint)).length)
+        = ((msgs.reverse.dropWhile (isAuthored isCheckpoint)).reverse
+            ++ (msgs.reverse.takeWhile (isAuthored isCheckpoint)).reverse).drop
+              (msgs.length - (msgs.reverse.takeWhile (isAuthored isCheckpoint)).length) := by
+          rw [← hsplit]
+      _ = (msgs.reverse.takeWhile (isAuthored isCheckpoint)).reverse := by
+          rw [hlength]
+          exact List.drop_left _ _
+  rw [hsuffix, List.mem_reverse] at hrow
+  have hauthored := List.mem_takeWhile_imp hrow
+  simp only [isAuthored, Bool.and_eq_true, decide_eq_true_eq] at hauthored
+  exact hauthored.1.1
 
 theorem announcementsAreAssistant_drop {msgs : List MessageRow} (n : Nat)
     (h : PromptView.AnnouncementsAreAssistant msgs) :

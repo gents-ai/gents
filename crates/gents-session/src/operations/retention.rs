@@ -543,7 +543,6 @@ fn session_facts(
             live_request: Some(observed.live_request.contains(&session_id)),
             open_work: open_work_fact(&session_id, observed),
             active_goal: Some(observed.active_goal.contains(&session_id)),
-            // A session whose origin cannot be read stays.
             named_by: fork_source
                 .as_ref()
                 .and_then(|_| named_by(&session_id, row, observed)),
@@ -619,5 +618,5 @@ fn owned(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded-node"))]
 mod tests;

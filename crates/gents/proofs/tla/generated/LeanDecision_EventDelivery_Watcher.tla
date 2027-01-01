@@ -10,6 +10,24 @@ deliveredClaim_table ==
 deliveredClaim(awaited) ==
   deliveredClaim_table[<<awaited>>]
 
+\* Lean `EventDelivery.Watcher.interruptClaim`.
+interruptClaim_table ==
+  ((((<<FALSE, "found", FALSE>> :> "record"
+      @@ <<FALSE, "found", TRUE>> :> "record")
+     @@ <<FALSE, "no_session", FALSE>> :> "uncovered")
+    @@ ((<<FALSE, "no_session", TRUE>> :> "record"
+         @@ <<FALSE, "unreadable", FALSE>> :> "uncovered")
+        @@ <<FALSE, "unreadable", TRUE>> :> "uncovered"))
+   @@ (((<<TRUE, "found", FALSE>> :> "record"
+         @@ <<TRUE, "found", TRUE>> :> "record")
+        @@ <<TRUE, "no_session", FALSE>> :> "uncovered")
+       @@ ((<<TRUE, "no_session", TRUE>> :> "record"
+            @@ <<TRUE, "unreadable", FALSE>> :> "defer")
+           @@ <<TRUE, "unreadable", TRUE>> :> "defer")))
+
+interruptClaim(parent_owed, read, creates_session) ==
+  interruptClaim_table[<<parent_owed, read, creates_session>>]
+
 \* Lean `EventDelivery.Watcher.offersPending`.
 offersPending_table ==
   (((<<FALSE, "absent">> :> TRUE
@@ -21,5 +39,19 @@ offersPending_table ==
 
 offersPending(expired, marker) ==
   offersPending_table[<<expired, marker>>]
+
+\* Lean `EventDelivery.Watcher.waitsForInterruptGrant`.
+waitsForInterruptGrant_table ==
+  (((<<FALSE, FALSE, FALSE>> :> FALSE
+     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
+    @@ (<<FALSE, TRUE, FALSE>> :> TRUE
+        @@ <<FALSE, TRUE, TRUE>> :> FALSE))
+   @@ ((<<TRUE, FALSE, FALSE>> :> FALSE
+        @@ <<TRUE, FALSE, TRUE>> :> FALSE)
+       @@ (<<TRUE, TRUE, FALSE>> :> FALSE
+           @@ <<TRUE, TRUE, TRUE>> :> FALSE)))
+
+waitsForInterruptGrant(expired, parent_owed, marker_visible) ==
+  waitsForInterruptGrant_table[<<expired, parent_owed, marker_visible>>]
 
 ====

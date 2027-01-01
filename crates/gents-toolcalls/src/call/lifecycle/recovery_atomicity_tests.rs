@@ -115,9 +115,16 @@ async fn snapshot(access: &ConfigAccess, session: &str) -> Value {
         .clone()
 }
 
-async fn exercise_running_tool_recovery(lose_receipt: bool) {
+#[derive(Debug)]
+enum RecoveryFault {
+    Rollback,
+    ParentReceipt,
+    SweepReceipt(&'static str),
+}
+
+async fn exercise_running_tool_recovery(fault: RecoveryFault) {
     let (admission, lifecycle) = published_admission_with_owner(PublishedAdmissionOptions {
-        name: format!("running-tool-recovery-{lose_receipt}"),
+        name: format!("running-tool-recovery-{fault:?}"),
         await_mode: AwaitMode::Background,
         ..Default::default()
     })
@@ -160,7 +167,7 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
         COMPLETION_TOKENS
     );
 
-    let result = if lose_receipt {
+    let result = if matches!(fault, RecoveryFault::ParentReceipt) {
         let (result, fired) = ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
             Some("lifecycle.recover_expired_generation"),
             recover(),
@@ -171,6 +178,8 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
             "the transaction owner must lose the recovery receipt"
         );
         result.expect("recover the committed batch after receipt loss")
+    } else if matches!(fault, RecoveryFault::SweepReceipt(_)) {
+        recover().await.unwrap()
     } else {
         ConfigApplyTxn::assert_every_mutation_rolls_back(recover, observe)
             .await
@@ -222,7 +231,31 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
     let identities = recovery_identities(&admission);
     let sweep =
         || ToolCallLifecycle::recover_all(&admission.node, &admission.node_did, &identities);
-    assert_eq!(sweep().await.unwrap().tool_calls_recovered, 1);
+    let report = if let RecoveryFault::SweepReceipt(operation) = fault {
+        let (result, fired) =
+            ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(Some(operation), sweep())
+                .await;
+        assert!(fired, "missing receipt loss at {operation}");
+        result.unwrap()
+    } else {
+        sweep().await.unwrap()
+    };
+    let reconcile = || {
+        ToolCallLifecycle::reconcile_background_completion_side_effects(
+            &admission.node,
+            &admission.node_did,
+            &identities,
+        )
+    };
+    if matches!(
+        fault,
+        RecoveryFault::SweepReceipt("tool_call.fail_delivery")
+    ) {
+        assert_eq!(report.tool_calls_recovered, 0);
+        assert_eq!(reconcile().await.unwrap().side_effects_converged, 1);
+    } else {
+        assert_eq!(report.tool_calls_recovered, 1);
+    }
     let settled = observe().await;
     assert_eq!(settled["InferenceCall"], before["InferenceCall"]);
     assert_eq!(settled["AgentToolCall"].as_array().unwrap().len(), 1);
@@ -254,6 +287,7 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
     assert_eq!(replay.unwrap(), result);
     assert_eq!(mutations, 0);
     assert_eq!(sweep().await.unwrap().tool_calls_recovered, 0);
+    assert_eq!(reconcile().await.unwrap().side_effects_converged, 0);
     assert_eq!(obligations().await, (notices, wakes));
     assert_eq!(observe().await, settled);
 
@@ -263,10 +297,20 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
 
 #[nuclei::test]
 async fn running_tool_recovery_rolls_back_at_every_mutation() {
-    exercise_running_tool_recovery(false).await;
+    exercise_running_tool_recovery(RecoveryFault::Rollback).await;
 }
 
 #[nuclei::test]
 async fn running_tool_recovery_receipt_loss_preserves_one_continuation() {
-    exercise_running_tool_recovery(true).await;
+    exercise_running_tool_recovery(RecoveryFault::ParentReceipt).await;
+}
+
+#[nuclei::test]
+async fn running_tool_recovery_settles_once_after_close_or_notice_receipt_loss() {
+    for operation in [
+        "tool_call.fail_delivery",
+        "lifecycle.enqueue_background_completion",
+    ] {
+        exercise_running_tool_recovery(RecoveryFault::SweepReceipt(operation)).await;
+    }
 }

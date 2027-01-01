@@ -12,8 +12,6 @@ const WAIT: Duration = Duration::from_secs(20);
 /// which asks the caller to open again. Nothing has run yet, and the next attempt succeeds.
 const OPEN_AGAIN: &str = "Unknown error: -6";
 
-/// The shell under test. Read at run time: an archived test binary runs on
-/// another machine, where the compile-time path does not exist.
 pub fn gents_shell() -> String {
     std::env::var("CARGO_BIN_EXE_gents-shell")
         .expect("cargo test and nextest set CARGO_BIN_EXE_gents-shell")

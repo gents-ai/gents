@@ -403,6 +403,30 @@ pub async fn bump_in_txn(
     }))
 }
 
+pub(crate) async fn parent_owed(
+    txn: &ConfigApplyTxn<'_>,
+    node: &defra_node::Node,
+    session: &str,
+) -> Result<bool> {
+    if gents_store::local::document_acp::node_delegation_audience(node).is_none() {
+        return Ok(false);
+    }
+    let owners = txn
+        .document_owners("AgentSession", &[session.to_owned()])
+        .await?;
+    let Some(owner) = owners
+        .iter()
+        .find(|row| row.visible && row.doc_id == session)
+        .and_then(|row| row.owner.as_ref())
+    else {
+        return Ok(false);
+    };
+    Ok(
+        gents_store::config_client::owed::interrupt_parent_owed(node, owner.as_str(), session)
+            .await?,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{claim_record, InterruptMarker, SessionMarker};

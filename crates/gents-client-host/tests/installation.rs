@@ -40,7 +40,7 @@ async fn check_shared_installation(home: &str) {
     seed.shutdown().await.unwrap();
     drop(seed);
     let log = std::fs::File::create(dir.path().join("server.log")).unwrap();
-    let mut server = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut server = Command::new(crate::support::host_binary())
         .envs(support::homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .arg("--serve")
         .arg("--home")

@@ -17,6 +17,7 @@ structure ToolOperationInput where
   pack : Bool
   query : Bool
   write : Bool
+  delete : Bool
   memory : Bool
   deriving ToJson, Inhabited
 
@@ -26,12 +27,13 @@ structure OperationSource where
   deriving ToJson
 
 def toolOperationSurface (i : ToolOperationInput) : ToolPolicy.Surface :=
-  if i.query || i.write then
+  if i.query || i.write || i.delete then
     let scope : ToolPolicy.EndpointScope (String × String) (Finset String) :=
       .only {("tool", "collection")} (fun _ => ∅)
     { ToolPolicy.ContractCases.secureMinimal with
       queryTools := if i.query then scope else .none
-      writeTools := if i.write then scope else .none }
+      writeTools := if i.write then scope else .none
+      deleteTools := if i.delete then scope else .none }
   else
     { ToolPolicy.ContractCases.secureMinimal with
       schemaManagement := i.schema
@@ -42,6 +44,7 @@ def toolOperationSurface (i : ToolOperationInput) : ToolPolicy.Surface :=
       selfConfig := i.selfConfig
       queryTools := .none
       writeTools := .none
+      deleteTools := .none
       selfConfigCategories := if i.category == "all" then .all else if i.category == "none" then .none
         else .only {i.category} (fun _ => ()) }
 
@@ -52,16 +55,16 @@ def toolOperationSources (i : ToolOperationInput) : List OperationSource :=
 def operation (name : String) (schema history goal create selfConfig pack : Bool)
     (category : String) : ToolOperationInput :=
   { name, schema, history, goal, create, selfConfig, category, pack, query := false, write := false,
-    memory := false }
+    delete := false, memory := false }
 
 def memoryOperation (name : String) : ToolOperationInput :=
   { name, schema := false, history := false, goal := false, create := false,
     selfConfig := false, category := "none", pack := false, query := false, write := false,
-    memory := true }
+    delete := false, memory := true }
 
-def datastoreOperation (name : String) (query write : Bool) : ToolOperationInput :=
+def datastoreOperation (name : String) (query write : Bool) (delete : Bool := false) : ToolOperationInput :=
   { name, schema := false, history := false, goal := false, create := false,
-    selfConfig := false, category := "none", pack := false, query, write, memory := false }
+    selfConfig := false, category := "none", pack := false, query, write, delete, memory := false }
 
 def toolOperationInputs : List ToolOperationInput :=
   [operation "none" false false false false false false "none",
@@ -85,6 +88,7 @@ def toolOperationInputs : List ToolOperationInput :=
    operation "all" true true true true true true "all",
    datastoreOperation "datastore-query" true false,
    datastoreOperation "datastore-write" false true,
+   datastoreOperation "datastore-delete" false false true,
    datastoreOperation "datastore-overlap" true true]
 
 structure OperationStep where

@@ -730,6 +730,10 @@ pub fn undeclared_field_refusal(
             "field",
             "Update fields declares writable arguments and key_fields (or _docID) selects the document. Schema fields are not inherited.",
         ),
+        "delete" => (
+            "field",
+            "Delete key_fields (or _docID when key_fields is omitted) selects the document to delete. Schema fields are not inherited.",
+        ),
         other => (
             other,
             "Create fields declares writable arguments; omitted or empty fields permits none. Schema fields are not inherited.",

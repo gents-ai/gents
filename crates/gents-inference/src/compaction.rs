@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "compaction/budget_tests.rs"]
+mod budget_tests;
 #[cfg(any(test, feature = "test-fixtures"))]
 #[path = "compaction/test_fixtures.rs"]
 pub mod test_fixtures;
@@ -71,6 +74,34 @@ impl ReductionEngine for BackendScopedReductionEngine {
             options,
             context_window,
         )
+    }
+
+    fn message_tokens(
+        &self,
+        message: &gents_protocol::message::Message,
+    ) -> Result<usize, CompactionError> {
+        self.inner.message_tokens(message)
+    }
+
+    fn kept_messages_room(
+        &self,
+        compactable: &[gents_protocol::message::Message],
+        retained: &[gents_protocol::message::Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize, CompactionError> {
+        self.inner
+            .kept_messages_room(compactable, retained, admission, options, context_window)
+    }
+
+    fn admission_for_view(
+        &self,
+        admission: ReductionAdmission,
+        measured: &[gents_protocol::message::Message],
+        view: &[gents_protocol::message::Message],
+    ) -> Result<ReductionAdmission, CompactionError> {
+        self.inner.admission_for_view(admission, measured, view)
     }
 
     fn reduce<'a>(

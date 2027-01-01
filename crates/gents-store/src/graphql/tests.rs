@@ -122,6 +122,21 @@ fn mutation_composite_version_rejects_concurrent_newest_heads() {
 }
 
 #[test]
+fn a_commit_holds_its_own_field_and_the_fields_it_lists() {
+    let own = serde_json::json!({ "fieldName": "payload", "fields": null });
+    assert!(commit_holds_field(&own, "payload"));
+    assert!(!commit_holds_field(&own, "content_key"));
+
+    let shared =
+        serde_json::json!({ "fieldName": "_immutable", "fields": ["content_key", "payload"] });
+    assert!(commit_holds_field(&shared, "payload"));
+    assert!(!commit_holds_field(&shared, "byte_len"));
+
+    let unnamed = serde_json::json!({ "fieldName": "_immutable", "fields": null });
+    assert!(!commit_holds_field(&unnamed, "payload"));
+}
+
+#[test]
 fn document_composite_version_sorts_and_never_falls_back_to_field_commits() {
     let document = serde_json::json!({
         "_version": [

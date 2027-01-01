@@ -1,10 +1,15 @@
+#[cfg(feature = "embedded-node")]
 use std::sync::Arc;
 
+#[cfg(feature = "embedded-node")]
 use anyhow::{Context, Result};
+#[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_admission::{AgentRequestAdmissionKind, RuntimeInternalSourceKind};
 use gents_protocol::row::AgentRequestRow;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
+#[cfg(feature = "embedded-node")]
+use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigApplyTxn, ConfigClientError};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{RapidHashMap, RapidHashSet};
 
@@ -80,6 +85,7 @@ pub(crate) fn lineage_root(lineage: &[Hop]) -> LineageRoot<'_> {
 /// admitted signer; for a continuation, the signer of its lineage's root; for
 /// a run a trigger started, the Node's owner; else no one. `lineage` holds the
 /// filing request's admission, then its parents'.
+#[cfg(any(test, feature = "embedded-node"))]
 pub(crate) fn filing_recipient(
     claimed_signer: Option<&str>,
     lineage: &[Hop],
@@ -128,6 +134,7 @@ fn hop(row: &AgentRequestRow, named_source: Option<Option<String>>) -> (Hop, Opt
 
 /// Who the claimed `request` asks: the run's signer, the root of
 /// its continuations, or for a trigger run the Node's owner.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn addressee(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -158,6 +165,7 @@ pub(crate) async fn addressee(
 /// input): `None` when the request withholds asking, else the request's
 /// admitted signer once its claim has committed, or else as
 /// [`filing_recipient`] decides from its lineage.
+#[cfg(feature = "embedded-node")]
 pub async fn addressee_for_request_doc(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -192,6 +200,7 @@ pub async fn addressee_for_request_doc(
 /// The owner a trigger's run asks. A Node-tier Agent's run asks the Node's
 /// owner. A tenant's Agent has no owner the runtime observes for it, so its
 /// run asks no one.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn automated_trigger_owner(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
@@ -205,6 +214,7 @@ pub(crate) async fn automated_trigger_owner(
     }
 }
 
+#[cfg(feature = "embedded-node")]
 pub(crate) struct RequestLineage {
     pub(crate) hops: Vec<Hop>,
     pub(crate) head_claimed: bool,
@@ -216,6 +226,7 @@ pub(crate) struct RequestLineage {
 /// its signed source request is that parent; a parent it does not name reads
 /// as `Other`. Also reports whether the head request has been claimed and
 /// whether any hop in the continuation lineage withholds asking.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn lineage_with_claim(
     access: &ConfigAccess,
     request_doc_id: &str,
@@ -279,7 +290,7 @@ pub(crate) async fn lineage_with_claim(
 pub(crate) async fn lineages_in_txn(
     txn: &ConfigApplyTxn<'_>,
     request_docs: RapidHashSet<String>,
-) -> Result<RapidHashMap<String, Vec<Hop>>, ConfigClientError> {
+) -> std::result::Result<RapidHashMap<String, Vec<Hop>>, ConfigClientError> {
     const BATCH: usize = 200;
     let mut rows: RapidHashMap<String, AgentRequestRow> = RapidHashMap::default();
     let mut unread: Vec<String> = request_docs.iter().cloned().collect();
@@ -344,6 +355,7 @@ fn read_lineage(rows: &RapidHashMap<String, AgentRequestRow>, request_doc: &str)
 
 /// The Node document's native owner, as the runtime reading its own Node
 /// observes it.
+#[cfg(feature = "embedded-node")]
 pub(crate) async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Result<Option<String>> {
     let runtime = identity::Did::new(node_did)?;
     ConfigAccess::transact_local_readonly(
@@ -361,7 +373,7 @@ pub(crate) async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Resu
 pub(crate) async fn node_owner_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
-) -> Result<Option<String>, ConfigClientError> {
+) -> std::result::Result<Option<String>, ConfigClientError> {
     let filter = format!(
         r#"node_did: {{ _eq: "{}" }}"#,
         escape_graphql_string(node_did)

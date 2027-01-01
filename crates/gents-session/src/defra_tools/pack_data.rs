@@ -109,5 +109,6 @@ pub(super) async fn execute(
             ))
         }
         SurfaceToolDecl::Update(_) => Err(PackDataError::Refused("updates are not exposed")),
+        SurfaceToolDecl::Delete(_) => Err(PackDataError::Refused("deletes are not exposed")),
     }
 }

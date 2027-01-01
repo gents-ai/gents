@@ -44,6 +44,7 @@ pub fn select_tagged_assistant_blocks(
         current_request_context: false,
         is_runtime_context: false,
         covered_by_prune_cursor: source.covered_by_prune_cursor,
+        user_request_doc_id: source.user_request_doc_id.clone(),
     })
 }
 
@@ -154,6 +155,7 @@ pub(super) fn tagged_from_sourced(
                         current_request_context: false,
                         is_runtime_context: false,
                         covered_by_prune_cursor: original.covered_by_prune_cursor,
+                        user_request_doc_id: None,
                     }
                 } else {
                     let original_indices = item
@@ -192,6 +194,7 @@ pub(super) fn tagged_from_sourced(
                     current_request_context: original.current_request_context,
                     is_runtime_context: original.is_runtime_context,
                     covered_by_prune_cursor: original.covered_by_prune_cursor,
+                    user_request_doc_id: original.user_request_doc_id.clone(),
                 })
             }
         })

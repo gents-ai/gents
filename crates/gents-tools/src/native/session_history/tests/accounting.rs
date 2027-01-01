@@ -1,5 +1,6 @@
 use super::*;
 use gents_session::usage::context_details::load_session_context_details;
+use gents_store::graphql::{commit_holds_field, FIELD_COMMIT_SELECTION};
 
 /// A current capture record holding `body` as one block document, committed
 /// as written.
@@ -22,7 +23,7 @@ async fn single_block_capture(node: &defra_node::Node, body: &str) -> String {
         .to_owned();
     let commits = node
         .execute(&format!(
-            r#"{{_commits(docID:"{}") {{cid fieldName}}}}"#,
+            r#"{{_commits(docID:"{}") {{{FIELD_COMMIT_SELECTION}}}}}"#,
             escape_graphql_string(&block)
         ))
         .await;
@@ -30,7 +31,7 @@ async fn single_block_capture(node: &defra_node::Node, body: &str) -> String {
         .as_array()
         .unwrap()
         .iter()
-        .find(|commit| commit["fieldName"] == "payload")
+        .find(|commit| commit_holds_field(commit, "payload"))
         .and_then(|commit| commit["cid"].as_str())
         .unwrap()
         .to_owned();

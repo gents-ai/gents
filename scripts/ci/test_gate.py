@@ -269,12 +269,13 @@ class Selection(unittest.TestCase):
         self.assertNotIn("gents-cli", " ".join(entry["packages"] for entry in draft["matrix"]).split())
         self.assertEqual(variants("crates/gents-store/src/graphql.rs", tier="draft"),
                          ["live-e2e", "vera-cli", "desktop-capabilities"])
-        # Wherever the CLI is tested its Vera tests build the feature, in a job per group or in the archive.
+        # Wherever the CLI is tested its Vera tests build the feature, in a job per group or in the Vera job.
         for selection in (select("crates/gents-store/src/graphql.rs"), select("crates/gents-cli/src/lib.rs", tier="draft"),
                           select(everything=True), sharded(1, everything=True)):
             self.assertFalse(selection["lint_vera"])
             self.assertNotIn("vera-cli", [entry["variant"] for entry in selection["lint_variants"]])
-            vera = [entry["vera"].split() for entry in selection["matrix"] + selection["archives"]]
+            vera = [entry["vera"].split() for entry in selection["matrix"]]
+            vera += [entry["packages"].split() for entry in selection["vera"]]
             self.assertIn("gents-cli", [package for packages in vera for package in packages])
         # A CLI target its Vera tests do not build is one file that names neither the feature nor a module.
         cli = next(entry for entry in gate.workspace_metadata()["packages"] if entry["name"] == "gents-cli")
@@ -768,6 +769,14 @@ def archived(selection):
     return [package for entry in selection["archives"] for package in entry["packages"].split()]
 
 
+def vera_jobs(selection):
+    return [entry["packages"].split() for entry in selection["vera"]]
+
+
+VERA_ALONE = ["gents-shared-home"]
+VERA_REST = ["gents-store", "gents-tools", "gents-toolcalls", "gents", "gents-cli"]
+
+
 class Shards(unittest.TestCase):
     PORTABLE = [package for group in gate.GROUPS if group.runner == "portable" for package in group.packages]
 
@@ -794,9 +803,7 @@ class Shards(unittest.TestCase):
 
     def test_the_build_jobs_slice_splits_into_the_roles_partitions_on_any_runner(self):
         count = ROLES["portable"]["partitions"]
-        archives = sharded(1, everything=True)["archives"]
-        slices = [entry for entry in archives if not str(entry.get("partition", "")).startswith("vera")]
-        vera_entries = [entry for entry in archives if str(entry.get("partition", "")).startswith("vera")]
+        archives = slices = sharded(1, everything=True)["archives"]
         self.assertEqual([(entry["partition"], entry["partitions"]) for entry in slices],
                          [(index, count) for index in range(1, count + 1)])
         self.assertEqual([entry["runs_on"] for entry in archives], [ROLES["portable"]["labels"]] * len(archives))
@@ -804,7 +811,7 @@ class Shards(unittest.TestCase):
         for entry in slices:
             pkgs = entry["packages"].split()
             self.assertTrue(any(pkg not in gate.NO_TESTS for pkg in pkgs), entry)
-            self.assertEqual(entry["vera"], "")
+            self.assertNotIn("vera", entry)
             self.assertEqual(entry["go"], bool(gate.AFTERBURNER & set(pkgs)))
             seen.extend(pkgs)
         # Disjoint partitions cover 100% of portable crates with zero overlap or omission.
@@ -818,18 +825,12 @@ class Shards(unittest.TestCase):
                 self.assertIn(helper, built_pkgs)
         self.assertGreaterEqual(sum(1 for entry in slices if entry["go"]), 1)
         self.assertLessEqual(sum(1 for entry in slices if entry["go"]), len(gate.AFTERBURNER))
-        # Vera splits into 2 balanced disjoint shards covering 100% of VERA_TESTS.
-        self.assertEqual([(e["partition"], e["unit"]) for e in vera_entries],
-                         [("vera-1", "build:portable:vera-1"), ("vera-2", "build:portable:vera-2")])
-        self.assertTrue(all(e["packages"] == "" for e in vera_entries))
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents")
-        self.assertEqual(vera_entries[1]["vera"], "gents-cli")
 
     def test_six_portable_partitions_isolate_heavy_crates_and_deep_compile_chains(self):
         self.assertEqual(ROLES["portable"]["partitions"], 6)
         self.assertEqual(gate.BROWSER_SHARDS, 6)
         selection = sharded(1, everything=True)
-        slices = [entry for entry in selection["archives"] if not str(entry.get("partition", "")).startswith("vera")]
+        slices = selection["archives"]
         heavy = ("gents", "gents-eval", "gents-cli", "gents-session", "gents-toolcalls", "gents-lean-vocab")
         bucket_of = {
             pkg: entry["partition"]
@@ -914,7 +915,7 @@ class Shards(unittest.TestCase):
             gate.run_build(selection, "portable")
         self.assertEqual(set(union_captured[0]["packages"].split()), set(self.PORTABLE))
         self.assertTrue(union_captured[0]["go"])
-        self.assertEqual(union_captured[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli")
+        self.assertNotIn("vera", union_captured[0])
         with self.assertRaises(SystemExit):
             gate.run_build(selection, "portable", ROLES["portable"]["partitions"] + 1)
 
@@ -1015,7 +1016,7 @@ class Shards(unittest.TestCase):
                 os.environ.pop("GITHUB_ACTIONS", None)
                 gate.run(selection, "build:portable:1")
             if built:
-                # Partition 1 runs only its archive slice; Vera runs in its own parallel partition.
+                # Partition 1 runs only its own crates; the Vera tests run in the Vera job.
                 self.assertEqual(events, ["list", "wait", "run", "stop"])
             else:
                 self.assertEqual(events, ["list", "wait", "stop"])
@@ -1025,15 +1026,17 @@ class Shards(unittest.TestCase):
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
                     mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)):
                 os.environ.pop("GITHUB_ACTIONS", None)
-                gate.run(selection, "build:portable:vera-1")
+                gate.run(selection, "vera:portable:1")
             if built:
                 self.assertEqual((events[0], events[-1]), ("wait", "stop"))
                 self.assertEqual(set(events[1:-1]), {"run"})
                 self.assertTrue(len(events) >= 3)
             else:
                 self.assertEqual(events, ["wait", "stop"])
-        workflow = workflow_jobs(CI)["build"]
-        self.assertIn("lean-contract: deferred", workflow)
+        jobs = workflow_jobs(CI)
+        self.assertIn("      - &portable-rust-runner\n", jobs["build"])
+        self.assertIn("lean-contract: deferred", jobs["build"])
+        self.assertIn("      - *portable-rust-runner\n", jobs["vera"])
 
     def test_zero_or_unset_keeps_one_job_per_group(self):
         for selection in (select(everything=True), sharded(0, everything=True)):
@@ -1055,10 +1058,20 @@ class Shards(unittest.TestCase):
     def test_only_selects_portable_groups_or_the_whole_archive(self):
         session = sharded(4, everything=True, only={"test:session"})
         self.assertEqual(archived(session), gate.GROUPS[2].packages)
-        self.assertEqual(session["jobs"], ["build:portable", "shard:portable"])
+        self.assertEqual(session["jobs"], ["build:portable", "shard:portable", "vera:portable"])
+        self.assertEqual(vera_jobs(session), [["gents-tools", "gents-toolcalls"]])
         whole = sharded(4, everything=True, only={"shard:portable", "test:native"})
         self.assertEqual(archived(whole), self.PORTABLE)
         self.assertEqual(list(groups(whole)), ["native"])
+        self.assertEqual(whole["vera"], [])
+        self.assertNotIn("vera:portable", whole["jobs"])
+        for count in (1, 4):
+            vera = sharded(count, everything=True, only={"vera:portable"})
+            self.assertEqual(vera["jobs"], ["vera:portable"])
+            self.assertEqual((vera["archives"], vera["shards"], vera["matrix"]), ([], [], []))
+            self.assertEqual(vera_jobs(vera), [VERA_ALONE, VERA_REST])
+            neither = sharded(count, everything=True, only={"lint"})
+            self.assertEqual((neither["archives"], neither["vera"]), ([], []))
 
     def test_the_slice_count_must_be_a_small_whole_number(self):
         for value in ("-1", "four", "1.5", "33"):
@@ -1161,7 +1174,9 @@ class VeraTests(unittest.TestCase):
                         self.assertRegex(sources, rf"\bmod {module};", item)
 
     # Crates whose filters name modules that also hold tests the feature does
-    # not gate, which the Vera build therefore runs a second time. Only shrinks.
+    # not gate, which the Vera build therefore runs a second time: 54 of
+    # gents-store's 94 (35 of 126 test CPU-seconds) and 23 of gents-shared-home's
+    # 129 (20 of 2,584) in run 53032168579, over code the feature changes. Only shrinks.
     MIXED_FILTERS = {"gents-store", "gents-shared-home"}
 
     # Ungated modules intentionally run under `--features vera` because they
@@ -1176,11 +1191,13 @@ class VeraTests(unittest.TestCase):
 
     @staticmethod
     def _has_vera_cfg(attrs):
-        for attr in attrs:
-            if not re.match(r"#\[\s*cfg\s*\(", attr):
-                continue
-            masked = re.sub(r'\bnot\s*\(\s*feature\s*=\s*"vera"\s*\)', "", attr)
-            if re.search(r'\bfeature\s*=\s*"vera"', masked):
+        """Whether an item of a test build is compiled with the feature and not without it."""
+        for condition in filter(None, map(gate.cfg_of, attrs)):
+            others = set(re.findall(r'feature\s*=\s*"([^"]+)"', condition)) - {"vera"}
+            if any(
+                gate.cfg_holds(condition, "linux", base | {"vera"}) and not gate.cfg_holds(condition, "linux", base)
+                for base in (set(), others)
+            ):
                 return True
         return False
 
@@ -1332,6 +1349,7 @@ class VeraTests(unittest.TestCase):
                 if cls._has_test_attr(attrs):
                     if cls._has_vera_cfg(attrs) and not under_vera:
                         stray.append(f"{file_path}: {fn_match.group(0)}")
+                        tested.add((flags, prefix))
                     has_tests = True
                 attrs = []
                 index = fn_match.end()
@@ -1350,7 +1368,9 @@ class VeraTests(unittest.TestCase):
 
     def test_the_feature_gates_whole_test_modules_and_the_filters_name_each(self):
         metadata = gate.workspace_metadata()
-        for package in sorted(set(gate.VERA_TESTS) - self.MIXED_FILTERS):
+        self.assertLessEqual(self.MIXED_FILTERS, set(gate.VERA_TESTS))
+        for package in sorted(gate.VERA_TESTS):
+            mixed = package in self.MIXED_FILTERS
             info = next(entry for entry in metadata["packages"] if entry["name"] == package)
             named = {
                 (flags, item.strip(":"))
@@ -1372,8 +1392,7 @@ class VeraTests(unittest.TestCase):
                 self._walk_rust_module(
                     src_path.read_text(), src_path, flags, "", False, True, gated, tested, stray
                 )
-            self.assertEqual(stray, [], f"{package}: Vera test outside a module the feature gates")
-            ungated_named = {
+            ungated_named = set() if mixed else {
                 (flags, path)
                 for flags, path in (named - allowed_ungated)
                 if not any(
@@ -1381,7 +1400,15 @@ class VeraTests(unittest.TestCase):
                     for g_flags, g_path in gated
                 )
             }
+            if mixed:
+                self.assertTrue(stray or any(
+                    not any(g_flags == flags and (path == g_path or path.startswith(g_path + "::"))
+                            for g_flags, g_path in gated)
+                    for flags, path in named), f"{package}: no longer mixed; remove it from MIXED_FILTERS")
+            else:
+                self.assertEqual(stray, [], f"{package}: Vera test outside a module the feature gates")
             self.assertEqual(ungated_named, set(), f"{package}: a filter names a module the feature does not gate")
+            # Every crate, mixed or not: a test only the feature compiles runs under some filter.
             uncovered = {
                 (flags, path)
                 for flags, path in tested
@@ -1401,39 +1428,62 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
-    def test_the_archive_runs_the_vera_tests_of_the_crates_it_holds(self):
-        expected = "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli"
-        partitioned = with_event("merge_group", lambda: sharded(1, everything=True))
-        vera_entries = [entry for entry in partitioned["archives"]
-                        if str(entry.get("partition", "")).startswith("vera")]
-        self.assertEqual([entry["partition"] for entry in vera_entries], ["vera-1", "vera-2"])
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents")
-        self.assertEqual(vera_entries[1]["vera"], "gents-cli")
-        self.assertEqual(" ".join(entry["vera"] for entry in vera_entries), expected)
-        self.assertTrue(all(entry["vera"] == "" for entry in partitioned["archives"]
-                            if not str(entry.get("partition", "")).startswith("vera")))
-        multi = with_event("merge_group", lambda: sharded(3, everything=True))
-        self.assertEqual(multi["archives"][0]["vera"], expected)
-        draft = with_event("push", lambda: sharded(1, "crates/gents-store/src/graphql.rs", tier="draft"))
-        self.assertEqual(draft["archives"][0]["vera"], "gents-store")
-        client = with_event("push", lambda: sharded(1, "crates/gents-cli/src/lib.rs"))
-        client_vera = " ".join(entry["vera"] for entry in client["archives"] if entry["vera"])
-        self.assertEqual(client_vera, "gents-cli")
-        # Single-side Vera selection stays one partition instead of spawning an empty shard.
-        self.assertEqual(gate.vera_partitions(["gents-cli"]), [("vera", ["gents-cli"])])
-        self.assertEqual(gate.vera_partitions(["gents-store", "gents-shared-home"]),
-                         [("vera", ["gents-store", "gents-shared-home"])])
-        # vera_partitions consumes vera_tests() output cleanly as its single filter owner.
-        vera = gate.vera_tests(["gents-protocol", "gents-store", "gents-cli", "gents-host"])
-        self.assertEqual(vera, "gents-store gents-cli")
-        self.assertEqual(gate.vera_partitions(vera.split()), [("vera-1", ["gents-store"]), ("vera-2", ["gents-cli"])])
-        self.assertEqual(gate.vera_partitions(gate.vera_tests(["gents-protocol"]).split()), [])
+    def test_the_vera_job_runs_the_vera_tests_of_the_archived_crates_and_the_build_runs_none(self):
+        for count in (1, 3, 6):
+            with self.subTest(count=count):
+                selection = with_event("merge_group", lambda count=count: sharded(count, everything=True))
+                self.assertEqual(vera_jobs(selection), [VERA_ALONE, VERA_REST])
+                self.assertEqual(sorted(VERA_ALONE + VERA_REST), sorted(gate.VERA_TESTS))
+                self.assertEqual([(entry["unit"], entry["partition"], entry["partitions"], entry["run"])
+                                  for entry in selection["vera"]],
+                                 [("vera:portable:1", 1, 2, True), ("vera:portable:2", 2, 2, True)])
+                self.assertEqual([entry["runs_on"] for entry in selection["vera"]], [ROLES["portable"]["labels"]] * 2)
+                self.assertIn("vera:portable", selection["jobs"])
+                self.assertTrue(all("vera" not in entry for entry in selection["archives"]))
+                self.assertFalse({entry["unit"] for entry in selection["archives"]}
+                                 & {entry["unit"] for entry in selection["vera"]})
+                # With slices the build is the one archive entry whose outputs the slices read.
+                if count > 1:
+                    self.assertEqual([entry["unit"] for entry in selection["archives"]], ["build:portable"])
+
+    def test_a_change_runs_the_vera_jobs_of_the_crates_it_tests(self):
+        def jobs(*files, **options):
+            return [vera_jobs(sharded(count, *files, **options)) for count in (1, 6)]
+        # A draft tests the crate it changes: one job, whichever side the crate is on.
+        self.assertEqual(jobs("crates/gents-store/src/graphql.rs", tier="draft"), [[["gents-store"]]] * 2)
+        self.assertEqual(jobs("crates/gents-shared-home/src/lib.rs", tier="draft"), [[VERA_ALONE]] * 2)
+        self.assertEqual(jobs("crates/gents-cli/src/lib.rs"), [[["gents-cli"]]] * 2)
+        self.assertEqual(jobs("crates/gents-tools/src/lib.rs", "crates/gents-cli/src/lib.rs", tier="draft"),
+                         [[["gents-tools", "gents-cli"]]] * 2)
+        # Ready for review, a store change reaches every crate above it.
+        self.assertEqual(jobs("crates/gents-store/src/graphql.rs"), [[VERA_ALONE, VERA_REST]] * 2)
+        for files in (("crates/gents-protocol/src/lib.rs",), ("README.md",)):
+            draft = sharded(6, *files, tier="draft")
+            self.assertEqual(draft["vera"], [])
+            self.assertNotIn("vera:portable", draft["jobs"])
+        # Without slices the groups' own jobs run them.
+        for selection in (select(everything=True), sharded(0, everything=True)):
+            self.assertEqual(selection["vera"], [])
+            self.assertNotIn("vera:portable", selection["jobs"])
+        # The scheduled macOS runs of the portable groups keep theirs, with slices set or not.
+        scheduled = sharded(6, everything=True, mirrors=True,
+                            only={f"test:{group.name}@macos" for group in gate.GROUPS if group.macos})
+        self.assertEqual((scheduled["vera"], scheduled["archives"]), ([], []))
+        self.assertIn("gents", [package for entry in scheduled["matrix"] for package in entry["vera"].split()])
+
+    def test_the_partitions_put_shared_home_alone_and_keep_package_order(self):
+        self.assertEqual(gate.vera_partitions(list(gate.VERA_TESTS)), [VERA_ALONE, VERA_REST])
+        self.assertEqual(gate.vera_partitions(["gents-cli"]), [["gents-cli"]])
+        self.assertEqual(gate.vera_partitions(["gents-store", "gents-shared-home"]), [VERA_ALONE, ["gents-store"]])
+        self.assertEqual(gate.vera_partitions(["gents-protocol", "gents-store", "gents-cli", "gents-host"]),
+                         [["gents-store", "gents-cli"]])
+        self.assertEqual(gate.vera_partitions(["gents-protocol"]), [])
 
     def test_a_pull_request_runs_them_too(self):
-        pr_vera = [entry["vera"] for entry in with_event("pull_request", lambda: sharded(1, everything=True))["archives"]
-                   if entry["vera"]]
-        push_vera = [entry["vera"] for entry in sharded(1, everything=True)["archives"] if entry["vera"]]
-        self.assertEqual(pr_vera, push_vera)
+        for count in (1, 6):
+            pull_request = with_event("pull_request", lambda count=count: sharded(count, everything=True))
+            self.assertEqual(vera_jobs(pull_request), vera_jobs(sharded(count, everything=True)))
+            self.assertEqual(vera_jobs(pull_request), [VERA_ALONE, VERA_REST])
         selection = with_event("pull_request", lambda: select(everything=True))
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
         self.assertEqual(vera.pop("test:store"), "gents-store gents-shared-home")
@@ -1443,11 +1493,8 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(set(vera.values()), {""})
 
     def test_vera_partition_runs_only_vera_tests_against_shared_tree_and_sccache(self):
-        selection = sharded(1, everything=True)
-        for part, expected_pkgs in (
-            ("vera-1", ["gents-store", "gents-shared-home", "gents-tools", "gents-toolcalls", "gents"]),
-            ("vera-2", ["gents-cli"]),
-        ):
+        selection = sharded(6, everything=True)
+        for part, expected_pkgs in ((1, VERA_ALONE), (2, VERA_REST)):
             with self.subTest(partition=part):
                 calls = []
                 with tempfile.TemporaryDirectory() as directory, \
@@ -1460,7 +1507,7 @@ class VeraTests(unittest.TestCase):
                         mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **options: calls.append((arguments, options)) or True), \
                         mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
                         mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
-                    gate.run(selection, f"build:portable:{part}")
+                    gate.run(selection, f"vera:portable:{part}")
                 self.assertEqual(len(calls), 1)
                 [(arguments, options)] = calls
                 self.assertEqual(arguments[0], "run")
@@ -1492,7 +1539,7 @@ class VeraTests(unittest.TestCase):
                 mock.patch.object(gate, "nextest", lambda args, **_: events.append(("nextest", args[:2])) or True), \
                 mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: ColdLean())), \
                 mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
-            gate.run(selection, "build:portable:vera-2")
+            gate.run(selection, "vera:portable:2")
         self.assertEqual(events, [
             ("nextest", ["run", "--no-run"]),
             "lean.wait",
@@ -1533,10 +1580,10 @@ class VeraTests(unittest.TestCase):
                 gate.run_vera_tests(["gents-cli"])
                 self.assertEqual(gate.results[-1][1], "gents-cli selected zero tests")
 
-    def test_the_build_job_runs_them_in_their_own_nextest_build(self):
+    def test_the_archive_build_runs_no_vera_test_and_loads_no_lean_contract(self):
         selection = with_event("push", lambda: sharded(3, everything=True))
-        entry = selection["archives"][0]
-        tests = {package: (1, 0) for package in entry["packages"].split() if package not in gate.NO_TESTS}
+        tests = {package: (1, 0) for package in selection["archives"][0]["packages"].split()
+                 if package not in gate.NO_TESTS}
         calls = []
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
@@ -1544,41 +1591,49 @@ class VeraTests(unittest.TestCase):
                 mock.patch.object(gate, "nextest", lambda arguments, **_: calls.append(arguments) or True), \
                 mock.patch.object(gate, "listed_tests", lambda *_: (tests, [])), \
                 mock.patch.object(gate, "doctests", lambda _: []), \
-                mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
+                mock.patch.object(gate.LeanContract, "start", side_effect=AssertionError("loaded the contract")), \
                 mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
             os.environ.pop("GITHUB_ACTIONS", None)
-            gate.run_build(selection, "portable")
-        self.assertEqual(len(calls), 2)
-        archive, vera = calls
+            gate.run(selection, "build:portable")
+        [archive] = calls
         self.assertEqual(archive[0], "archive")
         self.assertNotIn("vera", " ".join(archive))
+
+    def test_the_whole_vera_job_is_one_nextest_build_of_every_partition(self):
+        selection = with_event("push", lambda: sharded(3, everything=True))
+        calls = []
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(gate, "ROOT", Path(directory)), \
+                mock.patch.object(gate, "nextest", lambda arguments, **_: calls.append(arguments) or True), \
+                mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
+                mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
+            gate.run(selection, "vera:portable")
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                gate.run(selection, "vera:portable:3")
+            gate.run(sharded(3, "README.md"), "vera:portable:1")
+        [vera] = calls
         self.assertEqual(vera[:20], [
-            "run", "-p", "gents-store", "-p", "gents-shared-home", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
+            "run", "-p", "gents-shared-home", "-p", "gents-store", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
             "--lib", "--test", "e2e_triggers", "--test", "integration", "--features",
-            "gents-store/vera,gents-shared-home/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
+            "gents-shared-home/vera,gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         ])
         filterset = vera[vera.index("-E") + 1]
-        for package in entry["vera"].split():
+        for package in gate.VERA_TESTS:
             self.assertIn(gate.vera_package_filterset(package), filterset)
 
     def test_they_wait_for_the_lean_contract(self):
         selection = with_event("push", lambda: sharded(3, everything=True))
-        tests = {package: (1, 0) for package in selection["archives"][0]["packages"].split()
-                 if package not in gate.NO_TESTS}
-        for built, expected in ((True, ["archive", "run"]), (False, ["archive"])):
-            contract = mock.Mock(**{"wait.return_value": built})
+        for built in (True, False):
+            contract = mock.Mock(**{"wait.return_value": built, "cached": True})
             calls = []
             with tempfile.TemporaryDirectory() as directory, \
-                    mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "ROOT", Path(directory)), \
                     mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **_: calls.append(arguments[0]) or True), \
-                    mock.patch.object(gate, "listed_tests", lambda *_: (tests, [])), \
-                    mock.patch.object(gate, "doctests", lambda _: []), \
                     mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)), \
                     mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
-                os.environ.pop("GITHUB_ACTIONS", None)
-                gate.run_build(selection, "portable")
-            self.assertEqual(calls, expected)
+                gate.run(selection, "vera:portable:1")
+            self.assertEqual(bool(calls), built)
+            self.assertEqual(set(calls), {"run"} if built else set())
             contract.wait.assert_called_once()
             contract.stop.assert_called_once()
 
@@ -1671,15 +1726,13 @@ class RepositoryVariables(unittest.TestCase):
         self.assertFalse(portable & set(outputs["jobs"]))
         self.assertFalse(portable & {entry["job"] for entry in outputs["matrix"]["include"]})
         archives = outputs["archives"]["include"]
-        expected_partitions = list(range(1, ROLES["portable"]["partitions"] + 1))
-        vera_parts = [archive.get("partition") for archive in archives
-                      if str(archive.get("partition", "")).startswith("vera")]
-        if vera_parts:
-            expected_partitions.extend(vera_parts)
-        self.assertEqual([archive.get("partition") for archive in archives], expected_partitions)
+        self.assertEqual([archive.get("partition") for archive in archives],
+                         list(range(1, ROLES["portable"]["partitions"] + 1)))
         for archive in archives:
             self.assertTrue(archive["run"])
         self.assertEqual(outputs["shards"]["include"], [])
+        self.assertIn("vera:portable", outputs["jobs"])
+        self.assertEqual([entry["packages"].split() for entry in outputs["vera"]["include"]], [VERA_ALONE, VERA_REST])
 
     def test_the_plan_step_reads_the_repository_variables(self):
         step = CI.split("- name: Select gate jobs", 1)[1].split("\n      - ", 1)[0]
@@ -1689,7 +1742,8 @@ class RepositoryVariables(unittest.TestCase):
 
     def test_build_and_shard_read_the_plan_outputs_gate_writes(self):
         jobs = workflow_jobs(CI)
-        for name in ("jobs", "archives", "shards", "matrix", "plan", "tests", "lint_passes", "lean_sources_hash"):
+        for name in ("jobs", "archives", "shards", "vera", "matrix", "plan", "tests", "lint_passes",
+                     "lean_sources_hash"):
             self.assertIn(f"{name}: ${{{{ steps.plan.outputs.{name} }}}}", jobs["plan"])
         self.assertIn("contains(fromJSON(needs.plan.outputs.jobs), 'build:portable')", jobs["build"])
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.archives) }}", jobs["build"])
@@ -1697,6 +1751,9 @@ class RepositoryVariables(unittest.TestCase):
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.shards) }}", jobs["shard"])
         partition = "${{ matrix.partition && format(':{0}', matrix.partition) || '' }}"
         self.assertIn(f'make gate-run JOB="build:${{{{ matrix.archive }}}}{partition}"', jobs["build"])
+        self.assertIn("contains(fromJSON(needs.plan.outputs.jobs), 'vera:portable')", jobs["vera"])
+        self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.vera) }}", jobs["vera"])
+        self.assertIn('make gate-run JOB="vera:${{ matrix.archive }}:${{ matrix.partition }}"', jobs["vera"])
 
     def test_a_push_to_main_builds_once_and_runs_the_slice_there(self):
         outputs = self.planned(GATE_EVENT="push", GATE_EVERYTHING="true", GATE_TIER="full")
@@ -2212,10 +2269,14 @@ class Verdict(unittest.TestCase):
 
     def test_a_selected_build_or_shard_that_was_skipped_fails(self):
         selection = sharded(4, everything=True)
-        for job in ("build", "shard"):
+        self.assertEqual(gate.verdict(self.needs(selection)), [])
+        for job in ("build", "shard", "vera"):
             problems = gate.verdict(self.needs(selection, **{job: "skipped"}))
             self.assertEqual(problems, [f"{job}: the plan selected {job}:portable but it was skipped"], job)
         self.assertEqual(gate.verdict(self.needs(selection, shard="failure")), ["shard: failure"])
+        self.assertEqual(gate.verdict(self.needs(selection, vera="failure")), ["vera: failure"])
+        self.assertEqual(gate.verdict(self.needs(sharded(4, "crates/gents-protocol/src/lib.rs", tier="draft"),
+                                                 vera="skipped")), [])
 
     def test_a_job_the_plan_left_out_may_be_skipped_but_not_fail(self):
         selection = select("README.md")
@@ -2981,7 +3042,7 @@ class ContractBuilds(unittest.TestCase):
         # Every Lean cache/save step guards on both snapshot and sources_hash.txt existing.
         for job_name in ("lean-contract", "test", "build"):
             with self.subTest(save_guard=job_name):
-                save_step = jobs[job_name].split("- name: Save cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                save_step = jobs[job_name].split("name: Save cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
                 self.assertIn("hashFiles('.gate/lean-contract/contracts.snapshot') != ''", save_step)
                 self.assertIn("hashFiles('.gate/lean-contract/sources_hash.txt') != ''", save_step)
 
@@ -2998,6 +3059,15 @@ class ContractBuilds(unittest.TestCase):
                 )
                 self.assertIn("name: lean-contract-snapshot", jobs[downstream])
                 self.assertIn("key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}", jobs[downstream])
+        # `vera` starts with `build` and runs the steps `build` anchors, in its order.
+        self.assertEqual(jobs["vera"].split("runs-on:", 1)[0].split("    needs:", 1)[1].replace("vera:", "build:"),
+                         jobs["build"].split("runs-on:", 1)[0].split("    needs:", 1)[1])
+        self.assertIn("GATE_LEAN_CONTRACT_DIR: .gate/lean-contract", jobs["vera"])
+        anchors = re.findall(r"^      - &(\S+)$", jobs["build"], flags=re.M)
+        aliases = re.findall(r"^      - \*(\S+)$", jobs["vera"], flags=re.M)
+        self.assertEqual([alias for alias in aliases if alias in anchors], anchors)
+        self.assertEqual(anchors[-1], "record-the-matrix-unit")
+        self.assertEqual(aliases[-1], "record-the-matrix-unit")
         self.assertIn("!cancelled()", jobs["shard"].split("runs-on:", 1)[0])
         self.assertIn("needs.build.result == 'success'", jobs["shard"].split("runs-on:", 1)[0])
         self.assertIn("name: lean-contract-snapshot", jobs["shard"])
@@ -3005,8 +3075,8 @@ class ContractBuilds(unittest.TestCase):
         # Resilient download: continue-on-error + fallback cache restore when download fails/expires.
         for downstream in ("test", "build", "shard"):
             with self.subTest(fallback=downstream):
-                download_step = jobs[downstream].split("- name: Download the Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
-                restore_step = jobs[downstream].split("- name: Restore cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                download_step = jobs[downstream].split("name: Download the Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                restore_step = jobs[downstream].split("name: Restore cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
                 self.assertIn("id: download-lean-contract", download_step)
                 self.assertIn("continue-on-error: true", download_step)
                 self.assertIn("steps.download-lean-contract.outcome != 'success'", restore_step)
@@ -3487,6 +3557,28 @@ class ReusePlan(unittest.TestCase):
         self.assertEqual(all_variants_reused["lint_variants"], [])
         self.assertNotIn("lint-variants", all_variants_reused["run"])
         self.assertIn("lint-variants", gate.reused_jobs(all_variants_reused))
+
+    def test_the_vera_jobs_are_reused_apart_from_the_build(self):
+        for count in (1, 6):
+            with self.subTest(count=count):
+                planned = sharded(count, everything=True)
+                builds = [entry["unit"] for entry in planned["archives"]]
+                keys = gate.unit_keys(planned, MEMBERS, TREE)
+                self.assertEqual({unit: info["job"] for unit, info in keys.items() if unit.startswith("vera:")},
+                                 {"vera:portable:1": "vera:portable", "vera:portable:2": "vera:portable"})
+                one = self.reused(sharded(count, everything=True), {"vera:portable:1"})
+                self.assertEqual([entry["unit"] for entry in one["vera"]], ["vera:portable:2"])
+                self.assertIn("vera:portable", one["run"])
+                both = self.reused(sharded(count, everything=True), {"vera:portable:1", "vera:portable:2"})
+                self.assertEqual(both["vera"], [])
+                self.assertEqual(gate.reused_jobs(both), {"vera:portable"})
+                self.assertEqual(set(both["jobs"]) - set(both["run"]), {"vera:portable"})
+                self.assertEqual(([entry["unit"] for entry in both["archives"]], both["shards"]),
+                                 (builds, planned["shards"]))
+                needs = Verdict().needs(both, vera="skipped")
+                self.assertEqual(gate.verdict(needs), [])
+                needs = Verdict().needs(one, vera="skipped")
+                self.assertEqual(gate.verdict(needs), ["vera: the plan selected vera:portable but it was skipped"])
 
     def test_record_mode_looks_nothing_up(self):
         with mock.patch.object(REUSE, "lookup", side_effect=AssertionError("looked up")):

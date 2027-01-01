@@ -13,6 +13,7 @@ pub struct ToolNodeOperationPolicy {
     pub schema_management: bool,
     pub query_tools: bool,
     pub write_tools: bool,
+    pub delete_tools: bool,
     pub session_history: bool,
     pub goal_tools: bool,
     pub goal_create: bool,
@@ -56,6 +57,15 @@ impl ToolNodeOperationPolicy {
         }
         if self.write_tools {
             emit("datastore-write", &[NodePermission::CollectionGet]);
+        }
+        if self.delete_tools {
+            emit(
+                "datastore-delete",
+                &[
+                    NodePermission::CollectionGet,
+                    NodePermission::DocumentDelete,
+                ],
+            );
         }
         if self.session_history {
             emit("session-history", &[NodePermission::DocumentRead]);
@@ -129,6 +139,7 @@ pub fn configured_tool_selection(
         selection.query_tools = merged.query_tools;
         selection.write_tools = merged.write_tools;
         selection.update_tools = merged.update_tools;
+        selection.delete_tools = merged.delete_tools;
     }
     Ok(selection)
 }
@@ -194,6 +205,7 @@ impl ToolNodeOperationPolicy {
             write_tools: !s.write_tools.is_empty()
                 || !s.update_tools.is_empty()
                 || !s.application_write_collections.is_empty(),
+            delete_tools: !s.delete_tools.is_empty(),
             session_history: s.enable_session_history_tool,
             goal_tools: s.enable_goal_tools,
             goal_create: s.enable_goal_tools && s.enable_goal_creation,

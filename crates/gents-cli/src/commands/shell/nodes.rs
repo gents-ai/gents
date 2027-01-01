@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 use edge::Edge as Handle;
-use gents_observe::client_projection::query::{load_node_snapshot_on, SnapshotReadError};
+use gents_observe::client_projection::query::{load_active_node_snapshot_on, SnapshotReadError};
 use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::{MenuId, Tone};
@@ -414,7 +414,7 @@ async fn probe(home: &Path, node: &RuntimeConnection) -> Result<(), SnapshotRead
     let (did, graphql) = (&node.node_did, &node.graphql);
     let endpoint = gents_service::home_state::remote_graphql_endpoint(home, did, graphql).await?;
     let access = ConfigAccess::Graphql(endpoint);
-    load_node_snapshot_on(&access, did).await.map(drop)
+    load_active_node_snapshot_on(&access, did).await.map(drop)
 }
 
 /// `node_did`'s saved connection, read without the writer lease.

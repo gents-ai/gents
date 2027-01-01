@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "DeleteToolDecl": {
+      "additionalProperties": false,
+      "description": "A declarative, schema-bounded, ACP-governed document-delete tool. Each declaration becomes one runtime `BoundedDeleteTool` that deletes at most one existing document (found by `_docID` when `key_fields` is absent/empty, or by a unique `key_fields` match with optional runtime/literal fills in `fields`), and defers authorization strictly to DefraDB ACP.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "description": "Optional fill declarations configuring runtime (`correlation`, `source_field`) or `literal` fills for declared `key_fields`.",
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "type": "array"
+        },
+        "key_fields": {
+          "description": "Optional lookup key fields; when absent or empty, the tool exposes a required `_docID` string argument instead.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection"
+      ],
+      "type": "object"
+    },
     "QueryToolDecl": {
       "description": "One bound read tool: one collection, a fixed projection, optional filter\nfills. The model never names the collection.",
       "properties": {
@@ -153,6 +198,37 @@
                 },
                 {
                   "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*query[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DeleteToolDecl"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "delete"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*delete[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
                   "type": "string",
                   "x-gents-note": "Surrounding whitespace is trimmed."
                 },

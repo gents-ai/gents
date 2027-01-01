@@ -79,6 +79,29 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(result["suites"]["first"]["missing_cases"], [("case-b", "validation")])
         self.assertEqual(result["suites"]["first"]["incomplete_cases"], [("case-a", "train")])
 
+    def test_ungraded_observations_are_distinct_from_missing_trials_and_failed_grades(self):
+        key = ("first", "case-a", "train")
+        for contained in (False, True):
+            report = self.report((*key, 1, 0), outcome="fail")
+            case = report["cases"]["first/case-a"]
+            observation = ({"state": "unreadable", "attempts": 2, "class": None} if contained else
+                           {"class": "abandoned", "stages": [{"terminal_state": "cancelled"}]})
+            if contained:
+                report["trials_detail"] = [
+                    dict(suite=key[0], case_id=key[1], split=key[2], trial_index=1, **observation),
+                    dict(suite=key[0], case_id=key[1], split=key[2], state="done", **case.pop("trials")[0]),
+                ]
+            else:
+                case["trials"].append(dict(trial_index=1, **observation))
+            result = check({"first": {key}}, [report], self.configuration, 3, Decimal("0"))
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["suites"]["first"]["graded"], 1)
+            self.assertEqual(result["failed_cases"][0]["trials"], [{"trial_index": 0}])
+            self.assertEqual(result["incomplete_evidence"], [{
+                "suite": key[0], "case_id": key[1], "split": key[2], "planned": 3,
+                "unobserved": 1, "ungraded": [dict(trial_index=1, **observation)],
+            }])
+
     def test_duplicate_incomparable_and_unusable_reports_are_refused(self):
         row = ("first", "case-a", "train", 3, 3)
         for reports, message in (([self.report(row), self.report(row)], "multiple results"),
@@ -219,6 +242,24 @@ class ReleaseEvidenceTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 report = self.report((*case, 3, 3), **fields)
                 check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+
+    def test_all_grades_cannot_hide_a_stopped_or_failed_launcher(self):
+        case = ("first", "case-a", "train")
+
+        def accepted(**fields):
+            report = self.report((*case, 3, 3), **fields)
+            return check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))["passed"]
+
+        ladder = dict(scope="ladder", shards=2, stopped_at_deadline=0)
+        self.assertTrue(accepted(**ladder, launcher_exits=[0, 0]))
+        for exits in ([0, 1], [None, 0], [0], [False, 0], None):
+            with self.subTest(exits=exits), self.assertRaisesRegex(ValueError, "launcher"):
+                accepted(**ladder, outcome="fail", launcher_exits=exits)
+        stopped = dict(stopped_at_deadline=True, outcome="fail")
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            accepted(**stopped)
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            accepted(scope="smoke", smoke_runs=[{**self.configuration, **stopped, "divergences": []}])
 
     def test_smoke_runs_must_match_the_report_revisions(self):
         case = ("first", "case-a", "train")

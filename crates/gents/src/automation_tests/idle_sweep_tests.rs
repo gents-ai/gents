@@ -177,7 +177,7 @@ async fn access_change_waits_out_the_quiet_window() {
     f.node.shutdown().await.expect("node shutdown");
 }
 
-#[nuclei::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn owed_access_sweep_runs_after_the_quiet_window() {
     let f = fixture().await;
     let mut reconciler = Reconciler::start(&f).await;
@@ -204,7 +204,7 @@ async fn owed_access_sweep_runs_after_the_quiet_window() {
     f.node.shutdown().await.expect("node shutdown");
 }
 
-#[nuclei::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn idle_tick_sweeps_after_the_safety_window() {
     let f = fixture().await;
     let mut reconciler = Reconciler::start(&f).await;

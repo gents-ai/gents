@@ -1451,8 +1451,8 @@ async fn fixture_moves(db: &gents_store::test_support::TestStore, id: &str) -> V
 #[nuclei::test(threads = 2)]
 async fn document_pack_collections_pair_only_by_explicit_opt_in() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/packs/shared_fixture");
+    let path =
+        gents_store::test_support::manifest_dir().join("tests/fixtures/packs/shared_fixture");
     let (bytes, _) = gents_pack::pack::archive::pack_dir(&path).unwrap();
     let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
     let a = test_p2p_db("shared-fixture-a").await;

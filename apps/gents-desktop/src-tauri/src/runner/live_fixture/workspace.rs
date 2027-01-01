@@ -47,13 +47,24 @@ pub(super) fn seed_repo_workspace(tool_root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The checkout around the working directory: Cargo and nextest run a test in
+/// its package directory, and the runner's harness starts it in the
+/// repository root.
 fn workspace_repo_root() -> Result<PathBuf> {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir
+    let directory = std::env::current_dir().context("reading the working directory")?;
+    directory
         .ancestors()
-        .nth(3)
+        .find(|root| {
+            root.join("apps/gents-desktop/src-tauri/Cargo.toml")
+                .is_file()
+        })
         .map(Path::to_path_buf)
-        .ok_or_else(|| anyhow!("failed to locate repo root from {}", manifest_dir.display()))
+        .ok_or_else(|| {
+            anyhow!(
+                "{} is not inside the repository; start the live-fixture runner from its checkout",
+                directory.display()
+            )
+        })
 }
 
 fn copy_repo_tree(src: &Path, dst: &Path) -> Result<()> {

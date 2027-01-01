@@ -319,14 +319,19 @@ impl AgentDaemon {
         let model_name = self.agent_config.model_name.clone();
         let inference_observation = (inputs.observation)();
         let rebinding = match &self.tool_rebinding {
-            Some(source) => Some(Arc::new(super::tool_rebinding::RequestToolRebinding::new(
-                source.clone(),
-                &self.agent_config,
-                self.slot_generation,
-                self.loop_tools.as_slice(),
-                lifecycle.claimed_tool_context()?,
-                in_flight_selection.clone(),
-            ))),
+            Some(source) => {
+                let rebinding = Arc::new(super::tool_rebinding::RequestToolRebinding::new(
+                    source.clone(),
+                    &self.agent_config,
+                    self.slot_generation,
+                    self.loop_tools.as_slice(),
+                    lifecycle.claimed_tool_context()?,
+                    in_flight_selection.clone(),
+                ));
+                in_flight_selection
+                    .set_detached_surface_reconciler(rebinding.detached_surface_reconciler());
+                Some(rebinding)
+            }
             None => None,
         };
         let enclosing = gents_loop::tool::ToolCallEnvelope::default().with_extension(

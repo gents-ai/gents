@@ -299,7 +299,7 @@ fn conform(
 }
 
 fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../..")
         .canonicalize()
         .expect("repository root")
@@ -819,6 +819,7 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         json!("  create  "),
         json!("\twrite\n"),
         json!(" update "),
+        json!(" delete "),
         json!(" query "),
         json!(null),
     ] {
@@ -876,12 +877,15 @@ fn surface_entry_key_fields_validate_exactly_as_the_deserializer_reads_them() {
     let schema = authored_pack_config_schema();
     let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
-    for kind in ["create", "upsert", "update"] {
+    for kind in ["create", "upsert", "update", "delete"] {
         for key_fields in [None, Some(json!(null)), Some(json!(["name"]))] {
             let mut config = surface_entry(json!(kind));
             if kind == "update" {
                 config["datastore_tool_surfaces"][0]["entries"][0]["fields"] =
                     json!([{"name": "status"}]);
+            }
+            if kind == "delete" {
+                config["datastore_tool_surfaces"][0]["entries"][0]["fields"] = json!([]);
             }
             if let Some(key_fields) = &key_fields {
                 config["datastore_tool_surfaces"][0]["entries"][0]["key_fields"] =
@@ -894,6 +898,17 @@ fn surface_entry_key_fields_validate_exactly_as_the_deserializer_reads_them() {
             );
         }
     }
+    let mut unknown_delete_prop = surface_entry(json!("delete"));
+    unknown_delete_prop["datastore_tool_surfaces"][0]["entries"][0]["fields"] = json!([]);
+    unknown_delete_prop["datastore_tool_surfaces"][0]["entries"][0]["filter_fields"] = json!([]);
+    assert!(
+        !decodes(&unknown_delete_prop, dir, None),
+        "the loader must reject unknown properties on delete entries"
+    );
+    assert!(
+        !validator.is_valid(&unknown_delete_prop),
+        "the schema must reject unknown properties on delete entries"
+    );
 }
 
 /// schemars generates no `pattern` of its own, so every patterned member of

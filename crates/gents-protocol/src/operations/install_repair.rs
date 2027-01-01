@@ -15,6 +15,7 @@ pub enum IncompatibleStoreKind {
     UnencryptedStore,
     MissingStoreKey,
     OtherVersionSchema,
+    LegacyPeerKey,
 }
 
 impl IncompatibleStoreKind {
@@ -38,6 +39,7 @@ impl IncompatibleStoreKind {
                 | Self::UnknownLineage
                 | Self::UnencryptedStore
                 | Self::OtherVersionSchema
+                | Self::LegacyPeerKey
         )
     }
 }
@@ -84,6 +86,7 @@ fn older_what(kind: IncompatibleStoreKind) -> Option<&'static str> {
         IncompatibleStoreKind::OtherVersionSchema => {
             Some("its collections' access policies or schema differ from this version's")
         }
+        IncompatibleStoreKind::LegacyPeerKey => Some("an older peer key file"),
         _ => None,
     }
 }
@@ -107,6 +110,7 @@ fn describe(kind: IncompatibleStoreKind, data_path: &Path) -> String {
         | IncompatibleStoreKind::UnknownLineage
         | IncompatibleStoreKind::UnencryptedStore
         | IncompatibleStoreKind::OtherVersionSchema
+        | IncompatibleStoreKind::LegacyPeerKey
         | IncompatibleStoreKind::UnsupportedOrCorrupt => format!(
             "{path} is not a store this version can read: it may be damaged, or made by a program other than Gents. Nothing in it was changed. To set it aside and start fresh, run `gents --home {home_word}` in a terminal and choose to set it aside"
         ),
@@ -752,6 +756,7 @@ mod tests {
             IncompatibleStoreKind::UnknownLineage,
             IncompatibleStoreKind::UnencryptedStore,
             IncompatibleStoreKind::OtherVersionSchema,
+            IncompatibleStoreKind::LegacyPeerKey,
         ] {
             let store = IncompatibleStore {
                 kind,

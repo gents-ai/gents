@@ -124,6 +124,91 @@ theorem compaction_post_request_within_recovery_band
     Nat.min_le_right _ _
   omega
 
+/-- The whole reserve the checkpoint costs the request it replaces: the rolling
+summary's output cap plus the tokens of the user messages kept verbatim. -/
+def checkpointReserve (summaryReserve keptReserve : Nat) : Nat :=
+  summaryReserve + keptReserve
+
+/-- Without kept user messages the checkpoint reserves only the summary's
+output cap. -/
+theorem checkpoint_reserve_zero_kept (summaryReserve : Nat) :
+    checkpointReserve summaryReserve 0 = summaryReserve := by
+  simp [checkpointReserve]
+
+/-- The recovery band invariant with both parts of the checkpoint reserve
+reserved: fixed layers plus the reserve plus the target stay within the band,
+so the kept messages cannot push the next turn over it. -/
+theorem compaction_post_request_within_recovery_band_checkpoint
+    (configuredKeepRecent effectiveInputBudget fixedInput summaryReserve keptReserve : Nat)
+    (hfits : fixedInput + checkpointReserve summaryReserve keptReserve ≤
+      recoveryBandBudget effectiveInputBudget) :
+    fixedInput + checkpointReserve summaryReserve keptReserve +
+        compactionRetentionTarget configuredKeepRecent effectiveInputBudget fixedInput
+          (checkpointReserve summaryReserve keptReserve) ≤
+      recoveryBandBudget effectiveInputBudget :=
+  compaction_post_request_within_recovery_band configuredKeepRecent effectiveInputBudget
+    fixedInput (checkpointReserve summaryReserve keptReserve) hfits
+
+/-- Kept user messages never take more than a quarter of the input budget, so
+a small model is not filled by them, and never more than their own ceiling. -/
+def keptMessagesCap (effectiveInputBudget : Nat) : Nat :=
+  min 20000 (effectiveInputBudget / 4)
+
+/-- The kept-message ceiling is fixed, whatever the model's budget. -/
+theorem kept_messages_cap_le_ceiling (effectiveInputBudget : Nat) :
+    keptMessagesCap effectiveInputBudget ≤ 20000 :=
+  Nat.min_le_left _ _
+
+/-- Kept user messages leave at least three quarters of the input budget for
+the request they are carried in. -/
+theorem four_kept_messages_cap_le_budget (effectiveInputBudget : Nat) :
+    4 * keptMessagesCap effectiveInputBudget ≤ effectiveInputBudget := by
+  unfold keptMessagesCap
+  have hquarter : min 20000 (effectiveInputBudget / 4) ≤ effectiveInputBudget / 4 :=
+    Nat.min_le_right _ _
+  have hdiv : 4 * (effectiveInputBudget / 4) ≤ effectiveInputBudget := by omega
+  omega
+
+/-- Kept messages only take what the rest of the checkpoint leaves free, so they never turn a request that fits into one that does not. -/
+def keptMessagesRoom (effectiveInputBudget fixedInput summaryReserve retainedTokens : Nat) : Nat :=
+  min (keptMessagesCap effectiveInputBudget)
+    (recoveryBandBudget effectiveInputBudget - fixedInput - summaryReserve - retainedTokens)
+
+/-- The room left for kept messages never exceeds their own cap. -/
+theorem kept_messages_room_le_cap (b fixed summary retained : Nat) :
+    keptMessagesRoom b fixed summary retained ≤ keptMessagesCap b := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap
+  generalize recoveryBandBudget b = band
+  omega
+
+/-- Once the fixed layers and reserve fill the recovery band, no kept messages fit. -/
+theorem kept_messages_room_zero_without_space (b fixed summary retained : Nat)
+    (h : recoveryBandBudget b ≤ fixed + summary + retained) :
+    keptMessagesRoom b fixed summary retained = 0 := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap at h ⊢
+  generalize recoveryBandBudget b = band at h ⊢
+  omega
+
+/-- Any positive kept-message room still fits inside the recovery band. -/
+theorem kept_messages_room_within_band (b fixed summary retained : Nat)
+    (h : 0 < keptMessagesRoom b fixed summary retained) :
+    fixed + summary + retained + keptMessagesRoom b fixed summary retained ≤
+      recoveryBandBudget b := by
+  unfold keptMessagesRoom at h ⊢
+  generalize keptMessagesCap b = cap at h ⊢
+  generalize recoveryBandBudget b = band at h ⊢
+  omega
+
+/-- Taking a larger retained reserve never leaves more room for kept messages, so the reserve taken before the split (retained = 0) is an upper bound. -/
+theorem kept_messages_room_antitone_retained (b f s r r' : Nat) (h : r ≤ r') :
+    keptMessagesRoom b f s r' ≤ keptMessagesRoom b f s r := by
+  unfold keptMessagesRoom
+  generalize keptMessagesCap b = cap
+  generalize recoveryBandBudget b = band
+  omega
+
 /-- When nothing binds but the band, the retained tail is exactly what the
 band leaves: the band is filled, not under-used. -/
 theorem compaction_retention_fills_recovery_band

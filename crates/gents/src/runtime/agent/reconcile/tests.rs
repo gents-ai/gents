@@ -1991,3 +1991,74 @@ async fn a_changed_plugin_resolution_changes_the_fingerprint_and_recreates_the_s
 }
 
 mod placement;
+
+#[nuclei::test]
+async fn stopped_readiness_publisher_keeps_previous_executor_available_on_reload() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let lineage = AgentLineage::provision("publisher-stop");
+    let did = &lineage.binding.agent_did;
+    let initial = lineage.revision("general");
+    let mut replacement = lineage.revision("general");
+    Arc::make_mut(&mut replacement.agent).system_prompt = "replacement".into();
+    let first = snapshot_for_agents(&node, did, vec![initial]).await;
+    let next = snapshot_for_agents(&node, did, vec![replacement]).await;
+    let (owner, status) = runtime_status_pair(&node, node.node_identity_did().unwrap());
+    let (served, mut observed) = mpsc::unbounded_channel();
+    let runner = move |_: AgentWithTools,
+                       _: Arc<ToolSurface>,
+                       requests: SharedRequestRx,
+                       _: Arc<WorkerCapacity>,
+                       generation: u64,
+                       mut shutdown: watch::Receiver<bool>| {
+        let served = served.clone();
+        async move {
+            loop {
+                nuclei::select! {
+                    _ = shutdown.changed() => return Ok(()),
+                    request = async { requests.lock().await.recv().await } => {
+                        let Some(request) = request else { return Ok(()) };
+                        served.send((request.request_id, generation)).unwrap();
+                    }
+                }
+            }
+        }
+    };
+    let (stop, shutdown) = watch::channel(false);
+    let mut supervisor = GenerationSupervisor::bootstrap(
+        first,
+        gents_inference::admission::AdmissionRegistry::new(node.clone()),
+        fast_retry_policy(),
+        runner,
+        status.clone(),
+        shutdown.clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    let initial = supervisor.current_snapshot();
+    status.readiness().publish_snapshot(&initial).await.unwrap();
+    let (active, routed) = watch::channel(initial.clone());
+    owner.close().await.unwrap();
+    supervisor
+        .handle_proposal(next, &active, shutdown)
+        .await
+        .unwrap();
+    let current = routed.borrow().clone();
+    assert_eq!(current.generation, initial.generation);
+    let request = background_child_request(1, did);
+    let expected = (request.request_id.clone(), initial.generation);
+    current.dispatchers[did]
+        .for_request(&request)
+        .send(request)
+        .unwrap();
+    assert_eq!(
+        nuclei::time::timeout(STALL_CEILING, observed.recv())
+            .await
+            .unwrap(),
+        Some(expected)
+    );
+    stop.send_replace(true);
+    supervisor.shutdown_slots().await.unwrap();
+    node.shutdown().await.unwrap();
+}

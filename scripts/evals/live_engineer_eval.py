@@ -490,9 +490,11 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
                   suites_revision=summary.get("suites_commit"),
                   divergences=summary.get("divergences"),
                   tokens={side: suites.total_counts(row["tokens"][side] for row in summary["rows"]) for side in ("input", "output")})
-    if args.scope == "smoke" and summary.get("target_sampling") is not True:
-        result.update(outcome="error", reason="the smoke run did not confirm target sampling")
-        return None
+    if args.scope == "smoke":
+        result["target_sampling"] = summary.get("target_sampling")
+        if result["target_sampling"] is not True:
+            result.update(outcome="error", reason="the smoke run did not confirm target sampling")
+            return None
     if summary.get("command_execution") != MODES[args.scope]["command_execution"]:
         result.update(outcome="error", reason=f"the run recorded command execution {summary.get('command_execution')!r}")
         return None
@@ -655,10 +657,12 @@ def run_full_ladder(args, out, home, work, result):
     ports = free_ports(len(homes))
     started = time.monotonic()
     processes = []
+    slots, extra = divmod(args.concurrency, args.shards)
     for index, (shard_home, port) in enumerate(zip(homes, ports), 1):
         processes.append(launch(args, shard_home, out / f"ladder-s{index}.log", work / f"{TARGET}.json", "all",
-                                max(1, args.concurrency // args.shards), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
-        time.sleep(args.stagger)
+                                slots + (index <= extra), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
+        if index < args.shards:
+            time.sleep(args.stagger)
     statuses = wait_all(processes, started + args.eval_timeout)
     result["launcher_exits"] = statuses
     cases, usage, failing_slots = {}, [], []
@@ -717,13 +721,15 @@ def run_full_ladder(args, out, home, work, result):
         copy_logs(shard_home, out, f"s{index}-")
     failed = [r for r in rung_rows if r["verdict"] == "fail"]
     short = [r for r in rung_rows if r["verdict"] == "incomplete"]
+    stopped = statuses.count(None)
     crashed = [status for status in statuses if status not in (0, None)]
     graded = [r for r in rung_rows if r["verdict"] in ("pass", "fail")]
-    if failed or short or crashed or not graded or unexpected:
+    if failed or short or stopped or crashed or not graded or unexpected:
         reason = "; ".join([f"{r['rung']} passed {r['passes']} of {r['finished']} finished trials (floor {args.rung_floor:.0%})" for r in failed]
                            + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short if r["finished"] < MIN_FINISHED]
                            + ([f"{len(result['missing_trials'])} missing and {len(result['unexpected_trials'])} unexpected grades"]
                               if missing or unexpected else [])
+                           + (["a ladder launcher stopped at the deadline"] if stopped else [])
                            + [f"a ladder launcher exited {status}" for status in crashed]
                            + ([] if graded else ["no rung was graded"]))
         outcome = "fail"
@@ -732,7 +738,7 @@ def run_full_ladder(args, out, home, work, result):
         outcome = "pass"
     result.update(outcome=outcome, reason=reason, rungs=rung_rows, cases=cases,
                   tokens={side: suites.total_counts(cell[side] for cell in usage) for side in ("input", "output")},
-                  deadline_secs=args.eval_timeout, stopped_at_deadline=sum(s is None for s in statuses))
+                  deadline_secs=args.eval_timeout, stopped_at_deadline=stopped)
 
 
 def run(args):
@@ -778,7 +784,7 @@ def base_result(args, model):
     if args.scope == "smoke":
         result["smoke_evidence"] = "harness_error"
         result["smoke_source"] = {key: os.environ.get("GITHUB_" + key.upper())
-                                  for key in ("run_id", "run_attempt", "event_name", "ref")}
+                                  for key in ("run_id", "run_attempt", "event_name", "ref", "sha")}
         if args.job_started:
             started = datetime.datetime.fromtimestamp(args.job_started, datetime.timezone.utc)
             result["smoke_source"]["started_utc"] = started.date().isoformat()
@@ -820,7 +826,8 @@ def render_summary(result):
         lines += ["- Scope: the ladder's rungs, train and validation cases",
                   f"- Case threshold (recorded, a trend): at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader",
                   f"- Job rule: fails when a rung passes fewer than {result['rung_floor']:.0%} of its finished trials "
-                  f"or finishes fewer than {result['min_finished']}, or any planned grade is missing or duplicated"]
+                  f"or finishes fewer than {result['min_finished']}, any planned grade is missing or duplicated, "
+                  "or a launcher fails or stops at the deadline"]
     lines += [f"- Model: `{result.get('model') or 'unset'}`, Gents `{result.get('gents_revision')}`, "
               f"suites `{result.get('suites_revision')}`, "
               f"sampling: {result.get('sampling')}",
@@ -908,10 +915,17 @@ def smoke_grades(path):
     if (result["scope"] != "smoke" or result["trials"] != SMOKE_TRIALS
             or result["sampling"] != TARGET_SAMPLING or not result["model"]
             or not source["run_id"] or not source["run_attempt"]
+            or source["sha"] != result["gents_revision"]
             or not all(result[field] and all(c in "0123456789abcdef" for c in result[field])
                        for field in REVISIONS)):
         raise ValueError(f"{path}: missing fixed smoke configuration or provenance")
     release_evidence.validate_launch(result)
+    runs = result["smoke_runs"]
+    launched = collections.Counter((run["suite"], run["case_id"]) for run in runs)
+    if (launched != collections.Counter(SMOKE_CASES)
+            or any(run["stopped_at_deadline"] is not False or run["target_sampling"] is not True
+                   for run in runs)):
+        raise ValueError(f"{path}: expected one completed launch per smoke case with target sampling")
     rows = result["trials_detail"]
     cases = result["cases"]
     expected = {"/".join(case) for case in SMOKE_CASES}
@@ -921,7 +935,7 @@ def smoke_grades(path):
     for suite, case in SMOKE_CASES:
         key = f"{suite}/{case}"
         members = [r for r in rows if (r["suite"], r["case_id"]) == (suite, case)]
-        counts, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
+        counts, _, _ = release_evidence.trial_counts(members, SMOKE_TRIALS, key, contained=True)
         release_evidence.validate_trial_seeds(members, result["seed_base"], key)
         finished, passes = counts
         if finished != SMOKE_TRIALS or any(suites.count(r["score_bp"]) is None for r in members):
@@ -1022,6 +1036,10 @@ def main():
     args = parser.parse_args()
     if args.trials < 1 or args.concurrency < 1 or not 0 < args.min_pass_rate <= 1:
         parser.error("--trials and --concurrency must be positive and --min-pass-rate in (0, 1]")
+    if args.scope == "ladder":
+        if args.shards < 1:
+            parser.error("--shards must be positive")
+        args.shards = min(args.shards, args.concurrency)
     if args.scope == "smoke":
         args.trials = max(args.trials, SMOKE_TRIALS)
         args.min_pass_rate = (args.trials // 2 + 1) / args.trials

@@ -83,6 +83,9 @@ for suite, cases in runs:
     if env.get("PARTIAL_USAGE") and suite == "agent-config":
         del view["report"]["cells"][0]["usage"]["output_tokens"]
     (run / "report.json").write_text(json.dumps(view))
+if env.get("HANG_AFTER_GRADES"):
+    import signal
+    signal.pause()
 sys.exit(int(env.get("LADDER_EXIT", "0")))
 '''
 
@@ -390,6 +393,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = qualify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 0)
+        daily = json.loads(path.read_text())
+        for field, value in (("smoke_runs", daily["smoke_runs"][:-1]),
+                             ("smoke_runs", daily["smoke_runs"][:2] + daily["smoke_runs"][:1]),
+                             ("smoke_runs", [{**run, "stopped_at_deadline": True} for run in daily["smoke_runs"]]),
+                             ("smoke_runs", [{**run, "target_sampling": False} for run in daily["smoke_runs"]]),
+                             ("smoke_source", {**daily["smoke_source"], "sha": "def"})):
+            with self.subTest(field=field, value=value):
+                path.write_text(json.dumps({**daily, field: value}))
+                self.assertNotEqual(qualify().returncode, 0)
+        path.write_text(json.dumps(daily))
         failure = self.result()
         failure["smoke_source"] = json.loads(path.read_text())["smoke_source"]
         failure["gents_revision"] = "abc"
@@ -820,6 +833,19 @@ class LiveEngineerEvalTests(unittest.TestCase):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
                           "--stagger", "0", *arguments, **environment)
 
+    def test_ladder_respects_a_budget_smaller_than_the_shard_count(self):
+        result = self.run_full("--concurrency", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.result()["shards"], 2)
+        self.assertEqual(sorted((r["GENTS_EVAL_SHARD"], r["argv"][2]) for r in self.records()),
+                         [("1/2", "1"), ("2/2", "1")])
+
+    def test_ladder_distributes_the_remaining_trial_slots(self):
+        result = self.run_full("--concurrency", "7", "--shards", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted((r["GENTS_EVAL_SHARD"], r["argv"][2]) for r in self.records()),
+                         [("1/3", "3"), ("2/3", "2"), ("3/3", "2")])
+
     def test_ladder_passes_when_every_rung_meets_its_floor(self):
         result = self.run_full("--seed-base", "2000", GENTS_EVAL_AGENT_MEMORY="off")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -907,6 +933,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.result()["outcome"], "error")
         self.assertIn("git status failed", self.result()["reason"])
         self.assertFalse(self.record.exists(), "no launcher started")
+
+    def test_ladder_stopped_after_all_grades_is_not_a_pass(self):
+        result = self.run_full("--shards", "1", "--eval-timeout", "5", HANG_AFTER_GRADES="1")
+        verdict = self.result()
+        self.assertEqual(verdict["stopped_at_deadline"], 1)
+        self.assertEqual(verdict["missing_trials"], [])
+        self.assertTrue(all(row["verdict"] == "pass" for row in verdict["rungs"]))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("launcher stopped at the deadline", verdict["reason"])
 
     def test_ladder_deadline_leaves_a_rung_incomplete_and_fails(self):
         result = self.run_full("--eval-timeout", "5", HANG_SUITE="agent-delegation")

@@ -3,8 +3,7 @@ use gents_protocol::document_query::{
         agent_message as message, agent_output_segment as segment, agent_tool_call as tool,
         compaction_entry as compaction,
     },
-    filed_under_session, filed_under_sessions, kind, Direction, Field, Filter, JsonPath, Query,
-    Selection,
+    filed_under_session, filed_under_sessions, kind, Direction, Field, Filter, Query, Selection,
 };
 use gents_protocol::output::{OutputSegment, OutputSource, TranscriptMessage};
 use gents_protocol::schemas::FiledUnderSession;
@@ -29,6 +28,38 @@ impl Scope {
             Self::Session(scope) => &scope.node_did,
             Self::Origin { node_did, .. } => node_did,
         }
+    }
+
+    /// A `Session` scope's filter holds each row to the session it is filed under. The wider
+    /// scopes' do not, so only they select that session, which is read by a second query, and
+    /// check the row against it.
+    pub(crate) fn with_filed_session<C>(&self, selection: Selection<C>) -> Selection<C>
+    where
+        C: FiledUnderSession,
+    {
+        match self {
+            Self::Session(_) => selection,
+            Self::Node(_) | Self::Origin { .. } => selection.filed_session(),
+        }
+    }
+
+    /// The rows of a view that selected what [`Self::with_filed_session`] asks, without the
+    /// relation.
+    pub(crate) fn checked_rows(
+        &self,
+        rows: serde_json::Value,
+    ) -> serde_json::Result<serde_json::Value> {
+        match self {
+            Self::Session(_) => Ok(rows),
+            Self::Node(_) | Self::Origin { .. } => filed_rows(rows),
+        }
+    }
+
+    pub(crate) fn decode_rows<T>(&self, rows: serde_json::Value) -> serde_json::Result<Vec<T>>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        serde_json::from_value(self.checked_rows(rows)?)
     }
 
     pub fn filter<C>(
@@ -59,17 +90,9 @@ impl Scope {
     }
 }
 
-/// Decodes the rows [`filed_rows`] keeps.
-pub(crate) fn decode_filed_rows<T>(rows: serde_json::Value) -> serde_json::Result<Vec<T>>
-where
-    T: serde::de::DeserializeOwned,
-{
-    serde_json::from_value(filed_rows(rows)?)
-}
-
 /// The rows filed under the session they name, without that relation; a row
 /// that names another session belongs to no session's history.
-pub(crate) fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
+fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
     let mut rows = Vec::<serde_json::Value>::deserialize(rows)?;
     rows.retain(filed_under_named_session);
     for row in rows.iter_mut().filter_map(serde_json::Value::as_object_mut) {
@@ -255,26 +278,27 @@ impl View for MessageRows {
     type Row = MessageRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.select(
-            Selection::new()
-                .field(message::DOC_ID)
-                .field(message::MESSAGE_KEY)
-                .field(message::SESSION_ID)
-                .field(message::NODE_DID)
-                .field(message::REQUESTER_DID)
-                .field(message::REQUEST_DOC_ID)
-                .field(message::PUBLICATION)
-                .field(message::OUTCOME)
-                .field(message::SEQUENCE)
-                .field(message::ROLE)
-                .field(message::NATIVE_ID)
-                .field(message::BLOCKS)
-                .field(message::CREATED_AT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(message::DOC_ID)
+                    .field(message::MESSAGE_KEY)
+                    .field(message::SESSION_ID)
+                    .field(message::NODE_DID)
+                    .field(message::REQUESTER_DID)
+                    .field(message::REQUEST_DOC_ID)
+                    .field(message::PUBLICATION)
+                    .field(message::OUTCOME)
+                    .field(message::SEQUENCE)
+                    .field(message::ROLE)
+                    .field(message::NATIVE_ID)
+                    .field(message::BLOCKS)
+                    .field(message::CREATED_AT),
+            ),
         )
     }
 }
@@ -300,21 +324,22 @@ impl View for MessageIdentities {
     type Row = MessageIdentityRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.0.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.0.select(
-            Selection::new()
-                .field(message::DOC_ID)
-                .field(message::REQUEST_DOC_ID)
-                .field(message::NODE_DID)
-                .field(message::SESSION_ID)
-                .field(message::REQUESTER_DID)
-                .field(message::MESSAGE_KEY)
-                .field(message::ROLE)
-                .field(message::SEQUENCE)
-                .filed_session(),
+            self.0.scope.with_filed_session(
+                Selection::new()
+                    .field(message::DOC_ID)
+                    .field(message::REQUEST_DOC_ID)
+                    .field(message::NODE_DID)
+                    .field(message::SESSION_ID)
+                    .field(message::REQUESTER_DID)
+                    .field(message::MESSAGE_KEY)
+                    .field(message::ROLE)
+                    .field(message::SEQUENCE),
+            ),
         )
     }
 }
@@ -333,42 +358,6 @@ impl View for MessageSequences {
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.0.select(Selection::new().field(message::SEQUENCE))
-    }
-}
-
-const SOURCE_KIND: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["kind"]);
-const SOURCE_SCOPE: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["scope"]);
-const SOURCE_TURN: JsonPath<segment::Doc, kind::Int> =
-    JsonPath::new(segment::SOURCE, &["turn_index"]);
-const SOURCE_ATTEMPT: JsonPath<segment::Doc, kind::Int> =
-    JsonPath::new(segment::SOURCE, &["attempt"]);
-const SOURCE_TOOL: JsonPath<segment::Doc, kind::Str> =
-    JsonPath::new(segment::SOURCE, &["tool_call_doc_id"]);
-const SOURCE_KEY: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["key"]);
-
-// DefraDB uses the first JSON leaf for the request/source index. Put
-// the selective coordinate before shared values such as the source kind.
-fn source_filter(source: &OutputSource) -> Filter<segment::Doc> {
-    match source {
-        OutputSource::ProviderTurn {
-            scope,
-            turn_index,
-            attempt,
-        } => Filter::json_eq(SOURCE_TURN, *turn_index)
-            .and(Filter::json_eq(SOURCE_ATTEMPT, *attempt))
-            .and(Filter::json_eq(SOURCE_SCOPE, scope.to_string()))
-            .and(Filter::json_eq(SOURCE_KIND, "provider_turn")),
-        OutputSource::ToolCall { tool_call_doc_id } => {
-            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
-                .and(Filter::json_eq(SOURCE_KIND, "tool_call"))
-        }
-        OutputSource::ToolEffectArguments { tool_call_doc_id } => {
-            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
-                .and(Filter::json_eq(SOURCE_KIND, "tool_effect_arguments"))
-        }
-        OutputSource::Authored { key } => {
-            Filter::json_eq(SOURCE_KEY, key).and(Filter::json_eq(SOURCE_KIND, "authored"))
-        }
     }
 }
 
@@ -402,25 +391,26 @@ impl View for SegmentRows {
     type Row = SegmentRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(segment::DOC_ID)
-                .field(segment::NODE_DID)
-                .field(segment::REQUESTER_DID)
-                .field(segment::SESSION_ID)
-                .field(segment::REQUEST_DOC_ID)
-                .field(segment::SOURCE)
-                .field(segment::ORDINAL)
-                .field(segment::WRITER)
-                .field(segment::RUNS)
-                .field(segment::PAYLOAD)
-                .field(segment::CLOSE)
-                .field(segment::CREATED_AT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(segment::DOC_ID)
+                    .field(segment::NODE_DID)
+                    .field(segment::REQUESTER_DID)
+                    .field(segment::SESSION_ID)
+                    .field(segment::REQUEST_DOC_ID)
+                    .field(segment::SOURCE)
+                    .field(segment::ORDINAL)
+                    .field(segment::WRITER)
+                    .field(segment::RUNS)
+                    .field(segment::PAYLOAD)
+                    .field(segment::CLOSE)
+                    .field(segment::CREATED_AT),
+            ),
         )
         .filter(self.scope.filter(
             segment::NODE_DID,
@@ -438,16 +428,23 @@ impl View for SegmentRows {
         if !self.exclude_document_ids.is_empty() {
             query = query.filter(Filter::none_of(segment::DOC_ID, &self.exclude_document_ids));
         }
+        // A source is matched on the scalar `source_key`, indexed with the request. A
+        // condition inside the JSON `source` can be taken by DefraDB for one on a related
+        // document, which then joins the filed session without its filter.
         query = match self.sources.as_slice() {
             [] => query,
-            [source] => query.filter(source_filter(source)),
-            sources => query.filter(Filter::any(sources.iter().map(source_filter))),
+            [source] => query.filter(Filter::eq(segment::SOURCE_KEY, source.canonical_key())),
+            sources => query.filter(Filter::any_of(
+                segment::SOURCE_KEY,
+                sources.iter().map(OutputSource::canonical_key),
+            )),
         };
         if self.provider_live_only {
-            query = query.filter(
-                Filter::json_eq(SOURCE_KIND, "provider_turn")
-                    .and(Filter::json_like(SOURCE_SCOPE, "inference.%")),
-            );
+            // The keys that start with `provider_turn:inference.`, `/` sorting right after
+            // `.`. DefraDB narrows the index by a range and not by `_like`.
+            query = query
+                .filter(Filter::ge(segment::SOURCE_KEY, "provider_turn:inference."))
+                .filter(Filter::lt(segment::SOURCE_KEY, "provider_turn:inference/"));
         }
         if let Some(limit) = self.limit {
             query = query.limit(limit);
@@ -523,48 +520,49 @@ impl View for ToolCallRows {
     type Row = gents_protocol::row::AgentToolCallRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(tool::DOC_ID)
-                .field(tool::TOOL_CALL_KEY)
-                .field(tool::NODE_DID)
-                .field(tool::SESSION_ID)
-                .field(tool::REQUEST_ID)
-                .field(tool::REQUEST_DOC_ID)
-                .field(tool::REQUESTER_DID)
-                .field(tool::MESSAGE_SEQUENCE)
-                .field(tool::TOOL_NAME)
-                .field(tool::TOOL_CALL_ID)
-                .field(tool::STATUS)
-                .field(tool::LIFECYCLE_STATE)
-                .field(tool::AWAIT_MODE)
-                .field(tool::STUCK_SINCE)
-                .field(tool::DEADLINE_AT)
-                .field(tool::CANCEL_CAUSE)
-                .field(tool::STARTED_AT)
-                .field(tool::COMPLETED_AT)
-                .field(tool::SELECTED_SERVICE_ID)
-                .field(tool::SELECTED_TOOL_NAME)
-                .field(tool::TOOL_FAILURE_CLASS)
-                .field(tool::DENIAL_REASON)
-                .field(tool::DENIED_ARGV)
-                .field(tool::DENIED_COMMAND)
-                .field(tool::DENIED_ARGUMENT)
-                .field(tool::DENIED_SUBCOMMAND)
-                .field(tool::DENIED_PREFIX)
-                .field(tool::POLICY_MODE)
-                .field(tool::POLICY_NETWORK)
-                .field(tool::LATENCY_MS)
-                .field(tool::JOB_PIN)
-                .field(tool::JOB_PROGRESS)
-                .field(tool::SPAWNED_BY_TOOL_CALL_DOC_ID)
-                .field(tool::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
-                .field(tool::TERMINAL_OUTPUT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(tool::DOC_ID)
+                    .field(tool::TOOL_CALL_KEY)
+                    .field(tool::NODE_DID)
+                    .field(tool::SESSION_ID)
+                    .field(tool::REQUEST_ID)
+                    .field(tool::REQUEST_DOC_ID)
+                    .field(tool::REQUESTER_DID)
+                    .field(tool::MESSAGE_SEQUENCE)
+                    .field(tool::TOOL_NAME)
+                    .field(tool::TOOL_CALL_ID)
+                    .field(tool::STATUS)
+                    .field(tool::LIFECYCLE_STATE)
+                    .field(tool::AWAIT_MODE)
+                    .field(tool::STUCK_SINCE)
+                    .field(tool::DEADLINE_AT)
+                    .field(tool::CANCEL_CAUSE)
+                    .field(tool::STARTED_AT)
+                    .field(tool::COMPLETED_AT)
+                    .field(tool::SELECTED_SERVICE_ID)
+                    .field(tool::SELECTED_TOOL_NAME)
+                    .field(tool::TOOL_FAILURE_CLASS)
+                    .field(tool::DENIAL_REASON)
+                    .field(tool::DENIED_ARGV)
+                    .field(tool::DENIED_COMMAND)
+                    .field(tool::DENIED_ARGUMENT)
+                    .field(tool::DENIED_SUBCOMMAND)
+                    .field(tool::DENIED_PREFIX)
+                    .field(tool::POLICY_MODE)
+                    .field(tool::POLICY_NETWORK)
+                    .field(tool::LATENCY_MS)
+                    .field(tool::JOB_PIN)
+                    .field(tool::JOB_PROGRESS)
+                    .field(tool::SPAWNED_BY_TOOL_CALL_DOC_ID)
+                    .field(tool::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
+                    .field(tool::TERMINAL_OUTPUT),
+            ),
         )
         .filter(
             self.scope
@@ -656,28 +654,29 @@ impl View for CompactionRows {
     type Row = gents_protocol::row::CompactionEntryRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(compaction::COMPACTION_KEY)
-                .field(compaction::SESSION_ID)
-                .field(compaction::REQUESTER_DID)
-                .field(compaction::REQUEST_DOC_ID)
-                .field(compaction::SEQUENCE)
-                .field(compaction::SUMMARY)
-                .field(compaction::FILES_READ)
-                .field(compaction::FILES_MODIFIED)
-                .field(compaction::MESSAGES_COMPACTED)
-                .field(compaction::COMPACTED_THROUGH_SEQUENCE)
-                .field(compaction::SOURCE_MESSAGE_VERSIONS)
-                .field(compaction::ORIGINAL_TOKENS)
-                .field(compaction::COMPACTED_TOKENS)
-                .field(compaction::CREATED_AT)
-                .field(compaction::NODE_DID)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(compaction::COMPACTION_KEY)
+                    .field(compaction::SESSION_ID)
+                    .field(compaction::REQUESTER_DID)
+                    .field(compaction::REQUEST_DOC_ID)
+                    .field(compaction::SEQUENCE)
+                    .field(compaction::SUMMARY)
+                    .field(compaction::FILES_READ)
+                    .field(compaction::FILES_MODIFIED)
+                    .field(compaction::MESSAGES_COMPACTED)
+                    .field(compaction::COMPACTED_THROUGH_SEQUENCE)
+                    .field(compaction::SOURCE_MESSAGE_VERSIONS)
+                    .field(compaction::ORIGINAL_TOKENS)
+                    .field(compaction::COMPACTED_TOKENS)
+                    .field(compaction::CREATED_AT)
+                    .field(compaction::NODE_DID),
+            ),
         )
         .filter(self.scope.filter(
             compaction::NODE_DID,

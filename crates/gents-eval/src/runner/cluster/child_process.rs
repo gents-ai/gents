@@ -1,8 +1,14 @@
 use std::net::{TcpListener, UdpSocket};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+#[cfg(unix)]
+use std::pin::Pin;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::task::{ready, Context, Poll};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -10,8 +16,10 @@ use gents_store::database_timing::DatabaseTimingReport;
 use gents_store::local::document_acp::DocumentAcp;
 use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
 use gents_store::local::store_key::{home_key_file, StoreEncryption};
-use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use nuclei::process::Command;
+#[cfg(unix)]
+use nuclei::io::unix::AsyncFd;
+#[cfg(unix)]
+use nuclei::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader, Interest};
 use nuclei::sync::{oneshot, watch};
 use serde_json::Value;
 
@@ -162,6 +170,440 @@ enum KillMode {
     SigKill,
 }
 
+#[cfg(unix)]
+struct AsyncPipe(AsyncFd<std::fs::File>);
+
+#[cfg(unix)]
+impl AsyncPipe {
+    fn from_fd(fd: OwnedFd) -> std::io::Result<Self> {
+        let raw = fd.as_raw_fd();
+        // SAFETY: `raw` is a live pipe descriptor owned by `fd`; `F_GETFL` and
+        // `F_SETFL` touch only this open file description's status flags.
+        unsafe {
+            let flags = libc::fcntl(raw, libc::F_GETFL);
+            if flags < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self(AsyncFd::with_interest(
+            std::fs::File::from(fd),
+            Interest::READABLE,
+        )?))
+    }
+}
+
+#[cfg(unix)]
+impl AsyncRead for AsyncPipe {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<std::io::Result<usize>> {
+        use std::io::Read as _;
+        loop {
+            let mut guard = ready!(self.0.poll_read_ready(cx))?;
+            match guard.try_io(|inner| inner.get_ref().read(buf)) {
+                Ok(Err(error)) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok(result) => return Poll::Ready(result),
+                Err(_) => continue,
+            }
+        }
+    }
+}
+
+/// Manages a `std::process::Child` without `nuclei::process::Child` so macOS
+/// never enters `nuclei` 0.5.10's kqueue `EVFILT_PROC` exit-watch recursion.
+/// Signals are sent only while holding `child` before it is reaped, preventing
+/// PID-reuse races.
+struct SharedChild {
+    #[cfg(unix)]
+    pid: u32,
+    child: Mutex<Option<Child>>,
+}
+
+impl SharedChild {
+    fn new(child: Child) -> Arc<Self> {
+        Arc::new(Self {
+            #[cfg(unix)]
+            pid: child.id(),
+            child: Mutex::new(Some(child)),
+        })
+    }
+
+    fn signal_term(&self) {
+        #[cfg(unix)]
+        {
+            let guard = self
+                .child
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(child) = guard.as_ref() {
+                // SAFETY: holding `guard` guarantees this direct child has not
+                // yet been reaped, so its PID cannot have been reused.
+                unsafe {
+                    libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            self.signal_kill();
+        }
+    }
+
+    fn signal_kill(&self) {
+        let mut guard = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(child) = guard.as_mut() {
+            let _ = child.kill();
+        }
+    }
+
+    fn reap_with_try_wait(&self) {
+        loop {
+            let done = {
+                let mut guard = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(_)) | Err(_) => {
+                            *guard = None;
+                            true
+                        }
+                        Ok(None) => false,
+                    },
+                    None => true,
+                }
+            };
+            if done {
+                return;
+            }
+            std::thread::park_timeout(Duration::from_millis(10));
+        }
+    }
+
+    fn wait_and_reap(&self) {
+        #[cfg(unix)]
+        {
+            let waitid_ok = loop {
+                // SAFETY: plain POSIX struct filled by the kernel.
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                // SAFETY: `WNOWAIT` observes child exit without reaping, so
+                // `self.pid` remains reserved until `child.wait()` below runs
+                // under `self.child`.
+                let rc = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        self.pid as libc::id_t,
+                        &mut info,
+                        libc::WEXITED | libc::WNOWAIT,
+                    )
+                };
+                if rc == 0 {
+                    break true;
+                }
+                if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                    break false;
+                }
+            };
+            if waitid_ok {
+                let mut guard = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(child) = guard.as_mut() {
+                    let _ = child.wait();
+                }
+                *guard = None;
+            } else {
+                self.reap_with_try_wait();
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            self.reap_with_try_wait();
+        }
+    }
+}
+
+struct KillOnDropGuard(Arc<SharedChild>);
+
+impl Drop for KillOnDropGuard {
+    fn drop(&mut self) {
+        self.0.signal_kill();
+    }
+}
+
+struct SupervisedChild {
+    shared_child: Arc<SharedChild>,
+    stdout: Option<std::process::ChildStdout>,
+    stderr: Option<std::process::ChildStderr>,
+    kill_tx: oneshot::Sender<KillMode>,
+    exited_rx: watch::Receiver<bool>,
+    #[cfg(test)]
+    reaped_rx: watch::Receiver<bool>,
+    supervisor: nuclei::Task<()>,
+}
+
+impl SupervisedChild {
+    fn spawn(
+        mut cmd: Command,
+        graceful_timeout: Duration,
+        on_exit: Option<(Arc<AtomicU32>, Arc<AtomicBool>)>,
+    ) -> std::io::Result<Self> {
+        let mut child = cmd.spawn()?;
+        let pid = child.id();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let shared_child = SharedChild::new(child);
+        if let Some((pid_cell, running_cell)) = &on_exit {
+            pid_cell.store(pid, Ordering::Release);
+            running_cell.store(true, Ordering::Release);
+        }
+
+        let (reaped_tx, mut reaped_rx) = watch::channel(false);
+        #[cfg(test)]
+        let test_reaped_rx = reaped_rx.clone();
+        let waiter_child = Arc::clone(&shared_child);
+        if let Err(err) = std::thread::Builder::new()
+            .name("eval-child-reap".to_owned())
+            .spawn(move || {
+                waiter_child.wait_and_reap();
+                let _ = reaped_tx.send(true);
+            })
+        {
+            shared_child.signal_kill();
+            shared_child.reap_with_try_wait();
+            if let Some((pid_cell, running_cell)) = on_exit {
+                pid_cell.store(0, Ordering::Release);
+                running_cell.store(false, Ordering::Release);
+            }
+            return Err(err);
+        }
+
+        let (exited_tx, exited_rx) = watch::channel(false);
+        let (kill_tx, mut kill_rx) = oneshot::channel::<KillMode>();
+        let sup_child = Arc::clone(&shared_child);
+        let kill_on_drop = KillOnDropGuard(Arc::clone(&shared_child));
+        let supervisor = nuclei::spawn(async move {
+            let _kill_on_drop = kill_on_drop;
+            let wait_reaped = async |rx: &mut watch::Receiver<bool>| {
+                let _ = rx.wait_for(|reaped| *reaped).await;
+            };
+            nuclei::select! {
+                () = wait_reaped(&mut reaped_rx) => {}
+                mode = &mut kill_rx => {
+                    match mode {
+                        Ok(KillMode::Graceful) => {
+                            sup_child.signal_term();
+                            if nuclei::time::timeout(
+                                graceful_timeout,
+                                wait_reaped(&mut reaped_rx),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                sup_child.signal_kill();
+                                wait_reaped(&mut reaped_rx).await;
+                            }
+                        }
+                        Ok(KillMode::SigKill) | Err(_) => {
+                            sup_child.signal_kill();
+                            wait_reaped(&mut reaped_rx).await;
+                        }
+                    }
+                }
+            }
+            if let Some((pid_cell, running_cell)) = on_exit {
+                pid_cell.store(0, Ordering::Release);
+                running_cell.store(false, Ordering::Release);
+            }
+            let _ = exited_tx.send(true);
+        });
+
+        Ok(Self {
+            shared_child,
+            stdout,
+            stderr,
+            kill_tx,
+            exited_rx,
+            #[cfg(test)]
+            reaped_rx: test_reaped_rx,
+            supervisor,
+        })
+    }
+}
+
+async fn run_docker_command(args: Vec<String>) {
+    let _ = nuclei::spawn_blocking(move || {
+        let _ = Command::new("docker")
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    })
+    .join()
+    .await;
+}
+
+fn spawn_stderr_pump(
+    stderr: std::process::ChildStderr,
+    eval_dir: PathBuf,
+    stderr_log: PathBuf,
+    tail: Arc<Mutex<String>>,
+) {
+    #[cfg(unix)]
+    {
+        if let Ok(pipe) = AsyncPipe::from_fd(OwnedFd::from(stderr)) {
+            nuclei::spawn(async move {
+                let mut reader = BufReader::new(pipe).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
+                let mut file = nuclei::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&stderr_log)
+                    .await
+                    .ok();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some(f) = file.as_mut() {
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
+                    }
+                    push_tail(&tail, &line);
+                }
+            })
+            .detach();
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        nuclei::spawn_blocking(move || {
+            use std::io::{BufRead as _, Write as _};
+            let _ = std::fs::create_dir_all(&eval_dir);
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&stderr_log)
+                .ok();
+            let reader = std::io::BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(f) = file.as_mut() {
+                    let _ = f.write_all(line.as_bytes());
+                    let _ = f.write_all(b"\n");
+                }
+                push_tail(&tail, &line);
+            }
+        })
+        .detach();
+    }
+}
+
+fn spawn_stdout_pump(
+    stdout: std::process::ChildStdout,
+    eval_dir: PathBuf,
+    stdout_log: PathBuf,
+    tail: Arc<Mutex<String>>,
+    ready_tx: oneshot::Sender<ReadinessInfo>,
+) -> nuclei::Task<Option<u64>> {
+    #[cfg(unix)]
+    {
+        match AsyncPipe::from_fd(OwnedFd::from(stdout)) {
+            Ok(pipe) => nuclei::spawn(async move {
+                let mut ready_tx = Some(ready_tx);
+                let mut reader = BufReader::new(pipe).lines();
+                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
+                let mut file = nuclei::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&stdout_log)
+                    .await
+                    .ok();
+                let mut accumulated = String::new();
+
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some(f) = file.as_mut() {
+                        let _ = f.write_all(line.as_bytes()).await;
+                        let _ = f.write_all(b"\n").await;
+                    }
+                    push_tail(&tail, &line);
+                    if ready_tx.is_some() {
+                        accumulated.push_str(&line);
+                        accumulated.push('\n');
+                        if let Some(info) = parse_readiness_json(&accumulated) {
+                            if let Some(tx) = ready_tx.take() {
+                                let _ = tx.send(info);
+                            }
+                            accumulated.clear();
+                        }
+                    }
+                }
+                parse_database_time(&read_tail(&tail))
+            }),
+            Err(_) => nuclei::spawn(async move {
+                drop(ready_tx);
+                None
+            }),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        nuclei::spawn_blocking(move || {
+            use std::io::{BufRead as _, Write as _};
+            let mut ready_tx = Some(ready_tx);
+            let _ = std::fs::create_dir_all(&eval_dir);
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&stdout_log)
+                .ok();
+            let mut accumulated = String::new();
+            let reader = std::io::BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(f) = file.as_mut() {
+                    let _ = f.write_all(line.as_bytes());
+                    let _ = f.write_all(b"\n");
+                }
+                push_tail(&tail, &line);
+                if ready_tx.is_some() {
+                    accumulated.push_str(&line);
+                    accumulated.push('\n');
+                    if let Some(info) = parse_readiness_json(&accumulated) {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(info);
+                        }
+                        accumulated.clear();
+                    }
+                }
+            }
+            parse_database_time(&read_tail(&tail))
+        })
+    }
+}
+
+fn push_tail(tail: &Arc<Mutex<String>>, line: &str) {
+    let mut buf = tail
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    buf.push_str(line);
+    buf.push('\n');
+    if buf.len() > STDERR_TAIL_LIMIT {
+        let drop_to = buf.len() - STDERR_TAIL_LIMIT;
+        let boundary = buf
+            .char_indices()
+            .find(|(idx, _)| *idx >= drop_to)
+            .map_or(buf.len(), |(idx, _)| idx);
+        buf.drain(..boundary);
+    }
+}
+
 #[derive(Clone, Debug)]
 struct ReadinessInfo {
     graphql_url: String,
@@ -207,6 +649,7 @@ pub struct ChildProcessNodeControl {
     config: ChildProcessConfig,
     pinned_p2p_port: Option<u16>,
     pid: Arc<AtomicU32>,
+    active_child: Arc<Mutex<Option<Arc<SharedChild>>>>,
     active_container: Arc<Mutex<Option<String>>>,
     running: Arc<AtomicBool>,
     shared: Mutex<SharedChildState>,
@@ -225,6 +668,7 @@ impl ChildProcessNodeControl {
             config,
             pinned_p2p_port,
             pid: Arc::new(AtomicU32::new(0)),
+            active_child: Arc::new(Mutex::new(None)),
             active_container: Arc::new(Mutex::new(None)),
             running: Arc::new(AtomicBool::new(false)),
             shared: Mutex::new(SharedChildState {
@@ -301,8 +745,7 @@ impl ChildProcessNodeControl {
         };
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
 
         if let Some(name) = &container_name {
             *self
@@ -311,149 +754,41 @@ impl ChildProcessNodeControl {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.clone());
         }
 
-        let mut child = cmd.spawn().map_err(|source| ClusterError::Spawn {
+        let supervised = SupervisedChild::spawn(
+            cmd,
+            GRACEFUL_SHUTDOWN_TIMEOUT,
+            Some((self.pid.clone(), self.running.clone())),
+        )
+        .map_err(|source| ClusterError::Spawn {
             home: self.config.home_dir.clone(),
             source,
         })?;
-        let child_pid = child.id();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+        *self
+            .active_child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Arc::clone(&supervised.shared_child));
 
         let eval_dir = self.config.home_dir.join(EVAL_DIR_NAME);
         let stderr_tail = Arc::new(Mutex::new(String::new()));
         let stderr_log = eval_dir.join("server.stderr.log");
-        if let Some(stderr) = stderr {
-            let tail = stderr_tail.clone();
-            let eval_dir = eval_dir.clone();
-            nuclei::spawn(async move {
-                let mut reader = BufReader::new(stderr).lines();
-                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
-                let mut file = nuclei::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&stderr_log)
-                    .await
-                    .ok();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    if let Some(f) = file.as_mut() {
-                        let _ = f.write_all(line.as_bytes()).await;
-                        let _ = f.write_all(b"\n").await;
-                    }
-                    let mut buf = tail
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    buf.push_str(&line);
-                    buf.push('\n');
-                    if buf.len() > STDERR_TAIL_LIMIT {
-                        let drop_to = buf.len() - STDERR_TAIL_LIMIT;
-                        let boundary = buf
-                            .char_indices()
-                            .find(|(idx, _)| *idx >= drop_to)
-                            .map_or(buf.len(), |(idx, _)| idx);
-                        buf.drain(..boundary);
-                    }
-                }
-            })
-            .detach();
+        if let Some(stderr) = supervised.stderr {
+            spawn_stderr_pump(stderr, eval_dir.clone(), stderr_log, stderr_tail.clone());
         }
 
         let (ready_tx, ready_rx) = oneshot::channel::<ReadinessInfo>();
         let stdout_tail = Arc::new(Mutex::new(String::new()));
         let stdout_log = eval_dir.join("server.stdout.log");
-        let stdout = stdout.map(|stdout| {
-            let tail = stdout_tail.clone();
-            nuclei::spawn(async move {
-                let mut ready_tx = Some(ready_tx);
-                let mut reader = BufReader::new(stdout).lines();
-                let _ = nuclei::fs::create_dir_all(&eval_dir).await;
-                let mut file = nuclei::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&stdout_log)
-                    .await
-                    .ok();
-                let mut accumulated = String::new();
-
-                while let Ok(Some(line)) = reader.next_line().await {
-                    if let Some(f) = file.as_mut() {
-                        let _ = f.write_all(line.as_bytes()).await;
-                        let _ = f.write_all(b"\n").await;
-                    }
-                    {
-                        let mut buf = tail
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        buf.push_str(&line);
-                        buf.push('\n');
-                        if buf.len() > STDERR_TAIL_LIMIT {
-                            let drop_to = buf.len() - STDERR_TAIL_LIMIT;
-                            let boundary = buf
-                                .char_indices()
-                                .find(|(idx, _)| *idx >= drop_to)
-                                .map_or(buf.len(), |(idx, _)| idx);
-                            buf.drain(..boundary);
-                        }
-                    }
-                    if ready_tx.is_some() {
-                        accumulated.push_str(&line);
-                        accumulated.push('\n');
-                        if let Some(info) = parse_readiness_json(&accumulated) {
-                            if let Some(tx) = ready_tx.take() {
-                                let _ = tx.send(info);
-                            }
-                            accumulated.clear();
-                        }
-                    }
-                }
-                parse_database_time(&read_tail(&tail))
-            })
+        let stdout = supervised.stdout.map(|stdout| {
+            spawn_stdout_pump(stdout, eval_dir, stdout_log, stdout_tail.clone(), ready_tx)
         });
 
-        let (exited_tx, exited_rx) = watch::channel(false);
-        let (kill_tx, mut kill_rx) = oneshot::channel::<KillMode>();
-        self.pid.store(child_pid, Ordering::Release);
-        self.running.store(true, Ordering::Release);
+        let exited_rx = supervised.exited_rx;
+        let kill_tx = supervised.kill_tx;
+        let supervisor = supervised.supervisor;
         {
             self.shared().exited_rx = exited_rx.clone();
         }
-
-        let pid_cell = self.pid.clone();
-        let running_cell = self.running.clone();
-        let supervisor = nuclei::spawn(async move {
-            nuclei::select! {
-                _ = child.wait() => {}
-                mode = &mut kill_rx => {
-                    match mode {
-                        Ok(KillMode::Graceful) => {
-                            #[cfg(unix)]
-                            {
-                                let pid = child.id();
-                                if pid != 0 {
-                                    // SAFETY: pid is our direct child process not yet reaped.
-                                    unsafe {
-                                        libc::kill(pid as libc::pid_t, libc::SIGTERM);
-                                    }
-                                }
-                            }
-                            if nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, child.wait())
-                                .await
-                                .is_err()
-                            {
-                                let _ = child.kill().await;
-                                let _ = child.wait().await;
-                            }
-                        }
-                        Ok(KillMode::SigKill) | Err(_) => {
-                            let _ = child.kill().await;
-                            let _ = child.wait().await;
-                        }
-                    }
-                }
-            }
-            pid_cell.store(0, Ordering::Release);
-            running_cell.store(false, Ordering::Release);
-            let _ = exited_tx.send(true);
-        });
 
         let (bridge_url, bridge_task) = match host_bridge {
             Some((url, task)) => (Some(url), Some(task)),
@@ -676,26 +1011,19 @@ impl ChildProcessNodeControl {
         if let Some(mut live) = live {
             if let Some(container_name) = live.container_name.take() {
                 if matches!(mode, KillMode::Graceful) {
-                    let _ = Command::new("docker")
-                        .args(["kill", "--signal=SIGTERM", &container_name])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .await;
+                    run_docker_command(vec![
+                        "kill".to_owned(),
+                        "--signal=SIGTERM".to_owned(),
+                        container_name.clone(),
+                    ])
+                    .await;
                     if let Some(tx) = live.kill_tx.take() {
                         let _ = tx.send(KillMode::Graceful);
                     }
                     let _ = nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, &mut live.supervisor)
                         .await;
                 }
-                let _ = Command::new("docker")
-                    .args(["rm", "-f", &container_name])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .await;
+                run_docker_command(vec!["rm".to_owned(), "-f".to_owned(), container_name]).await;
                 *self
                     .active_container
                     .lock()
@@ -714,6 +1042,10 @@ impl ChildProcessNodeControl {
                 let _ = bridge.join().await;
             }
         }
+        *self
+            .active_child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.pid.store(0, Ordering::Release);
         self.running.store(false, Ordering::Release);
     }
@@ -737,21 +1069,26 @@ impl Drop for ChildProcessNodeControl {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(name) = container_name {
-            let _ = std::process::Command::new("docker")
-                .args(["rm", "-f", &name])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
+            let _ = std::thread::Builder::new()
+                .name("eval-docker-rm".to_owned())
+                .spawn(move || {
+                    let _ = Command::new("docker")
+                        .args(["rm", "-f", &name])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                });
         }
-        let pid = self.pid.swap(0, Ordering::AcqRel);
-        let was_running = self.running.swap(false, Ordering::AcqRel);
-        if was_running && pid != 0 {
-            #[cfg(unix)]
-            // SAFETY: pid belongs to our direct child process while running is true.
-            unsafe {
-                libc::kill(pid as libc::pid_t, libc::SIGKILL);
-            }
+        self.pid.store(0, Ordering::Release);
+        self.running.store(false, Ordering::Release);
+        if let Some(child) = self
+            .active_child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            child.signal_kill();
         }
     }
 }
@@ -983,5 +1320,119 @@ mod tests {
         assert_eq!(info.graphql_url, "http://127.0.0.1:41234/api/v0/graphql");
         assert_eq!(info.p2p_peer_id.as_deref(), Some("peer-1"));
         assert_eq!(info.p2p_listen_addresses, vec!["peer-1@127.0.0.1:50001"]);
+    }
+
+    #[cfg(unix)]
+    fn assert_reaped(pid: u32) {
+        let mut status = 0;
+        // SAFETY: non-blocking probe checking our former child is no longer a zombie.
+        let rc = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
+        assert_eq!(
+            rc, -1,
+            "child {pid} must already be reaped (waitpid returned {rc})"
+        );
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD),
+            "expected ECHILD for already-reaped child {pid}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[nuclei::test]
+    async fn supervised_child_rapid_lifecycle_stress_has_no_crashes_or_zombies() {
+        const ITERATIONS: usize = 48;
+        let mut tasks = Vec::with_capacity(ITERATIONS);
+        for index in 0..ITERATIONS {
+            tasks.push(nuclei::spawn(async move {
+                let mode = index % 5;
+                let mut cmd = Command::new("/bin/sh");
+                cmd.stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                match mode {
+                    0 => {
+                        cmd.args(["-c", "echo fast-exit"]);
+                    }
+                    1 => {
+                        cmd.args([
+                            "-c",
+                            "trap 'kill $child 2>/dev/null; exit 0' TERM; echo ready; sleep 30 & child=$!; wait $child",
+                        ]);
+                    }
+                    2 => {
+                        cmd.args([
+                            "-c",
+                            "trap '' TERM; echo stubborn; while :; do sleep 0.05; done",
+                        ]);
+                    }
+                    3 => {
+                        cmd.args(["-c", "echo kill-me; exec sleep 30"]);
+                    }
+                    _ => {
+                        cmd.args(["-c", "echo drop-me; exec sleep 30"]);
+                    }
+                }
+                let graceful_timeout = Duration::from_millis(80);
+                let mut child =
+                    SupervisedChild::spawn(cmd, graceful_timeout, None).expect("spawn child");
+                let pid = child.shared_child.pid;
+                if let Some(stdout) = child.stdout.take() {
+                    let pipe = AsyncPipe::from_fd(OwnedFd::from(stdout)).expect("async stdout");
+                    let mut lines = BufReader::new(pipe).lines();
+                    let line = nuclei::time::timeout(Duration::from_secs(5), lines.next_line())
+                        .await
+                        .expect("timed out waiting for readiness line")
+                        .expect("failed to read readiness line");
+                    assert!(
+                        line.is_some(),
+                        "expected readiness line from child mode {mode}"
+                    );
+                }
+                match mode {
+                    0 => {
+                        let _ = child.exited_rx.wait_for(|exited| *exited).await;
+                        let _ = child.supervisor.join().await;
+                    }
+                    1 | 2 => {
+                        let _ = child.kill_tx.send(KillMode::Graceful);
+                        let _ = child.supervisor.join().await;
+                    }
+                    3 => {
+                        let _ = child.kill_tx.send(KillMode::SigKill);
+                        let _ = child.supervisor.join().await;
+                    }
+                    _ => {
+                        drop(child.kill_tx);
+                        let _ = child.supervisor.join().await;
+                    }
+                }
+                assert_reaped(pid);
+            }));
+        }
+        for task in tasks {
+            task.join().await.expect("stress task completed cleanly");
+        }
+    }
+
+    #[cfg(unix)]
+    #[nuclei::test]
+    async fn supervised_child_aborting_supervisor_kills_and_reaps_child() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .args(["-c", "echo alive; exec sleep 30"]);
+        let child = SupervisedChild::spawn(cmd, Duration::from_secs(5), None).expect("spawn child");
+        let pid = child.shared_child.pid;
+        let mut reaped_rx = child.reaped_rx.clone();
+        child.supervisor.abort();
+        drop(child);
+
+        nuclei::time::timeout(Duration::from_secs(5), reaped_rx.wait_for(|reaped| *reaped))
+            .await
+            .expect("aborted supervisor must kill and reap child within timeout")
+            .expect("reaper watch must report child reaped");
+        assert_reaped(pid);
     }
 }

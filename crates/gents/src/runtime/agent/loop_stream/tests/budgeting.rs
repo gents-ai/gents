@@ -141,6 +141,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
                         Vec::new(),
                         &tagged(&compacted_prefix),
                         &tagged(&retained_suffix),
+                        &[],
                     );
                 let boundary = gents_protocol::transcript::SourceBoundary {
                     boundary_version: 2,
@@ -164,6 +165,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
                         source_boundary: &boundary,
                         compacted_prefix: &compacted_prefix,
                         retained_suffix: &retained_suffix,
+                        kept_messages: &[],
                         checkpoint_messages: &retained_suffix,
                         replay_associations: &associations,
                         summary: "",
@@ -217,7 +219,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
         let result = match error.as_deref() {
             None if text == "done" => "dispatch",
             Some(error) if error.contains("NoOutputCapacity") => "zero_output_capacity",
-            Some(error) if error.contains("CannotFit") => "rebuilt_still_over",
+            Some(error) if error.contains("FixedInputExceedsBudget") => "rebuilt_still_over",
             _ => panic!("{}: unexpected terminal state: {error:?} after {text:?}", case.input.name),
         };
         case.check(

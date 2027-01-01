@@ -750,7 +750,7 @@ async fn install_inference(access: &ConfigAccess, owner: &str, source: Inference
 async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAgentBindings {
     let archive = nuclei::task::spawn_blocking(|| {
         let (bytes, _) = pack_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace_cycle_pack"),
+            &gents_store::test_support::manifest_dir().join("tests/fixtures/workspace_cycle_pack"),
         )
         .unwrap();
         PackArchive::from_bytes(&bytes).unwrap()
@@ -994,7 +994,7 @@ async fn create_work_unit(
 ) {
     let branch = format!("cycle-{attempt}");
     let sdl = nuclei::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        gents_store::test_support::manifest_dir()
             .join("tests/fixtures/workspace_cycle_pack/schemas/change_unit_work.graphql"),
     )
     .await

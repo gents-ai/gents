@@ -65,8 +65,14 @@
 \* route through `ObserverResync.deliver`, one chat read is out at a time and
 \* a change meanwhile asks for one more (`OneReadPerNode`), and opening a
 \* session is the direct refresh. Every read of its node, the first, one a
-\* feed's renewal or a requeue asks for, publishes through the fence as the
-\* full reload does (`FullFenced`).
+\* requeue asks for and one every tenth feed renewal asks for (the others
+\* replace the stream make-before-break and read nothing, Lean
+\* `ObserverResync.renewed`), publishes through the fence as the full reload
+\* does (`FullFenced`). A deferred scope read is followed at once by a read of
+\* the node that takes the scope's session rows from that scope read and
+\* publishes through the fence captured before it (`DeferredReuse` "scope";
+\* "own" captures a fence after it, the guard broken). It keeps the rows of
+\* the sessions it did not read, as every partial read does.
 \*
 \* Each boolean constant but `EventFence` is TRUE in the fixed design and
 \* breaks one guard; `EventFence` is FALSE in it.
@@ -90,12 +96,14 @@ CONSTANTS
   TriggeredDefers,   \* a scope holding a trigger-caused request waits for the full reload
   RefreshFenced,     \* a direct refresh publishes only through its fence
   FullFenced,        \* a full reload publishes only through its fence
-  EventFence         \* a request event rejects a partial read in flight
+  EventFence,        \* a request event rejects a partial read in flight
+  DeferredReuse      \* what follows a deferred scope read: "none", "scope", "own"
 
 ASSUME \A flag \in {CollectionsFenced, RequeueRejected, FailureResyncs, OneReadPerNode,
                     PartialMovesFence, TriggeredDefers, RefreshFenced, FullFenced,
                     EventFence} :
          flag \in BOOLEAN
+ASSUME DeferredReuse \in {"none", "scope", "own"}
 
 Collections == {"cfg", "ses", "req"}
 \* The parts a partial read reads alone.
@@ -117,6 +125,7 @@ VARIABLES
   fullFenced,    \* the full reload's fence moved since its capture
   fullRead,      \* part -> version the full reload read
   fullCand,      \* the full reload read the trigger candidate
+  reuse,         \* the full reload takes the session scope's rows from the scope read
   coll,          \* "idle" | "captured" | "read": the partial read
   collParts,     \* the parts the partial read reads
   collFenced,    \* the partial read's fence moved since its capture
@@ -132,7 +141,7 @@ VARIABLES
 
 runtimeVars == <<db, dbCand>>
 countVars == <<drops, touches, renews, failures>>
-fullVars == <<full, fullFenced, fullRead, fullCand>>
+fullVars == <<full, fullFenced, fullRead, fullCand, reuse>>
 collVars == <<coll, collParts, collFenced, collRead, scopeRenews>>
 refreshVars == <<refresh, refreshFenced, refreshRead, refreshCand, refreshes>>
 shown == <<store, storeCand>>
@@ -164,6 +173,7 @@ Init ==
   /\ fullFenced = FALSE
   /\ fullRead = [c \in Collections |-> 0]
   /\ fullCand = FALSE
+  /\ reuse = FALSE
   /\ coll = "idle"
   /\ collParts = {}
   /\ collFenced = FALSE
@@ -239,8 +249,8 @@ Drop ==
   /\ coll' = "idle"
   /\ refreshFenced' = (refreshFenced \/ EventMovesReloads)
   /\ UNCHANGED <<runtimeVars, touches, renews, failures, pending, queued,
-                 fullFenced, fullRead, fullCand, collParts, collFenced, collRead,
-                 scopeRenews, refresh, refreshRead, refreshCand, refreshes, shown,
+                 fullFenced, fullRead, fullCand, reuse, collParts, collFenced,
+                 collRead, scopeRenews, refresh, refreshRead, refreshCand, refreshes, shown,
                  outcome>>
 
 RefreshBegin ==
@@ -267,8 +277,8 @@ Deliver(c) ==
   /\ IF c \in Partial
        THEN queued' = queued \cup {c} /\ UNCHANGED pending
        ELSE pending' = TRUE /\ UNCHANGED queued
-  /\ UNCHANGED <<runtimeVars, stream, countVars, full, fullRead, fullCand, coll,
-                 collParts, collRead, scopeRenews, refresh, refreshRead,
+  /\ UNCHANGED <<runtimeVars, stream, countVars, full, fullRead, fullCand, reuse,
+                 coll, collParts, collRead, scopeRenews, refresh, refreshRead,
                  refreshCand, refreshes, shown, outcome>>
 
 \* Every root armed: `SubscriptionsReady` queues the full reload.
@@ -289,6 +299,7 @@ StartFull ==
   /\ queued' = {}
   /\ full' = "captured"
   /\ fullFenced' = FALSE
+  /\ reuse' = FALSE
   /\ touches' = 0
   /\ renews' = 0
   /\ UNCHANGED <<runtimeVars, undelivered, stream, drops, failures, fullRead,
@@ -298,10 +309,11 @@ StartFull ==
 ReadFull ==
   /\ full = "captured"
   /\ full' = "read"
-  /\ fullRead' = db
+  /\ fullRead' = [c \in Collections |->
+                    IF reuse /\ c = "ses" THEN collRead[c] ELSE db[c]]
   /\ fullCand' = dbCand
   /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, pending, queued,
-                 fullFenced, shown, outcome>>
+                 fullFenced, reuse, shown, outcome>>
   /\ UNCHANGED collVars /\ UNCHANGED refreshVars
 
 PublishFull ==
@@ -318,8 +330,8 @@ PublishFull ==
             /\ refreshFenced' = (refreshFenced \/ PublicationMovesReloads)
             /\ UNCHANGED pending
   /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, queued, fullFenced,
-                 fullRead, fullCand, coll, collParts, collRead, scopeRenews,
-                 refresh, refreshRead, refreshCand, refreshes>>
+                 fullRead, fullCand, reuse, coll, collParts, collRead,
+                 scopeRenews, refresh, refreshRead, refreshCand, refreshes>>
 
 ----
 \* Partial read (`ObserverResync.collectionStartable`, `startCollections`,
@@ -365,21 +377,30 @@ CollSettlement ==
   ELSE IF collFenced /\ CollectionsFenced THEN "superseded"
   ELSE "published"
 
+\* The shell reads the node at once after a deferred scope read.
+RereadsAtOnce == CollSettlement = "deferred" /\ DeferredReuse # "none"
+
 PublishColl ==
   /\ coll = "read"
   /\ coll' = "idle"
   /\ LET next == requeue(CollSettlement) IN
        /\ queued' = (queued \cup IF next = "parts" /\ RequeueRejected THEN collParts ELSE {})
-       /\ pending' = (pending \/ next = "node")
+       /\ pending' = (pending \/ (next = "node" /\ ~RereadsAtOnce))
+  /\ IF RereadsAtOnce
+       THEN full' = "captured" /\ reuse' = TRUE
+       ELSE UNCHANGED <<full, reuse>>
   /\ IF CollSettlement = "published"
        THEN /\ store' = [c \in Collections |->
                           IF c \in collParts THEN collRead[c] ELSE store[c]]
             /\ storeCand' = (storeCand /\ "ses" \notin collParts)
             /\ fullFenced' = (fullFenced \/ PartialMovesReloads)
             /\ refreshFenced' = (refreshFenced \/ PartialMovesReloads)
-       ELSE UNCHANGED <<shown, fullFenced, refreshFenced>>
-  /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, full, fullRead,
-                 fullCand, collParts, collFenced, collRead, scopeRenews, refresh,
+       ELSE /\ fullFenced' = IF RereadsAtOnce
+                              THEN DeferredReuse = "scope" /\ collFenced
+                              ELSE fullFenced
+            /\ UNCHANGED <<shown, refreshFenced>>
+  /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, fullRead, fullCand,
+                 collParts, collFenced, collRead, scopeRenews, refresh,
                  refreshRead, refreshCand, refreshes, outcome>>
 
 ----
@@ -406,7 +427,7 @@ RefreshPublish ==
             /\ collFenced' = (collFenced \/ PublicationMovesReloads)
             /\ UNCHANGED pending
   /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, queued, full,
-                 fullRead, fullCand, coll, collParts, collRead, scopeRenews,
+                 fullRead, fullCand, reuse, coll, collParts, collRead, scopeRenews,
                  refreshFenced, refreshRead, refreshCand, refreshes, outcome>>
 
 ----
@@ -447,11 +468,13 @@ TypeOK ==
   /\ dbCand \in BOOLEAN /\ storeCand \in BOOLEAN
   /\ fullCand \in BOOLEAN /\ refreshCand \in BOOLEAN
   /\ outcome \in {"none", "published", "rejected"}
+  /\ reuse \in BOOLEAN
 
 \* A read of the whole node that can still show what the runtime holds: not
 \* read yet, read it, or will be rejected and queued again.
 FullOwns(c) ==
   \/ full = "captured"
+       /\ (c # "ses" \/ ~reuse \/ collRead[c] = db[c] \/ fullFenced)
   \/ full = "read" /\ (fullRead[c] = db[c] \/ fullFenced)
   \/ refresh = "captured"
   \/ refresh = "read" /\ (refreshRead[c] = db[c] \/ refreshFenced)
