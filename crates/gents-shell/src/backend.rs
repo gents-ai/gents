@@ -116,7 +116,7 @@ mod tests {
     use alacritty_terminal::index::{Column, Line};
     use alacritty_terminal::term::test::TermSize;
     use alacritty_terminal::term::{Config, Term};
-    use alacritty_terminal::vte::ansi::Processor;
+    use alacritty_terminal::vte::ansi::{self, Processor};
     use ratatui::layout::Rect;
     use ratatui::style::{Color, Style};
     use ratatui::{Terminal, TerminalOptions, Viewport};
@@ -124,19 +124,26 @@ mod tests {
     use super::Screen;
 
     const WIDTH: u16 = 64;
+    const TINT: u8 = 4;
 
-    /// The characters a terminal shows after the frames are drawn over each other.
-    fn rendered(frames: &[&str]) -> Term<VoidListener> {
+    /// A terminal after the frames are drawn over each other: each a row of text on black,
+    /// tinted from the left for as many columns as it says.
+    fn rendered(frames: &[(&str, u16)]) -> Term<VoidListener> {
+        // `NO_COLOR` would have crossterm write no colour at all, stray or not.
+        ratatui::crossterm::style::force_color_output(true);
         let mut sent = Vec::new();
         let viewport = Viewport::Fixed(Rect::new(0, 0, WIDTH, 1));
         let options = TerminalOptions { viewport };
         let mut terminal = Terminal::with_options(Screen::new(&mut sent), options).unwrap();
-        for text in frames {
+        for &(text, tinted) in frames {
             terminal
                 .draw(|frame| {
-                    frame
-                        .buffer_mut()
-                        .set_string(0, 0, text, Style::new().bg(Color::Black));
+                    let buf = frame.buffer_mut();
+                    buf.set_string(0, 0, text, Style::new().bg(Color::Black));
+                    buf.set_style(
+                        Rect::new(0, 0, tinted, 1),
+                        Style::new().bg(Color::Indexed(TINT)),
+                    );
                 })
                 .unwrap();
         }
@@ -148,22 +155,52 @@ mod tests {
         term
     }
 
+    /// The characters a terminal shows after the frames are drawn over each other.
     fn shown(frames: &[&str]) -> String {
-        let term = rendered(frames);
+        let frames: Vec<_> = frames.iter().map(|&text| (text, 0)).collect();
+        let term = rendered(&frames);
         let row = &term.grid()[Line(0)];
         let text: String = (0..WIDTH.into()).map(|at| row[Column(at)].c).collect();
         text.trim_end().to_owned()
     }
 
+    /// The columns a terminal shows tinted after the frames are drawn over each other.
+    fn tinted(frames: &[(&str, u16)]) -> Vec<u16> {
+        let term = rendered(frames);
+        let row = &term.grid()[Line(0)];
+        (0..WIDTH)
+            .filter(|&at| row[Column(at.into())].bg == ansi::Color::Indexed(TINT))
+            .collect()
+    }
+
     #[test]
-    fn a_wide_emoji_preserves_the_background_in_its_second_column() {
-        for (frames, column) in [(["界abc", "a🗣️ Jody"], 2), (["      ", "🗣️ Jody"], 1)]
-        {
-            let term = rendered(&frames);
-            assert_eq!(
-                term.grid()[Line(0)][Column(column)].bg,
-                term.grid()[Line(0)][Column(column - 1)].bg
-            );
+    fn a_tinted_row_with_an_emoji_leaves_no_colour_behind() {
+        let long = "the queue was waiting for several long builds to finish now";
+        let margin = " ".repeat(usize::from(WIDTH - 2));
+        // The emulator counts the first emoji as one column and the second as two.
+        for emoji in ["\u{1F5E3}\u{FE0F}", "\u{2B50}\u{FE0F}"] {
+            let first = format!("{emoji} Jody: the big builds wait");
+            let second = format!("a{emoji} Jody");
+            let last = format!("{margin}{emoji}");
+            for (before, row, width) in [
+                (long, &first, WIDTH - 4),
+                ("      ", &first, WIDTH - 4),
+                // The emoji's second or first column lands on the tail of a wide character.
+                ("界abc", &first, WIDTH - 4),
+                ("界abc", &second, WIDTH - 4),
+                (long, &last, WIDTH),
+            ] {
+                let (plain, lit) = ((before, 0), (row.as_str(), width));
+                let block: Vec<u16> = (0..width).collect();
+                assert_eq!(tinted(&[plain, lit]), block, "{before:?} {row:?}");
+                assert_eq!(
+                    tinted(&[plain, lit, plain]),
+                    [0u16; 0],
+                    "{before:?} {row:?}"
+                );
+            }
+            let was_lit = [("界abc", WIDTH - 4), (second.as_str(), 0)];
+            assert_eq!(tinted(&was_lit), [0u16; 0], "{emoji}");
         }
     }
 
