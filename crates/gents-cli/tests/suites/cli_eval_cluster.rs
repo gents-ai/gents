@@ -784,7 +784,8 @@ const SEED_ITEM_SDL: &str = "type SeedItem {\n  label: String\n}\n";
 const PART_SDL: &str = "type Part {\n  sku: String\n}\n";
 
 fn trigger_pack_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents/tests/fixtures/eval_runner/trigger_pack")
+    gents_store::test_support::manifest_dir()
+        .join("../gents/tests/fixtures/eval_runner/trigger_pack")
 }
 
 fn directory_pack_digest(pack_dir: &Path) -> String {

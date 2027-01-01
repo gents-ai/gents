@@ -74,11 +74,17 @@ pub(super) fn capture_nodes(
     }
 }
 
-/// `capture` with the cluster tokens of its filter bound.
+/// `capture` with the cluster tokens of its filter and `signed_by` bound.
 fn bound_to_cluster(capture: &Capture, cluster: &EvalCluster) -> Capture {
     let mut bound = capture.clone();
-    if let Capture::Documents { filter, .. } = &mut bound {
+    if let Capture::Documents {
+        filter, signed_by, ..
+    } = &mut bound
+    {
         *filter = expand_cluster_tokens_in(filter, cluster);
+        if let Some(by) = signed_by {
+            *by = expand_cluster_tokens_in(by, cluster);
+        }
     }
     bound
 }

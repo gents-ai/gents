@@ -97,16 +97,20 @@ impl EvalCase {
             )];
         }
         let mut named = Named::default();
+        let mut problems = Vec::new();
         for document in shared
             .into_iter()
             .chain(&self.fixtures)
             .flat_map(|fixtures| &fixtures.documents)
         {
             let what = format!("fixture document {}", document.collection);
-            named.tokens(&what, &document.document);
+            if value_has_cluster_tokens(&document.document) {
+                problems.push(format!(
+                    "{what} holds a cluster token; fixture documents are installed before cluster nodes boot, so put cluster tokens in stage prompts, seeds or captures"
+                ));
+            }
             named.node(what, document.node);
         }
-        let mut problems = Vec::new();
         for stage in &self.stages {
             let stage_id = &stage.stage_id;
             named.node(format!("stage {stage_id}"), stage.node);
@@ -178,9 +182,54 @@ impl Named {
     }
 }
 
+fn value_has_cluster_tokens(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !cluster_token_nodes(text).is_empty(),
+        Value::Array(items) => items.iter().any(value_has_cluster_tokens),
+        Value::Object(fields) => fields.values().any(value_has_cluster_tokens),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixture_documents_refuse_cluster_tokens_while_capture_signed_by_admits_in_bounds() {
+        let case: EvalCase = serde_json::from_value(serde_json::json!({
+            "case_id": "tokens",
+            "split": "train",
+            "nodes": 2,
+            "fixtures": {
+                "documents": [{
+                    "collection": "Note",
+                    "node": 0,
+                    "document": {"owner": "$node_1_did"}
+                }]
+            },
+            "stages": [{
+                "stage_id": "s0",
+                "prompt": "Check $node_1_did.",
+                "capture": [{
+                    "kind": "documents",
+                    "name": "notes",
+                    "collection": "Note",
+                    "filter": {"owner": {"_eq": "$node_0_did"}},
+                    "signed_by": "$node_1_did",
+                    "fields": ["_docID"]
+                }],
+                "checks": []
+            }]
+        }))
+        .unwrap();
+        let problems = case.topology_problems(None);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("fixture document Note holds a cluster token"),
+            "{problems:?}"
+        );
+    }
 
     #[test]
     fn a_cluster_token_is_read_back_as_the_node_it_was_written_for() {
