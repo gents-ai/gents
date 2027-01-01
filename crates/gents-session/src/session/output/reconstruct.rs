@@ -199,13 +199,13 @@ pub(super) async fn preload_request_output_segments(
     Ok(())
 }
 
-/// `session_id` is the session of the header that first published these
-/// references; its records are filed there.
 struct ReferencedSegments {
     rows: Vec<gents_protocol::output::rows::OutputSegmentRow>,
     reused: BTreeSet<RequestKey>,
 }
 
+/// `session_id` is the session of the header that first published these
+/// references; its records are filed there.
 async fn load_referenced_segments(
     access: ReadAccess<'_, '_>,
     header: &gents_protocol::output::rows::TranscriptMessageRow,
@@ -261,8 +261,6 @@ async fn load_referenced_segments(
                 .collect::<Result<Vec<_>>>()?,
         );
     }
-    // Snapshot membership before invalidation, but only for requests this
-    // header can reference. A history pass may have preloaded the entire session.
     let reused = if cache.reuse_node_scans && !matches!(access, ReadAccess::Txn(_)) {
         request_hint
             .into_iter()
