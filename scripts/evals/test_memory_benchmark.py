@@ -44,6 +44,26 @@ class MemoryBenchmarkTests(unittest.TestCase):
         self.assertTrue(all(result["answers"].values()))
         self.assertNotIn(benchmark.NOTES[0], json.dumps(result))
 
+    def test_preexisting_search_history_cannot_answer_the_probe(self):
+        a, b, _ = zip("abc", benchmark.NOTES)
+        history = search(1, a, b)
+        record = export([[history], [search(2, b)]], {})
+        calls = record["stages"][0]["transcript"]["calls"]
+        calls[1]["request"]["messages"][:0] = calls[0]["request"]["messages"]
+        result = benchmark.score(record)
+        self.assertEqual(result["search_results_per_turn"], [0, 1])
+        self.assertEqual(result["evidence"], {"A": False, "B": True})
+
+    def test_reused_id_belongs_to_the_current_call_after_history_replacement(self):
+        a, b, _ = zip("abc", benchmark.NOTES)
+        record = export([[], [search(1, a)], [search(1, b)], [search(1)]], {})
+        calls = record["stages"][0]["transcript"]["calls"]
+        for call, name in zip(calls[2:], ("script", "other")):
+            call["request"]["messages"][0]["tool_calls"] = [{"id": "1", "function": {"name": name}}]
+        result = benchmark.score(record)
+        self.assertEqual(result["search_results_per_turn"], [0, 1, 1, 0])
+        self.assertEqual(result["first_turn_with_both"], 3)
+
     def test_abstention_and_evidence_are_independent_of_correct_queue(self):
         a, b, c = zip("abc", benchmark.NOTES)
         record = export([[], [search(1, b, c)]], {"queue": "blue", "ran": "yes",
