@@ -3,8 +3,8 @@ import Proofs.Documents.DatastoreProtection
 import Proofs.Session.SourceFieldFill
 import Proofs.Tools.DocumentSigner
 
-/-! Model of `DatastoreToolSurface` entries (`create`, `update`, and `query`
-filter fills). Upsert target selection (`create` vs `update` by writer
+/-! Model of `DatastoreToolSurface` entries (`create`, `update`, `delete`, and
+`query` filter fills). Upsert target selection (`create` vs `update` by writer
 provenance) lives in `Proofs.Tools.DatastoreUpsert`.
 
 - Every entry shares `Documents.DatastoreProtection.protectedCollections`,
@@ -21,6 +21,10 @@ provenance) lives in `Proofs.Tools.DatastoreUpsert`.
   `_docID` (when `key_fields` is absent) or unique `key_fields` match, writes
   only declared non-key fields, never creates, and defers write authorization
   strictly to DefraDB ACP (no `signed_only_by` block).
+- `delete` (`DatastoreWrite.Delete`) removes at most one existing document
+  found by `_docID` (when `key_fields` is absent) or unique `key_fields` match
+  (with optional runtime/literal fills on key fields), refuses protected or
+  managed collections, and defers delete authorization strictly to DefraDB ACP.
 - `query` filter fills bridge directly into
   `Session.SourceFieldFill.queryFilterDisposition`. -/
 
@@ -480,5 +484,212 @@ theorem written_has_at_least_one_non_absent_field (collection : String) (fields 
   next => cases h
 
 end Update
+
+/-! ## Bounded ACP-governed delete (`kind: "delete"`) -/
+
+namespace Delete
+
+/-- A delete declaration is well-formed when the collection is allowed for
+write/delete (never protected or managed), any declared keys are distinct and
+never `_docID` or `_signer`, and any declared `fields` (configuring fills on
+key fields) have distinct well-formed names that each belong to `keys`. -/
+def wellFormedDeclaration (collection : String) (managed : Bool)
+    (fields : List Field) (keys : List String) : Bool :=
+  let collectionAllowed :=
+    !Documents.DatastoreProtection.writeDeclarationRefused
+      (protectedCollections.contains collection) managed
+  let fieldNames := fields.map (·.name)
+  let validKeys :=
+    keys.eraseDups.length == keys.length &&
+    keys.all (fun k =>
+      !k.isEmpty && k != docIdArg && k != DocumentSigner.reservedField)
+  let validFields :=
+    fieldNames.eraseDups.length == fieldNames.length &&
+    fields.all fieldWellFormed &&
+    fields.all (fun f => keys.contains f.name)
+  collectionAllowed && validKeys && validFields
+
+/-- Whether `key` is supplied by the caller (not given a non-caller fill in
+`fields`). -/
+def keyIsCallerSupplied (fields : List Field) (key : String) : Bool :=
+  Update.keyIsCallerSupplied fields key
+
+/-- Argument names exposed to the caller: `[_docID]` when `keys` is empty,
+otherwise caller-supplied key fields. Filled key fields are always hidden. -/
+def exposed (fields : List Field) (keys : List String) : List String :=
+  if keys.isEmpty then [docIdArg]
+  else keys.filter (keyIsCallerSupplied fields)
+
+inductive Outcome where
+  | deleted
+  | refusedProtected
+  | refusedRuntimeFilled
+  | refusedMissingTarget
+  | refusedInvalid
+  | refusedUncorrelated
+  | refusedNotFound
+  | refusedAmbiguous
+  | refusedAcp
+  deriving DecidableEq, Repr
+
+def noUndeclaredArgs (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
+  let allowed := exposed fields keys
+  supplied.all (allowed.contains ·)
+
+def targetSupplied (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
+  if keys.isEmpty then supplied.contains docIdArg
+  else (keys.filter (keyIsCallerSupplied fields)).all (supplied.contains ·)
+
+def missingRuntimeContext (fields : List Field) (keys : List String) (request : Request) : Bool :=
+  (fields.any (·.fill == .correlation) && !request.correlation) ||
+  fields.any (fun f =>
+    f.fill == .sourceField && (f.required || keys.contains f.name) &&
+      !hasNonEmptySource request f.name)
+
+/-- Decision for one bounded delete call. Check order matches the runtime
+execution pipeline: collection/declaration validity (including managed
+collections), filled-key override refusal, undeclared argument refusal, caller
+target presence, runtime fill context resolution, single-target lookup, and
+DefraDB ACP (`acpAllowsDelete`). -/
+def call (collection : String) (managed : Bool) (fields : List Field) (keys : List String)
+    (supplied : List String) (request : Request) (matchCount : Update.MatchCount)
+    (acpAllowsDelete : Bool) : Outcome :=
+  if !DatastoreWrite.wellFormed collection then .refusedProtected
+  else if !wellFormedDeclaration collection managed fields keys then .refusedInvalid
+  else if fields.any (fun f => f.fill != .caller && supplied.contains f.name) then
+    .refusedRuntimeFilled
+  else if !noUndeclaredArgs fields keys supplied then .refusedInvalid
+  else if !targetSupplied fields keys supplied then .refusedMissingTarget
+  else if missingRuntimeContext fields keys request then .refusedUncorrelated
+  else
+    match matchCount with
+    | .none => .refusedNotFound
+    | .several => .refusedAmbiguous
+    | .one => if acpAllowsDelete then .deleted else .refusedAcp
+
+theorem call_eq_deleted_iff (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
+    (acpAllowsDelete : Bool) :
+    call collection managed fields keys supplied request matchCount acpAllowsDelete = .deleted ↔
+      DatastoreWrite.wellFormed collection = true ∧
+      wellFormedDeclaration collection managed fields keys = true ∧
+      fields.any (fun f => f.fill != .caller && supplied.contains f.name) = false ∧
+      noUndeclaredArgs fields keys supplied = true ∧
+      targetSupplied fields keys supplied = true ∧
+      missingRuntimeContext fields keys request = false ∧
+      matchCount = .one ∧
+      acpAllowsDelete = true := by
+  unfold call
+  cases DatastoreWrite.wellFormed collection <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases wellFormedDeclaration collection managed fields keys <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases fields.any (fun f => f.fill != .caller && supplied.contains f.name) <;>
+    simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
+  cases noUndeclaredArgs fields keys supplied <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases targetSupplied fields keys supplied <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases missingRuntimeContext fields keys request <;>
+    simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
+  cases matchCount <;> cases acpAllowsDelete <;> simp
+
+theorem rejects_protected_collection (collection : String) (managed : Bool)
+    (fields : List Field) (keys supplied : List String) (request : Request)
+    (matchCount : Update.MatchCount) (acpAllowsDelete : Bool)
+    (guarded : protectedCollections.contains collection = true) :
+    wellFormedDeclaration collection managed fields keys = false ∧
+      call collection managed fields keys supplied request matchCount acpAllowsDelete = .refusedProtected := by
+  refine ⟨?_, ?_⟩
+  · simp only [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused,
+      guarded, Bool.true_or, Bool.not_true, Bool.false_and]
+  · simp only [call, DatastoreWrite.wellFormed, guarded, Bool.not_true, Bool.not_false, ↓reduceIte]
+
+theorem rejects_managed_collection (collection : String)
+    (fields : List Field) (keys supplied : List String) (request : Request)
+    (matchCount : Update.MatchCount) (acpAllowsDelete : Bool) :
+    wellFormedDeclaration collection true fields keys = false ∧
+      call collection true fields keys supplied request matchCount acpAllowsDelete ≠ .deleted := by
+  have hwf : wellFormedDeclaration collection true fields keys = false := by
+    simp [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused]
+  refine ⟨hwf, ?_⟩
+  intro hok
+  have h := ((call_eq_deleted_iff ..).mp hok).2.1
+  rw [hwf] at h
+  cases h
+
+theorem only_deletes_single_match (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
+    (acpAllowsDelete : Bool)
+    (ok : call collection managed fields keys supplied request matchCount acpAllowsDelete = .deleted) :
+    matchCount = .one :=
+  ((call_eq_deleted_iff ..).mp ok).2.2.2.2.2.2.1
+
+theorem never_deletes_missing (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (acpAllowsDelete : Bool) :
+    call collection managed fields keys supplied request .none acpAllowsDelete ≠ .deleted := by
+  intro h
+  exact absurd (only_deletes_single_match collection managed fields keys supplied request .none acpAllowsDelete h) (by decide)
+
+theorem never_deletes_ambiguous (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (acpAllowsDelete : Bool) :
+    call collection managed fields keys supplied request .several acpAllowsDelete ≠ .deleted := by
+  intro h
+  exact absurd (only_deletes_single_match collection managed fields keys supplied request .several acpAllowsDelete h) (by decide)
+
+theorem acp_denial_blocks_delete (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount) :
+    call collection managed fields keys supplied request matchCount false ≠ .deleted := by
+  intro ok
+  have hacp := ((call_eq_deleted_iff ..).mp ok).2.2.2.2.2.2.2
+  exact absurd hacp (by decide)
+
+theorem target_by_doc_id_exposes_doc_id (fields : List Field) :
+    exposed fields [] = [docIdArg] := by
+  simp [exposed]
+
+theorem fills_are_never_exposed (fields : List Field) (keys : List String) (f : Field)
+    (mem : f ∈ fields) (filled : f.fill ≠ .caller)
+    (uniqueNames : ∀ g ∈ fields, g.name = f.name → g = f)
+    (notDocId : f.name ≠ docIdArg) :
+    f.name ∉ exposed fields keys := by
+  intro hmem
+  simp only [exposed] at hmem
+  split at hmem
+  · simp only [List.mem_singleton] at hmem
+    exact notDocId hmem
+  · simp only [List.mem_filter, keyIsCallerSupplied, Update.keyIsCallerSupplied] at hmem
+    obtain ⟨_, hcond⟩ := hmem
+    cases hfind : fields.find? (fun x => x.name == f.name) with
+    | none =>
+      have hnone := List.find?_eq_none.mp hfind f mem
+      simp at hnone
+    | some g =>
+      have hg_mem := List.mem_of_find?_eq_some hfind
+      have hg_eq : g.name = f.name := by
+        simpa using List.find?_some hfind
+      have hgf := uniqueNames g hg_mem hg_eq
+      rw [hfind, hgf] at hcond
+      simp [filled] at hcond
+
+theorem caller_cannot_override_filled_key (collection : String) (managed : Bool) (fields : List Field)
+    (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
+    (acpAllowsDelete : Bool) (f : Field) (mem : f ∈ fields) (filled : f.fill ≠ .caller)
+    (wf : DatastoreWrite.wellFormed collection = true)
+    (declWf : wellFormedDeclaration collection managed fields keys = true)
+    (callerSupplied : supplied.contains f.name = true) :
+    call collection managed fields keys supplied request matchCount acpAllowsDelete = .refusedRuntimeFilled := by
+  have hne : (f.fill != .caller) = true := by
+    cases hf : f.fill with
+    | caller => exact absurd hf filled
+    | correlation => rfl
+    | sourceField => rfl
+    | literal => rfl
+  have hany : fields.any (fun g => g.fill != .caller && supplied.contains g.name) = true := by
+    rw [List.any_eq_true]
+    exact ⟨f, mem, by rw [hne, callerSupplied]; decide⟩
+  simp only [call, wf, declWf, hany, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+
+end Delete
 
 end DatastoreWrite

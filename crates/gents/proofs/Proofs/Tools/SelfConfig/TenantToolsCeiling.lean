@@ -106,6 +106,7 @@ structure ToolsProfile where
   enableMcpServices : Bool
   enableUnrestrictedDatastore : Bool
   datastoreSurfaceIds : List String
+  hasDeleteSurface : Bool := false
   enableUnapprovedPlugins : Bool
   allowUnpinnedPluginRun : Bool
   pluginSelections : List PluginSelection
@@ -138,6 +139,7 @@ structure ToolsPatch where
   enableMcpServices : Option Bool := none
   enableUnrestrictedDatastore : Option Bool := none
   datastoreSurfaceIds : Option (List String) := none
+  hasDeleteSurface : Option Bool := none
   enableUnapprovedPlugins : Option Bool := none
   allowUnpinnedPluginRun : Option Bool := none
   pluginSelections : Option (List PluginSelection) := none
@@ -170,6 +172,7 @@ def applyPatch (stored : ToolsProfile) (patch : ToolsPatch) : ToolsProfile :=
   , enableMcpServices := patch.enableMcpServices.getD stored.enableMcpServices
   , enableUnrestrictedDatastore := patch.enableUnrestrictedDatastore.getD stored.enableUnrestrictedDatastore
   , datastoreSurfaceIds := patch.datastoreSurfaceIds.getD stored.datastoreSurfaceIds
+  , hasDeleteSurface := patch.hasDeleteSurface.getD stored.hasDeleteSurface
   , enableUnapprovedPlugins := patch.enableUnapprovedPlugins.getD stored.enableUnapprovedPlugins
   , allowUnpinnedPluginRun := patch.allowUnpinnedPluginRun.getD stored.allowUnpinnedPluginRun
   , pluginSelections := patch.pluginSelections.getD stored.pluginSelections
@@ -1064,6 +1067,8 @@ def toToolPolicySurface (eff : ToolsProfile) : ToolPolicy.Surface :=
   , backgroundTools := .none
   , writeTools :=
       if eff.enableUnrestrictedDatastore || !eff.datastoreSurfaceIds.isEmpty then .all else .none
+  , deleteTools :=
+      if eff.hasDeleteSurface then .all else .none
   , queryTools :=
       if eff.enableUnrestrictedDatastore || !eff.datastoreSurfaceIds.isEmpty then .all else .none
   , pluginTools := .none }
@@ -1073,6 +1078,20 @@ def toToolPolicySurface (eff : ToolsProfile) : ToolPolicy.Surface :=
 def nativePermissionsForSurface (eff : ToolsProfile) : List String :=
   (Identity.Configuration.toolOperationSources
     (toToolPolicySurface eff) eff.enablePackInstall).map Prod.snd
+
+theorem query_only_datastore_surface_does_not_grant_delete_document
+    (eff : ToolsProfile)
+    (hNoDelete : eff.hasDeleteSurface = false)
+    (hNoGoalCreate : eff.enableGoalCreation = false)
+    (hNoSelfConfig : eff.selfConfigCategories = [])
+    (hNoPack : eff.enablePackInstall = false)
+    (hNoP2p : eff.enableP2pMutations = false) :
+    "delete-document" ∉ nativePermissionsForSurface eff := by
+  simp [nativePermissionsForSurface, Identity.Configuration.toolOperationSources,
+    toToolPolicySurface, Identity.Configuration.datastoreScopeEnabled,
+    Identity.Configuration.selfConfigScopeEnabled, Identity.Configuration.selfConfigCategoryEnabled,
+    Identity.Configuration.schemaToolPermissions,
+    hNoDelete, hNoGoalCreate, hNoSelfConfig, hNoPack, hNoP2p]
 
 structure ProjectionDelta where
   granted : List String
@@ -1180,7 +1199,8 @@ theorem tenant_projection_matches_configuration_owner_and_grants_no_schema_chang
         · simp only [↓reduceIte, List.mem_map, Prod.mk.injEq] at h
           rcases h with ⟨x, hx, _, rfl⟩
           exact hx
-      rcases hQMem with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h)
+      rcases hQMem with (((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h)
+      · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto

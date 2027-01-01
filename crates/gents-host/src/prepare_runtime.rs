@@ -130,6 +130,12 @@ async fn prepare_inner(
     if let Some(config) = recorded {
         gents_store::local::document_acp::ensure_home_opens(&config)?;
     }
+    let key_home = home.clone();
+    let custom_key = args.p2p_secret_key_path.clone();
+    nuclei::task::spawn_blocking(move || {
+        crate::serve::preflight_peer_keys(&key_home, custom_key.as_deref())
+    })
+    .await?;
     let build = gents_store::service::executable_build_id().await?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {

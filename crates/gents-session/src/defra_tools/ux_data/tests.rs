@@ -1203,3 +1203,198 @@ async fn a_page_updates_across_writers_with_literal_fill_and_queries_with_litera
 
     fixture.node.shutdown().await.expect("node shutdown");
 }
+
+#[nuclei::test]
+async fn a_page_deletes_through_declared_delete_tool_and_revalidates_page_grant() {
+    use crate::defra_tools::defra_write::{BoundedDeleteParams, BoundedDeleteTool};
+
+    let fixture = Fixture::new().await;
+    fixture
+        .access
+        .grant_node_permission(&fixture.client_did, NodePermission::DocumentDelete)
+        .await
+        .unwrap();
+    fixture
+        .write_board_page(vec![declared(
+            "board",
+            &[
+                "list_tasks",
+                "add_task",
+                "delete_task_by_id",
+                "delete_task_by_title",
+                "delete_task_filled",
+            ],
+        )])
+        .await;
+    let mut surface = board_surface(&fixture.node_did, "board", true);
+    let entries = surface["entries"]["entries"].as_array_mut().unwrap();
+    entries.push(json!({
+        "kind": "delete",
+        "tool_name": "delete_task_by_id",
+        "collection": "BoardTask",
+        "description": "Delete a task by _docID."
+    }));
+    entries.push(json!({
+        "kind": "delete",
+        "tool_name": "delete_task_by_title",
+        "collection": "BoardTask",
+        "description": "Delete a task by title.",
+        "key_fields": ["title"]
+    }));
+    entries.push(json!({
+        "kind": "delete",
+        "tool_name": "delete_task_filled",
+        "collection": "BoardTask",
+        "description": "Delete with runtime fill.",
+        "key_fields": ["title"],
+        "fields": [{"name": "title", "fill": "correlation"}]
+    }));
+    fixture.write_surface(surface).await;
+
+    let created_local = fixture
+        .call(
+            "board",
+            "add_task",
+            json!({"title": "local-del", "lane": "todo"}),
+        )
+        .await
+        .unwrap();
+    let local_doc_id = created_local["output"]["document_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deleted_local = fixture
+        .call(
+            "board",
+            "delete_task_by_id",
+            json!({"_docID": local_doc_id}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted_local["kind"], "delete");
+    assert_eq!(deleted_local["output"]["deleted"], true);
+    assert_eq!(deleted_local["output"]["document_id"], local_doc_id);
+
+    // Client-signed HTTP path via `client_access` (exercises `client_schema` + `delete_document_with_schema`).
+    let created_http = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "add_task".into(),
+            args: json!({"title": "http-del", "lane": "todo"}),
+        },
+    )
+    .await
+    .unwrap();
+    let http_doc_id = created_http["output"]["document_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deleted_http = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "delete_task_by_title".into(),
+            args: json!({"title": "http-del"}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted_http["kind"], "delete");
+    assert_eq!(deleted_http["output"]["deleted"], true);
+    assert_eq!(deleted_http["output"]["document_id"], http_doc_id);
+
+    // Runtime-filled delete tool is refused from a page.
+    let fill_err = fixture.refusal("board", "delete_task_filled").await;
+    assert_eq!(
+        fill_err,
+        "tool \"delete_task_filled\" has runtime-filled fields and is not callable from a page"
+    );
+
+    // Direct in-transaction Page revalidation: build a cached BoundedDeleteTool while granted,
+    // then strip the grant and verify the transaction itself refuses before deleting!
+    let created_guard = fixture
+        .call(
+            "board",
+            "add_task",
+            json!({"title": "guard-task", "lane": "todo"}),
+        )
+        .await
+        .unwrap();
+    let guard_doc_id = created_guard["output"]["document_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cached_delete = BoundedDeleteTool::new(
+        fixture.access.clone(),
+        gents_documents::DeleteToolDecl {
+            tool_name: "delete_task_by_id".into(),
+            collection: "BoardTask".into(),
+            description: "Delete a task by _docID.".into(),
+            key_fields: None,
+            fields: Vec::new(),
+        },
+    )
+    .declared_by(Some("board".into()))
+    .with_visible_page_owner(fixture.node_did.clone(), "board".into());
+
+    // Revoke tool grant from the page document.
+    fixture
+        .write_board_page(vec![declared("board", &["list_tasks", "add_task"])])
+        .await;
+    let revoked_err = Tool::call(
+        &cached_delete,
+        BoundedDeleteParams(serde_json::from_value(json!({"_docID": guard_doc_id})).unwrap()),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("revoked page grant must refuse inside delete transaction");
+    assert!(
+        revoked_err
+            .to_string()
+            .contains("not declared in its data grants"),
+        "{revoked_err}"
+    );
+
+    // Re-grant tool, then disable the page document.
+    fixture
+        .write_page(json!({
+            "page_id": "board",
+            "node_did": fixture.node_did,
+            "display_name": "Board",
+            "module": "export default {}",
+            "data": [{"surface": "board", "tools": ["delete_task_by_id"]}],
+            "enabled": false,
+        }))
+        .await;
+    let disabled_err = Tool::call(
+        &cached_delete,
+        BoundedDeleteParams(serde_json::from_value(json!({"_docID": guard_doc_id})).unwrap()),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("disabled page must refuse inside delete transaction");
+    assert!(
+        disabled_err.to_string().contains("is disabled"),
+        "{disabled_err}"
+    );
+
+    let surviving = fixture
+        .access
+        .execute(&format!(
+            r#"{{ BoardTask(docID: "{guard_doc_id}") {{ _docID title }} }}"#
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        surviving["data"]["BoardTask"].as_array().map(Vec::len),
+        Some(1),
+        "guarded row must survive revoked/disabled page deletes: {surviving}"
+    );
+
+    fixture.node.shutdown().await.expect("node shutdown");
+}

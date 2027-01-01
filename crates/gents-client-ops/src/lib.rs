@@ -1,6 +1,8 @@
 //! Shared client operator commands: pack lifecycle, home provisioning, accounts,
 //! job promotion and next-calls, status, and the embedded local runtime CLI.
 
+#![cfg_attr(all(test, feature = "vera"), recursion_limit = "256")]
+
 pub mod access;
 pub mod accounts;
 pub mod acp_adapter;

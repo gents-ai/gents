@@ -68,6 +68,7 @@ pub struct ResolvedToolSelection {
     pub application_write_collections: Vec<String>,
     pub write_tools: Vec<gents_documents::WriteToolDecl>,
     pub update_tools: Vec<gents_documents::UpdateToolDecl>,
+    pub delete_tools: Vec<gents_documents::DeleteToolDecl>,
     pub query_tools: Vec<gents_documents::QueryToolDecl>,
     /// See [`crate::documents::MergedSurfaceTools::surface_of_tool`].
     pub surface_of_tool: std::collections::BTreeMap<String, String>,
@@ -117,6 +118,7 @@ impl Default for ResolvedToolSelection {
             application_write_collections: Vec::new(),
             write_tools: Vec::new(),
             update_tools: Vec::new(),
+            delete_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             enable_self_config: false,
@@ -298,6 +300,7 @@ impl ResolvedToolSelection {
                 .unwrap_or_default(),
             write_tools: Vec::new(),
             update_tools: Vec::new(),
+            delete_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             enable_self_config: self_config_group

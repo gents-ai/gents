@@ -31,11 +31,19 @@ pub struct JoinedHome {
 }
 
 fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result<()> {
-    use gents_store::local::home::{P2P_SECRET_KEY_FILE_NAME, P2P_SECRET_KEY_TMP_FILE_NAME};
+    use gents_store::local::home::{
+        is_legacy_peer_key_file, is_secret_key_tmp_file_name, P2P_SECRET_KEY_FILE_NAME,
+        P2P_SECRET_KEY_LOCK_FILE_NAME,
+    };
     let marker_staging = |path: &Path| {
         path.file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with(".joining-shared-home.pending-"))
+    };
+    let p2p_key_tmp = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| is_secret_key_tmp_file_name(P2P_SECRET_KEY_FILE_NAME, name))
     };
     let metadata = match std::fs::symlink_metadata(home) {
         Ok(metadata) => metadata,
@@ -75,10 +83,22 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                 let allowed_file = path == marker
                     || path == home.join("data.lock")
                     || path == home.join(P2P_SECRET_KEY_FILE_NAME)
-                    || path == home.join(P2P_SECRET_KEY_TMP_FILE_NAME)
+                    || path == home.join(P2P_SECRET_KEY_LOCK_FILE_NAME)
+                    || p2p_key_tmp(&path)
                     || marker_staging(&path);
                 if allowed_file {
                     anyhow::ensure!(kind.is_file(), "{message}");
+                    if path == home.join(P2P_SECRET_KEY_FILE_NAME)
+                        && is_legacy_peer_key_file(&path)?
+                    {
+                        return Err(
+                            gents_protocol::operations::install_repair::IncompatibleStore {
+                                kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::LegacyPeerKey,
+                                data_path: path,
+                            }
+                            .into(),
+                        );
+                    }
                 } else if path == home.join(BOOTSTRAP_CONSUMED_FILE_NAME)
                     || path == home.join(gents_store::local::home::INIT_PENDING_FILE_NAME)
                 {
@@ -462,7 +482,31 @@ mod tests {
         let keys = gents_store::local::home::keys_dir(&home);
         std::fs::create_dir(&keys)?;
         std::fs::write(keys.join(".identity-key-staging-abcd"), b"partial")?;
+        std::fs::write(
+            home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
+            [0_u8; 64],
+        )?;
+        std::fs::write(
+            home.join(gents_store::local::home::P2P_SECRET_KEY_LOCK_FILE_NAME),
+            b"",
+        )?;
+        std::fs::write(
+            home.join(format!(
+                "{}.0123456789abcdef0123456789abcdef.tmp",
+                gents_store::local::home::P2P_SECRET_KEY_FILE_NAME
+            )),
+            [0_u8; 64],
+        )?;
         require_fresh_home(&home, "joining", "destination")?;
+        std::fs::write(
+            home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
+            [0_u8; 32],
+        )?;
+        assert!(require_fresh_home(&home, "joining", "destination").is_err());
+        std::fs::write(
+            home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
+            [0_u8; 64],
+        )?;
         assert!(require_fresh_home(&home, "joining", "different").is_err());
         std::fs::write(keys.join("unexpected"), b"unrelated")?;
         assert!(require_fresh_home(&home, "joining", "destination").is_err());

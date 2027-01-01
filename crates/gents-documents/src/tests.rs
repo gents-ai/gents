@@ -137,6 +137,50 @@ fn surface_tool_decl_update_roundtrips_and_normalizes_empty_key_fields() {
 }
 
 #[test]
+fn surface_tool_decl_delete_roundtrips_and_normalizes_empty_key_fields() {
+    let by_doc_id: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "delete",
+        "tool_name": "delete_ticket",
+        "collection": "Ticket",
+        "key_fields": []
+    }))
+    .unwrap();
+    let super::SurfaceToolDecl::Delete(decl) = &by_doc_id else {
+        panic!("expected Delete variant");
+    };
+    assert!(decl.targets_by_doc_id());
+    assert!(decl.key_fields.is_none());
+    assert!(decl.fields.is_empty());
+    assert!(!by_doc_id.has_runtime_fill());
+    assert!(by_doc_id.validate().is_ok());
+    let serialized = serde_json::to_value(&by_doc_id).unwrap();
+    assert_eq!(serialized["kind"], "delete");
+    assert!(serialized.get("key_fields").is_none());
+    assert!(serialized.get("fields").is_none());
+    let roundtripped: super::SurfaceToolDecl = serde_json::from_value(serialized).unwrap();
+    assert_eq!(roundtripped, by_doc_id);
+
+    let by_key_with_fill: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "delete",
+        "tool_name": "delete_ticket_by_key",
+        "collection": "Ticket",
+        "key_fields": ["ticket_id", "run_id"],
+        "fields": [{"name": "run_id", "fill": "correlation"}]
+    }))
+    .unwrap();
+    assert!(by_key_with_fill.has_runtime_fill());
+    assert!(by_key_with_fill.validate().is_ok());
+    let serialized = serde_json::to_value(&by_key_with_fill).unwrap();
+    assert_eq!(serialized["kind"], "delete");
+    assert_eq!(
+        serialized["key_fields"],
+        serde_json::json!(["ticket_id", "run_id"])
+    );
+    let roundtripped: super::SurfaceToolDecl = serde_json::from_value(serialized).unwrap();
+    assert_eq!(roundtripped, by_key_with_fill);
+}
+
+#[test]
 fn validate_rejects_write_tool_with_empty_tool_name() {
     let decls = vec![WriteToolDecl {
         tool_name: "   ".to_string(),

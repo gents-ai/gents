@@ -30,6 +30,38 @@ impl Scope {
         }
     }
 
+    /// A `Session` scope's filter holds each row to the session it is filed under. The wider
+    /// scopes' do not, so only they select that session, which is read by a second query, and
+    /// check the row against it.
+    pub(crate) fn with_filed_session<C>(&self, selection: Selection<C>) -> Selection<C>
+    where
+        C: FiledUnderSession,
+    {
+        match self {
+            Self::Session(_) => selection,
+            Self::Node(_) | Self::Origin { .. } => selection.filed_session(),
+        }
+    }
+
+    /// The rows of a view that selected what [`Self::with_filed_session`] asks, without the
+    /// relation.
+    pub(crate) fn checked_rows(
+        &self,
+        rows: serde_json::Value,
+    ) -> serde_json::Result<serde_json::Value> {
+        match self {
+            Self::Session(_) => Ok(rows),
+            Self::Node(_) | Self::Origin { .. } => filed_rows(rows),
+        }
+    }
+
+    pub(crate) fn decode_rows<T>(&self, rows: serde_json::Value) -> serde_json::Result<Vec<T>>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        serde_json::from_value(self.checked_rows(rows)?)
+    }
+
     pub fn filter<C>(
         &self,
         node: Field<C, kind::Str>,
@@ -58,17 +90,9 @@ impl Scope {
     }
 }
 
-/// Decodes the rows [`filed_rows`] keeps.
-pub(crate) fn decode_filed_rows<T>(rows: serde_json::Value) -> serde_json::Result<Vec<T>>
-where
-    T: serde::de::DeserializeOwned,
-{
-    serde_json::from_value(filed_rows(rows)?)
-}
-
 /// The rows filed under the session they name, without that relation; a row
 /// that names another session belongs to no session's history.
-pub(crate) fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
+fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
     let mut rows = Vec::<serde_json::Value>::deserialize(rows)?;
     rows.retain(filed_under_named_session);
     for row in rows.iter_mut().filter_map(serde_json::Value::as_object_mut) {
@@ -254,26 +278,27 @@ impl View for MessageRows {
     type Row = MessageRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.select(
-            Selection::new()
-                .field(message::DOC_ID)
-                .field(message::MESSAGE_KEY)
-                .field(message::SESSION_ID)
-                .field(message::NODE_DID)
-                .field(message::REQUESTER_DID)
-                .field(message::REQUEST_DOC_ID)
-                .field(message::PUBLICATION)
-                .field(message::OUTCOME)
-                .field(message::SEQUENCE)
-                .field(message::ROLE)
-                .field(message::NATIVE_ID)
-                .field(message::BLOCKS)
-                .field(message::CREATED_AT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(message::DOC_ID)
+                    .field(message::MESSAGE_KEY)
+                    .field(message::SESSION_ID)
+                    .field(message::NODE_DID)
+                    .field(message::REQUESTER_DID)
+                    .field(message::REQUEST_DOC_ID)
+                    .field(message::PUBLICATION)
+                    .field(message::OUTCOME)
+                    .field(message::SEQUENCE)
+                    .field(message::ROLE)
+                    .field(message::NATIVE_ID)
+                    .field(message::BLOCKS)
+                    .field(message::CREATED_AT),
+            ),
         )
     }
 }
@@ -299,21 +324,22 @@ impl View for MessageIdentities {
     type Row = MessageIdentityRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.0.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.0.select(
-            Selection::new()
-                .field(message::DOC_ID)
-                .field(message::REQUEST_DOC_ID)
-                .field(message::NODE_DID)
-                .field(message::SESSION_ID)
-                .field(message::REQUESTER_DID)
-                .field(message::MESSAGE_KEY)
-                .field(message::ROLE)
-                .field(message::SEQUENCE)
-                .filed_session(),
+            self.0.scope.with_filed_session(
+                Selection::new()
+                    .field(message::DOC_ID)
+                    .field(message::REQUEST_DOC_ID)
+                    .field(message::NODE_DID)
+                    .field(message::SESSION_ID)
+                    .field(message::REQUESTER_DID)
+                    .field(message::MESSAGE_KEY)
+                    .field(message::ROLE)
+                    .field(message::SEQUENCE),
+            ),
         )
     }
 }
@@ -365,25 +391,26 @@ impl View for SegmentRows {
     type Row = SegmentRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(segment::DOC_ID)
-                .field(segment::NODE_DID)
-                .field(segment::REQUESTER_DID)
-                .field(segment::SESSION_ID)
-                .field(segment::REQUEST_DOC_ID)
-                .field(segment::SOURCE)
-                .field(segment::ORDINAL)
-                .field(segment::WRITER)
-                .field(segment::RUNS)
-                .field(segment::PAYLOAD)
-                .field(segment::CLOSE)
-                .field(segment::CREATED_AT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(segment::DOC_ID)
+                    .field(segment::NODE_DID)
+                    .field(segment::REQUESTER_DID)
+                    .field(segment::SESSION_ID)
+                    .field(segment::REQUEST_DOC_ID)
+                    .field(segment::SOURCE)
+                    .field(segment::ORDINAL)
+                    .field(segment::WRITER)
+                    .field(segment::RUNS)
+                    .field(segment::PAYLOAD)
+                    .field(segment::CLOSE)
+                    .field(segment::CREATED_AT),
+            ),
         )
         .filter(self.scope.filter(
             segment::NODE_DID,
@@ -493,48 +520,49 @@ impl View for ToolCallRows {
     type Row = gents_protocol::row::AgentToolCallRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(tool::DOC_ID)
-                .field(tool::TOOL_CALL_KEY)
-                .field(tool::NODE_DID)
-                .field(tool::SESSION_ID)
-                .field(tool::REQUEST_ID)
-                .field(tool::REQUEST_DOC_ID)
-                .field(tool::REQUESTER_DID)
-                .field(tool::MESSAGE_SEQUENCE)
-                .field(tool::TOOL_NAME)
-                .field(tool::TOOL_CALL_ID)
-                .field(tool::STATUS)
-                .field(tool::LIFECYCLE_STATE)
-                .field(tool::AWAIT_MODE)
-                .field(tool::STUCK_SINCE)
-                .field(tool::DEADLINE_AT)
-                .field(tool::CANCEL_CAUSE)
-                .field(tool::STARTED_AT)
-                .field(tool::COMPLETED_AT)
-                .field(tool::SELECTED_SERVICE_ID)
-                .field(tool::SELECTED_TOOL_NAME)
-                .field(tool::TOOL_FAILURE_CLASS)
-                .field(tool::DENIAL_REASON)
-                .field(tool::DENIED_ARGV)
-                .field(tool::DENIED_COMMAND)
-                .field(tool::DENIED_ARGUMENT)
-                .field(tool::DENIED_SUBCOMMAND)
-                .field(tool::DENIED_PREFIX)
-                .field(tool::POLICY_MODE)
-                .field(tool::POLICY_NETWORK)
-                .field(tool::LATENCY_MS)
-                .field(tool::JOB_PIN)
-                .field(tool::JOB_PROGRESS)
-                .field(tool::SPAWNED_BY_TOOL_CALL_DOC_ID)
-                .field(tool::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
-                .field(tool::TERMINAL_OUTPUT)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(tool::DOC_ID)
+                    .field(tool::TOOL_CALL_KEY)
+                    .field(tool::NODE_DID)
+                    .field(tool::SESSION_ID)
+                    .field(tool::REQUEST_ID)
+                    .field(tool::REQUEST_DOC_ID)
+                    .field(tool::REQUESTER_DID)
+                    .field(tool::MESSAGE_SEQUENCE)
+                    .field(tool::TOOL_NAME)
+                    .field(tool::TOOL_CALL_ID)
+                    .field(tool::STATUS)
+                    .field(tool::LIFECYCLE_STATE)
+                    .field(tool::AWAIT_MODE)
+                    .field(tool::STUCK_SINCE)
+                    .field(tool::DEADLINE_AT)
+                    .field(tool::CANCEL_CAUSE)
+                    .field(tool::STARTED_AT)
+                    .field(tool::COMPLETED_AT)
+                    .field(tool::SELECTED_SERVICE_ID)
+                    .field(tool::SELECTED_TOOL_NAME)
+                    .field(tool::TOOL_FAILURE_CLASS)
+                    .field(tool::DENIAL_REASON)
+                    .field(tool::DENIED_ARGV)
+                    .field(tool::DENIED_COMMAND)
+                    .field(tool::DENIED_ARGUMENT)
+                    .field(tool::DENIED_SUBCOMMAND)
+                    .field(tool::DENIED_PREFIX)
+                    .field(tool::POLICY_MODE)
+                    .field(tool::POLICY_NETWORK)
+                    .field(tool::LATENCY_MS)
+                    .field(tool::JOB_PIN)
+                    .field(tool::JOB_PROGRESS)
+                    .field(tool::SPAWNED_BY_TOOL_CALL_DOC_ID)
+                    .field(tool::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
+                    .field(tool::TERMINAL_OUTPUT),
+            ),
         )
         .filter(
             self.scope
@@ -626,28 +654,29 @@ impl View for CompactionRows {
     type Row = gents_protocol::row::CompactionEntryRow;
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
-        decode_filed_rows(rows)
+        self.scope.decode_rows(rows)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
-            Selection::new()
-                .field(compaction::COMPACTION_KEY)
-                .field(compaction::SESSION_ID)
-                .field(compaction::REQUESTER_DID)
-                .field(compaction::REQUEST_DOC_ID)
-                .field(compaction::SEQUENCE)
-                .field(compaction::SUMMARY)
-                .field(compaction::FILES_READ)
-                .field(compaction::FILES_MODIFIED)
-                .field(compaction::MESSAGES_COMPACTED)
-                .field(compaction::COMPACTED_THROUGH_SEQUENCE)
-                .field(compaction::SOURCE_MESSAGE_VERSIONS)
-                .field(compaction::ORIGINAL_TOKENS)
-                .field(compaction::COMPACTED_TOKENS)
-                .field(compaction::CREATED_AT)
-                .field(compaction::NODE_DID)
-                .filed_session(),
+            self.scope.with_filed_session(
+                Selection::new()
+                    .field(compaction::COMPACTION_KEY)
+                    .field(compaction::SESSION_ID)
+                    .field(compaction::REQUESTER_DID)
+                    .field(compaction::REQUEST_DOC_ID)
+                    .field(compaction::SEQUENCE)
+                    .field(compaction::SUMMARY)
+                    .field(compaction::FILES_READ)
+                    .field(compaction::FILES_MODIFIED)
+                    .field(compaction::MESSAGES_COMPACTED)
+                    .field(compaction::COMPACTED_THROUGH_SEQUENCE)
+                    .field(compaction::SOURCE_MESSAGE_VERSIONS)
+                    .field(compaction::ORIGINAL_TOKENS)
+                    .field(compaction::COMPACTED_TOKENS)
+                    .field(compaction::CREATED_AT)
+                    .field(compaction::NODE_DID),
+            ),
         )
         .filter(self.scope.filter(
             compaction::NODE_DID,

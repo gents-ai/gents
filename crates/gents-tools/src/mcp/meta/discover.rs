@@ -202,6 +202,8 @@ impl Tool for DiscoverToolsTool {
 }
 
 #[cfg(test)]
+mod benchmark;
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 

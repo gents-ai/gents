@@ -151,15 +151,19 @@ def datastoreScopeEnabled : ToolPolicy.EndpointScope (String × String) (Finset 
 after its stable ceiling, independently of transient service availability.
 These source-specific node permissions do not confer document ACP, bypass,
 or the ability to grant permissions. Native authorization remains decisive.
-Datastore write declarations create documents only. Self-configuration cleanup
-requires the node category for Agent and Context deletion; the agent category
-alone does not authorize cleanup. Goal creation also carries `delete-document`
-(decision): an Agent that creates Goals may retire and delete
-the Goals it created, for example once one completes. Node permissions are
+Datastore write declarations create or update documents only; scoped datastore
+delete declarations (`datastore-delete`) separately carry `get-collection` and
+`delete-document`, confined to non-protected application collections and per-document
+ACP. Self-configuration cleanup requires the node category for Agent and Context
+deletion; the agent category alone does not authorize cleanup. Goal creation also
+carries `delete-document` (decision): an Agent that creates Goals may retire and
+delete the Goals it created, for example once one completes. Node permissions are
 node-wide, so document ACP decides which documents that reaches: the native
 owner, which is the creating Agent, holds delete on its own Goal rows
-(`goal_creator_deletes_its_goal`), while another session Agent does not. The
-goal-create source is the only grant, so disabling goal creation withdraws it.
+(`goal_creator_deletes_its_goal`), while another session Agent does not. Each
+`delete-document` source (`goal-create`, `datastore-delete`, `self-config:*`,
+`pack-install`, `p2p-pairing`) is independent, so disabling a tool withdraws its
+source.
 The memory tool carries no node operation (decision, operator;
 `memory_adds_no_operation_source`). `forget` is a tombstone: the Agent sets
 `forgotten_at` on a fact it owns, an update its baseline `update-document` and
@@ -190,6 +194,7 @@ def toolOperationSources (surface : ToolPolicy.Surface) (packInstall : Bool) : L
   emit "schema" surface.schemaManagement schemaToolPermissions ++
   emit "datastore-query" (datastoreScopeEnabled surface.queryTools) ["get-collection"] ++
   emit "datastore-write" (datastoreScopeEnabled surface.writeTools) ["get-collection"] ++
+  emit "datastore-delete" (datastoreScopeEnabled surface.deleteTools) ["get-collection", "delete-document"] ++
   emit "session-history" surface.sessionHistory ["read-document"] ++
   emit "goal" surface.goalTools ["read-document", "update-document"] ++
   emit "goal-create" (surface.goalTools && surface.goalCreate)
@@ -347,6 +352,16 @@ theorem memory_adds_no_operation_source (surface : ToolPolicy.Surface) (packInst
 theorem p2p_pairing_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
     (permitted : (surface.p2pRead && surface.p2pMutate) = true) :
     ("p2p-pairing", "delete-document") ∈ toolOperationSources surface packInstall := by
+  simp [toolOperationSources, permitted]
+
+theorem datastore_delete_requires_delete_tools (surface : ToolPolicy.Surface) (packInstall : Bool)
+    (permission : String) (denied : datastoreScopeEnabled surface.deleteTools = false) :
+    ("datastore-delete", permission) ∉ toolOperationSources surface packInstall := by
+  simp [toolOperationSources, denied]
+
+theorem datastore_delete_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
+    (permitted : datastoreScopeEnabled surface.deleteTools = true) :
+    ("datastore-delete", "delete-document") ∈ toolOperationSources surface packInstall := by
   simp [toolOperationSources, permitted]
 
 /-- A session tool's node-operation grant does not expand document visibility.

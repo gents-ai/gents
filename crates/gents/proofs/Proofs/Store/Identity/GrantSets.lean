@@ -103,11 +103,13 @@ which the pinned DefraDB requires before any document write (defradb.rs
 those tools still own every schema change permission.
 Session-history and goal tool sources therefore add nothing beyond the
 baseline: removing those tools withdraws the tool surface, and document ACP
-still decides each document. Goal creation adds only `delete-document`, so a
-creator Agent can retire the Goals it owns
-(`Configuration.goal_creator_deletes_its_goal`). Every other tool-derived
-permission has the tool source as its only grant, so removing the tool
-removes the permission (`tool_removal_removes_permission`).
+still decides each document. Goal creation and scoped `DatastoreToolSurface`
+delete entries (`datastore-delete`) each carry their own `delete-document`
+source, so a creator Agent can retire the Goals it owns
+(`Configuration.goal_creator_deletes_its_goal`) and an Agent granted a scoped
+delete tool can execute ACP-permitted deletes on application collections. Every
+other tool-derived permission has the tool source as its only grant, so
+removing the tool removes the permission (`tool_removal_removes_permission`).
 
 `operatorUser` is what an enrolled User needs to author configuration whose
 projection stages source edges: the document operations, DAC relationship
