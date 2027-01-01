@@ -1,6 +1,6 @@
 use gents_protocol::document_query::{
     fields::{
-        agent_tool_call as tool, compaction_entry as compaction,
+        agent_request as request, agent_tool_call as tool, compaction_entry as compaction,
         provider_context_reduction as reduction,
     },
     Create, Input,
@@ -16,8 +16,10 @@ use gents_protocol::output::{
 use gents_protocol::session::SessionScope;
 use gents_protocol::views::View as _;
 use gents_session::views::reductions::ReductionRows;
+use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::{
-    CompactionRows, MessageRows, Scope, SegmentRows, SequenceRange, ToolCallRows,
+    CompactionRows, MessageIdentities, MessageRows, MessageSequences, Scope, SegmentRows,
+    SequenceRange, ToolCallRows, ToolSequences,
 };
 use gents_store::config_client::{count_statements, ConfigAccess};
 use gents_store::identity::{GrantSet, NodeIdentity};
@@ -84,6 +86,15 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
     GrantSet::OperatorUser
         .grant(&owner, &stranger.did().parse()?)
         .await?;
+    let session_blind = nuclei::task::spawn_blocking(|| {
+        gents_store::test_support::test_identity("transcript-view-session-blind")
+    })
+    .await;
+    let session_blind_did = session_blind.did().parse()?;
+    GrantSet::OperatorUser
+        .grant(&owner, &session_blind_did)
+        .await?;
+    let mut children = Vec::new();
     for sequence in 1..=3 {
         let message = TranscriptMessage {
             message_key: format!("view-message-{sequence}"),
@@ -118,6 +129,7 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         owner
             .add_actor_relationship("AgentMessage", &doc, "reader", &reader_did)
             .await?;
+        children.push(("AgentMessage", doc));
     }
     let mut segment_ids = Vec::new();
     let segment_sources = [
@@ -167,6 +179,7 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         owner
             .add_actor_relationship("AgentOutputSegment", &doc, "reader", &reader_did)
             .await?;
+        children.push(("AgentOutputSegment", doc.clone()));
         segment_ids.push(doc);
     }
     let session_doc =
@@ -222,7 +235,18 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
             .set(reduction::CREATED_AT, "2026-11-12T00:00:00Z"),
     )
     .render();
+    let request = Create::new(
+        Input::new()
+            .set(request::REQUEST_ID, "view-request-id")
+            .set(request::NODE_DID, db.node_identity.did())
+            .set(request::FILED_UNDER_ID, &session_doc)
+            .set(request::SESSION_ID, "view-session")
+            .set(request::REQUESTER_DID, reader.did())
+            .set(request::PURPOSE, "normal"),
+    )
+    .render();
     for (collection, create) in [
+        ("AgentRequest", request),
         ("AgentToolCall", tool),
         ("CompactionEntry", compaction),
         ("ProviderContextReduction", reduction),
@@ -233,6 +257,12 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         let doc = gents_store::graphql::created_doc_id(&response, collection)?;
         owner
             .add_actor_relationship(collection, &doc, "reader", &reader_did)
+            .await?;
+        children.push((collection, doc));
+    }
+    for (collection, doc) in &children {
+        owner
+            .add_actor_relationship(collection, doc, "reader", &session_blind_did)
             .await?;
     }
     let scope = Scope::Session(SessionScope {
@@ -329,7 +359,62 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         assert_eq!(&rows[0].doc_id, id);
         assert!(denied.read_view(&view).await?.is_empty());
     }
+    let blind = db.client_access(&session_blind);
+    for (collection, _) in &children {
+        let readable = blind
+            .execute(&format!(
+                r#"{{ {collection}(filter: {{ session_id: {{ _eq: "view-session" }} }}) {{ _docID }} }}"#
+            ))
+            .await?;
+        assert!(
+            !readable["data"][collection].as_array().unwrap().is_empty(),
+            "the reader may read {collection} itself"
+        );
+    }
+    session_scoped_read(&http, &blind, &MessageRows::new(scope.clone())).await?;
+    session_scoped_read(
+        &http,
+        &blind,
+        &MessageIdentities(MessageRows::new(scope.clone())),
+    )
+    .await?;
+    session_scoped_read(
+        &http,
+        &blind,
+        &MessageSequences(MessageRows::new(scope.clone())),
+    )
+    .await?;
+    session_scoped_read(&http, &blind, &SegmentRows::new(scope.clone())).await?;
+    session_scoped_read(&http, &blind, &ToolCallRows::new(scope.clone())).await?;
+    session_scoped_read(
+        &http,
+        &blind,
+        &ToolSequences(ToolCallRows::new(scope.clone())),
+    )
+    .await?;
+    session_scoped_read(&http, &blind, &CompactionRows::new(scope.clone())).await?;
+    session_scoped_read(&http, &blind, &ReductionRows::new(scope.clone())).await?;
+    session_scoped_read(&http, &blind, &RequestRows::new(scope.clone())).await?;
     db.node.shutdown().await?;
+    Ok(())
+}
+
+/// A session-scoped view is one statement: it returns the rows to a reader of their session
+/// and none to one who may read the rows but not that session.
+async fn session_scoped_read<V>(
+    granted: &ConfigAccess,
+    blind: &ConfigAccess,
+    view: &V,
+) -> anyhow::Result<()>
+where
+    V: gents_protocol::views::View,
+{
+    for (access, visible) in [(granted, true), (blind, false)] {
+        let (rows, statements) = count_statements(access.read_view(view)).await;
+        let name = std::any::type_name::<V>();
+        assert_eq!(!rows?.is_empty(), visible, "{name}");
+        assert_eq!(statements.statements().count(), 1, "{name}");
+    }
     Ok(())
 }
 
@@ -446,12 +531,10 @@ async fn a_source_read_loads_only_its_session_and_its_source() -> anyhow::Result
             let segments = joined_fetches(&plan, true) - joined;
             assert_eq!(segments, matching, "{:?}: {plan}", view.sources);
         }
-        // The scope's filter holds the rows to the session, so nothing reads it back.
         let (rows, statements) = count_statements(access.read_view(&view)).await;
         assert_eq!(rows?.len() as u64, matching);
         assert_eq!(statements.statements().count(), 1, "{:?}", view.sources);
     }
-    // A row that names this session but is filed under another is not this session's.
     let other = gents_store::test_support::bare_session(&db.node, node_did, "other-0").await;
     let spoofed = authored("spoofed");
     let segment = OutputSegment {

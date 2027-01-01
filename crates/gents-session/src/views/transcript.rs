@@ -33,7 +33,7 @@ impl Scope {
     /// A `Session` scope's filter holds each row to the session it is filed under. The wider
     /// scopes' do not, so only they select that session, which is read by a second query, and
     /// check the row against it.
-    fn with_filed_session<C>(&self, selection: Selection<C>) -> Selection<C>
+    pub(crate) fn with_filed_session<C>(&self, selection: Selection<C>) -> Selection<C>
     where
         C: FiledUnderSession,
     {
@@ -43,14 +43,23 @@ impl Scope {
         }
     }
 
-    fn decode_rows<T>(&self, rows: serde_json::Value) -> serde_json::Result<Vec<T>>
+    /// The rows of a view that selected what [`Self::with_filed_session`] asks, without the
+    /// relation.
+    pub(crate) fn checked_rows(
+        &self,
+        rows: serde_json::Value,
+    ) -> serde_json::Result<serde_json::Value> {
+        match self {
+            Self::Session(_) => Ok(rows),
+            Self::Node(_) | Self::Origin { .. } => filed_rows(rows),
+        }
+    }
+
+    pub(crate) fn decode_rows<T>(&self, rows: serde_json::Value) -> serde_json::Result<Vec<T>>
     where
         T: serde::de::DeserializeOwned,
     {
-        match self {
-            Self::Session(_) => serde_json::from_value(rows),
-            Self::Node(_) | Self::Origin { .. } => decode_filed_rows(rows),
-        }
+        serde_json::from_value(self.checked_rows(rows)?)
     }
 
     pub fn filter<C>(
@@ -81,17 +90,9 @@ impl Scope {
     }
 }
 
-/// Decodes the rows [`filed_rows`] keeps.
-pub(crate) fn decode_filed_rows<T>(rows: serde_json::Value) -> serde_json::Result<Vec<T>>
-where
-    T: serde::de::DeserializeOwned,
-{
-    serde_json::from_value(filed_rows(rows)?)
-}
-
 /// The rows filed under the session they name, without that relation; a row
 /// that names another session belongs to no session's history.
-pub(crate) fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
+fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
     let mut rows = Vec::<serde_json::Value>::deserialize(rows)?;
     rows.retain(filed_under_named_session);
     for row in rows.iter_mut().filter_map(serde_json::Value::as_object_mut) {

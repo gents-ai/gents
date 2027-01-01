@@ -8,7 +8,7 @@ use gents_protocol::views::View;
 
 use serde::Deserialize as _;
 
-use super::transcript::{decode_filed_rows, filed_rows, Scope};
+use super::transcript::Scope;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub enum RequestOrder {
@@ -188,18 +188,20 @@ impl View for RequestRows {
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
         if !self.show_unreadable {
-            return decode_filed_rows(rows);
+            return self.scope.decode_rows(rows);
         }
-        decode_request_rows(filed_rows(rows)?, Some)
+        decode_request_rows(self.scope.checked_rows(rows)?, Some)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        let mut query = Query::select(Selection::all().field(request::DOC_ID).filed_session())
-            .filter(self.scope.filter(
-                request::NODE_DID,
-                request::SESSION_ID,
-                request::REQUESTER_DID,
-            ));
+        let selection = self
+            .scope
+            .with_filed_session(Selection::all().field(request::DOC_ID));
+        let mut query = Query::select(selection).filter(self.scope.filter(
+            request::NODE_DID,
+            request::SESSION_ID,
+            request::REQUESTER_DID,
+        ));
         if let Some(ids) = &self.document_ids {
             query = query.filter(Filter::any_of(request::DOC_ID, ids));
         }
