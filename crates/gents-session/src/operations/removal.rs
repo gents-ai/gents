@@ -36,7 +36,9 @@ fn filed_under(parent: &str) -> Vec<(&'static str, String)> {
 }
 
 /// `caller` decides and lists, so its own rights bound the removal; `node`
-/// holds the permission to purge.
+/// holds the permission to purge. Kept sessions are opened again first. The
+/// node runs one removal at a time: a session opened late would take a request
+/// that another removal then loses.
 pub async fn remove_closed(
     caller: &ConfigAccess,
     node: &ConfigAccess,
@@ -68,12 +70,17 @@ pub async fn remove_closed(
             node_did: input.node_did.clone(),
         })?;
     let mut removal = SessionRemoval::default();
+    let mut closed = Vec::new();
     for (doc_id, row, open) in confirmed {
         // The caller may see no guard because it may not read it; the node reads every one.
         if open || !row.delete || open_for_node(node, &doc_id).await? {
             removal.kept.push(row.session_id);
-            continue;
+        } else {
+            closed.push((doc_id, row.session_id));
         }
+    }
+    super::retention::reopen(caller, &input.node_did, &removal.kept).await?;
+    for (doc_id, session_id) in closed {
         let session = [doc_id];
         // The session goes last: while it exists, an interrupted removal finds its rest again.
         purge_under(caller, node, schemas::AGENT_SESSION_NAME, &session)
@@ -82,7 +89,7 @@ pub async fn remove_closed(
         node.purge_documents(schemas::AGENT_SESSION_NAME, &session)
             .await
             .map_err(SessionOperationError::passthrough_error)?;
-        removal.removed.push(row.session_id);
+        removal.removed.push(session_id);
     }
     Ok(removal)
 }
@@ -127,7 +134,6 @@ pub async fn remove(
             )
             .await
             .map_err(SessionOperationError::passthrough_error)?;
-            super::retention::reopen(access, &input.node_did, &answer.kept).await?;
         }
         let kept = group.iter().filter(|id| !answer.removed.contains(id));
         total.kept.extend(kept.cloned());

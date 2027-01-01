@@ -434,6 +434,10 @@ mod tests {
     #[nuclei::test(threads = 2)]
     async fn a_closed_marker_refuses_requests_until_it_is_reopened() {
         use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+        use gents_protocol::request_admission::{
+            AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+        };
+        use gents_store::identity::NodeIdentity as _;
 
         let home = AgentHome::start("closed-interrupt-marker").await;
         let first = ClaimedRequest::client_signed(&home, &home.binding)
@@ -474,6 +478,29 @@ mod tests {
             assert!(closed().await.unwrap(), "{round}");
             assert!(!closed().await.unwrap(), "{round}");
             let refused = required().await.unwrap_err().to_string();
+            assert!(refused.contains("takes no new messages"), "{refused}");
+            let blocked = AgentRequestCreate::base(
+                RequestPurpose::Normal,
+                "session-closed",
+                RequestScope::new(
+                    home.node_did(),
+                    home.user.did(),
+                    &home.binding.agent_did,
+                    "session-closed",
+                ),
+                "blocked",
+                "interactive",
+                "2026-01-01T00:00:00Z",
+                AgentRequestAdmissionRecord::client(home.user.did()),
+            );
+            let refused = crate::request::lifecycle::client::reserve_client_targets(
+                &home.user_access,
+                &blocked,
+            )
+            .await
+            .err()
+            .expect("a closed session refuses a request")
+            .to_string();
             assert!(refused.contains("takes no new messages"), "{refused}");
             assert!(reopened().await.unwrap(), "{round}");
             assert!(!reopened().await.unwrap(), "{round}");

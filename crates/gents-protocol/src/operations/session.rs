@@ -109,7 +109,7 @@ pub struct SessionRemovalInput {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRemoval {
     pub removed: Vec<String>,
-    /// Named, but in use again or still open; the caller opens them again.
+    /// Named, but in use again or still open; the node opened them again.
     pub kept: Vec<String>,
 }
 

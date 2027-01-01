@@ -67,6 +67,8 @@ pub struct RuntimeHttpStateInner {
     /// holds it too has started.
     pub node_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     pub pack_watch_slots: Arc<nuclei::sync::Semaphore>,
+    /// Held for one whole session removal.
+    pub session_removal: Arc<nuclei::sync::Mutex<()>>,
     pub eval_supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
     pub recovery_status: Arc<std::sync::RwLock<Option<RecoveryRuntimeStatus>>>,
 }
@@ -312,6 +314,7 @@ pub fn runtime_contract_router(
         document_acp,
         node_identity,
         pack_watch_slots: Arc::new(nuclei::sync::Semaphore::new(pack_watch_limit as usize)),
+        session_removal: Arc::default(),
         eval_supervisor: Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
             eval_runs_dir,
         )),

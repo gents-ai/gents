@@ -171,7 +171,7 @@ pub async fn close_finished(
 }
 
 /// Opens sessions again that were closed for a removal that kept them.
-pub async fn reopen(
+pub(super) async fn reopen(
     access: &ConfigAccess,
     node_did: &str,
     session_ids: &[String],

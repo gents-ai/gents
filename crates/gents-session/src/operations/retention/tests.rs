@@ -1149,6 +1149,19 @@ async fn a_removal_takes_only_closed_sessions_and_everything_filed_under_them() 
     assert_eq!(count(&home, "AgentRequest").await, 10);
     assert_eq!(count(&home, "AgentSessionInterrupt").await, 3);
 
+    let markers = home
+        .user_access
+        .execute("{ AgentSessionInterrupt { generation } }")
+        .await
+        .unwrap();
+    assert!(
+        markers["data"]["AgentSessionInterrupt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|marker| marker["generation"].as_i64().unwrap() >= 0),
+        "kept sessions are open again: {markers}"
+    );
     let again = crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
         .await
         .unwrap();
@@ -1204,9 +1217,16 @@ async fn an_interrupted_removal_is_finished_by_the_next_run() {
         .unwrap();
     let guards = home
         .user_access
-        .execute("{ AgentSessionInterrupt { _docID } }")
+        .execute("{ AgentSessionInterrupt { _docID generation } }")
         .await
         .unwrap();
+    assert!(
+        guards["data"]["AgentSessionInterrupt"][0]["generation"]
+            .as_i64()
+            .unwrap()
+            < 0,
+        "the stopped run left the session closed: {guards}"
+    );
     let guard = guards["data"]["AgentSessionInterrupt"][0]["_docID"]
         .as_str()
         .unwrap()
@@ -1219,9 +1239,10 @@ async fn an_interrupted_removal_is_finished_by_the_next_run() {
     assert!(listed
         .iter()
         .any(|row| row.session_id == "half" && row.delete));
-    super::close_finished(&home.user_access, &input, &named)
+    let closed = super::close_finished(&home.user_access, &input, &named)
         .await
         .unwrap();
+    assert_eq!(closed, ["half"]);
     let removal =
         crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
             .await
