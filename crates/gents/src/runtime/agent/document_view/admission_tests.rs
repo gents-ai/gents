@@ -350,7 +350,13 @@ async fn a_contained_backend_returns_when_its_unreadable_observation_goes() {
     let node_doc = doc(&node_access, "Node").await;
     let node = || ("parent", "nodes", node_doc.clone());
     let (_, agent) = home.add_agent_with_tools(json!({})).await;
+    let agent_did: identity::Did = agent.did().parse().unwrap();
     let agent = home.access_for_agent(agent.as_ref());
+    let user_access = &home.home.user_access;
+    user_access
+        .add_actor_relationship("Node", &node_doc, "administrator", &agent_did)
+        .await
+        .unwrap();
     let metadata = file(
         (&agent, false),
         "InferenceBackendMetadata",
@@ -358,6 +364,17 @@ async fn a_contained_backend_returns_when_its_unreadable_observation_goes() {
         node(),
     )
     .await;
+    // The Agent's backend is contained once the Agent is no administrator.
+    user_access
+        .transact_write("test.configuration.demote", |txn| {
+            let (node_doc, agent_did) = (node_doc.clone(), agent_did.clone());
+            Box::pin(async move {
+                txn.delete_actor_relationship("Node", &node_doc, "administrator", &agent_did)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
     let observation = file(
         (&node_access, false),
         "InferenceBackendObservation",
