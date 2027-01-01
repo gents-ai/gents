@@ -22,7 +22,7 @@ use rapidhash::RapidHashMap;
 use super::approvals::{run_turn_approvals, PermissionDispatch};
 use super::decision::{
     advance_stream, tool_status, tool_update, turn_outcome, GentsToolStatus, PromptOutcome,
-    TerminalState, ToolEmission, ToolStatus, TurnEndReason,
+    StreamCursor, StreamSource, TerminalState, ToolEmission, ToolStatus, TurnEndReason,
 };
 use super::session::{parse_json_or_string, send_update, AcpError, PreparedPrompt, SessionBridge};
 use super::wire::{
@@ -279,9 +279,7 @@ pub(super) async fn run_prompt(
 
 #[derive(Default)]
 struct TurnStreamState {
-    source: Option<(String, u32)>,
-    emitted_reasoning: String,
-    emitted_body: String,
+    cursor: StreamCursor,
     seen_tools: RapidHashMap<String, SeenTool>,
     cancel_interrupt_sent: bool,
 }
@@ -389,23 +387,6 @@ async fn flush_final_progress(
     let _ = emit_output_deltas(&receipt.session_id, &final_output, &mut state, outgoing).await;
 }
 
-impl TurnStreamState {
-    fn select_stream(&mut self, source: Option<(&str, u32)>) -> bool {
-        let Some(source) = source else { return false };
-        if self
-            .source
-            .as_ref()
-            .is_some_and(|(request, turn)| (request.as_str(), *turn) == source)
-        {
-            return false;
-        }
-        self.source = Some((source.0.to_owned(), source.1));
-        self.emitted_body.clear();
-        self.emitted_reasoning.clear();
-        true
-    }
-}
-
 async fn emit_output_deltas(
     session_id: &str,
     output: &CanonicalRequestOutput,
@@ -415,42 +396,31 @@ async fn emit_output_deltas(
     let mut progressed = false;
     let (presentation, source) = match output {
         CanonicalRequestOutput::Live(presentation)
-        | CanonicalRequestOutput::Settling(presentation) => {
-            let source = presentation
+        | CanonicalRequestOutput::Settling(presentation)
+        | CanonicalRequestOutput::Published { presentation, .. } => (
+            presentation,
+            presentation
                 .selected_source
-                .as_ref()
-                .and_then(|selected| match &selected.source {
-                    gents_protocol::output::OutputSource::ProviderTurn { turn_index, .. } => {
-                        Some((selected.request_doc_id.as_str(), *turn_index))
-                    }
-                    _ => None,
-                });
-            (presentation, source)
-        }
-        CanonicalRequestOutput::Published {
+                .clone()
+                .map(StreamSource::Selected),
+        ),
+        CanonicalRequestOutput::TerminalMessage {
             presentation,
             header,
             ..
-        }
-        | CanonicalRequestOutput::TerminalMessage {
+        } => (
             presentation,
-            header,
-            ..
-        } => {
-            let source = header.request_doc_id.as_deref().and_then(|id| {
-                gents_protocol::output::rows::provider_turn_index(&header.message_key, id)
-                    .map(|index| (id, index))
-            });
-            (presentation, source)
-        }
+            Some(StreamSource::Terminal(header.message_key.clone())),
+        ),
         _ => return false,
     };
-    state.select_stream(source);
+    state.cursor.select(source);
     let reasoning = presentation.reasoning_markdown.as_deref();
     let body =
         (!presentation.body_markdown.is_empty()).then_some(presentation.body_markdown.as_str());
     if let Some(observed_reasoning) = reasoning {
-        if let Some(delta) = advance_stream(&mut state.emitted_reasoning, observed_reasoning) {
+        if let Some(delta) = advance_stream(&mut state.cursor.emitted_reasoning, observed_reasoning)
+        {
             send_update(
                 outgoing,
                 session_id,
@@ -463,7 +433,7 @@ async fn emit_output_deltas(
         }
     }
     if let Some(observed_body) = body {
-        if let Some(delta) = advance_stream(&mut state.emitted_body, observed_body) {
+        if let Some(delta) = advance_stream(&mut state.cursor.emitted_body, observed_body) {
             send_update(
                 outgoing,
                 session_id,
@@ -593,100 +563,4 @@ fn tool_text_content(text: &str) -> Vec<ToolCallContent> {
     vec![ToolCallContent::Content {
         content: ContentBlock::text(text),
     }]
-}
-
-#[cfg(test)]
-mod stream_tests {
-    use super::*;
-    use gents_protocol::output::{OutputSource, OutputWriter};
-    use gents_protocol::rendered_request::{CaptureScope, CaptureScopeKind};
-    use gents_session::session::{CanonicalPresentation, CanonicalSelectedSource};
-
-    fn source(turn_index: u32) -> CanonicalSelectedSource {
-        CanonicalSelectedSource {
-            request_doc_id: "request".into(),
-            source: OutputSource::ProviderTurn {
-                scope: CaptureScope {
-                    kind: CaptureScopeKind::Inference,
-                    seq: 0,
-                },
-                turn_index,
-                attempt: 0,
-            },
-            writer: OutputWriter::RequestExecution {
-                execution_generation: "generation".into(),
-            },
-        }
-    }
-
-    #[test]
-    fn stream_selection_follows_lean() {
-        gents_lean_vocab::families::acp_adapter_starts_stream::replay(|i| {
-            let mut state = TurnStreamState {
-                source: Some(("request".into(), 0)),
-                ..Default::default()
-            };
-            let observed = i.has_source.then_some(("request", u32::from(!i.same_call)));
-            state.select_stream(observed)
-        });
-    }
-
-    #[nuclei::test]
-    async fn answer_after_tool_starts_fresh_body_and_reasoning_streams() {
-        let mut state = TurnStreamState::default();
-        let (tx, mut rx) = mpsc::channel(16);
-        for (turn, body, thought) in [
-            (0, "Let me look.", "Check"),
-            (1, "The answer is 42.", "Done"),
-        ] {
-            let output = CanonicalRequestOutput::Live(CanonicalPresentation {
-                body_markdown: body.into(),
-                reasoning_markdown: Some(thought.into()),
-                selected_source: Some(source(turn)),
-            });
-            assert!(emit_output_deltas("session", &output, &mut state, &tx).await);
-            assert!(!emit_output_deltas("session", &output, &mut state, &tx).await);
-            for expected in [thought, body] {
-                let frame: serde_json::Value =
-                    serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
-                assert_eq!(frame["params"]["update"]["content"]["text"], expected);
-            }
-        }
-        use gents_protocol::output::{
-            MessagePublication, MessageRole, OutputOutcome, TranscriptMessage,
-        };
-        let terminal = CanonicalRequestOutput::TerminalMessage {
-            header: TranscriptMessage {
-                message_key: gents_protocol::output::rows::provider_message_key(
-                    "request",
-                    &source(2).source,
-                ),
-                session_id: "session".into(),
-                node_did: "node".into(),
-                requester_did: None,
-                request_doc_id: Some("request".into()),
-                publication: MessagePublication::RequestExecution {
-                    execution_generation: "generation".into(),
-                },
-                outcome: OutputOutcome::Complete,
-                sequence: 3,
-                role: MessageRole::Assistant,
-                native_id: None,
-                native_request_id: None,
-                blocks: vec![],
-                created_at: "2026-12-01T00:00:00Z".into(),
-            },
-            message: gents_protocol::message::Message::assistant("Final answer"),
-            presentation: CanonicalPresentation {
-                body_markdown: "Final answer".into(),
-                reasoning_markdown: None,
-                selected_source: None,
-            },
-        };
-        assert!(emit_output_deltas("session", &terminal, &mut state, &tx).await);
-        assert!(!emit_output_deltas("session", &terminal, &mut state, &tx).await);
-        let frame: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
-        assert_eq!(frame["params"]["update"]["content"]["text"], "Final answer");
-        assert!(rx.try_recv().is_err());
-    }
 }

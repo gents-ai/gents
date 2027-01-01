@@ -207,9 +207,10 @@ def streamDelta (prefixMatches : Bool) (emittedLen observedLen : Nat) : DeltaAct
   else if prefixMatches && decide (emittedLen < observedLen) then .emitSuffix
   else .none
 
-/-- Body and thought prefixes belong to a provider call. A new call after a
-tool starts both streams afresh. A terminal observation without a source
-continues the last known call. -/
+/-- Body and thought prefixes belong to one output source. A provider call
+is identified by its request, scope, turn and attempt. A terminal message
+identifies the same call by its publication or recovery key. A different
+source resets both prefixes, while an absent source preserves them. -/
 def startsStream (hasSource sameCall : Bool) : Bool := hasSource && !sameCall
 
 theorem next_call_emits_its_whole_answer (n : Nat) :

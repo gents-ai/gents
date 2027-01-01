@@ -1,9 +1,12 @@
 //! Lean `AcpAdapter`.
 
+use gents_protocol::output::rows::provider_message_key;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::transcript::normalize_markdown_text;
 use gents_session::plugin_approval::Answer;
+use gents_session::request::streaming::canonical::partial_message_key;
+use gents_session::session::CanonicalSelectedSource;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +233,51 @@ pub(super) enum DeltaAction {
     EmitSuffix,
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) enum StreamSource {
+    Selected(CanonicalSelectedSource),
+    Terminal(String),
+}
+
+impl StreamSource {
+    fn matches(&self, observed: &Self) -> bool {
+        match (self, observed) {
+            (Self::Selected(selected), Self::Terminal(key)) => {
+                provider_message_key(&selected.request_doc_id, &selected.source) == *key
+                    || partial_message_key(&selected.request_doc_id, &selected.source)
+                        .is_ok_and(|recovery| recovery == *key)
+            }
+            _ => self == observed,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct StreamCursor {
+    source: Option<StreamSource>,
+    pub(super) emitted_body: String,
+    pub(super) emitted_reasoning: String,
+}
+
+fn starts_stream(has_source: bool, same_call: bool) -> bool {
+    has_source && !same_call
+}
+
+impl StreamCursor {
+    pub(super) fn select(&mut self, observed: Option<StreamSource>) {
+        let same_call = self
+            .source
+            .as_ref()
+            .zip(observed.as_ref())
+            .is_some_and(|(current, next)| current.matches(next));
+        if starts_stream(observed.is_some(), same_call) {
+            self.source = observed;
+            self.emitted_body.clear();
+            self.emitted_reasoning.clear();
+        }
+    }
+}
+
 pub(super) fn stream_delta(
     prefix_matches: bool,
     emitted_len: u64,
@@ -386,6 +434,64 @@ mod tests {
     fn tool_update_emission_follows_lean() {
         families::acp_adapter_tool_update::replay(|i| {
             tool_update(i.seen_before, i.status_changed, i.output_changed)
+        });
+    }
+
+    #[test]
+    fn stream_selection_follows_lean() {
+        families::acp_adapter_starts_stream::replay(|i| {
+            use gents_protocol::output::{OutputSource, OutputWriter};
+            use gents_protocol::rendered_request::{CaptureScope, CaptureScopeKind};
+
+            let selected = |seq, attempt| CanonicalSelectedSource {
+                request_doc_id: "request".into(),
+                source: OutputSource::ProviderTurn {
+                    scope: CaptureScope {
+                        kind: CaptureScopeKind::Inference,
+                        seq,
+                    },
+                    turn_index: 0,
+                    attempt,
+                },
+                writer: OutputWriter::RequestExecution {
+                    execution_generation: "generation".into(),
+                },
+            };
+
+            let first = selected(0, 0);
+            let check = |observed| {
+                let mut cursor = StreamCursor {
+                    source: Some(StreamSource::Selected(first.clone())),
+                    emitted_body: "body".into(),
+                    emitted_reasoning: "thought".into(),
+                };
+                cursor.select(observed);
+                let reset = cursor.emitted_body.is_empty();
+                if reset {
+                    assert!(cursor.emitted_reasoning.is_empty());
+                } else {
+                    assert_eq!(cursor.emitted_body, "body");
+                    assert_eq!(cursor.emitted_reasoning, "thought");
+                }
+                reset
+            };
+            let changed = u32::from(!i.same_call);
+            let observed = |source| i.has_source.then_some(source);
+            let reset = check(observed(StreamSource::Selected(selected(0, changed))));
+            let reclaimed = selected(changed.into(), 0);
+            assert_eq!(
+                check(observed(StreamSource::Selected(reclaimed.clone()))),
+                reset
+            );
+            let request = &reclaimed.request_doc_id;
+            let source = &reclaimed.source;
+            for key in [
+                provider_message_key(request, source),
+                partial_message_key(request, source).unwrap(),
+            ] {
+                assert_eq!(check(observed(StreamSource::Terminal(key))), reset);
+            }
+            reset
         });
     }
 
