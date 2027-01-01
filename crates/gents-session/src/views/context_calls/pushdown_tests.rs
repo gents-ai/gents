@@ -126,7 +126,7 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
     let input = gents_protocol::graphql::graphql_input_literal(&json!({
         "call_id": "other-node-call", "request_id": "shared-logical-id", "request_doc_id": other,
         "node_did": "did:test:other-node", "session_id": "session", "call_kind": "inference",
-        "queued_at": "2026-10-12T00:00:00Z", "call_seq": 12,
+        "queued_at": "2026-10-12T00:00:00Z", "call_seq": 12, "context_accounting_json": "{}",
     }))
     .unwrap();
     access
@@ -244,6 +244,7 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
         "call_id": "mismatched-logical-request", "request_id": "another-logical-id",
         "request_doc_id": old, "session_id": "session", "node_did": "did:test:accounting",
         "call_kind": "inference", "queued_at": "2026-10-10T00:00:00Z",
+        "context_accounting_json": "{}",
     }))
     .unwrap();
     access
@@ -374,6 +375,7 @@ async fn retained_branches_truncate_to_latest_before_validating_older_rows() {
         "node_did": "did:test:accounting",
         "call_kind": "inference",
         "queued_at": "2026-10-01T00:00:00Z",
+        "context_accounting_json": "{}",
     }))
     .unwrap();
     access
@@ -447,6 +449,7 @@ async fn calls_filed_elsewhere_without_a_session_name_reach_no_other_session() {
             "request_id": request_id, "request_doc_id": own, "session_id": session,
             "node_did": "did:test:accounting", "call_kind": "inference",
             "queued_at": format!("2026-10-03T00:00:{index:02}Z"),
+            "context_accounting_json": "{}",
         }))
         .unwrap();
         access

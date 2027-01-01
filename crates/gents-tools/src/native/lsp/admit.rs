@@ -54,9 +54,7 @@ mod tests {
             return;
         }
 
-        let workspace = std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-        );
+        let workspace = gents_store::test_support::manifest_dir();
         // rustup is the authority on whether the SELECTED toolchain carries
         // the component; a shim on PATH proves nothing (minimal profiles omit
         // rust-analyzer). Executing rustup here is fine: the production

@@ -210,10 +210,7 @@ mod tests {
 
     #[test]
     fn committed_prebaked_schemas_match_live_schemars() {
-        let dir = std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-        )
-        .join("schemas");
+        let dir = gents_store::test_support::manifest_dir().join("schemas");
         let expected = live_prebaked_schemas();
         gents_protocol::prebaked_schema::assert_committed_schemas_match(&dir, &expected);
         assert_eq!(

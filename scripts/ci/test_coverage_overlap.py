@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from coverage_overlap import Coverage, Run, cargo_test_manifest, function_spans, measure, report, source_lines
+from coverage_overlap import Coverage, Run, cargo_test_environment, cargo_test_manifest, function_spans, measure, report, source_lines
 
 
 class CoverageExportTests(unittest.TestCase):
@@ -66,15 +66,23 @@ class CargoCoverageTests(unittest.TestCase):
                 ("selected", "/build/helper", False, "helper", "bin"),
                 ("selected", "/build/build-script", False, "build-script", "custom-build"),
                 ("dependency", "/build/dependency-test", True, "dependency", "lib"),
+                ("dependency", "/build/dependency-bin", False, "dependency-bin", "bin"),
             ]
         ]
         manifest = cargo_test_manifest(packages, artifacts, ["owner/lib::test_module::test_name"])
         self.assertEqual(manifest, {"binaries": [
             {"binary": "owner/integration", "objects": ["/build/integration", "/build/helper"],
-             "tests": [], "cwd": "/workspace/owner"},
+             "tests": [], "cwd": "/workspace/owner", "bins": {"helper": "/build/helper"}},
             {"binary": "owner/lib", "objects": ["/build/libtest", "/build/helper"],
-             "tests": ["test_module::test_name"], "cwd": "/workspace/owner"},
+             "tests": ["test_module::test_name"], "cwd": "/workspace/owner", "bins": {}},
         ]})
+        integration, unit = manifest["binaries"]
+        self.assertEqual(cargo_test_environment(integration, "/workspace/owner"), {
+            "CARGO_MANIFEST_DIR": "/workspace/owner", "CARGO_BIN_EXE_helper": "/build/helper"})
+        self.assertEqual(cargo_test_environment(unit, "/workspace/owner"),
+                         {"CARGO_MANIFEST_DIR": "/workspace/owner"})
+        self.assertEqual(cargo_test_environment({"binary": "external"}, "/workspace/owner"),
+                         {"CARGO_MANIFEST_DIR": "/workspace/owner"})
         with self.assertRaisesRegex(ValueError, "expected a built package/target::test"):
             cargo_test_manifest(packages, artifacts, ["dependency/lib::test_name"])
 

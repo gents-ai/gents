@@ -144,6 +144,7 @@ an exception names its file, its exact count and its reason.
 | Test fixtures never reach a production build. | `test_fixtures_stay_dev_only` |
 | Standard fixtures have one definition; `src/` never includes a `tests/` file; test-only implementations of production traits live only in a crate's `src/test_support` module. | `each_fixture_has_one_definition`, `src_includes_no_tests_file`, `production_traits_have_test_implementations_only_in_test_support` |
 | Tests wait on events, not `sleep(` (`TEST_SLEEPS` only shrinks). | `test_sleeps_only_shrink` |
+| Tests find the checkout, its binaries, Cargo and a scratch directory at run time (`gents_store::test_support::manifest_dir()` or, below the store, `std::env::var_os("CARGO_MANIFEST_DIR")`; `CARGO_BIN_EXE_<name>`, set for integration tests only; `CARGO`; `gents_store::test_support::target_tmp_dir()`), never through compile-time `env!`: an archived test binary runs in another checkout. | `build_checkout_paths_are_read_at_run_time` |
 | Every Rust file under `src/` or `tests/` is compiled by a target (no dead source). | `every_rust_source_is_compiled` |
 | Tests never touch the host's service manager: whatever reaches `gents-service` or spawns `gents` enables its `test-home-guard` from dev-dependencies. | `service_isolation_stays_test_only`, `tests_reaching_the_service_manager_are_isolated` |
 | One integration binary per crate (`tests/integration.rs` with `#[path]` modules); separate binaries only for process-wide state, listed with the reason. | `integration_tests_share_one_binary_per_crate` |

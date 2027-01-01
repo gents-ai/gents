@@ -41,7 +41,7 @@ inductive Source where
   | authored
   deriving DecidableEq, Repr, ToJson
 
-/-- The database compares indexed JSON leaves. Source discrimination narrows
+/-- The database compares the indexed `source_key`. Source discrimination narrows
 the read; canonical reconstruction still checks complete source equality. -/
 def sourceVisible (source : Source) (sameSource liveOnly : Bool) : Bool :=
   sameSource && (!liveOnly || source == .inference)

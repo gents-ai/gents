@@ -83,6 +83,9 @@ for suite, cases in runs:
     if env.get("PARTIAL_USAGE") and suite == "agent-config":
         del view["report"]["cells"][0]["usage"]["output_tokens"]
     (run / "report.json").write_text(json.dumps(view))
+if env.get("HANG_AFTER_GRADES"):
+    import signal
+    signal.pause()
 sys.exit(int(env.get("LADDER_EXIT", "0")))
 '''
 
@@ -907,6 +910,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.result()["outcome"], "error")
         self.assertIn("git status failed", self.result()["reason"])
         self.assertFalse(self.record.exists(), "no launcher started")
+
+    def test_ladder_stopped_after_all_grades_is_not_a_pass(self):
+        result = self.run_full("--shards", "1", "--eval-timeout", "5", HANG_AFTER_GRADES="1")
+        verdict = self.result()
+        self.assertEqual(verdict["stopped_at_deadline"], 1)
+        self.assertEqual(verdict["missing_trials"], [])
+        self.assertTrue(all(row["verdict"] == "pass" for row in verdict["rungs"]))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("launcher stopped at the deadline", verdict["reason"])
 
     def test_ladder_deadline_leaves_a_rung_incomplete_and_fails(self):
         result = self.run_full("--eval-timeout", "5", HANG_SUITE="agent-delegation")

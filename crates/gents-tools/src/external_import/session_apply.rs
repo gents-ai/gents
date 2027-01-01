@@ -38,7 +38,9 @@ use super::chunking::{
     write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
 use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
-use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
+use super::watermark::{
+    load_cursor_in_txn, upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction,
+};
 use crate::session_index::policy::import_owns_index;
 use crate::session_index::TailOwnership;
 
@@ -215,9 +217,10 @@ pub(crate) async fn apply_one_session(
     };
     let (target_session_id, previous_session_id) = match action {
         SyncAction::ReindexNewGeneration => {
-            let prev_id = cursor
-                .and_then(|c| c.session_id.clone())
-                .unwrap_or_else(|| session.session_id.clone());
+            let prev_id = match cursor.and_then(|c| c.session_id.clone()) {
+                Some(id) => id,
+                None => resolve_base_session_id_for_agent(ctx, &session.session_id).await?,
+            };
             let base = strip_generation_suffix(&prev_id);
             let next_id = format!("{base}:v{}", cursor_plan.target_generation);
             (next_id, Some(prev_id))
@@ -329,7 +332,21 @@ pub(crate) async fn apply_one_session(
         desired()
     } else {
         let state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
-        let plan = if import_owns_index(ownership) {
+        let covers =
+            state.max_turn_end <= session.turns.last().map(|turn| i64::from(turn.sequence));
+        // An index that reaches past this source was written by a longer read
+        // of it: another import's, unless the cursor says the last one failed.
+        let last_import_failed = !covers
+            && ctx
+                .access
+                .transact_readonly("external_import.cursor_status", |txn| {
+                    Box::pin(async move {
+                        load_cursor_in_txn(txn, ctx.agent_doc_id, &session.cursor_key).await
+                    })
+                })
+                .await?
+                .is_some_and(|cursor| cursor.status == CursorStatus::Errored);
+        let plan = if import_owns_index(ownership, covers, last_import_failed) {
             state.plan_import(desired())
         } else {
             state.plan_continued(session, &target_session_id, cut)
@@ -789,7 +806,9 @@ async fn ensure_session_header_in_txn(
                     existing_provenance: existing.provenance,
                 }
             } else {
-                SessionHeaderMode::ExistingHistorical
+                SessionHeaderMode::ExistingHistorical {
+                    retitle: !existing.user_titled,
+                }
             };
             (existing.doc_id, existing.requester_did, false, mode)
         } else {
@@ -832,7 +851,7 @@ async fn ensure_session_header_in_txn(
                     archive_imported: ctx.archive_imported,
                 }
             } else {
-                SessionHeaderMode::ExistingHistorical
+                SessionHeaderMode::ExistingHistorical { retitle: false }
             };
             (doc_id, ctx.requester_did.map(str::to_owned), created, mode)
         };
@@ -860,15 +879,20 @@ pub(crate) async fn record_errored_cursor(
     let agent_doc_id = ctx.agent_doc_id.to_owned();
     let source = session.source.as_str();
     let source_path = session.source_path.clone();
-    let session_id = cursor
-        .and_then(|c| c.session_id.clone())
-        .unwrap_or_else(|| session.session_id.clone());
+    // A cursor another import moved or finished since this one was planned is
+    // that import's.
+    let planned = cursor.map(|c| (c.generation, c.last_byte_offset, c.status));
+    // Without an earlier cursor the watermark is the source this attempt read,
+    // so the next run finishes the same session. Its id stays unset and is
+    // resolved again.
+    let session_id = cursor.and_then(|c| c.session_id.clone());
     let generation = cursor.map_or(0, |c| c.generation);
-    let last_offset = cursor.map_or(0, |c| c.last_byte_offset);
+    let last_offset = cursor.map_or(session.byte_len, |c| c.last_byte_offset);
     let last_step = cursor.map_or(0, |c| c.last_step_index);
-    let content_hash = cursor
-        .and_then(|c| c.content_hash.clone())
-        .unwrap_or_default();
+    let content_hash = cursor.map_or_else(
+        || session.content_hash.clone(),
+        |c| c.content_hash.clone().unwrap_or_default(),
+    );
     let include_tool_outputs = ctx.include_tool_outputs;
     let reason = super::adapters::truncate_chars(error_detail, 240);
 
@@ -885,6 +909,10 @@ pub(crate) async fn record_errored_cursor(
             let reason = reason.clone();
             let now = now.clone();
             Box::pin(async move {
+                let current = load_cursor_in_txn(txn, &agent_doc_id, &cursor_key).await?;
+                if current.map(|c| (c.generation, c.last_byte_offset, c.status)) != planned {
+                    return Ok(());
+                }
                 upsert_cursor_in_txn(
                     txn,
                     None,
@@ -896,7 +924,7 @@ pub(crate) async fn record_errored_cursor(
                         agent_doc_id: &agent_doc_id,
                         source,
                         source_path: &source_path,
-                        session_id: Some(&session_id),
+                        session_id: session_id.as_deref(),
                         last_mtime_ms: 0,
                         last_byte_offset: last_offset,
                         last_step_index: last_step,
@@ -909,6 +937,7 @@ pub(crate) async fn record_errored_cursor(
                     },
                 )
                 .await
+                .map(drop)
             })
         })
         .await
@@ -946,12 +975,13 @@ struct ExistingSessionRow {
     requester_did: Option<String>,
     agent_did: Option<String>,
     preserve_live_state: bool,
+    user_titled: bool,
     provenance: Option<Value>,
 }
 
 enum SessionHeaderMode {
     Created { archive_imported: bool },
-    ExistingHistorical,
+    ExistingHistorical { retitle: bool },
     ExistingLive { existing_provenance: Option<Value> },
 }
 
@@ -961,7 +991,7 @@ async fn find_session_in_txn(
     session_id: &str,
 ) -> Result<Option<ExistingSessionRow>> {
     let rendered = Query::select(Selection::owned(
-        "_docID requester_did agent_did closed_at observation provenance",
+        "_docID requester_did agent_did closed_at observation provenance title",
     ))
     .filter(
         Filter::eq(agent_session::NODE_DID, node_did)
@@ -996,11 +1026,14 @@ async fn find_session_in_txn(
         .and_then(Value::as_str)
         .is_some_and(|id| !id.is_empty());
     let provenance = row.get("provenance").filter(|v| v.is_object()).cloned();
+    let user_titled = SessionTitle::deserialize(&row["title"])
+        .is_ok_and(|title| title.source == SessionTitleSource::User);
     Ok(Some(ExistingSessionRow {
         doc_id: doc_id.to_owned(),
         requester_did,
         agent_did,
         preserve_live_state: is_open || has_native_request,
+        user_titled,
         provenance,
     }))
 }
@@ -1090,6 +1123,15 @@ async fn update_session_metadata_in_txn(
         _ => json!(provenance),
     };
     let mut input = json!({ "provenance": merged_provenance });
+    // The source's title follows it, until the session is renamed in Gents.
+    if let (SessionHeaderMode::ExistingHistorical { retitle: true }, Some(text)) =
+        (&mode, &session.title)
+    {
+        input["title"] = json!(SessionTitle {
+            text: text.clone(),
+            source: SessionTitleSource::Generated,
+        });
+    }
     if !matches!(mode, SessionHeaderMode::ExistingLive { .. }) {
         let preview = session
             .turns

@@ -635,7 +635,8 @@ mod tests {
             "test.tip_open_stream", &gents_store::test_support::filed_rows(&node, r#"mutation { create_AgentOutputSegment(input: {
                 node_did: "agent", session_id: "session", request_doc_id: "doc-head",
                 requester_did: "reader",
-                source: {kind: "provider_turn", scope: "inference.0", turn_index: 0, attempt: 0}, ordinal: 0,
+                source: {kind: "provider_turn", scope: "inference.0", turn_index: 0, attempt: 0},
+                source_key: "provider_turn:inference.0:0:0", ordinal: 0,
                 writer: {kind: "request_execution", execution_generation: "generation-1"},
                 runs: [{stream: 0, bytes: 5, declaration: {block_index: 0, part_index: 0, payload: {kind: "text"}}}],
                 payload: "hello", created_at: "2026-09-30T00:00:00Z"

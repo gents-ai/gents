@@ -495,6 +495,7 @@ pub fn session_operation_failure(
         | E::Ambiguous { .. }
         | E::RequesterMissing { .. }
         | E::RevisionOutOfRange { .. }
+        | E::HistorySelection(_)
         | E::ForkSourceBusy { .. }
         | E::ForkTurnOutOfRange { .. }
         | E::ForkMessageNotEditable { .. }

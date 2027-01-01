@@ -279,7 +279,7 @@ async fn seed_stage_routes_to_session(existing_session: bool) {
         .install(vec![(Collection::EvalDefinition, definition)])
         .await;
     request.definition_id = "seed".into();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let source = gents_store::test_support::manifest_dir()
         .join("../gents")
         .join("tests/fixtures/eval_runner/trigger_pack");
     let pack = tempfile::tempdir().unwrap();
@@ -1476,7 +1476,7 @@ async fn an_embedded_trials_bash_writes_only_inside_its_workspace() {
         eprintln!("skipping: this host does not enforce the workspace-write sandbox");
         return;
     }
-    let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let outside = tempfile::tempdir_in(gents_store::test_support::target_tmp_dir()).unwrap();
     let escaped = outside.path().join("escaped.txt");
     let command = |line: String| json!({"command": "sh", "args": ["-c", line]}).to_string();
     let inside_args = command("echo inside > inside.txt".into());
@@ -2362,7 +2362,7 @@ async fn canary_request(endpoint: &str, run_id: &str) -> (Canary, RunRequest) {
     let canary = Canary {
         access,
         owner: owner.clone(),
-        pack_dir: Path::new(env!("CARGO_MANIFEST_DIR"))
+        pack_dir: gents_store::test_support::manifest_dir()
             .join("../gents")
             .join("tests/fixtures/eval_runner/canary_pack"),
         dirs,
@@ -2510,7 +2510,7 @@ fn fired_count(min: u64, max: Option<u64>) -> Value {
 }
 
 fn trigger_pack_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../gents")
         .join("tests/fixtures/eval_runner/trigger_pack")
 }

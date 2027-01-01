@@ -17,9 +17,7 @@ use crate::support::agent_requests::RequestActors;
 use crate::support::builder_runtime::{
     builder_actors, fixture_agent, runtime_builder, submit_request,
 };
-use crate::support::interrupt::{
-    spawn_runtime, wait_for_request_lifecycle_state, wait_for_request_terminal_state, BootedAgent,
-};
+use crate::support::interrupt::{spawn_runtime, wait_for_request_lifecycle_state, BootedAgent};
 use crate::support::trial_store;
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse, StreamScript,
@@ -1452,7 +1450,7 @@ async fn serialized_input_threshold_equality_and_one_over_select_actual_compacti
 }
 
 #[nuclei::test]
-async fn rolling_chunk_failure_does_not_advance_session_and_retry_commits_once() {
+async fn a_failed_rolling_chunk_stores_no_checkpoint_and_the_next_request_commits_once() {
     const CONTEXT_WINDOW: usize = 30_000;
     const SUMMARIZER_MARKER: &str = "Produce the required structured continuation checkpoint now.";
     const FAILURE_MARKER: &str = "ROLLING_FAILURE_REQUEST";
@@ -1504,7 +1502,7 @@ async fn rolling_chunk_failure_does_not_advance_session_and_retry_commits_once()
                 FAILURE_MARKER,
                 vec![StreamResponse::completes(
                     FAILURE_MARKER,
-                    ["must not complete"],
+                    ["completed on a digest"],
                 )],
             ),
             StreamPlan::new(
@@ -1566,9 +1564,12 @@ async fn rolling_chunk_failure_does_not_advance_session_and_retry_commits_once()
         FAILURE_MARKER,
     )
     .await;
-    assert_eq!(
-        wait_for_request_terminal_state(&actors, &failed_doc).await,
-        RequestLifecycleState::Failed
+    wait_for_request_lifecycle_state(&actors, &failed_doc, "completed").await;
+    assert!(
+        backend.observed_completion_bodies().iter().any(|body| body
+            .to_string()
+            .contains("shortened without a model summary")),
+        "the request continues from a digest of its session prefix"
     );
     assert!(
         compaction_entries(&actors.agent_access, session_id)

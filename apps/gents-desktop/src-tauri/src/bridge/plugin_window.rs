@@ -370,7 +370,10 @@ mod tests {
             assert!(!granted.contains(&withheld), "{withheld}");
         }
         for other in ["default", "desktop-runtime-admin", "native-windows"] {
-            let path = format!("{}/capabilities/{other}.json", env!("CARGO_MANIFEST_DIR"));
+            let path = format!(
+                "{}/capabilities/{other}.json",
+                gents_store::test_support::manifest_dir().display()
+            );
             let wider: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             assert!(!wider["windows"]
@@ -397,7 +400,10 @@ mod tests {
             assert!(permission.contains(&format!("\"{command}\"")), "{command}");
         }
         let grants = |file: &str| -> Vec<String> {
-            let path = format!("{}/capabilities/{file}.json", env!("CARGO_MANIFEST_DIR"));
+            let path = format!(
+                "{}/capabilities/{file}.json",
+                gents_store::test_support::manifest_dir().display()
+            );
             let capability: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             capability["permissions"]
@@ -439,7 +445,10 @@ mod tests {
     #[test]
     fn views_may_read_and_set_telemetry_while_only_main_reports_app_opened() {
         let capability = |file: &str| -> (Vec<String>, Vec<String>) {
-            let path = format!("{}/capabilities/{file}.json", env!("CARGO_MANIFEST_DIR"));
+            let path = format!(
+                "{}/capabilities/{file}.json",
+                gents_store::test_support::manifest_dir().display()
+            );
             let json: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             let windows = json["windows"]

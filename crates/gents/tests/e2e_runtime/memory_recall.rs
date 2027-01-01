@@ -21,7 +21,7 @@ const FIRST_SESSION: &str = "session-memory-recall-first";
 const SECOND_SESSION: &str = "session-memory-recall-second";
 const ROOT_CAUSE: &str = "the startup read races the migration";
 
-fn runtime_for(agent_did: &str, request_id: &str) -> CurrentToolRuntimeContext {
+pub(crate) fn runtime_for(agent_did: &str, request_id: &str) -> CurrentToolRuntimeContext {
     let entry = ToolScopeEntry {
         identity: Some(ToolRequestIdentity::new(
             None,
@@ -41,7 +41,11 @@ fn runtime_for(agent_did: &str, request_id: &str) -> CurrentToolRuntimeContext {
     CurrentToolRuntimeContext::entered(None, entry)
 }
 
-async fn call(tool: &dyn ToolDyn, args: Value, runtime: CurrentToolRuntimeContext) -> Value {
+pub(crate) async fn call(
+    tool: &dyn ToolDyn,
+    args: Value,
+    runtime: CurrentToolRuntimeContext,
+) -> Value {
     let envelope = ToolCallEnvelope::new(Some(runtime));
     let text = tool
         .call(args.to_string(), &envelope)
@@ -50,7 +54,7 @@ async fn call(tool: &dyn ToolDyn, args: Value, runtime: CurrentToolRuntimeContex
     serde_json::from_str(&text).expect("the memory tool returns JSON")
 }
 
-async fn set_memory_tool(
+pub(crate) async fn set_memory_tool(
     home: &AgentRuntimeHome,
     agent_did: &str,
     enabled: bool,

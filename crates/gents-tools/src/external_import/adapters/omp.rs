@@ -4,14 +4,15 @@ use std::path::{Path, PathBuf};
 
 use gents_protocol::output::MessageRole;
 use rapidhash::RapidHashMap;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{
     cursor_prefix_len, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_turn, record_secret_skip, repo_name_from_path,
-    resolve_bounded_dir, sanitize_tool_arg, scan_skills_dir, stat_safe_file, stream_safe_lines,
-    truncate_chars, DiscoveryContext, ExternalSourceAdapter, SafeFileStat,
-    MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    resolve_bounded_dir, sanitize_tool_arg, scan_skills_dir, stat_safe_file,
+    stream_lines_outside_slot, truncate_chars, DiscoveryContext, ExternalSourceAdapter,
+    SafeFileStat, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{classify_session_path, is_secret_path};
 use crate::external_import::types::{
@@ -185,6 +186,18 @@ struct OmpSessionState {
     usage: ClaudeUsageAccumulator,
 }
 
+/// omp keeps the session title in a fixed-width first line and rewrites it in
+/// place, so that line is no part of the history the cursor's digest covers.
+fn is_title_slot(line: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Entry<'a> {
+        #[serde(rename = "type")]
+        kind: Option<&'a str>,
+    }
+    line.ends_with(b"\n")
+        && serde_json::from_slice::<Entry<'_>>(line).is_ok_and(|entry| entry.kind == Some("title"))
+}
+
 fn parse_omp_session(
     omp_dir: &Path,
     file: &OmpSessionFile,
@@ -199,32 +212,38 @@ fn parse_omp_session(
     let mut turns = Vec::new();
     let mut header_seen = false;
 
-    let meta = stream_safe_lines(Some(omp_dir), &file.path, prefix_len, |line_idx, line| {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            return true;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            return true;
-        };
-        let Some(kind) = value.get("type").and_then(Value::as_str) else {
-            return true;
-        };
-        match kind {
-            "title" => {
-                if let Some(title) = non_empty_str(&value, "title") {
-                    state.title = Some(title.to_owned());
+    let meta = stream_lines_outside_slot(
+        Some(omp_dir),
+        &file.path,
+        prefix_len,
+        is_title_slot,
+        |line_idx, line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                return true;
+            }
+            let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+                return true;
+            };
+            let Some(kind) = value.get("type").and_then(Value::as_str) else {
+                return true;
+            };
+            match kind {
+                "title" => {
+                    if let Some(title) = non_empty_str(&value, "title") {
+                        state.title = Some(title.to_owned());
+                    }
                 }
+                "session" if !header_seen => {
+                    header_seen = true;
+                    read_header(&value, &mut state);
+                }
+                _ if !header_seen => return false,
+                _ => read_entry(kind, &value, line_idx, options, &mut state, &mut turns),
             }
-            "session" if !header_seen => {
-                header_seen = true;
-                read_header(&value, &mut state);
-            }
-            _ if !header_seen => return false,
-            _ => read_entry(kind, &value, line_idx, options, &mut state, &mut turns),
-        }
-        true
-    })?;
+            true
+        },
+    )?;
     let native_id = state.native_id?;
     let session_id = format!("ext:omp:{native_id}");
 
@@ -516,7 +535,7 @@ mod tests {
     fn omp_adapter_discovers_skills_transcript_usage_and_subagents() {
         let temp = tempfile::tempdir().expect("tempdir");
         let omp_dir = temp.path().join(".omp/agent");
-        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo = gents_store::test_support::manifest_dir();
         let repo_str = repo.to_string_lossy().into_owned();
 
         let skill_dir = omp_dir.join("skills/omp-release");
@@ -636,6 +655,14 @@ mod tests {
         assert_eq!(sub.path_class, PathClass::Sidechain);
         assert_eq!(sub.parent_native_id.as_deref(), Some("0198a1"));
         assert_eq!(sub.title.as_deref(), Some("explore"));
+    }
+
+    #[test]
+    fn a_title_slot_is_known_by_its_type_whatever_the_key_order() {
+        assert!(is_title_slot(b"{\"type\":\"title\",\"title\":\"a\"}\n"));
+        assert!(is_title_slot(b"{\"title\":\"a\", \"type\":\"title\"}   \n"));
+        assert!(!is_title_slot(b"{\"type\":\"session\",\"title\":\"a\"}\n"));
+        assert!(!is_title_slot(b"{\"type\":\"title\",\"title\":\"a\"}"));
     }
 
     #[test]

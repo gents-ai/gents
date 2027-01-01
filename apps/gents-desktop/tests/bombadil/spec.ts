@@ -145,7 +145,17 @@ const duplicateDomIds = extract((state) => {
 const dialogProblems = extract((state) => {
   const dialogs = Array.from(state.document.querySelectorAll('[role="dialog"]'));
   const issues: string[] = [];
-  if (dialogs.length > 1) {
+  /* a list opened from a dialog is drawn inside that dialog's own layer, and
+     each dialog may have one */
+  const openedFrom = (dialog: Element) =>
+    dialog.getAttribute("data-slot") === "popover-content"
+      ? dialogs.find(
+          (other) =>
+            other !== dialog &&
+            other.closest("[data-base-ui-portal]")?.contains(dialog),
+        )
+      : undefined;
+  if (new Set(dialogs.map(openedFrom)).size < dialogs.length) {
     const named = dialogs.map(
       (dialog) =>
         `${dialog.getAttribute("data-slot") ?? dialog.tagName.toLowerCase()} "${accessibleName(dialog, state.document)}" ${dialog.getAttribute("data-open") === null ? "closing" : "open"}`,

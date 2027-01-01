@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .ancestors()
         .find(|path| path.join("crates/gents/proofs/lakefile.lean").exists())
         .expect("repository root should contain crates/gents/proofs/lakefile.lean")

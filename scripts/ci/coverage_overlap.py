@@ -204,6 +204,11 @@ def listed_tests(executable, cwd, environment, *flags):
             if line.endswith(": test")}
 
 
+def cargo_test_environment(entry, cwd):
+    return {"CARGO_MANIFEST_DIR": str(cwd),
+            **{f"CARGO_BIN_EXE_{name}": executable for name, executable in entry.get("bins", {}).items()}}
+
+
 def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_environment=False, all_cases=False):
     runs = []
     binaries = set()
@@ -219,7 +224,7 @@ def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_envi
         cwd = root / entry.get("cwd", ".")
         environment = os.environ.copy()
         if cargo_environment:
-            environment["CARGO_MANIFEST_DIR"] = str(cwd)
+            environment.update(cargo_test_environment(entry, cwd))
         if tests or all_cases:
             available = listed_tests(executable, cwd, environment)
             if all_cases:
@@ -284,6 +289,7 @@ def cargo_inventory(root, packages, artifacts, directory, llvm_ar, llvm_cov):
 def cargo_test_manifest(packages, artifacts, cases):
     binaries = {}
     child_executables = []
+    package_bins = {}
     for artifact in artifacts:
         package = packages.get(artifact["package_id"])
         executable = artifact["executable"]
@@ -296,9 +302,11 @@ def cargo_test_manifest(packages, artifacts, cases):
             if binary in binaries:
                 raise ValueError(f"ambiguous Cargo test target: {binary}")
             binaries[binary] = dict(binary=binary, objects=[executable], tests=[],
-                                    cwd=str(Path(package["manifest_path"]).parent))
+                                    cwd=str(Path(package["manifest_path"]).parent),
+                                    bins={} if name == "lib" else package_bins.setdefault(package["name"], {}))
         elif target["kind"] == ["bin"]:
             child_executables.append(executable)
+            package_bins.setdefault(package["name"], {})[target["name"]] = executable
     for case in cases:
         binary, separator, test = case.partition("::")
         if not separator or not test or binary not in binaries:

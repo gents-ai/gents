@@ -209,8 +209,15 @@ VERA_TESTS = {
     "gents-toolcalls": {("--lib",): ("call::lifecycle::recovery::vera_tests::",)},
     "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
     "gents-cli": {
-        ("--lib",): (),
-        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+        ("--lib",): (
+            "cli::args::bulletin::",
+            "cli::args::tests::",
+            "cli::tests::",
+            "commands::bulletin::",
+            "commands::docs_bundle::tests::",
+            "commands::p2p::shared_pairing::",
+        ),
+        ("--test", "integration"): ("cli_runtime::cli_home_document_access::vera_tests::",),
     },
 }
 
@@ -1148,7 +1155,6 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # from the minisforums costs more than the tests (1.24 GB: 3.5 min
             # up, 14 min down in dispatch 43775099812).
             single = count == 1
-            groups = host_groups("portable")
             go = bool(AFTERBURNER & set(archived))
             entry = {"archive": ARCHIVE, "run": single, "packages": " ".join(archived),
                      "timeout": 150 if single else 90, "go": go}
@@ -1176,10 +1182,11 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                     })
             else:
                 archives.append({**entry, **placement("portable"), "vera": vera})
-            # Slices alternate between host groups, so one run's slices split across hosts.
+            # Slices compile nothing, so like the partitions they take any free
+            # portable runner instead of waiting for one host group's.
             shards = [] if single else [
                 {"archive": ARCHIVE, "index": index, "count": count, "timeout": 90, "go": go,
-                 **placement("portable", host_group=groups[(index - 1) % len(groups)] if groups else None)}
+                 **placement("portable")}
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:

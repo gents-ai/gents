@@ -96,12 +96,48 @@ fn scoped_request_fact_query(
     requester_scope: Option<Option<&str>>,
 ) -> gents_protocol::document_query::Rendered {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, filed_under_session, Filter, Query,
+        fields::agent_request as fields, filed_under_session, Filter,
     };
+    request_fact_query(
+        node_did,
+        Filter::eq(fields::SESSION_ID, session_id),
+        filed_under_session(node_did, session_id),
+        requester_scope,
+    )
+}
+
+fn scoped_request_sessions_query(
+    node_did: &str,
+    session_ids: &[String],
+    requester_scope: Option<Option<&str>>,
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_sessions, Filter,
+    };
+    request_fact_query(
+        node_did,
+        Filter::any_of(fields::SESSION_ID, session_ids),
+        filed_under_sessions(node_did, session_ids),
+        requester_scope,
+    )
+}
+
+/// The normal requests of the sessions `session_id` and `filed_under` select.
+fn request_fact_query(
+    node_did: &str,
+    session_id: gents_protocol::document_query::Filter<
+        gents_protocol::document_query::fields::agent_request::Doc,
+    >,
+    filed_under: gents_protocol::document_query::Filter<
+        gents_protocol::document_query::fields::agent_request::Doc,
+    >,
+    requester_scope: Option<Option<&str>>,
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{fields::agent_request as fields, Filter, Query};
     let mut query = Query::select(request_fact_selection())
         .filter(Filter::eq(fields::NODE_DID, node_did))
-        .filter(Filter::eq(fields::SESSION_ID, session_id))
-        .filter(filed_under_session(node_did, session_id))
+        .filter(session_id)
+        .filter(filed_under)
         .filter(Filter::eq(fields::PURPOSE, "normal"));
     match requester_scope {
         None => {}
@@ -113,34 +149,6 @@ fn scoped_request_fact_query(
         }
     }
     query.render()
-}
-
-fn scoped_request_sessions_filter(
-    node_did: &str,
-    session_ids: &[String],
-    requester_scope: Option<Option<&str>>,
-) -> String {
-    let node_did = escape_graphql_string(node_did);
-    let session_ids =
-        gents_store::graphql::graphql_string_list_literal(session_ids.iter().map(String::as_str));
-    let requester_filter = requester_filter(requester_scope);
-    format!(
-        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
-    )
-}
-
-fn requester_filter(requester_scope: Option<Option<&str>>) -> String {
-    let requester_filter = if requester_scope.is_none() {
-        String::new()
-    } else if let Some(Some(requester_did)) = requester_scope {
-        format!(
-            r#", requester_did: {{ _eq: "{}" }}"#,
-            escape_graphql_string(requester_did)
-        )
-    } else {
-        r#", requester_did: { _eq: null }"#.to_string()
-    };
-    requester_filter
 }
 
 pub(crate) async fn load_scoped_request_facts_in_txn(
@@ -170,17 +178,6 @@ async fn load_request_facts_in_txn(
     let query = scoped_request_fact_query(node_did, session_id, requester_scope);
     let response = txn.run(&query).await?;
     decode_request_facts(&response)
-}
-
-fn request_fact_query(filter: &str) -> String {
-    format!(
-        r#"{{
-            AgentRequest({filter}) {{
-                _docID request_id node_did session_id requester_did agent_did created_at lifecycle_state
-                terminalized_at request_hop
-            }}
-        }}"#
-    )
 }
 
 fn decode_request_facts(response: &serde_json::Value) -> Result<Vec<SessionRequestFact>> {
@@ -348,14 +345,10 @@ pub async fn load_latest_requests_in_txn(
 ) -> Result<BTreeMap<String, SessionRequestFact>> {
     let mut latest_by_session = BTreeMap::new();
     for batch in session_ids.chunks(REQUEST_FACT_SESSION_BATCH_SIZE) {
-        let query = request_fact_query(&scoped_request_sessions_filter(
-            node_did,
-            batch,
-            requester_scope,
-        ));
+        let query = scoped_request_sessions_query(node_did, batch, requester_scope);
         #[cfg(test)]
         record_request_fact_batch_query();
-        let rows = decode_request_facts(&txn.execute(&query).await?)?;
+        let rows = decode_request_facts(&txn.run(&query).await?)?;
         let mut rows_by_session = BTreeMap::<String, Vec<SessionRequestFact>>::new();
         for row in rows {
             rows_by_session
@@ -382,15 +375,11 @@ pub async fn load_latest_requests_per_session(
 ) -> BTreeMap<String, Result<Option<SessionRequestFact>>> {
     let mut latest_by_session = BTreeMap::new();
     for batch in session_ids.chunks(REQUEST_FACT_SESSION_BATCH_SIZE) {
-        let query = request_fact_query(&scoped_request_sessions_filter(
-            node_did,
-            batch,
-            requester_scope,
-        ));
+        let query = scoped_request_sessions_query(node_did, batch, requester_scope);
         #[cfg(test)]
         record_request_fact_batch_query();
         let rows = match access
-            .execute(&query)
+            .execute_with_variables(&query.document, &query.variables)
             .await
             .map_err(anyhow::Error::from)
             .and_then(|response| decode_request_facts(&response))
@@ -1074,3 +1063,6 @@ mod recap_conformance_tests;
 
 #[cfg(test)]
 mod session_hop_tests;
+
+#[cfg(test)]
+mod session_list_filter_tests;

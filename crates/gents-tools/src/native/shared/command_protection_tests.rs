@@ -194,7 +194,7 @@ async fn guarded_commands_build_and_run_a_rust_workspace() {
             "-c".into(),
             "RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER= TMPDIR=\"$2\" \"$1\" build --offline --manifest-path \"$2/Cargo.toml\" --target-dir \"$2/target\" 2>&1 && \"$2/target/debug/guarded-build-fixture\"".into(),
             "fixture".into(),
-            env!("CARGO").into(),
+            std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
             root.to_str().unwrap().into(),
         ];
         let (code, output) = run(&root, &home, mode, "/bin/sh", &args).await;
