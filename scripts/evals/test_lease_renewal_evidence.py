@@ -103,6 +103,22 @@ class LeaseRenewalEvidence(unittest.TestCase):
         self.assertNotIn(STOPPED, second)
         self.assertNotIn("shutdown", report["renewals"][0])
 
+    def test_overlapping_shutdowns_with_the_same_trial_id_keep_their_own_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            prefix = f"2026-12-02T10:00:02Z DEBUG {EXECUTOR}: "
+            log.write_text(
+                f"{prefix}{SHUTDOWN} process_id=7 trial_id=a node_did=n1\n"
+                f"{prefix}{SHUTDOWN} process_id=7 trial_id=a node_did=n2\n"
+                f"{prefix}{CANCEL_TIMEOUT} trial_id=a\n"
+                f"{prefix}{STOPPED} process_id=7 trial_id=a node_did=n1\n"
+                f"{prefix}{STOPPED} process_id=7 trial_id=a node_did=n2\n"
+            )
+            first, second, unmatched = summarize([log])["logs"][0]["trial_shutdowns"]
+        self.assertEqual(first[STOPPED]["node_did"], "n1")
+        self.assertEqual(second[STOPPED]["node_did"], "n2")
+        self.assertEqual(list(unmatched), [CANCEL_TIMEOUT])
+
     def test_timeout_without_debug_logging_is_still_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "trial"

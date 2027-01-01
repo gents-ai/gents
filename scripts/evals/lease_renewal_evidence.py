@@ -97,7 +97,7 @@ def summarize(paths):
         expiries = []
         renewals = {}
         shutdowns = []
-        pending = {}
+        pending = defaultdict(list)
         by_node = defaultdict(list)
         started = {}
         for timestamp, lineno, key, message, metrics in sorted(read_events(path)):
@@ -106,15 +106,20 @@ def summarize(paths):
             if message == SHUTDOWN:
                 interval = {SHUTDOWN: observation}
                 shutdowns.append(interval)
-                pending[key] = interval
+                pending[key].append(interval)
                 by_node[metrics["process_id"], metrics["node_did"]].append(((timestamp, lineno), interval))
                 continue
             if message in (STOPPED, CANCEL_TIMEOUT):
-                interval = pending.get(key)
-                if interval and (message == CANCEL_TIMEOUT or all(
-                    metrics[field] == interval[SHUTDOWN][field] for field in ("process_id", "node_did")
-                )):
-                    pending.pop(key)[message] = observation
+                candidates = [
+                    item for item in pending[key]
+                    if message == CANCEL_TIMEOUT or all(
+                        metrics[field] == item[SHUTDOWN][field] for field in ("process_id", "node_did")
+                    )
+                ]
+                if len(candidates) == 1:
+                    interval = candidates[0]
+                    pending[key].remove(interval)
+                    interval[message] = observation
                 else:
                     shutdowns.append({message: observation})
                 continue
