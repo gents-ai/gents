@@ -329,15 +329,15 @@ async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyho
     Ok(())
 }
 
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const IDLE_DEFAULT_POOL_CHILD: &str = "GENTS_STORE_IDLE_DEFAULT_POOL_CHILD";
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const IDLE_DEFAULT_POOL_TEST: &str =
     "local::backend_protection_tests::temporary_store_nodes_leave_no_idle_default_pool";
 
 /// Process-wide default-pool state is what the temporary nodes leak, so the
 /// observation runs in a child process where no other test can start one.
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[nuclei::test]
 async fn temporary_store_nodes_leave_no_idle_default_pool() -> anyhow::Result<()> {
     let directory = match std::env::var_os(IDLE_DEFAULT_POOL_CHILD) {
@@ -403,7 +403,7 @@ fn idle_default_pool_threads() -> Vec<String> {
         .collect()
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(target_os = "macos")]
 fn idle_default_pool_threads() -> Vec<String> {
     const PROC_PIDLISTTHREADS: libc::c_int = 6;
 
@@ -474,7 +474,7 @@ fn idle_default_pool_threads() -> Vec<String> {
         .collect()
 }
 
-#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn assert_no_idle_default_pool(stage: &str) {
     let threads = idle_default_pool_threads();
     assert!(

@@ -72,6 +72,12 @@ pub enum StoreKeyError {
     },
     #[error("Keychain store keys are only available on macOS; use file custody")]
     KeychainUnsupported,
+    #[cfg(target_os = "ios")]
+    #[error("iOS Keychain operation failed")]
+    IosKeychain(#[from] security_framework::base::Error),
+    #[cfg(target_os = "ios")]
+    #[error("File-backed keys cannot be used on iOS. Choose a fresh client folder.")]
+    FileCustodyUnsupported,
     #[error("store key {label} is in a macOS Keychain, which is only available on macOS")]
     KeychainUnavailable { label: String },
     #[error("gents home {} is not initialized; run `gents init --home {}` first", home.display(), home.display())]
@@ -163,7 +169,7 @@ pub enum StoreKeyCustodyChoice {
 
 impl Default for StoreKeyCustodyChoice {
     fn default() -> Self {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
             Self::Keychain
         } else {
             Self::File
@@ -291,6 +297,10 @@ impl StoreEncryption {
         key_file: &Path,
         data_path: &Path,
     ) -> Result<Self> {
+        #[cfg(target_os = "ios")]
+        if choice == StoreKeyCustodyChoice::File {
+            return Err(StoreKeyError::FileCustodyUnsupported);
+        }
         reject_unrecorded_store(data_path)?;
         require_unoccupied_key_file(key_file)?;
         Ok(Self {
@@ -341,6 +351,8 @@ impl StoreEncryption {
                 data_path: data_path.to_path_buf(),
             }));
         }
+        #[cfg(target_os = "ios")]
+        require_unoccupied_key_file(key_file)?;
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => {
                 let label = keychain_label.clone();
@@ -352,6 +364,9 @@ impl StoreEncryption {
                 )?
                 .in_keychain(keychain_label))
             }
+            #[cfg(target_os = "ios")]
+            StoreKeyCustody::File => Err(StoreKeyError::FileCustodyUnsupported),
+            #[cfg(not(target_os = "ios"))]
             StoreKeyCustody::File => match crate::identity::read_private_key_file(key_file)? {
                 Some(bytes) => {
                     let bytes = Zeroizing::new(bytes);
@@ -572,10 +587,12 @@ fn new_keychain_label() -> String {
 /// Store keys share the `macos-keychain` identity's login-keychain helpers
 /// under their own service.
 mod keychain {
-    use super::{Result, StoreKeyError};
+    use super::Result;
+    #[cfg(not(target_os = "ios"))]
+    use super::StoreKeyError;
     use zeroize::Zeroizing;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     use super::MACOS_KEYCHAIN_SERVICE as SERVICE;
 
     #[cfg(target_os = "macos")]
@@ -606,19 +623,35 @@ mod keychain {
         Ok(())
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    pub(super) fn store(label: &str, bytes: &[u8]) -> Result<()> {
+        Ok(crate::ios_keychain::add(SERVICE, label, bytes)?)
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn load(label: &str) -> Result<std::result::Result<Zeroizing<Vec<u8>>, i32>> {
+        Ok(crate::ios_keychain::load(SERVICE, label).map_err(|error| error.code()))
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn delete(label: &str) -> Result<()> {
+        crate::ios_keychain::delete(SERVICE, label)?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn store(_label: &str, _bytes: &[u8]) -> Result<()> {
         Err(StoreKeyError::KeychainUnsupported)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn load(label: &str) -> Result<std::result::Result<Zeroizing<Vec<u8>>, i32>> {
         Err(StoreKeyError::KeychainUnavailable {
             label: label.to_owned(),
         })
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn delete(label: &str) -> Result<()> {
         Err(StoreKeyError::KeychainUnavailable {
             label: label.to_owned(),
