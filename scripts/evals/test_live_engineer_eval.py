@@ -113,6 +113,8 @@ def summarize(states):
             usage = {} if env.get("NO_USAGE") else {"input_tokens": 1000, "output_tokens": 50}
             entry.update({"class": cls, "score_bp": 10000 if cls == "pass" else 0, **usage,
                           "verdicts": [] if cls == "pass" else [{"stage_id": "both", "check": "crew_spec_match", "kind": "failed", "detail": "1 of 2 requirements met"}]})
+            if suite == "agent-config" and case_id == "cursor-no-host-tools" and cls == "fail":
+                entry["verdicts"][0]["stage_id"] = "configure"
             export = run_dir / "slots" / slot / "attempts/1/eval"
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +123,7 @@ def summarize(states):
             trial = {"case_id": case_id, "latest": latest, "class": cls, "score_bp": entry["score_bp"]}
             live = {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4,
                     "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40,
-                    "tools": {"manage_agents": {"calls": 2, "failed": 1}}, "failed_tool_calls": 1}
+                    "tools": {"config": {"calls": 2, "failed": 1}}, "failed_tool_calls": 1}
             if index == 0 and env.get("MISMATCH_GRADE"):
                 trial["class"] = "fail"
             if index != 0 or not env.get("MISSING_REPORT"):
@@ -342,7 +344,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(report["smoke_evidence"], "graded_pass")
         self.assertEqual(report["sampling"], "target defaults (no override)")
         self.assertEqual(len(report["trials_detail"]), 9)
-        self.assertEqual(report["trials_detail"][0]["tools"]["manage_agents"]["failed"], 1)
+        self.assertEqual(report["trials_detail"][0]["tools"]["config"]["failed"], 1)
         expected = {
             "inference-config/val-minimal-limits",
             "agent-config/cursor-no-host-tools",
@@ -393,6 +395,20 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = qualify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 0)
+        original = control.read_text()
+        for missing in ("configure", "config"):
+            with self.subTest(missing=missing):
+                rejected = json.loads(original)
+                for row in rejected["trials_detail"]:
+                    if row["case_id"] == "cursor-no-host-tools" and row["trial_index"] == 0:
+                        if missing == "configure":
+                            row["failed_verdicts"] = ["exercise/final_message_matches: missing numbered steps"]
+                        else:
+                            row["tools"]["config"]["failed"] = 0
+                            row["failed_tool_calls"] = 0
+                control.write_text(json.dumps(rejected))
+                self.assertIn("denied control", qualify().stderr)
+        control.write_text(original)
         daily = json.loads(path.read_text())
         for field, value in (("smoke_runs", daily["smoke_runs"][:-1]),
                              ("smoke_runs", daily["smoke_runs"][:2] + daily["smoke_runs"][:1]),

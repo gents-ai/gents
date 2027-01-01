@@ -953,6 +953,15 @@ def smoke_grades(path):
     return result, failed
 
 
+def failed_agent_setup(row):
+    if (row["suite"], row["case_id"]) != AGENT_CASE or row["class"] != "fail":
+        return False
+    config = (row.get("tools") or {}).get("config") or {}
+    failed = suites.count(config.get("failed"))
+    return (failed is not None and failed > 0
+            and any(check.startswith("configure/crew_spec_match: ") for check in row["failed_verdicts"]))
+
+
 def qualify_smoke(args):
     """A reviewer attributes each red run after inspecting its transcript."""
     week = {}
@@ -983,6 +992,9 @@ def qualify_smoke(args):
     if (control["smoke_source"]["event_name"] != "workflow_dispatch"
             or control["smoke_source"]["run_id"] in week or "/".join(AGENT_CASE) not in failures):
         raise ValueError("the separate denied control must fail the Agent case by majority")
+    if sum(failed_agent_setup(row) for row in control["trials_detail"]) <= SMOKE_TRIALS // 2:
+        raise ValueError("the denied control needs a failed Agent configuration check and a failed config call "
+                         "in a majority of Agent trials")
     if control["gents_revision"] in revisions:
         raise ValueError("the denied control must use a separate Gents revision")
     if configurations != {(control["model"], control["suites_revision"])}:
