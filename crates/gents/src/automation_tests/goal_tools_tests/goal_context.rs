@@ -21,13 +21,13 @@ async fn request(
     access: &ConfigAccess,
     identity: &KeyIdentity,
     session: &str,
-    id: u64,
+    request_id: &str,
     reference: Option<GoalAssignmentInput>,
     signature_valid: bool,
 ) -> String {
     let mut request = AgentRequestCreate::base(
         RequestPurpose::Normal,
-        format!("goal-tool-{id}"),
+        request_id,
         RequestScope::new(identity.did(), identity.did(), identity.did(), session),
         "Work on the caller assignment",
         "interactive",
@@ -64,12 +64,28 @@ async fn versions(access: &ConfigAccess) -> Value {
     json!(rows)
 }
 
-#[nuclei::test]
+#[nuclei::test(threads = 4)]
 async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
     use gents_lean_vocab::families::goal_tool_context_contracts_context as wire;
-    for modeled in
+    let cases: Vec<_> =
         gents_lean_vocab::families::goal_tool_context_contracts_context::cases::<String>()
-    {
+            .into_iter()
+            .enumerate()
+            .collect();
+    let handles: Vec<_> = crate::test_support::loop_stream::shard_cases(cases, 4)
+        .into_iter()
+        .map(|shard| {
+            nuclei::spawn(async move {
+                let db = gents_store::test_support::TestStore::start(
+                    "goal-tool-context",
+                    gents_observe::lifecycle_hooks::composition(),
+                )
+                .await;
+                let node = db.node.clone();
+                let identity =
+                    gents_store::test_support::held_runtime_identity(db.node_identity.did());
+                let access = ConfigAccess::local(node.clone());
+                for (case_idx, modeled) in shard {
         let case = &modeled.input;
         let mut observation = None;
         let mut read_only = None;
@@ -78,14 +94,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
         for verb in ["get", "update", "create"] {
             let tool = gents_protocol::goal_names::GOAL_TOOL_NAME;
             let name = case.name.as_str();
-            let db = gents_store::test_support::TestStore::start(
-                "goal-tool-context",
-                gents_observe::lifecycle_hooks::composition(),
-            )
-            .await;
-            let node = db.node.clone();
-            let identity = gents_store::test_support::held_runtime_identity(db.node_identity.did());
-            let access = ConfigAccess::local(node.clone());
+            let req_id = |id: u64| format!("goal-tool-{case_idx}-{verb}-{id}");
             let hook = DefraSessionHook::with_identity(
                 node.clone(),
                 identity.did(),
@@ -143,7 +152,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 };
                 roots.insert(
                     root,
-                    request(&access, &identity, &session, root, reference, true).await,
+                    request(&access, &identity, &session, &req_id(root), reference, true).await,
                 );
             }
             let caller = if let Some(doc) = roots.get(&entry_id) {
@@ -160,7 +169,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     &access,
                     &identity,
                     &session,
-                    entry_id,
+                    &req_id(entry_id),
                     reference,
                     entry.signature_valid,
                 )
@@ -236,9 +245,18 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     .await
                     .unwrap();
             }
-            access.write("test.goal_tool_terminal_roots", &format!(r#"mutation {{update_AgentRequest(filter: {{_docID: {{_neq: "{}"}}}}, input: {{lifecycle_state: "completed"}}) {{_docID}}}}"#,
-                gents_store::graphql::escape_graphql_string(&caller))).await.unwrap();
-            let request_id = format!("goal-tool-{entry_id}");
+            access
+                .write(
+                    "test.goal_tool_terminal_roots",
+                    &format!(
+                        r#"mutation {{update_AgentRequest(filter: {{session_id: {{_eq: "{}"}}, _docID: {{_neq: "{}"}}}}, input: {{lifecycle_state: "completed"}}) {{_docID}}}}"#,
+                        gents_store::graphql::escape_graphql_string(&session),
+                        gents_store::graphql::escape_graphql_string(&caller),
+                    ),
+                )
+                .await
+                .unwrap();
+            let request_id = req_id(entry_id);
             claim_request_fixture(&node, &hook, &request_id, &session, entry.signature_valid).await;
             let args = match verb {
                 "get" => r#"{"argv":["get"]}"#,
@@ -508,13 +526,19 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 .lock()
                 .await
                 .remove(&hook_execution_fixture_key(&hook, &request_id));
-            node.shutdown().await.expect("shut down test node");
         }
-        modeled.check(wire::ContextOutput {
-            observation: observation.unwrap(),
-            read_only: read_only.unwrap(),
-            can_create: can_create.unwrap(),
-            can_update: can_update.unwrap(),
-        });
+                modeled.check(wire::ContextOutput {
+                    observation: observation.unwrap(),
+                    read_only: read_only.unwrap(),
+                    can_create: can_create.unwrap(),
+                    can_update: can_update.unwrap(),
+                });
+                }
+                node.shutdown().await.expect("shut down test node");
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.await;
     }
 }

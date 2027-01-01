@@ -627,6 +627,250 @@ async fn write_owned_request(
     (doc_id, row)
 }
 
+pub fn shard_cases<T>(cases: Vec<T>, workers: usize) -> Vec<Vec<T>> {
+    let mut shards: Vec<Vec<T>> = (0..workers).map(|_| Vec::new()).collect();
+    for (idx, case) in cases.into_iter().enumerate() {
+        shards[idx % workers].push(case);
+    }
+    shards
+        .into_iter()
+        .filter(|shard| !shard.is_empty())
+        .collect()
+}
+
+pub struct OwnedLoopStore {
+    pub db: TestStore,
+    node_did: String,
+    agent_did: String,
+    agent_identity: Arc<dyn gents_store::identity::NodeIdentity>,
+    agent_access: gents_store::config_client::ConfigAccess,
+}
+
+impl OwnedLoopStore {
+    pub async fn start() -> Self {
+        // Every fixture runs under the node's held root, so the Agent, its requests
+        // and its loop writes are all signed actors.
+        let db = gents_store::test_support::TestStore::start(
+            "owned-loop",
+            gents_observe::lifecycle_hooks::composition(),
+        )
+        .await;
+        let root = db.node_identity.clone();
+        let node = db.node.clone();
+        let node_did = root.did().to_owned();
+        let binding = gents_store::identity::provision_agent_identity(root.as_ref()).unwrap();
+        let agent_identity =
+            gents_store::identity::resolve_agent_identity(root.as_ref(), &binding).unwrap();
+        let agent_did = binding.agent_did.clone();
+        gents_inference::test_support::install_test_agent_binding(
+            &node,
+            &node_did,
+            "Owned loop test agent",
+            &binding,
+        )
+        .await;
+        let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            node,
+            ::identity::Did::new(&agent_did).unwrap(),
+            agent_identity.as_ref(),
+        )
+        .unwrap();
+        Self {
+            db,
+            node_did,
+            agent_did,
+            agent_identity,
+            agent_access,
+        }
+    }
+
+    pub async fn claim_request(
+        &self,
+        policy: FailurePolicy,
+    ) -> (
+        DefraSessionHook,
+        gents_session::request::streaming::DefraStreamWriter,
+        gents_session::request::lifecycle::RequestLifecycle,
+    ) {
+        let (hook, writer, lifecycle, _) = self
+            .claim_request_with(false, policy, None, RequestSignature::Valid)
+            .await;
+        (hook, writer, lifecycle)
+    }
+
+    pub async fn shutdown(self) {
+        self.db.node.shutdown().await.expect("node shutdown");
+    }
+
+    async fn claim_request_with(
+        &self,
+        attributed: bool,
+        policy: FailurePolicy,
+        folded_case: Option<
+            &gents_lean_vocab::families::fold_queue_contracts_turn_input::TurnInputCase,
+        >,
+        signature: RequestSignature,
+    ) -> (
+        DefraSessionHook,
+        gents_session::request::streaming::DefraStreamWriter,
+        gents_session::request::lifecycle::RequestLifecycle,
+        rapidhash::RapidHashMap<u64, String>,
+    ) {
+        let node = self.db.node.clone();
+        let node_did = self.node_did.as_str();
+        let requester_did = attributed.then_some(node_did);
+        let agent_did = &self.agent_did;
+        let agent_identity = &self.agent_identity;
+        let agent_access = &self.agent_access;
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let mut create = gents_session::request::lifecycle::build_signed_request(
+            gents_session::request::lifecycle::RequestSpec::new(
+                gents_protocol::request_admission::RequestPurpose::Normal,
+                gents_session::request::lifecycle::RequestIdentity {
+                    requester_did: requester_did.map(str::to_owned),
+                    request_id: request_id.clone(),
+                    node_did: node_did.to_owned(),
+                    agent_did: agent_did.clone(),
+                    session_id: session_id.clone(),
+                    content: "owned loop test".to_owned(),
+                    execution_origin:
+                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                    created_at: now,
+                },
+                gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
+                    agent_did.clone(),
+                ),
+            ),
+            gents_session::request::lifecycle::RequestSigner::Identity(agent_identity.as_ref()),
+        )
+        .await
+        .unwrap();
+        let (request_doc_id, row) = match signature {
+            RequestSignature::Valid => write_signed_owned_request(agent_access, &create).await,
+            RequestSignature::AlteredAfterSigning => {
+                create.content.push_str(" changed after signing");
+                let written = write_owned_request(agent_access, &create).await;
+                assert!(
+                    gents_store::identity::request_receipt::verify_request_receipt_signature(
+                        &written.1
+                    )
+                    .is_err()
+                );
+                written
+            }
+        };
+        let mut folded_docs = rapidhash::RapidHashMap::default();
+        if let Some(case) = folded_case {
+            let mut predecessor = request_id.clone();
+            for folded in &case.folded {
+                let id = format!("{request_id}-folded-{}", folded.request_id);
+                let mut spec = gents_session::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    gents_session::request::lifecycle::RequestIdentity {
+                        requester_did: Some(node_did.to_owned()),
+                        request_id: id.clone(),
+                        node_did: node_did.to_owned(),
+                        agent_did: agent_did.clone(),
+                        session_id: session_id.clone(),
+                        content: folded.content.clone(),
+                        execution_origin:
+                            gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    },
+                    gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
+                        agent_did.clone(),
+                    ),
+                );
+                spec.input.queue = Some(gents_protocol::request_input::RequestQueue {
+                    source: gents_protocol::request_input::QueueSource::User,
+                    policy: gents_protocol::request_input::QueuePolicy::Append,
+                    // Lean `Session.ordinary_queued_input_never_folds`: a folded
+                    // entry is a `queuedUserMessage`, which requires an explicit steer.
+                    delivery: gents_protocol::request_input::QueueDelivery::Steer,
+                    position: None,
+                    key: None,
+                    queued_after_request_id: Some(predecessor),
+                    interrupted_request_id: None,
+                    background_completion_wake_version: None,
+                });
+                let create = gents_session::request::lifecycle::build_signed_request(
+                    spec,
+                    gents_session::request::lifecycle::RequestSigner::Identity(
+                        agent_identity.as_ref(),
+                    ),
+                )
+                .await
+                .unwrap();
+                let (doc, _) = write_signed_owned_request(agent_access, &create).await;
+                folded_docs.insert(folded.request_id, doc);
+                predecessor = id;
+            }
+        }
+        let mut lifecycle = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+            node.clone(),
+            row.try_into().unwrap(),
+            // The claim's deadline bounds every tool call of the owned loop; no
+            // test here exercises that cut (`WallClockBound` `"unreached"`).
+            gents_store::test_support::UNREACHED_DEADLINE.as_secs(),
+        );
+        lifecycle
+            .bind_managed_agent(agent_identity.as_ref())
+            .unwrap();
+        if let Some(case) = folded_case {
+            let admitted = case
+                .folded
+                .iter()
+                .map(|folded| folded_docs[&folded.request_id].clone())
+                .collect();
+            lifecycle.set_fold_admitted(admitted);
+        }
+        assert_eq!(
+            lifecycle.claim().await.unwrap(),
+            gents_session::request::lifecycle::ClaimOutcome::Claimed
+        );
+        // The claim projects the session as the admitted Agent, exactly as the
+        // daemon does; the hook then resumes and writes as that Agent.
+        // A local-self request's requester is its signing Agent, so the claimed
+        // row, not the fixture's root, carries the session's requester scope.
+        let claimed_requester = lifecycle.request().requester_did.clone();
+        let hook = DefraSessionHook::resume_with_actor_policy(
+            node.clone(),
+            &session_id,
+            node_did,
+            claimed_requester.as_deref(),
+            ::identity::Did::new(agent_did).unwrap(),
+            policy,
+        )
+        .await
+        .unwrap()
+        .with_managed_identity(agent_identity.as_ref())
+        .unwrap();
+        // The request is agent-owned, so the node identity cannot resolve its
+        // document id by logical id. Bind the id the Agent's write returned.
+        hook.set_active_request_binding(
+            Some(request_id),
+            Some(request_doc_id),
+            claimed_requester.clone(),
+        )
+        .await;
+        // The claimed execution deadline bounds the hook, as the daemon binds it.
+        hook.set_request_deadline_at(lifecycle.claimed_deadline_at())
+            .await;
+        // The loop's writes to the agent-owned request run as the claimed Agent.
+        let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
+            node,
+            &lifecycle,
+            Duration::ZERO,
+        )
+        .unwrap();
+        lifecycle.begin_owned_execution(&writer).await.unwrap();
+        (hook, writer, lifecycle, folded_docs)
+    }
+}
+
 async fn owned_test_hook_with_identity_policy(
     attributed: bool,
     policy: FailurePolicy,
@@ -641,178 +885,11 @@ async fn owned_test_hook_with_identity_policy(
     gents_session::request::lifecycle::RequestLifecycle,
     rapidhash::RapidHashMap<u64, String>,
 ) {
-    // Every fixture runs under the node's held root, so the Agent, its requests
-    // and its loop writes are all signed actors.
-    let db = gents_store::test_support::TestStore::start(
-        "owned-loop",
-        gents_observe::lifecycle_hooks::composition(),
-    )
-    .await;
-    let root = db.node_identity.clone();
-    let node = db.node.clone();
-    let node_did_owned = root.did().to_owned();
-    let node_did = node_did_owned.as_str();
-    let requester_did = attributed.then_some(node_did);
-    let binding = gents_store::identity::provision_agent_identity(root.as_ref()).unwrap();
-    let agent_identity =
-        gents_store::identity::resolve_agent_identity(root.as_ref(), &binding).unwrap();
-    let agent_did = binding.agent_did.clone();
-    gents_inference::test_support::install_test_agent_binding(
-        &node,
-        node_did,
-        "Owned loop test agent",
-        &binding,
-    )
-    .await;
-    let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        ::identity::Did::new(&agent_did).unwrap(),
-        agent_identity.as_ref(),
-    )
-    .unwrap();
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let request_id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let mut create = gents_session::request::lifecycle::build_signed_request(
-        gents_session::request::lifecycle::RequestSpec::new(
-            gents_protocol::request_admission::RequestPurpose::Normal,
-            gents_session::request::lifecycle::RequestIdentity {
-                requester_did: requester_did.map(str::to_owned),
-                request_id: request_id.clone(),
-                node_did: node_did.to_owned(),
-                agent_did: agent_did.clone(),
-                session_id: session_id.clone(),
-                content: "owned loop test".to_owned(),
-                execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                created_at: now,
-            },
-            gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
-                agent_did.clone(),
-            ),
-        ),
-        gents_session::request::lifecycle::RequestSigner::Identity(agent_identity.as_ref()),
-    )
-    .await
-    .unwrap();
-    let (request_doc_id, row) = match signature {
-        RequestSignature::Valid => write_signed_owned_request(&agent_access, &create).await,
-        RequestSignature::AlteredAfterSigning => {
-            create.content.push_str(" changed after signing");
-            let written = write_owned_request(&agent_access, &create).await;
-            assert!(
-                gents_store::identity::request_receipt::verify_request_receipt_signature(
-                    &written.1
-                )
-                .is_err()
-            );
-            written
-        }
-    };
-    let mut folded_docs = rapidhash::RapidHashMap::default();
-    if let Some(case) = folded_case {
-        let mut predecessor = request_id.clone();
-        for folded in &case.folded {
-            let id = format!("{request_id}-folded-{}", folded.request_id);
-            let mut spec = gents_session::request::lifecycle::RequestSpec::new(
-                gents_protocol::request_admission::RequestPurpose::Normal,
-                gents_session::request::lifecycle::RequestIdentity {
-                    requester_did: Some(node_did.to_owned()),
-                    request_id: id.clone(),
-                    node_did: node_did.to_owned(),
-                    agent_did: agent_did.clone(),
-                    session_id: session_id.clone(),
-                    content: folded.content.clone(),
-                    execution_origin:
-                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                    created_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                },
-                gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
-                    agent_did.clone(),
-                ),
-            );
-            spec.input.queue = Some(gents_protocol::request_input::RequestQueue {
-                source: gents_protocol::request_input::QueueSource::User,
-                policy: gents_protocol::request_input::QueuePolicy::Append,
-                // Lean `Session.ordinary_queued_input_never_folds`: a folded
-                // entry is a `queuedUserMessage`, which requires an explicit steer.
-                delivery: gents_protocol::request_input::QueueDelivery::Steer,
-                position: None,
-                key: None,
-                queued_after_request_id: Some(predecessor),
-                interrupted_request_id: None,
-                background_completion_wake_version: None,
-            });
-            let create = gents_session::request::lifecycle::build_signed_request(
-                spec,
-                gents_session::request::lifecycle::RequestSigner::Identity(agent_identity.as_ref()),
-            )
-            .await
-            .unwrap();
-            let (doc, _) = write_signed_owned_request(&agent_access, &create).await;
-            folded_docs.insert(folded.request_id, doc);
-            predecessor = id;
-        }
-    }
-    let mut lifecycle = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
-        node.clone(),
-        row.try_into().unwrap(),
-        // The claim's deadline bounds every tool call of the owned loop; no
-        // test here exercises that cut (`WallClockBound` `"unreached"`).
-        gents_store::test_support::UNREACHED_DEADLINE.as_secs(),
-    );
-    lifecycle
-        .bind_managed_agent(agent_identity.as_ref())
-        .unwrap();
-    if let Some(case) = folded_case {
-        let admitted = case
-            .folded
-            .iter()
-            .map(|folded| folded_docs[&folded.request_id].clone())
-            .collect();
-        lifecycle.set_fold_admitted(admitted);
-    }
-    assert_eq!(
-        lifecycle.claim().await.unwrap(),
-        gents_session::request::lifecycle::ClaimOutcome::Claimed
-    );
-    // The claim projects the session as the admitted Agent, exactly as the
-    // daemon does; the hook then resumes and writes as that Agent.
-    // A local-self request's requester is its signing Agent, so the claimed
-    // row, not the fixture's root, carries the session's requester scope.
-    let claimed_requester = lifecycle.request().requester_did.clone();
-    let hook = DefraSessionHook::resume_with_actor_policy(
-        node.clone(),
-        &session_id,
-        node_did,
-        claimed_requester.as_deref(),
-        ::identity::Did::new(&agent_did).unwrap(),
-        policy,
-    )
-    .await
-    .unwrap()
-    .with_managed_identity(agent_identity.as_ref())
-    .unwrap();
-    // The request is agent-owned, so the node identity cannot resolve its
-    // document id by logical id. Bind the id the Agent's write returned.
-    hook.set_active_request_binding(
-        Some(request_id),
-        Some(request_doc_id),
-        claimed_requester.clone(),
-    )
-    .await;
-    // The claimed execution deadline bounds the hook, as the daemon binds it.
-    hook.set_request_deadline_at(lifecycle.claimed_deadline_at())
+    let store = OwnedLoopStore::start().await;
+    let (hook, writer, lifecycle, folded_docs) = store
+        .claim_request_with(attributed, policy, folded_case, signature)
         .await;
-    // The loop's writes to the agent-owned request run as the claimed Agent.
-    let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
-        node.clone(),
-        &lifecycle,
-        Duration::ZERO,
-    )
-    .unwrap();
-    lifecycle.begin_owned_execution(&writer).await.unwrap();
-    (db, hook, writer, lifecycle, folded_docs)
+    (store.db, hook, writer, lifecycle, folded_docs)
 }
 
 /// The loop's rows are owned by the claimed Agent and invisible to the node
