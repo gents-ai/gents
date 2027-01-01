@@ -68,7 +68,58 @@ class ExternalHome(unittest.TestCase):
     def setUp(self):
         root = TemporaryDirectory()
         self.addCleanup(root.cleanup)
-        self.home = cluster.GentsHome(Path("gents"), Path(root.name))
+        self.home = cluster.GentsHome(Path("/opt/bin/gents"), Path(root.name))
+        self.home.account = "account"
+        self.network = cluster.Cluster("verad", self.home.root)
+        self.network.chain = 9001
+        self.network.genesis = self.home.root / "genesis.json"
+        self.network.urls = [f"http://127.0.0.1:{port}" for port in range(4000, 4004)]
+        self.trust = dict(chain_id=self.network.chain, consensus_key="ab" * 96)
+        self.anchor = dict(rpc_urls=self.network.urls, deployment=self.network.chain,
+                           consensus_key=self.trust["consensus_key"], account=self.home.account)
+
+    def test_connect_uses_the_supplied_binary_and_reopens_the_provisioned_agent(self):
+        def run(binary, *args, **kwargs):
+            self.assertEqual(binary, self.home.binary)
+            if args[0] == "__vera-cluster-trust":
+                self.assertEqual(args[1:], (self.network.genesis,))
+                output = self.trust
+            elif args[0] == "init":
+                self.assertEqual(args[args.index("--home") + 1], self.home.home)
+                trust_path = args[args.index("--vera-cluster-trust") + 1]
+                self.assertEqual(json.loads(trust_path.read_bytes()), self.trust)
+                self.assertEqual(args[args.index("--vera-rpc-url") + 1], ",".join(self.network.urls))
+                output = dict(vera_anchor=self.anchor, default_agent_did="agent")
+            else:
+                self.assertEqual(args, ("config", "agent", "list", "--home", self.home.home, "--output", "json"))
+                output = dict(items=[dict(agent_did="agent")])
+            return CompletedProcess(args, 0, json.dumps(output))
+
+        with patch.object(cluster, "command", side_effect=run) as command:
+            self.home.connect(self.network)
+        self.assertEqual([call.args[1] for call in command.call_args_list],
+                         ["__vera-cluster-trust", "init", "config"])
+
+    def test_connect_stops_before_init_on_invalid_genesis(self):
+        failure = CompletedProcess([], 1, "", "invalid genesis")
+        with patch.object(cluster, "command", return_value=failure) as command:
+            with self.assertRaisesRegex(RuntimeError, "invalid genesis"):
+                self.home.connect(self.network)
+            command.assert_called_once()
+        with patch.object(self.home, "run", return_value=dict(self.trust, chain_id=9002)) as run:
+            with self.assertRaisesRegex(RuntimeError, "different Vera chain"):
+                self.home.connect(self.network)
+            run.assert_called_once()
+        self.assertFalse((self.home.root / "trust.json").exists())
+
+    def test_connect_refuses_a_different_anchor_before_reopening(self):
+        for change in (dict(account="other"), dict(consensus_key="other"),
+                       dict(deployment=9002), dict(rpc_urls=self.network.urls[1:])):
+            with self.subTest(change=change):
+                output = dict(vera_anchor={**self.anchor, **change}, default_agent_did="agent")
+                with patch.object(self.home, "run", side_effect=[self.trust, output]):
+                    with self.assertRaisesRegex(RuntimeError, "different Vera deployment"):
+                        self.home.connect(self.network)
 
     def test_testnet_inherits_policies_but_not_the_embedded_committee(self):
         seed = self.home.root / "seed/data/vera/node/solo-genesis.json"
