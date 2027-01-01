@@ -241,17 +241,12 @@ async fn install_general_agent(
     .await;
 }
 
-#[nuclei::test]
-async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status() {
-    let (
-        PublishedSessionMessage {
-            admission,
-            caused_request_id,
-            caused_request_doc_id,
-        },
-        parent,
-    ) = published_session_message_with_owner(PublishedAdmissionOptions {
-        name: "notice-xml-and-goal".into(),
+async fn completed_delegation(
+    name: &str,
+    raw_answer: &str,
+) -> (PublishedSessionMessage, RequestLifecycle) {
+    let (message, parent) = published_session_message_with_owner(PublishedAdmissionOptions {
+        name: name.into(),
         real_identity: true,
         await_mode: AwaitMode::Background,
         composition: gents_observe::lifecycle_hooks::composition(),
@@ -259,16 +254,16 @@ async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status(
     })
     .await
     .unwrap();
+    let admission = &message.admission;
     let node = admission.node.clone();
     let did = admission.node_did.clone();
     let access = admission.tool.access().unwrap();
     let signer = access.managed_agent_signer().unwrap();
-    install_general_agent(&admission).await;
+    install_general_agent(admission).await;
 
-    let raw_answer = r#"check a < b && c > d and literal &lt;tag&gt;"#;
     complete_child_managed_verified(
         &node,
-        &caused_request_id,
+        &message.caused_request_id,
         raw_answer,
         &signer,
         admission.runtime.clone(),
@@ -281,6 +276,23 @@ async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status(
         1
     );
 
+    (message, parent)
+}
+
+#[nuclei::test]
+async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status() {
+    let raw_answer = r#"check a < b && c > d and literal &lt;tag&gt;"#;
+    let (
+        PublishedSessionMessage {
+            admission,
+            caused_request_doc_id,
+            ..
+        },
+        parent,
+    ) = completed_delegation("notice-xml-and-goal", raw_answer).await;
+    let node = admission.node.clone();
+    let access = admission.tool.access().unwrap();
+    let did = admission.node_did.clone();
     let row = load_notification_row(&node, parent.request()).await;
     let notice = row.completion_notice.as_ref().unwrap();
     let projected = project(&access, parent.request(), notice, &row.message, false)
@@ -753,6 +765,48 @@ async fn resumed_wake_project_history_respects_wake_created_at_against_earlier_i
     assert_eq!(later_ev["basis"], "acknowledged");
     assert_eq!(later_ev["result"], "omitted");
 
+    node.shutdown().await.unwrap();
+    std::fs::remove_dir_all(&admission.path).unwrap();
+}
+
+#[nuclei::test]
+async fn acknowledged_delegation_omits_large_answer_and_keeps_its_audit_key() {
+    let raw_answer = "evidence <&> 🌍 ".repeat(NOTIFICATION_SUMMARY_BYTES);
+    let (PublishedSessionMessage { admission, .. }, parent) =
+        completed_delegation("notice-acknowledged-budget", &raw_answer).await;
+    let node = admission.node.clone();
+    let access = admission.tool.access().unwrap();
+    let row = load_notification_row(&node, parent.request()).await;
+    let notice = row.completion_notice.as_ref().unwrap();
+    let current = project(&access, parent.request(), notice, &row.message, false)
+        .await
+        .unwrap();
+    let acknowledged = project(&access, parent.request(), notice, &row.message, true)
+        .await
+        .unwrap();
+    let (fresh, evidence) = decode_projected_evidence(&current);
+    let (consumed, retained) = decode_projected_evidence(&acknowledged);
+    assert_eq!(evidence["result"], "truncated");
+    let prefix = evidence["answer"]
+        .as_str()
+        .unwrap()
+        .strip_suffix("...")
+        .expect("truncated result marker");
+    assert!(!prefix.is_empty() && raw_answer.starts_with(prefix));
+    assert_eq!(retained["event"], notice.key);
+    assert_eq!(retained["tool_call_doc_id"], notice.tool_call_doc_id);
+    assert_eq!(retained["basis"], "acknowledged");
+    assert_eq!(retained["action"], "none_indicated");
+    assert_eq!(retained["result"], "omitted");
+    assert!(retained.get("answer").is_none());
+    assert!(consumed.len() < fresh.len());
+    tracing::info!(
+        original_bytes = raw_answer.len(),
+        fresh_bytes = fresh.len(),
+        acknowledged_bytes = consumed.len(),
+        "delegated result projection"
+    );
+    drop(parent);
     node.shutdown().await.unwrap();
     std::fs::remove_dir_all(&admission.path).unwrap();
 }

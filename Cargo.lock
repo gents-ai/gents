@@ -6559,6 +6559,7 @@ dependencies = [
  "vera",
  "vera-crypto",
  "vera-delegation",
+ "vera-domain",
  "vera-embedded",
  "vera-modules",
  "vera-node",

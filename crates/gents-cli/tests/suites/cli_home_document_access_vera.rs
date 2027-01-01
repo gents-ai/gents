@@ -67,8 +67,23 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
         ],
     )?;
     let home = provisioned["home"].as_str().context("home path")?;
-    let node_dir = gents_store::local::home::default_data_dir(Path::new(home)).join("vera/node");
-    let genesis: Value = serde_json::from_slice(&fs::read(node_dir.join("solo-genesis.json"))?)?;
+    let data = gents_store::local::home::default_data_dir(Path::new(home));
+    let node_dir = data.join("vera/node");
+    let genesis_path = node_dir.join("solo-genesis.json");
+    let genesis: Value = serde_json::from_slice(&fs::read(&genesis_path)?)?;
+    let trust = run_cli_json(
+        host.path(),
+        &[
+            "__vera-cluster-trust",
+            genesis_path.to_str().context("genesis path")?,
+        ],
+    )?;
+    let deployment = gents_store::local::document_acp::recorded_deployment(&data)?
+        .context("shared home deployment")?;
+    assert_eq!(
+        trust,
+        serde_json::json!({"chain_id": genesis["chain_id"], "consensus_key": deployment.consensus_key})
+    );
     let account = provisioned["transport_group"]["account"]
         .as_str()
         .context("transport group owner")?;
@@ -90,9 +105,7 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
             "the shared home keeps {kept_in_files} in its node directory"
         );
     }
-    let devices = gents_shared_home::recorded_devices(
-        &gents_store::local::home::default_data_dir(Path::new(home)),
-    )?;
+    let devices = gents_shared_home::recorded_devices(&data)?;
     anyhow::ensure!(
         matches!(
             devices.as_slice(),
