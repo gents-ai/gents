@@ -347,6 +347,8 @@ struct SupervisedChild {
     stderr: Option<std::process::ChildStderr>,
     kill_tx: oneshot::Sender<KillMode>,
     exited_rx: watch::Receiver<bool>,
+    #[cfg(test)]
+    reaped_rx: watch::Receiver<bool>,
     supervisor: nuclei::Task<()>,
 }
 
@@ -366,13 +368,15 @@ impl SupervisedChild {
             running_cell.store(true, Ordering::Release);
         }
 
-        let (reaped_tx, mut reaped_rx) = oneshot::channel::<()>();
+        let (reaped_tx, mut reaped_rx) = watch::channel(false);
+        #[cfg(test)]
+        let test_reaped_rx = reaped_rx.clone();
         let waiter_child = Arc::clone(&shared_child);
         if let Err(err) = std::thread::Builder::new()
             .name("eval-child-reap".to_owned())
             .spawn(move || {
                 waiter_child.wait_and_reap();
-                let _ = reaped_tx.send(());
+                let _ = reaped_tx.send(true);
             })
         {
             shared_child.signal_kill();
@@ -390,23 +394,29 @@ impl SupervisedChild {
         let kill_on_drop = KillOnDropGuard(Arc::clone(&shared_child));
         let supervisor = nuclei::spawn(async move {
             let _kill_on_drop = kill_on_drop;
+            let wait_reaped = async |rx: &mut watch::Receiver<bool>| {
+                let _ = rx.wait_for(|reaped| *reaped).await;
+            };
             nuclei::select! {
-                _ = &mut reaped_rx => {}
+                () = wait_reaped(&mut reaped_rx) => {}
                 mode = &mut kill_rx => {
                     match mode {
                         Ok(KillMode::Graceful) => {
                             sup_child.signal_term();
-                            if nuclei::time::timeout(graceful_timeout, &mut reaped_rx)
-                                .await
-                                .is_err()
+                            if nuclei::time::timeout(
+                                graceful_timeout,
+                                wait_reaped(&mut reaped_rx),
+                            )
+                            .await
+                            .is_err()
                             {
                                 sup_child.signal_kill();
-                                let _ = (&mut reaped_rx).await;
+                                wait_reaped(&mut reaped_rx).await;
                             }
                         }
                         Ok(KillMode::SigKill) | Err(_) => {
                             sup_child.signal_kill();
-                            let _ = (&mut reaped_rx).await;
+                            wait_reaped(&mut reaped_rx).await;
                         }
                     }
                 }
@@ -424,6 +434,8 @@ impl SupervisedChild {
             stderr,
             kill_tx,
             exited_rx,
+            #[cfg(test)]
+            reaped_rx: test_reaped_rx,
             supervisor,
         })
     }
@@ -1413,22 +1425,14 @@ mod tests {
             .args(["-c", "echo alive; exec sleep 30"]);
         let child = SupervisedChild::spawn(cmd, Duration::from_secs(5), None).expect("spawn child");
         let pid = child.shared_child.pid;
+        let mut reaped_rx = child.reaped_rx.clone();
         child.supervisor.abort();
         drop(child);
 
-        let deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            let mut status = 0;
-            // SAFETY: non-blocking probe checking our former child is reaped.
-            let rc = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-            if rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
-                break;
-            }
-            assert!(
-                nuclei::time::Instant::now() < deadline,
-                "aborted supervisor must kill and reap child {pid} (waitpid returned {rc})"
-            );
-            nuclei::time::sleep(Duration::from_millis(10)).await;
-        }
+        nuclei::time::timeout(Duration::from_secs(5), reaped_rx.wait_for(|reaped| *reaped))
+            .await
+            .expect("aborted supervisor must kill and reap child within timeout")
+            .expect("reaper watch must report child reaped");
+        assert_reaped(pid);
     }
 }
