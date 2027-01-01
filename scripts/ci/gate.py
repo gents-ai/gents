@@ -252,6 +252,15 @@ ARCHIVE_SOURCE = "gents-archive-src"
 ARCHIVE_PROFILE = "ci-native"
 NEXTEST = "cargo-nextest"
 
+# The scheduled reports consume gate outputs. The repository guard tests them
+# on every run, independently of the product jobs they measure.
+REPORTING_FILES = {
+    f"scripts/ci/{name}" for name in (
+        "ci-latency-batch.py", "ci-latency-report.py", "test_ci_latency.py",
+        "coverage_overlap.py", "test_coverage_overlap.py",
+    )
+}
+
 # A change here can alter any build or the gate itself, so it selects everything.
 # Every script a selected job runs is here, under CONTRACT_PATHS or TS_PATHS;
 # test_gate.py fails when one would classify as inert.
@@ -466,6 +475,8 @@ def crate_of(path, members):
 
 def classify(path, members):
     """One file -> the tags it selects."""
+    if path in REPORTING_FILES:
+        return {"inert"}
     tags = set()
     if under(path, CORE_PACK_PATHS):
         tags.add("core-packs")

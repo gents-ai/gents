@@ -257,6 +257,11 @@ jobs:
       - name: Check gate selection and test guards
         run: make gate-selftest
 
+      - name: Check latency and coverage reports
+        run: |
+          python3 scripts/ci/test_ci_latency.py
+          python3 scripts/ci/test_coverage_overlap.py
+
       - name: Check the workflow artifact names
         run: |
           set -euo pipefail
