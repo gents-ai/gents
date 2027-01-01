@@ -242,6 +242,8 @@ pub struct SequencedMessage {
     pub block_indices: Vec<usize>,
     pub sequence: u32,
     pub message: Message,
+    /// The request whose content the user wrote in this row. Compaction keeps such rows and never recognises them by text.
+    pub user_request_doc_id: Option<String>,
 }
 
 #[cfg(test)]

@@ -246,7 +246,7 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn build_bind_plugin_fixture() -> tempfile::TempDir {
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let source = gents_store::test_support::manifest_dir()
             .join("../gents/tests/fixtures/packs/bind_plugin_fixture");
         let dir = tempfile::tempdir().expect("tempdir");
         copy_tree(&source, dir.path()).expect("copying the bind_plugin_fixture pack");

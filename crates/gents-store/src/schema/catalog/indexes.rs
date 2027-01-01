@@ -188,11 +188,6 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_OUTPUT_SEGMENT_NAME,
-        name: "AgentOutputSegment_request_doc_id_source",
-        fields: &[asc("request_doc_id"), asc("source")],
-    },
-    OrdinaryIndex {
-        collection: gents_protocol::schemas::AGENT_OUTPUT_SEGMENT_NAME,
         name: "AgentOutputSegment_request_source_key_ordinal",
         fields: &[asc("request_doc_id"), asc("source_key"), desc("ordinal")],
     },

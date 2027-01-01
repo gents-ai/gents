@@ -25,7 +25,8 @@ use super::{
 };
 use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{
-    compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
+    checkpoint_reserve, compaction_retention_target, configured_output_ceiling,
+    kept_messages_room as kept_messages_room_budget, summary_output_ceiling,
 };
 
 pub trait ReductionEngine: Send + Sync {
@@ -37,6 +38,15 @@ pub trait ReductionEngine: Send + Sync {
         &self,
         configured_keep_recent: usize,
         messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize>;
+    fn message_tokens(&self, message: &Message) -> Result<usize>;
+    fn kept_messages_room(
+        &self,
+        compactable: &[Message],
+        retained: &[Message],
         admission: ReductionAdmission,
         options: &ReductionOptions,
         context_window: usize,
@@ -167,7 +177,13 @@ impl ProviderReductionEngine {
             configured_keep_recent,
             admission.effective_input_budget(),
             fixed_input,
-            self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
+            checkpoint_reserve(
+                self.summary_max_output_tokens(
+                    options,
+                    self.summary_context_window(context_window),
+                ),
+                options.kept_reserve_tokens,
+            ),
         ))
     }
 
@@ -198,6 +214,39 @@ impl ReductionEngine for ProviderReductionEngine {
             options,
             context_window,
         )
+    }
+
+    fn message_tokens(&self, message: &Message) -> Result<usize> {
+        self.source_counter()
+            .estimate_message_request(std::slice::from_ref(message))
+            .map_err(CompactionError::ProjectCompactable)
+    }
+
+    fn kept_messages_room(
+        &self,
+        compactable: &[Message],
+        retained: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize> {
+        let counter = self.source_counter();
+        let compactable_tokens = counter
+            .estimate_message_request(compactable)
+            .map_err(CompactionError::ProjectCompactable)?;
+        let retained_tokens = if retained.is_empty() {
+            0
+        } else {
+            counter
+                .estimate_message_request(retained)
+                .map_err(CompactionError::ProjectCompactable)?
+        };
+        Ok(kept_messages_room_budget(
+            admission.effective_input_budget(),
+            fixed_input_tokens(admission.input_tokens(), compactable_tokens),
+            self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
+            retained_tokens,
+        ))
     }
 
     fn admission_for_view(

@@ -105,6 +105,7 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         current_request_context: false,
         is_runtime_context: false,
         covered_by_prune_cursor: false,
+        user_request_doc_id: None,
     }];
     assert_eq!(projected.len(), 1);
     assert!(projected[0].source.is_none());

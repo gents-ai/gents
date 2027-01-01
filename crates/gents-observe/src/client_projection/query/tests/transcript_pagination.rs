@@ -720,7 +720,7 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
         let response = ConfigAccess::write_local(&node, "test.payload_page", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             segment: create_AgentOutputSegment(input: {{
                 node_did: "node", requester_did: "reader", session_id: "paged-payload",
-                request_doc_id: "request-{sequence}", source: {{kind: "authored", key: "answer"}},
+                request_doc_id: "request-{sequence}", source: {{kind: "authored", key: "answer"}}, source_key: "authored:answer",
                 writer: {{kind: "request_execution", execution_generation: "generation"}},
                 ordinal: 0, runs: [{{stream: 0, bytes: 1, declaration: {{block_index: 0, part_index: 0, payload: {{kind: "text"}}}}}}],
                 payload: "x", close: {{kind: "closed", outcome: "complete", segments: 1, stream_bytes: [1]}},
@@ -743,7 +743,7 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     }
     ConfigAccess::write_local(&node, "test.unrelated_history", &gents_store::test_support::filed_rows(&node, r#"mutation {
         create_AgentOutputSegment(input: {node_did:"node", requester_did:"reader", session_id:"paged-payload",
-            request_doc_id:"request-40", source:{kind:"authored", key:"unreferenced"}, payload:"must not read"}) { _docID }
+            request_doc_id:"request-40", source:{kind:"authored", key:"unreferenced"}, source_key:"authored:unreferenced", payload:"must not read"}) { _docID }
     }"#).await).await.expect("unrelated history");
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
@@ -799,14 +799,14 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
             r#"mutation {
         overlapping: create_AgentOutputSegment(input: {
             node_did:"node", requester_did:"reader", session_id:"elsewhere",
-            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"}, source_key:"authored:answer",
             writer:{kind:"request_execution", execution_generation:"generation"}, ordinal:0,
             runs:[{stream:0, bytes:1, declaration:{block_index:0, part_index:0,
                 payload:{kind:"text"}}}], payload:"y", created_at:"2026-10-03T00:00:01Z"
         }) { _docID }
         closing: create_AgentOutputSegment(input: {
             node_did:"node", requester_did:"reader", session_id:"elsewhere",
-            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"}, source_key:"authored:answer",
             writer:{kind:"request_execution", execution_generation:"generation"},
             payload:"", close:{kind:"closed", outcome:"complete", segments:1, stream_bytes:[1]},
             created_at:"2026-10-03T00:00:01Z"
@@ -881,7 +881,7 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
             r#"mutation {
         create_AgentOutputSegment(input: {
             node_did:"node", requester_did:"reader", session_id:"paged-payload",
-            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"}, source_key:"authored:answer",
             writer:{kind:"request_execution", execution_generation:"generation"},
             payload:"", close:{kind:"closed", outcome:"complete", segments:1, stream_bytes:[1]},
             created_at:"2026-10-03T00:00:01Z"
@@ -936,7 +936,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
                 r#"mutation {{
                     segment: create_AgentOutputSegment(input: {{
                         node_did: "node", requester_did: "reader", session_id: "overflow-multi",
-                        request_doc_id: "req-1", source: {{kind: "authored", key: "{source_key}"}},
+                        request_doc_id: "req-1", source: {{kind: "authored", key: "{source_key}"}}, source_key: "authored:{source_key}",
                         writer: {{kind: "request_execution", execution_generation: "generation"}},
                         ordinal: 0, runs: [{{stream: 0, bytes: 1, declaration: {{block_index: 0, part_index: 0, payload: {{kind: "text"}}}}}}],
                         payload: "x", close: {{kind: "closed", outcome: "complete", segments: 1, stream_bytes: [1]}},
@@ -968,6 +968,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
                         "session_id": "overflow-multi",
                         "request_doc_id": "req-1",
                         "source": {"kind": "authored", "key": source_key},
+                        "source_key": format!("authored:{source_key}"),
                         "writer": {"kind": "request_execution", "execution_generation": "generation"},
                         "ordinal": ordinal,
                         "payload": "x",
@@ -1044,7 +1045,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
     let source_wave_queries = counts
         .statements()
         .filter(|(_, statement)| {
-            statement.contains("AgentOutputSegment") && statement.contains("source:")
+            statement.contains("AgentOutputSegment") && statement.contains("source_key:")
         })
         .count();
     assert_eq!(
@@ -1300,12 +1301,12 @@ async fn running_tool_pages_read_only_their_open_output_source() {
         ConfigAccess::write_local(&node, "test.live_tool_output", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             create_AgentOutputSegment(input: {{
                 node_did:"{}", requester_did:"{}", session_id:"live-page", request_doc_id:"request",
-                source:{{kind:"tool_call", tool_call_doc_id:"{}"}},
+                source:{{kind:"tool_call", tool_call_doc_id:"{}"}}, source_key:"tool_call:{}",
                 writer:{{kind:"tool_execution", tool_call_doc_id:"{}"}}, ordinal:0,
                 runs:[{{stream:0, bytes:11, declaration:{{block_index:0, part_index:0, payload:{{kind:"tool_output"}}}}}}],
                 payload:"live output", created_at:"2026-10-03T00:00:00Z"
             }}) {{ _docID }}
-        }}"#, escape_graphql_string(owner), escape_graphql_string(reader), escape_graphql_string(source), escape_graphql_string(source))).await).await.unwrap();
+        }}"#, escape_graphql_string(owner), escape_graphql_string(reader), escape_graphql_string(source), escape_graphql_string(source), escape_graphql_string(source))).await).await.unwrap();
     }
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
@@ -1365,7 +1366,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
         }}) {{ _docID }}
         create_AgentOutputSegment(input:{{
             node_did:"node", requester_did:"reader", session_id:"live-page", request_doc_id:"request",
-            source:{{kind:"tool_call", tool_call_doc_id:"{tool_id}"}},
+            source:{{kind:"tool_call", tool_call_doc_id:"{tool_id}"}}, source_key:"tool_call:{tool_id}",
             writer:{{kind:"tool_execution", tool_call_doc_id:"{tool_id}"}},
             payload:"", close:{{kind:"closed", outcome:"complete", segments:1, stream_bytes:[11]}},
             created_at:"2026-10-03T00:00:01Z"

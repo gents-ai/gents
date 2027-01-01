@@ -119,6 +119,7 @@ fn tag_canonical_history_with_scope(
                 current_request_context,
                 is_runtime_context,
                 covered_by_prune_cursor,
+                user_request_doc_id: row.user_request_doc_id.clone(),
             }
         })
         .collect()
@@ -200,6 +201,7 @@ mod tests {
             block_indices,
             sequence,
             message,
+            user_request_doc_id: None,
         }
     }
 

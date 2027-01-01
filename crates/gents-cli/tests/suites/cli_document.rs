@@ -172,6 +172,10 @@ async fn document_create_signs_as_the_home_principal_and_keeps_schema_validation
         "{unknown_collection}"
     );
 
+    let goal_schema = crate::support::fs::workspace_root()?
+        .join("crates/gents-schemas/schemas/agent/goal.graphql")
+        .to_string_lossy()
+        .into_owned();
     let canonical = run_cli_failure_stderr(
         &home_dir,
         &[
@@ -181,10 +185,7 @@ async fn document_create_signs_as_the_home_principal_and_keeps_schema_validation
             "create",
             "Goal",
             "--schema",
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../gents-schemas/schemas/agent/goal.graphql"
-            ),
+            &goal_schema,
             "--graphql",
             &graphql,
             "--json",

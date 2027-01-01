@@ -76,7 +76,11 @@ impl ServeProcess {
 }
 
 pub fn cli_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_gents")
+    static BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BIN.get_or_init(|| {
+        std::env::var("CARGO_BIN_EXE_gents")
+            .expect("cargo test and nextest set CARGO_BIN_EXE_gents")
+    })
 }
 
 pub fn run_init_json(home_dir: &Path, args: &[&str]) -> Result<Value> {

@@ -36,6 +36,8 @@ pub fn rolling_step_input<T>(prior_checkpoint: Option<T>, chunk: Vec<T>) -> Vec<
 pub struct ReductionOptions {
     pub tool_result_max_chars: usize,
     pub keep_recent_tokens: usize,
+    /// Tokens of the user messages the checkpoint keeps beside its summary.
+    pub kept_reserve_tokens: usize,
     pub mode: ReductionMode,
     /// The request has signed thinking to replay, so the reduction compacts its
     /// open tool loop whole (Lean `Compaction.ReplayShape.closeLoop`).
@@ -85,6 +87,7 @@ impl std::fmt::Debug for ReductionOptions {
             .debug_struct("ReductionOptions")
             .field("tool_result_max_chars", &self.tool_result_max_chars)
             .field("keep_recent_tokens", &self.keep_recent_tokens)
+            .field("kept_reserve_tokens", &self.kept_reserve_tokens)
             .field("mode", &self.mode)
             .field("close_loop", &self.close_loop)
             .field("instructions", &self.instructions.len())
@@ -114,6 +117,7 @@ impl Default for ReductionOptions {
         Self {
             tool_result_max_chars: 2000,
             keep_recent_tokens: 20000,
+            kept_reserve_tokens: 0,
             mode: ReductionMode::Summarize,
             close_loop: false,
             instructions: Vec::new(),

@@ -243,7 +243,7 @@ impl CachedPlugin {
                 .join("target/plugins")
                 .join(name)
                 .join("target/gents-build.stamp"),
-            entry: std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            entry: gents_store::test_support::target_tmp_dir()
                 .join("cli_pack_plugin_builds")
                 .join(gents_protocol::digest::lower_hex(hasher.finalize())),
         })

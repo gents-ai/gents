@@ -25,6 +25,8 @@ pub struct TaggedMessage {
     /// True when this row lies at or behind the active sticky pruning cursor
     /// (`sequence <= effective_prune_cursor`).
     pub covered_by_prune_cursor: bool,
+    /// The request whose content the user wrote in this row. Compaction keeps such rows and never recognises them by text.
+    pub user_request_doc_id: Option<String>,
 }
 
 impl TaggedMessage {
@@ -39,6 +41,7 @@ impl TaggedMessage {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         }
     }
 }
@@ -608,6 +611,15 @@ pub struct AuthoredInput {
 pub struct FoldedPrompt {
     pub key: String,
     pub message: Message,
+}
+
+impl FoldedPrompt {
+    pub fn tagged_message(&self) -> TaggedMessage {
+        let mut tagged = TaggedMessage::unassociated(self.message.clone());
+        tagged.user_request_doc_id =
+            gents_protocol::output::rows::folded_request_doc_id(&self.key).map(str::to_owned);
+        tagged
+    }
 }
 
 #[derive(Debug)]

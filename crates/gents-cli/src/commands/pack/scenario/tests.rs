@@ -176,7 +176,7 @@ fn scenario_allowed_folders_are_written_inside_the_tool_root() {
 
 #[test]
 fn scenario_staging_preserves_slots_until_runtime_installation() {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let pack = gents_store::test_support::manifest_dir()
         .join("../gents/tests/fixtures/packs/documents_fixture");
     let distribution = read_distribution_manifest(&pack).unwrap();
     let staged = stage_scenario_pack(
@@ -205,7 +205,7 @@ fn scenario_staging_preserves_slots_until_runtime_installation() {
 
 #[test]
 fn scenario_refuses_a_pack_that_selects_the_default_agent() {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let pack = gents_store::test_support::manifest_dir()
         .join("../gents/tests/fixtures/packs/documents_fixture");
     let distribution = read_distribution_manifest(&pack).unwrap();
     let authored_pack = tempfile::tempdir().unwrap();
@@ -238,7 +238,7 @@ fn scenario_refuses_a_pack_that_selects_the_default_agent() {
 
 #[nuclei::test]
 async fn documents_fixture_staging_installs_its_declared_schemas() {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let pack = gents_store::test_support::manifest_dir()
         .join("../gents/tests/fixtures/packs/documents_fixture");
     let distribution = read_distribution_manifest(&pack).unwrap();
     let schema_assets = distribution
@@ -375,7 +375,8 @@ fn global_update_subscription_completes_seed_readiness() {
 
 #[test]
 fn every_checked_in_scenario_loads() {
-    let catalog_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents/tests/fixtures/packs");
+    let catalog_root =
+        gents_store::test_support::manifest_dir().join("../gents/tests/fixtures/packs");
     let mut packs = std::fs::read_dir(&catalog_root)
         .expect("read pack directory")
         .map(|entry| entry.expect("read pack entry").path())

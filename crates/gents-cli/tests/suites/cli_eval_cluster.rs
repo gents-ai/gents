@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 const MODEL: &str = "cluster-eval-model";
 
 fn gents_binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_gents"))
+    PathBuf::from(crate::support::cli_bin())
 }
 
 fn desired_doc(collection: Collection, value: Value) -> DesiredStateApplyDocument {

@@ -2,10 +2,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
-    std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
-    )
-    .join("../..")
+    gents_store::test_support::manifest_dir().join("../..")
 }
 
 fn plugin_files_under(dir: &Path, found: &mut Vec<PathBuf>) {
