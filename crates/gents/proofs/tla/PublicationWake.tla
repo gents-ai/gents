@@ -1,8 +1,14 @@
 ---- MODULE PublicationWake ----
 \* lean: EventDelivery.Watcher.offersPending, EventDelivery.Watcher.deliveredClaim, EventDelivery.Watcher.waitsForInterruptGrant, EventDelivery.Watcher.interruptClaim, AccessWake.listens
-\* crates: gents-session
+\* crates: gents-session, gents-shared-home, gents-host, gents-cli
 EXTENDS LeanDecision_EventDelivery_Watcher, LeanDecision_AccessWake
 
+\* On the successful account recovery path, HomeDesk activates the backup
+\* after takeover. The CLI can receive the verified receipt before or after
+\* the server publishes its default Agent for the expected GraphQL endpoint.
+\* The client checks that runtime state after the receipt, then submits its
+\* first prompt. The new session and request become readable at commit.
+\*
 \* A published request's session is readable. Its interrupt marker is
 \* visible, genuinely missing, or waiting for a Vera parent grant. The
 \* publication and grant are independent. A watcher takes a cooldown mark
@@ -18,21 +24,27 @@ EXTENDS LeanDecision_EventDelivery_Watcher, LeanDecision_AccessWake
 \*   ReverseClaimReads read the marker before observing the grant
 
 CONSTANTS OfferAwaited, OfferEarly, DropMarkerWake, IgnoreClaimGrant, ReverseClaimReads
-VARIABLES provider, grant, deadline, committed, publication, wake, scan, sampled,
+VARIABLES home, receipt, ready, observed, provider, grant, deadline, committed,
+          publication, wake, scan, sampled,
           sampledGrant, marked, delivered, direct, fromWatcher, claim, claimGrant, claimMarker,
           result, blocked, expired
-vars == <<provider, grant, deadline, committed, publication, wake, scan, sampled,
+vars == <<home, receipt, ready, observed, provider, grant, deadline, committed,
+          publication, wake, scan, sampled,
           sampledGrant, marked, delivered, direct, fromWatcher, claim, claimGrant, claimMarker,
           result, blocked, expired>>
-fixed == <<provider, deadline>>
+fixed == <<home, receipt, ready, observed, provider, deadline>>
 watcher == <<scan, sampled, sampledGrant, marked, delivered>>
 claimant == <<direct, fromWatcher, claim, claimGrant, claimMarker, result, blocked>>
 
 Init ==
+  /\ home \in {"ordinary", "backup"}
+  /\ receipt = FALSE
+  /\ ready = FALSE
+  /\ observed = FALSE
   /\ provider \in {"node_store", "embedded_vera"}
-  /\ grant \in {"owed", "visible", "missing"}
-  /\ grant = "owed" => provider = "embedded_vera"
+  /\ grant = "none"
   /\ deadline \in BOOLEAN
+  /\ home = "backup" => (provider = "embedded_vera" /\ ~deadline)
   /\ committed = FALSE
   /\ publication = "awaited"
   /\ wake = FALSE
@@ -42,6 +54,7 @@ Init ==
   /\ marked = FALSE
   /\ delivered = FALSE
   /\ direct \in BOOLEAN
+  /\ home = "backup" => ~direct
   /\ fromWatcher = FALSE
   /\ claim = "idle"
   /\ claimGrant = FALSE
@@ -50,11 +63,37 @@ Init ==
   /\ blocked = FALSE
   /\ expired = FALSE
 
+request == <<provider, deadline, grant, committed, publication, wake, watcher, claimant, expired>>
+
+TakeOver ==
+  /\ home = "backup"
+  /\ home' = "active"
+  /\ UNCHANGED <<receipt, ready, observed, request>>
+
+ReceiveReceipt ==
+  /\ home = "active" /\ ~receipt
+  /\ receipt' = TRUE
+  /\ UNCHANGED <<home, ready, observed, request>>
+
+PublishAgent ==
+  /\ home = "active" /\ ~ready
+  /\ ready' = TRUE
+  /\ UNCHANGED <<home, receipt, observed, request>>
+
+ObserveAgent ==
+  /\ receipt /\ ready /\ ~observed
+  /\ observed' = TRUE
+  /\ UNCHANGED <<home, receipt, ready, request>>
+
 Commit ==
   /\ ~committed
+  /\ home = "ordinary" \/ observed
+  /\ grant' \in {"owed", "visible", "missing"}
+  /\ grant' = "owed" => provider = "embedded_vera"
+  /\ observed => grant' # "missing"
   /\ committed' = TRUE
   /\ wake' = TRUE
-  /\ UNCHANGED <<fixed, grant, publication, watcher, claimant, expired>>
+  /\ UNCHANGED <<fixed, publication, watcher, claimant, expired>>
 
 Publish ==
   /\ committed /\ publication = "awaited"
@@ -122,7 +161,9 @@ FinishClaim ==
   /\ UNCHANGED <<fixed, grant, committed, publication, wake, watcher, direct, fromWatcher,
                  claimGrant, claimMarker, expired>>
 
-Step == Commit \/ Publish \/ Grant \/ Sample \/ Decide \/ StartClaim \/ ReadGrant \/ ReadMarker \/ FinishClaim
+Step == TakeOver \/ ReceiveReceipt \/ PublishAgent \/ ObserveAgent
+        \/ Commit \/ Publish \/ Grant \/ Sample \/ Decide
+        \/ StartClaim \/ ReadGrant \/ ReadMarker \/ FinishClaim
 
 Expire ==
   /\ ~ENABLED Step /\ result = "pending"
@@ -134,6 +175,7 @@ Expire ==
 Next == Step \/ Expire
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
+FirstPrompt == home # "ordinary" => <> (observed /\ result = "record")
 Covered == result = "uncovered" => grant = "missing"
 Unmarked == ~blocked
 ClaimedByEvents == ~expired
