@@ -671,16 +671,15 @@ mod tests {
         assert!(error.contains("--force"), "{error}");
     }
 
-    const SMOKE_SUBJECT: &str = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/packs/documents_fixture"
-    );
+    fn smoke_subject() -> PathBuf {
+        gents_store::test_support::manifest_dir()
+            .join("../gents/tests/fixtures/packs/documents_fixture")
+    }
     const SMOKE_BEHAVIOR: &str = "fixture-worker";
 
     #[test]
     fn the_live_smokes_subject_shows_collections_to_capture() {
-        let dossier =
-            dossier::render(std::path::Path::new(SMOKE_SUBJECT), Some(SMOKE_BEHAVIOR)).unwrap();
+        let dossier = dossier::render(&smoke_subject(), Some(SMOKE_BEHAVIOR)).unwrap();
         assert!(!dossier.collections.is_empty(), "{}", dossier.text);
     }
 
@@ -707,7 +706,7 @@ mod tests {
         let access = gents_store::config_client::ConfigAccess::Graphql(graphql.clone());
         let owner = state.node_did.clone();
 
-        let subject_dir = PathBuf::from(SMOKE_SUBJECT);
+        let subject_dir = smoke_subject();
         let dossier = dossier::render(&subject_dir, Some(SMOKE_BEHAVIOR)).unwrap();
         let registry = CheckRegistry::builtin();
         let selected = access.execute(&format!("{{ Node(filter: {{ node_did: {{ _eq: \"{}\" }} }}, limit: 1) {{ default_agent_did }} }}", gents_store::graphql::escape_graphql_string(&owner))).await.unwrap();
@@ -737,7 +736,7 @@ mod tests {
             owner: owner.clone(),
             out: root.path().join("out"),
             force: false,
-            subject: SMOKE_SUBJECT.into(),
+            subject: subject_dir.to_string_lossy().into_owned(),
             subject_dir,
             profile,
             scope: crate::cli::EvalScopeArgs {

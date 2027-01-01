@@ -6,7 +6,7 @@ fn native_reset_acknowledges_clearing_an_isolated_datastore() {
         .UUIDString()
         .to_string()
         .replace('-', "");
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_gents-desktop-tauri"))
+    let status = std::process::Command::new(super::desktop_binary())
         .arg("__verify-browser-clear")
         .arg("--webview-store-id")
         .arg(identifier)
@@ -33,7 +33,7 @@ fn native_reset_never_overwrites_an_existing_receipt() {
         .UUIDString()
         .to_string()
         .replace('-', "");
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_gents-desktop-tauri"))
+    let status = std::process::Command::new(super::desktop_binary())
         .arg("__clear-browser-data")
         .arg("--webview-store-id")
         .arg(identifier)
@@ -48,7 +48,7 @@ fn native_reset_never_overwrites_an_existing_receipt() {
 fn malformed_isolation_never_falls_back_to_default_user_data() {
     let root = tempfile::tempdir().unwrap();
     let receipt = root.path().join("browser-clear.json");
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_gents-desktop-tauri"))
+    let status = std::process::Command::new(super::desktop_binary())
         .arg("__clear-browser-data")
         .arg("--webview-store-id")
         .arg("invalid")
@@ -73,7 +73,7 @@ fn browser_reset_preflight_accepts_the_cli_check_command() {
     let receipt = root.path().join("browser-check.json");
     let held = gents_desktop_core::home_reset::lock_browser_store(Some(&identifier)).unwrap();
     let check = |receipt: &std::path::Path| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_gents-desktop-tauri"))
+        std::process::Command::new(super::desktop_binary())
             .arg("__clear-browser-data")
             .arg("--webview-store-id")
             .arg(&identifier)

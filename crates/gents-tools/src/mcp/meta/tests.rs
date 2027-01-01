@@ -90,6 +90,16 @@ pub(crate) async fn seed_registry_service(
     hostname: &str,
     port: u16,
 ) {
+    seed_service(node, service_id, hostname, port, true).await;
+}
+
+pub(super) async fn seed_service(
+    node: &Arc<defra_node::Node>,
+    service_id: &str,
+    hostname: &str,
+    port: u16,
+    enabled: bool,
+) {
     use gents_documents::apply_desired_state_plan;
     use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
     let did = node.node_identity_did().unwrap();
@@ -97,7 +107,7 @@ pub(crate) async fn seed_registry_service(
         node.clone(),
         identity::Did::new(did).unwrap(),
     );
-    let value = serde_json::json!({"node_did":did,"service_id":service_id,"display_name":service_id,"description":format!("test service {service_id}"),"hostname":hostname,"mcp_port":port,"mcp_path":"/mcp","enabled":true});
+    let value = serde_json::json!({"node_did":did,"service_id":service_id,"display_name":service_id,"description":format!("test service {service_id}"),"hostname":hostname,"mcp_port":port,"mcp_path":"/mcp","enabled":enabled});
     let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
         collection: gents_store::collection::Collection::ToolServiceRegistry,
         add: value.clone(),
@@ -133,7 +143,10 @@ fn catalog() -> gents_protocol::mcp::ListToolsResult {
     }).collect())
 }
 
-fn remote_context(node: Arc<defra_node::Node>, pool: crate::mcp::pool::McpPool) -> MetaToolContext {
+pub(super) fn remote_context(
+    node: Arc<defra_node::Node>,
+    pool: crate::mcp::pool::McpPool,
+) -> MetaToolContext {
     let node_did = node.node_identity_did().unwrap().to_owned();
     MetaToolContext {
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,

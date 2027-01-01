@@ -17,7 +17,7 @@ use crate::support::homes;
 async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("editor client")).await;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut child = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .args(["--stdio", "--editor-store", "--home"])
         .arg(paths.root())
@@ -43,7 +43,7 @@ async fn a_retained_editor_cache_miss_stops_before_identity_or_store_startup() {
     assert_eq!(store["record"]["custody"], "macos-keychain");
     assert!(local::connect(&paths).await.is_err());
     let original_record = std::fs::read(paths.store_encryption_path()).unwrap();
-    let mut second = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut second = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .args(["--stdio", "--editor-store", "--home"])
         .arg(paths.root())
@@ -127,7 +127,7 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
     let cached_key = vec![29_u8; 32];
     let mut identity = None;
     for _ in 0..2 {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+        let mut child = Command::new(crate::support::host_binary())
             .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
             .args(["--serve", "--editor-store", "--home"])
             .arg(paths.root())
@@ -220,7 +220,7 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
 async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("cancelled editor")).await;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut child = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .args(["--stdio", "--editor-store", "--home"])
         .arg(paths.root())
@@ -268,7 +268,7 @@ async fn closing_editor_input_releases_an_unready_installation() {
 
     let directory = tempfile::tempdir().unwrap();
     let paths = retained_history(directory.path().join("closed editor")).await;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_gents-client-host"))
+    let mut child = Command::new(crate::support::host_binary())
         .envs(homes::ProcessHomes::under(paths.root().parent().unwrap()).env())
         .args(["--stdio", "--editor-store", "--home"])
         .arg(paths.root())

@@ -11,7 +11,13 @@ async fn a_scaffolded_plugin_builds_and_passes_its_cases_inside_the_sandbox() {
     }
     // SAFETY: this is the only test in this binary, so nothing reads the
     // environment concurrently.
-    unsafe { std::env::set_var("GENTS_PLUGIN_BUILDER", env!("CARGO_BIN_EXE_gents")) };
+    unsafe {
+        std::env::set_var(
+            "GENTS_PLUGIN_BUILDER",
+            std::env::var_os("CARGO_BIN_EXE_gents")
+                .expect("cargo test and nextest set CARGO_BIN_EXE_gents"),
+        )
+    };
     let root = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(root.path()).unwrap();
     let dir = root.join("echo_tool");

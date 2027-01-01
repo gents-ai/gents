@@ -146,7 +146,7 @@ fn compact_turn(
             }
             options.request_context = sent.clone();
         }
-        let provider_view = match pre_split {
+        let mut provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
                 let measured = crate::runtime::agent::loop_stream::provider_messages_with_time(
                     provider_profile,
@@ -175,6 +175,15 @@ fn compact_turn(
                 .map_err(compactor_failure)?
             }
         };
+        let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
+            node.clone(),
+            identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
+            signer.clone(),
+        )
+        .map_err(compactor_failure)?;
+        keep_only_user_rows(&access, &request.node_did, &mut provider_view)
+            .await
+            .map_err(compactor_failure)?;
         options.close_loop = crate::runtime::agent::loop_stream::replay_closes_loop(
             &provider_view,
             &compaction_request.required,
@@ -185,6 +194,31 @@ fn compact_turn(
             message_time_mode,
             &provider_view,
         );
+        let sent_tokens = |row: &gents_loop::loop_stream::TaggedMessage| -> Result<usize> {
+            let mut tokens = 0;
+            for message in crate::runtime::agent::loop_stream::provider_messages_with_time(
+                provider_profile,
+                message_time_mode,
+                std::slice::from_ref(row),
+            ) {
+                tokens += compactor.message_tokens(&message)?;
+            }
+            Ok(tokens)
+        };
+        let kept_room = compactor.kept_messages_room(
+            &native_messages,
+            &[],
+            admission,
+            &options,
+            turn_context_window,
+        )?;
+        options.kept_reserve_tokens =
+            gents_loop::kept_user_messages::kept_user_rows(kept_room, &provider_view, sent_tokens)
+                .map_err(compactor_failure)?
+                .tokens;
+        // Request-local sticky projection, not a
+        // session-prefix cursor; the stronger
+        // safe_to_reduce gate belongs to session compaction.
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
@@ -192,15 +226,6 @@ fn compact_turn(
             &options,
             turn_context_window,
         )?;
-        // Request-local sticky projection, not a
-        // session-prefix cursor; the stronger
-        // safe_to_reduce gate belongs to session compaction.
-        let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
-            node.clone(),
-            identity::Did::new(agent_did.clone()).map_err(compactor_failure)?,
-            signer.clone(),
-        )
-        .map_err(compactor_failure)?;
         // Read now: the user may have steered the request since it was prepared.
         for input in gents_session::request::lifecycle::queue::load_inputs_folded_into_retry_chain(
             &access, &request,
@@ -314,6 +339,32 @@ fn compact_turn(
             exact,
         )?;
         let exact = native.exact();
+        let kept = if exact.checkpoint.trim().is_empty() {
+            gents_loop::kept_user_messages::KeptRows::default()
+        } else {
+            let room = compactor.kept_messages_room(
+                &provider_values,
+                &provider_values[split..],
+                admission,
+                &options,
+                turn_context_window,
+            )?;
+            gents_loop::kept_user_messages::kept_user_rows(
+                gents_loop::kept_user_messages::checkpoint_cap(
+                    options.close_loop,
+                    result.digest,
+                    room,
+                ),
+                &provider_view[..split],
+                sent_tokens,
+            )
+            .map_err(compactor_failure)?
+        };
+        let kept_messages = kept
+            .rows
+            .iter()
+            .map(|row| row.message.clone())
+            .collect::<Vec<_>>();
         let mut required = compaction_request.required;
         crate::runtime::agent::loop_stream::retain_required(
             &mut required,
@@ -324,6 +375,7 @@ fn compact_turn(
                 required,
                 &provider_view[..split],
                 &provider_view[split..],
+                &kept.rows,
             );
         let (effective_prior_keys, adopted_reduction_keys) =
             gents_session::session::provider_context_reduction::resolve_prior_reduction_keys(
@@ -355,9 +407,10 @@ fn compact_turn(
                 parent_reduction_key: effective_prior_keys.last().map(String::as_str),
                 producer_call: producer_call.as_ref(),
                 source_boundary: &source_boundary,
+                kept_messages: &kept_messages,
                 replay_associations: &associations,
                 original_tokens: result.original_token_estimate,
-                compacted_tokens: result.compacted_token_estimate,
+                compacted_tokens: result.compacted_token_estimate.saturating_add(kept.tokens),
             },
             exact,
         )
@@ -382,6 +435,35 @@ fn compact_turn(
         })
         .map_err(compactor_failure)
     })
+}
+
+async fn keep_only_user_rows(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    rows: &mut [TaggedMessage],
+) -> Result<()> {
+    let mut request_ids: Vec<String> = Vec::new();
+    for row in rows.iter() {
+        if let Some(id) = &row.user_request_doc_id {
+            if !request_ids.contains(id) {
+                request_ids.push(id.clone());
+            }
+        }
+    }
+    let written = gents_session::request::lifecycle::authorship::written_by_a_user(
+        access,
+        node_did,
+        &request_ids,
+    )
+    .await?;
+    for row in rows.iter_mut() {
+        if let Some(id) = &row.user_request_doc_id {
+            if !written.contains(id) {
+                row.user_request_doc_id = None;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl AgentDaemon {
@@ -771,7 +853,7 @@ impl AgentDaemon {
                 .into_iter()
                 .map(|row| row.reduction_key)
                 .collect();
-            let entry = super::request_entry(
+            let (entry_history, mut entry_prompt) = super::request_entry(
                 history.to_vec(),
                 &authored_prompt,
                 resume_from_history,
@@ -781,8 +863,10 @@ impl AgentDaemon {
             )?;
             if resume_from_history {
                 loop_config.context_message = None;
+            } else {
+                entry_prompt.user_request_doc_id = Some(request.doc_id.clone());
             }
-            entry
+            (entry_history, entry_prompt)
         };
         Ok((loop_history, loop_prompt))
     }

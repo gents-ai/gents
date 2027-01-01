@@ -141,6 +141,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
                         Vec::new(),
                         &tagged(&compacted_prefix),
                         &tagged(&retained_suffix),
+                        &[],
                     );
                 let boundary = gents_protocol::transcript::SourceBoundary {
                     boundary_version: 2,
@@ -164,6 +165,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
                         source_boundary: &boundary,
                         compacted_prefix: &compacted_prefix,
                         retained_suffix: &retained_suffix,
+                        kept_messages: &[],
                         checkpoint_messages: &retained_suffix,
                         replay_associations: &associations,
                         summary: "",

@@ -339,6 +339,7 @@ fn generated_mode_sanitize_cases_bind_composed_provider_view() {
                     current_request_context: false,
                     is_runtime_context: false,
                     covered_by_prune_cursor: false,
+                    user_request_doc_id: None,
                 },
                 _ => TaggedMessage::unassociated(message),
             })
@@ -625,6 +626,7 @@ fn native_tagged_message(
         current_request_context: false,
         is_runtime_context: false,
         covered_by_prune_cursor: false,
+        user_request_doc_id: None,
     }
 }
 

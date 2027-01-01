@@ -5,6 +5,11 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+fn media_host() -> std::ffi::OsString {
+    std::env::var_os("CARGO_BIN_EXE_gents-media-host")
+        .expect("cargo test and nextest set CARGO_BIN_EXE_gents-media-host")
+}
+
 struct Helper {
     child: Child,
     responses: mpsc::Receiver<Value>,
@@ -12,7 +17,7 @@ struct Helper {
 
 impl Helper {
     fn start() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gents-media-host"))
+        let mut child = Command::new(media_host())
             .arg("--stdio")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -70,7 +75,7 @@ impl Drop for Helper {
 fn artifact_description_does_not_initialize_a_store_or_audio_device() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("unopened");
-    let output = Command::new(env!("CARGO_BIN_EXE_gents-media-host"))
+    let output = Command::new(media_host())
         .arg("--describe")
         .output()
         .unwrap();

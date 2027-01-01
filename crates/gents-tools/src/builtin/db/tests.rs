@@ -958,7 +958,6 @@ async fn db_help_shortcuts_route_lens_singular_schema_mutate_and_p2p_scope() {
 #[nuclei::test]
 async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
     use std::collections::BTreeSet;
-    use std::path::Path;
 
     let agent_home = gents_session::test_support::AgentHome::start("help-path-scan").await;
     let db_tool = DbTool::new()
@@ -1014,7 +1013,7 @@ async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
     .expect("build self-config tool for help scan");
     let config_tool = config_tools[0].as_ref();
 
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = gents_store::test_support::manifest_dir();
     let help_files = [
         "src/builtin/db.rs",
         "src/builtin/p2p.rs",

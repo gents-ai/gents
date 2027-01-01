@@ -346,7 +346,7 @@ mod tests {
     /// descriptors into its child until that child execs
     /// (`tla/ScriptFixtureExec.tla`).
     fn browser_helper(name: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        gents_store::test_support::manifest_dir()
             .join("src/commands/desktop/browser-helper")
             .join(name)
     }

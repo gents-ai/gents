@@ -200,7 +200,7 @@ mod tests {
 
     #[nuclei::test]
     async fn explorer_serves_gzip_when_accepted_and_plain_otherwise() -> anyhow::Result<()> {
-        let dist_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let dist_root = gents_store::test_support::manifest_dir()
             .join("../../third_party/defradb-explorer/dist");
         let expected_index = std::fs::read(dist_root.join("index.html"))?;
 

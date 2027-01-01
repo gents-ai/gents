@@ -558,7 +558,7 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
                         for role in GATE.WORKFLOW_ROLES},
             "jobs": ["contract", "fmt", "lean-contract", "lint", "lint-variants", "notary-control",
                      "ts-browser", "ts-fuzz", "ts-mobile-perf", "ts-packages", "ts-unit",
-                     "test:runtime", "build:portable", "shard:portable"]}
+                     "test:runtime", "build:portable", "shard:portable", "vera:portable"]}
     matrix = [{"group": group.name, "runs_on": GATE.runner(group.runner, fork=fork, fallback=False, event="pull_request")}
               for group in GATE.GROUPS]
     matrix.append({"variant": "desktop-capabilities",
@@ -584,7 +584,7 @@ class SelfHostedRoutingTests(unittest.TestCase):
     HEADS = ("someone/gents", "gents-ai/gents-fork", None)
     # Jobs that build or test the change on our runners: a fork skips them.
     BUILDS = {("ci.yml", "lint"), ("ci.yml", "lint-variants"), ("ci.yml", "lean-contract"),
-              ("ci.yml", "contract"), ("ci.yml", "test"),
+              ("ci.yml", "contract"), ("ci.yml", "test"), ("ci.yml", "vera"),
               ("ci.yml", "desktop-ui-bombadil"), ("core-packs.yml", "build"),
               ("adapter-interop.yml", "adapter-interop")}
 

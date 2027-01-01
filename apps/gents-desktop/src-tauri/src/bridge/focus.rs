@@ -256,7 +256,7 @@ mod tests {
         assert!(permission.contains("\"desktop_app_in_front\""));
         let path = format!(
             "{}/capabilities/app-in-front.json",
-            env!("CARGO_MANIFEST_DIR")
+            gents_store::test_support::manifest_dir().display()
         );
         let capability: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

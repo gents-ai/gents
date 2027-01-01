@@ -299,7 +299,7 @@ fn conform(
 }
 
 fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    gents_store::test_support::manifest_dir()
         .join("../..")
         .canonicalize()
         .expect("repository root")

@@ -200,6 +200,26 @@ fn production_compaction_retention_follows_the_lean_budget_model() {
 }
 
 #[test]
+fn kept_messages_budget_follows_the_lean_model() {
+    use crate::provider_input::budget;
+    gents_lean_vocab::families::prompt_assembly_budget_kept_messages_cap::replay(|input| {
+        budget::kept_messages_cap(input.effective_input_budget as usize) as u64
+    });
+    gents_lean_vocab::families::prompt_assembly_budget_kept_messages_room::replay(|input| {
+        budget::kept_messages_room(
+            input.effective_input_budget as usize,
+            input.fixed_input as usize,
+            input.summary_reserve as usize,
+            input.retained_tokens as usize,
+        ) as u64
+    });
+    gents_lean_vocab::families::prompt_assembly_budget_checkpoint_reserve::replay(|input| {
+        budget::checkpoint_reserve(input.summary_reserve as usize, input.kept_reserve as usize)
+            as u64
+    });
+}
+
+#[test]
 fn machine_width_budget_arithmetic_is_exact_and_fail_closed() {
     let third = usize::MAX / 3;
     for value in [0, 1, third, third.saturating_add(1), usize::MAX] {

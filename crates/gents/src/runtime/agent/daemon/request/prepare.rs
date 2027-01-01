@@ -780,6 +780,7 @@ impl AgentDaemon {
                     replay.required.clone(),
                     prefix,
                     suffix,
+                    &[],
                 );
             let native = crate::runtime::agent::loop_stream::association_reduction_with_time(
                 provider_profile,
@@ -790,6 +791,7 @@ impl AgentDaemon {
             gents_session::session::provider_context_reduction::validate_replay_associations(
                 &associations,
                 native.exact().compacted_prefix,
+                &[],
                 native.exact().retained_suffix,
                 &request.doc_id,
             )?;
@@ -1188,6 +1190,7 @@ mod tests {
                     block_indices: Vec::new(),
                     sequence,
                     message,
+                    user_request_doc_id: None,
                 })
                 .collect::<Vec<_>>();
             build_candidate_prune_rows(&rows)

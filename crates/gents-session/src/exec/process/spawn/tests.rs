@@ -149,7 +149,7 @@ async fn supplied_path_preserves_native_spawn_errors() {
 #[nuclei::test]
 async fn supplied_path_retains_native_script_fallback() {
     let directory =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/exec/process/spawn/script-fallback");
+        gents_store::test_support::manifest_dir().join("src/exec/process/spawn/script-fallback");
     assert_eq!(
         complete_output(capture(directory, ".", "fixture-command", "unused").await),
         b"fallback"

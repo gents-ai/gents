@@ -115,10 +115,10 @@ async fn installed_editor(paths: &DesktopPaths, node: &str) -> Result<()> {
         .context("disposable settings fixture root")?;
     let output = nuclei::process::Command::new("node")
         .envs(super::support::homes::ProcessHomes::under(root).env())
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/editor_passive_settings.mjs"
-        ))
+        .arg(
+            gents_store::test_support::manifest_dir()
+                .join("tests/support/editor_passive_settings.mjs"),
+        )
         .env("GENTS_VSCODE_ROOT", &extension)
         .arg(root)
         .arg(paths.root())

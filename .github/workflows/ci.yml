@@ -43,7 +43,7 @@ on:
         required: true
         type: string
       only:
-        description: Space-separated gate jobs for a focused rerun (lint, contract, test:cli, ts-unit, ...); empty runs all.
+        description: Space-separated gate jobs for a focused rerun (lint, contract, test:cli, vera:portable, ts-unit, ...); empty runs all.
         required: false
         type: string
         default: ""
@@ -133,6 +133,7 @@ jobs:
       tests: ${{ steps.plan.outputs.tests }}
       archives: ${{ steps.plan.outputs.archives }}
       shards: ${{ steps.plan.outputs.shards }}
+      vera: ${{ steps.plan.outputs.vera }}
       desktop_ui: ${{ steps.plan.outputs.desktop_ui }}
       lint_passes: ${{ steps.plan.outputs.lint_passes }}
       lint_variants: ${{ steps.plan.outputs.lint_variants }}
@@ -308,7 +309,7 @@ jobs:
         env:
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || 'a deleted repository' }}
         run: |
-          message="This pull request comes from ${HEAD_REPOSITORY}, so jobs that run on self-hosted runners (lint, lint-variants, lean-contract, contract, test, build, shard, desktop-ui-bombadil, core-packs build, adapter-interop) are skipped and gate fails if the plan selected one; the other jobs run on GitHub-hosted runners. A maintainer reruns the change from a branch of this repository to test it on the self-hosted runners."
+          message="This pull request comes from ${HEAD_REPOSITORY}, so jobs that run on self-hosted runners (lint, lint-variants, lean-contract, contract, test, build, shard, vera, desktop-ui-bombadil, core-packs build, adapter-interop) are skipped and gate fails if the plan selected one; the other jobs run on GitHub-hosted runners. A maintainer reruns the change from a branch of this repository to test it on the self-hosted runners."
           echo "::notice title=Self-hosted jobs skipped for a fork::${message}"
           printf '### Self-hosted jobs skipped for a fork\n\n%s\n' "${message}" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -968,7 +969,8 @@ jobs:
   # With GATE_PORTABLE_SHARDS set, the portable groups' crates compile once
   # here. With one slice it runs here, as the role's hash partitions, straight
   # from the build; with more they go into a nextest archive and `shard` runs
-  # slices of it, compiling nothing.
+  # slices of it, compiling nothing. The crates' `vera` feature tests are the
+  # `vera` job's, so with slices this matrix is the one archive entry.
   build:
     name: build (${{ matrix.archive }}${{ matrix.partitions && format(' {0}/{1}', matrix.partition, matrix.partitions) || (matrix.partition && format(' {0}', matrix.partition) || '') }})
     needs: [plan, lean-contract]
@@ -998,23 +1000,26 @@ jobs:
       - *checkout-self-hosted-macos
       - *checkout-elsewhere
 
-      - name: Record the host's live Gents node
+      - &record-live-node
+        name: Record the host's live Gents node
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
-      - name: Download the Lean contract snapshot
+      - &download-lean-contract-where-tests-run
+        name: Download the Lean contract snapshot
         id: download-lean-contract
-        if: (matrix.run || matrix.vera) && needs.lean-contract.result == 'success'
+        if: matrix.run && needs.lean-contract.result == 'success'
         continue-on-error: true
         uses: actions/download-artifact@v7
         with:
           name: lean-contract-snapshot
           path: .gate/lean-contract
 
-      - name: Restore the Lean contract snapshot from the S3 cache
+      - &restore-lean-contract-from-s3-where-tests-run
+        name: Restore the Lean contract snapshot from the S3 cache
         id: lean-contract-s3-cache
         if: >-
-          (matrix.run || matrix.vera) &&
+          matrix.run &&
           steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != ''
         run: >-
@@ -1026,10 +1031,11 @@ jobs:
 
       - *verify-lean-contract-from-s3
 
-      - name: Restore cached Lean contract snapshot
+      - &restore-cached-lean-contract-where-tests-run
+        name: Restore cached Lean contract snapshot
         id: lean-contract-cache
         if: >-
-          (matrix.run || matrix.vera) &&
+          matrix.run &&
           steps.download-lean-contract.outcome != 'success' &&
           steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           needs.plan.outputs.lean_sources_hash != ''
@@ -1038,28 +1044,31 @@ jobs:
           path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
-      # A single slice and the Vera feature tests run in this job, and the
-      # Lean-backed ones need the built contract: without it 12 waited out
-      # 600 s behind the proofs lock (dispatch 43780116459).
+      # A single slice runs in this job, as the Vera feature tests do in
+      # `vera`, and the Lean-backed ones need the built contract: without it 12
+      # waited out 600 s behind the proofs lock (dispatch 43780116459).
       # When lean-contract's artifact or the cross-runner cache supplies a
       # verified snapshot, gate.py skips `lake build` completely; on a cold
       # miss, the contract builds beside the Rust compile (gate.py run_build).
-      - uses: ./.github/actions/rust-runner
+      - &portable-rust-runner
+        uses: ./.github/actions/rust-runner
         with:
           role: portable
-          lean: ${{ (matrix.run || matrix.vera) && 'true' || 'false' }}
+          lean: ${{ matrix.run && 'true' || 'false' }}
           lean-contract: deferred
           afterburner: ${{ matrix.run && matrix.go && 'true' || 'false' }}
 
-      - name: Install cargo-nextest
+      - &install-nextest
+        name: Install cargo-nextest
         run: .github/scripts/setup-nextest.sh
 
       - name: Build the ${{ matrix.archive }} tests
         run: make gate-run JOB="build:${{ matrix.archive }}${{ matrix.partition && format(':{0}', matrix.partition) || '' }}"
 
-      - name: Save cached Lean contract snapshot
+      - &save-cached-lean-contract-where-tests-run
+        name: Save cached Lean contract snapshot
         if: >-
-          success() && (matrix.run || matrix.vera) &&
+          success() && matrix.run &&
           steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != '' &&
@@ -1076,9 +1085,10 @@ jobs:
       # job that writes it runs only when the Lean sources change: a trusted run
       # that asked S3 and missed, or removed an entry that did not verify, writes
       # back the snapshot its build verified.
-      - name: Save the Lean contract snapshot to the S3 cache
+      - &save-lean-contract-to-s3-where-tests-run
+        name: Save the Lean contract snapshot to the S3 cache
         if: >-
-          success() && (matrix.run || matrix.vera) &&
+          success() && matrix.run &&
           needs.plan.outputs.lean_sources_hash != '' &&
           (github.event_name == 'merge_group' || github.event_name == 'schedule' ||
           github.event_name == 'workflow_dispatch') &&
@@ -1116,20 +1126,66 @@ jobs:
           overwrite: true
           retention-days: 1
 
-      - name: Show Rust build cache stats
+      - &show-build-cache-stats
+        name: Show Rust build cache stats
         if: always()
         run: .github/scripts/show-sccache-stats.sh
 
       # Read-only; fails the job when one of its steps stopped the host's live node.
-      - name: Check the host's live Gents node is still running
+      - &check-live-node
+        name: Check the host's live Gents node is still running
         if: always() && runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh verify
 
-      - name: Record the pass
+      - &record-the-matrix-unit
+        name: Record the pass
         if: success()
         uses: ./.github/actions/gate-record
         with:
           unit: ${{ matrix.unit }}
+
+  # The `vera` feature tests of the portable crates `build` compiles, in their
+  # own builds beside it: nothing needs this job but `gate`, so the archive and
+  # its slices never wait for it.
+  vera:
+    name: vera (${{ matrix.archive }} ${{ matrix.partition }}/${{ matrix.partitions }})
+    needs: [plan, lean-contract]
+    if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped') &&
+      contains(fromJSON(needs.plan.outputs.jobs), 'vera:portable')
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.vera) }}
+    env:
+      GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_CONTRACT_DIR: .gate/lean-contract
+      CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
+      RUST_TEST_THREADS: ${{ matrix.test_threads || vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
+    steps:
+      - *checkout-self-hosted-macos
+      - *checkout-elsewhere
+      - *record-live-node
+      - *download-lean-contract-where-tests-run
+      - *restore-lean-contract-from-s3-where-tests-run
+      - *verify-lean-contract-from-s3
+      - *restore-cached-lean-contract-where-tests-run
+      - *portable-rust-runner
+      - *install-nextest
+
+      - name: Build and run the Vera tests
+        run: make gate-run JOB="vera:${{ matrix.archive }}:${{ matrix.partition }}"
+
+      - *save-cached-lean-contract-where-tests-run
+      - *save-lean-contract-to-s3-where-tests-run
+      - *show-build-cache-stats
+      - *check-live-node
+      - *record-the-matrix-unit
 
   shard:
     name: test (${{ matrix.archive }} ${{ matrix.index }}/${{ matrix.count }})
@@ -1454,6 +1510,7 @@ jobs:
       - test
       - build
       - shard
+      - vera
       - desktop-packages
       - desktop-ui
       - desktop-ui-bombadil
