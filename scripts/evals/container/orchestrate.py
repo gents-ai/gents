@@ -145,7 +145,7 @@ def parse_jsonl(raw, expected):
         if record is not None:
             raise ValueError("export.jsonl contains multiple trials for one slot")
         for key, required in expected.items():
-            if value.get(key) != required:
+            if key not in value or type(value[key]) is not type(required) or value[key] != required:
                 raise ValueError(f"export.jsonl line {line_no} {key} does not match the report")
         record = value
     if record is None:
@@ -153,16 +153,30 @@ def parse_jsonl(raw, expected):
     return record
 
 
-def stage_usage(record):
-    """Roll up each stage's request and its recorded follow-up requests."""
-    stages = record.get("stages")
-    if not isinstance(stages, list):
-        return []
-    return [
-        {"stage_id": relay.clipped(stage["stage_id"]), **request_usage(stage.get("transcript"))}
-        for stage in stages[:64] if isinstance(stage, dict)
-        and isinstance(stage.get("stage_id"), str) and stage["stage_id"].strip()
-    ]
+def slot_export(raw, view):
+    report = view["report"]
+    run = report["run"]
+    cell = report["cells"][0]
+    trial = cell["slots"][0]
+    latest = trial["latest"]
+    record = parse_jsonl(raw, {
+        "run_id": run["run_id"], "definition_id": run["definition"]["definition_id"], "split": run["split"],
+        "cell_id": cell["cell_id"], "case_id": trial["case_id"], "trial_index": trial["trial_index"],
+        "trial_id": latest["trial_id"], "attempt": latest["attempt"], "class": trial["class"],
+        "score_bp": trial["score_bp"],
+    })
+    stages = record["stages"]
+    if not isinstance(stages, list) or len(stages) != len(latest["stages"]):
+        raise ValueError("export.jsonl stages do not match the report")
+    usage = []
+    for stage, completion in zip(stages, latest["stages"]):
+        if any(stage[key] != completion[key] for key in ("stage_id", "request_id")):
+            raise ValueError("export.jsonl stage or request does not match the report")
+        transcript = stage.get("transcript")
+        if transcript is not None and transcript["request_id"] != completion["request_id"]:
+            raise ValueError("export.jsonl transcript does not match the stage request")
+        usage.append({"stage_id": relay.clipped(stage["stage_id"]), **request_usage(transcript)})
+    return usage
 
 
 def request_usage(transcript):
@@ -645,23 +659,15 @@ class Run:
         temporary = destination.with_name(destination.name + ".tmp")
         try:
             view = slot_report(eval_home, run_id, spec)
-            cell = view["report"]["cells"][0]
-            trial = cell["slots"][0]
-            latest = trial["latest"]
-            expected = {
-                "run_id": run_id, "definition_id": spec["definition_id"], "split": spec["split"],
-                "cell_id": cell["cell_id"], "case_id": trial["case_id"], "trial_index": trial["trial_index"],
-                "trial_id": latest["trial_id"], "attempt": latest["attempt"], "class": trial["class"],
-            }
             subprocess.run(
                 [str(self.gents_bin), "utils", "eval", "export", "--home", str(eval_home),
                  "--calls", "final", "--redaction", "full", "--output-file", str(temporary), run_id],
                 check=True, capture_output=True, timeout=INLINE_EXPORT_TIMEOUT_SECS,
             )
             raw = temporary.read_bytes()
-            record = parse_jsonl(raw, expected)
+            slot_export(raw, view)
             os.replace(temporary, destination)
-            return f"exports/{destination.name}", record
+            return f"exports/{destination.name}", hashlib.sha256(raw).hexdigest()
         except BaseException:
             temporary.unlink(missing_ok=True)
             destination.unlink(missing_ok=True)
@@ -678,8 +684,9 @@ class Run:
             state["state"] = "done"
             if self.export_jsonl:
                 try:
-                    state["export_jsonl"], record = self.export_slot_jsonl(slot_id, eval_home, run_id, spec)
-                    state["stage_usage"] = stage_usage(record)
+                    state["export_jsonl"], state["export_sha256"] = self.export_slot_jsonl(
+                        slot_id, eval_home, run_id, spec
+                    )
                 except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
                     state["export_jsonl_error"] = relay.clipped(str(error))
                     log(f"{slot_id}: inline export unavailable ({state['export_jsonl_error']})")
@@ -819,7 +826,7 @@ def slot_summary(run, slot_id):
     if ledger.exists():
         entry["replicas"] = [json.loads(line).get("replica") for line in ledger.read_text().splitlines()
                              if '"started"' in line]
-    for key in ("outcome", "error", "run_id", "export_jsonl", "export_jsonl_error", "stage_usage"):
+    for key in ("outcome", "error", "run_id", "export_jsonl_error"):
         if key in state:
             entry[key] = state[key]
     if entry["state"] != "done":
@@ -831,6 +838,17 @@ def slot_summary(run, slot_id):
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
         entry["state"] = "unreadable"
         entry["error"] = relay.clipped(str(error))
+        return entry
+    if "export_jsonl" in state:
+        try:
+            path = f"exports/{checked('slot', slot_id)}.jsonl"
+            raw = (run.dir / path).read_bytes()
+            if state["export_jsonl"] != path or hashlib.sha256(raw).hexdigest() != state.get("export_sha256"):
+                raise ValueError("export.jsonl does not match the recorded slot digest")
+            entry["stage_usage"] = slot_export(raw, view)
+            entry["export_jsonl"] = path
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+            entry["export_jsonl_error"] = relay.clipped(str(error))
     return entry
 
 
