@@ -39,7 +39,7 @@ def unique_fields(pairs):
     return fields
 
 
-def trial(line, cases, seen):
+def trial(line, cases, seen, slots):
     row = json.loads(line, object_pairs_hook=unique_fields)
     identity = {key: row[key] for key in ("run_id", "definition_id", "case_id", "cell_id", "trial_id")}
     if any(not isinstance(value, str) or not value.strip() for value in identity.values()):
@@ -54,8 +54,15 @@ def trial(line, cases, seen):
         raise ValueError(f"expected train for {key}, found export {row['split']!r} and registry {split!r}")
     if row["trial_id"] in seen:
         raise ValueError(f"duplicate trial {row['trial_id']!r}")
+    index = row["trial_index"]
+    if type(index) is not int or not 0 <= index < 2**32:
+        raise ValueError("invalid trial_index")
+    slot = row["run_id"], row["cell_id"], row["case_id"], index
+    if slot in slots:
+        raise ValueError(f"duplicate slot {slot!r}")
+    slots.add(slot)
     seen.add(row["trial_id"])
-    return dict(identity, comparability_version=version)
+    return dict(identity, comparability_version=version, trial_index=index)
 
 
 def manifest(fixtures, exports):
@@ -63,14 +70,14 @@ def manifest(fixtures, exports):
     if not revision or revision.endswith("-dirty"):
         raise ValueError("expected a clean suites checkout")
     cases = registry(fixtures)
-    seen, files = set(), []
+    seen, slots, files = set(), set(), []
     for path in exports:
         digest, trials = hashlib.sha256(), []
         with path.open("rb") as source:
             for number, line in enumerate(source, 1):
                 digest.update(line)
                 try:
-                    trials.append(trial(line, cases, seen))
+                    trials.append(trial(line, cases, seen, slots))
                 except (KeyError, TypeError, ValueError) as error:
                     raise ValueError(f"{path} line {number} has invalid export evidence ({error})") from error
         if not trials:
