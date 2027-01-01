@@ -164,6 +164,10 @@ pub struct RequestInput<A = AttachmentReference> {
     /// waiting on a person. Narrows only; never widens configured capabilities.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withhold_ask: bool,
+    /// Once this request completes, its background results wait for the next
+    /// turn instead of starting one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends_with_answer: bool,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -184,6 +188,7 @@ impl<A> Default for RequestInput<A> {
             max_turns: None,
             write_within: None,
             withhold_ask: false,
+            ends_with_answer: false,
         }
     }
 }

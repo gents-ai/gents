@@ -46,6 +46,7 @@ async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<(
                 .set(inference_call::NODE_DID, "node")
                 .set(inference_call::SESSION_ID, "session")
                 .set(inference_call::CALL_KIND, "inference")
+                .set(inference_call::CONTEXT_ACCOUNTING_JSON, "{}")
                 .set(inference_call::REQUEST_ID, format!("request-{index}"))
                 .set_optional(inference_call::QUEUED_AT, queued)
                 .set_optional(inference_call::CALL_SEQ, sequence)
@@ -66,6 +67,7 @@ async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<(
             .set(inference_call::NODE_DID, "node")
             .set(inference_call::SESSION_ID, "session")
             .set(inference_call::CALL_KIND, "inference")
+            .set(inference_call::CONTEXT_ACCOUNTING_JSON, "{}")
             .set(inference_call::REQUEST_ID, "request-elsewhere"),
     )
     .render();

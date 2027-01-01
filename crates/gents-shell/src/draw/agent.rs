@@ -15,7 +15,7 @@ use crate::app::input::wrap::{columns, Row};
 use crate::app::input::{LineInput, TAB};
 use crate::app::markdown::Marks;
 use crate::app::selection::{Selection, SelectionSurface};
-use crate::app::strip::StripRow;
+use crate::app::strip::{self, StripRow, Unsent};
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
@@ -376,9 +376,17 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
                 message_row(buf, line, ('·', label), &text, (status, label), selected);
                 continue;
             }
-            StripRow::Unsent(_, text) => {
+            StripRow::Unsent(message) => {
                 let del = Style::new().fg(theme::DEL);
-                message_row(buf, line, ('✗', del), text, ("not sent", del), selected);
+                let status = failure_status(message, line.width);
+                message_row(
+                    buf,
+                    line,
+                    ('✗', del),
+                    &message.text,
+                    (&status, del),
+                    selected,
+                );
                 continue;
             }
             StripRow::Finished(folded) => {
@@ -432,6 +440,17 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     }
 }
 
+fn failure_status(message: &Unsent, width: u16) -> String {
+    const LABEL: &str = "not sent  ";
+    let room = usize::from(width.saturating_sub(3));
+    let shared = room.saturating_sub(LABEL.len());
+    let preview = Span::raw(strip::first_line(&message.text))
+        .width()
+        .min(shared / 2);
+    let status = format!("{LABEL}{}", message.reason);
+    clip(status.trim_end(), room - preview)
+}
+
 /// A message's strip row on `line`: its mark and first line, cut before its status at the
 /// right edge, in Label but for the styles given.
 fn message_row(
@@ -445,7 +464,7 @@ fn message_row(
     let width = |text: &str| Span::raw(text).width() as u16;
     let status_x = line.right().saturating_sub(width(status)).max(line.x + 2);
     let room = usize::from(status_x.saturating_sub(line.x + 3));
-    let first = text.lines().next().unwrap_or_default();
+    let first = strip::first_line(text);
     let head = format!("{mark} {}", clip(first, room));
     if selected {
         draw_row(buf, line, line.y, &head, Tone::Plain, Pick::Tinted);
@@ -1154,15 +1173,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_in_a_reply_neither_breaks_its_rows_nor_moves_its_styles() {
+    fn a_tab_in_a_reply_takes_four_columns_before_styling_and_wrapping() {
         let tab = tab_with(&[("field\t`état` ok", Tone::Reply)]);
-        assert_eq!(rows_at(&tab, 80), ["fieldétat ok"]);
-        assert_eq!(tab.marked_rows(80).1, [vec![(5..9, code())]]);
-        let long = format!("key:\t{}→ next", "x".repeat(74));
+        assert_eq!(rows_at(&tab, 80), ["field    état ok"]);
+        assert_eq!(tab.marked_rows(80).1, [vec![(9..13, code())]]);
+        let long = format!("key:\t{}→ next", "x".repeat(75));
         let tab = tab_with(&[(long.as_str(), Tone::Reply)]);
-        let first = format!("key:{}→", "x".repeat(74));
-        assert_eq!(rows_at(&tab, 80), [first.as_str(), "next"]);
-        assert_eq!(tab.marked_rows(80).1, [Vec::new(), Vec::new()]);
+        let second = format!("{}→", "x".repeat(75));
+        assert_eq!(rows_at(&tab, 80), ["key:", second.as_str(), "next"]);
+        assert_eq!(tab.marked_rows(80).1, [Vec::new(), Vec::new(), Vec::new()]);
     }
 
     #[test]

@@ -1978,6 +1978,7 @@ fn prepared() -> PreparedDocumentPackInstall {
         dependency_inference: BTreeMap::new(),
         dependencies: Vec::new(),
         collections: Vec::new(),
+        declared_collections: Vec::new(),
         sources: BTreeMap::new(),
         root_snapshot: None,
         pin_migration: None,

@@ -10,9 +10,10 @@ use ratatui::text::Span;
 
 use super::bang::ShellRun;
 use super::history::Walk;
-use super::input::Lines;
+use super::input::{expand_tabs, Lines};
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
+use super::strip::Unsent;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
 use crate::source::{Agent, Answer, Change, Context, Prompt, Queued};
@@ -139,22 +140,23 @@ impl Tool {
                 ToolState::Waiting => Tone::Warn,
                 _ => Tone::Del,
             };
-            marks.push((at..at + cells(reason), Look::toned(tone)));
+            marks.push((at..at + cells(&reason), Look::toned(tone)));
         }
         (format!("{left}{:pad$}{right}", ""), marks)
     }
 
     /// Why it failed, or that it waits for you.
-    fn said(&self) -> Option<&str> {
+    fn said(&self) -> Option<Cow<'_, str>> {
         match self.state {
-            ToolState::Waiting => Some(WAITING),
-            _ => self.reason.as_deref(),
+            ToolState::Waiting => Some(Cow::Borrowed(WAITING)),
+            _ => self.reason.as_deref().map(expand_tabs),
         }
     }
 
     /// What its row ends in: what it says and `opener`.
     fn right(&self, opener: Option<&str>) -> String {
-        let right = [self.said(), opener].into_iter().flatten();
+        let reason = self.said();
+        let right = [reason.as_deref(), opener].into_iter().flatten();
         right.collect::<Vec<_>>().join("  ")
     }
 }
@@ -213,9 +215,8 @@ pub struct Tab {
     pub running_sel: Option<usize>,
     /// The person's messages the runtime holds in this session, in the order they run.
     pub queued: Vec<Queued>,
-    /// The messages that were not sent, as their requests and texts, oldest first
-    /// (`App::settle`).
-    pub unsent: Vec<(String, String)>,
+    /// The messages that were not sent, oldest first (`App::settle`).
+    pub unsent: Vec<Unsent>,
     /// The queued message the box edits, by its request's document, and the draft set aside
     /// until the edit is saved or dropped.
     pub editing: Option<(String, Lines)>,
@@ -244,6 +245,8 @@ pub struct Tab {
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
+    /// Where the session stands after its last turn, drawn faint after the conversation.
+    pub recap: Option<String>,
     /// While the box runs a shell command: the message draft set aside, which takes each
     /// finished command's badge until the box holds a message again.
     pub shell: Option<Lines>,
@@ -334,6 +337,7 @@ impl Tab {
             open: RapidHashSet::new(),
             walk: None,
             context: None,
+            recap: None,
             shell: None,
             runs: Vec::new(),
             wrapped: Wrapped::default(),
@@ -527,7 +531,7 @@ impl Tab {
     fn stripped(&self, line: &ChatLine) -> bool {
         let request = line.item.as_deref().and_then(|item| item.strip_prefix(OWN));
         request.is_some_and(|request| {
-            self.lists(request) || self.unsent.iter().any(|(unsent, _)| unsent == request)
+            self.lists(request) || self.unsent.iter().any(|unsent| unsent.request == request)
         })
     }
 
@@ -585,6 +589,12 @@ impl Tab {
         rows.extend(cards.flat_map(|(_, card)| card).map(card_row));
         runs.extend(self.runs.iter().filter(|run| !self.anchored(run)));
         run_rows(runs, width, &mut rows);
+        if let Some(recap) = &self.recap {
+            let shown = joined_rows(recap, usize::from(width)).into_iter();
+            rows.extend(
+                shown.map(|(row, join)| (row, Tone::Faint, None, Marks::new(), join, None)),
+            );
+        }
         rows
     }
 
@@ -862,9 +872,20 @@ fn trimmed<'a>(text: &'a str, range: &Range<usize>) -> (&'a str, usize) {
     (cell.trim(), start)
 }
 
-/// `line`, at byte `start` of the text `marks` are ranges of, wrapped in `width` columns: each row
-/// with its marks as display columns of the row, and what joins it to the row before in a copy, a
-/// newline for the first, a space where the wrap took spaces out and nothing where it broke a word.
+/// Expand tabs and drop the control characters the buffer skips before wrapping a row.
+pub(crate) fn drawn(text: &str) -> Cow<'_, str> {
+    if !text.contains(char::is_control) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = expand_tabs(text).into_owned();
+    text.retain(|c| !c.is_control());
+    Cow::Owned(text)
+}
+
+/// `line`, as [`drawn`], at byte `start` of the text `marks` are ranges of, wrapped in `width`
+/// columns: each row with its marks as display columns of the row, and what joins it to the row
+/// before in a copy, a newline for the first, a space where the wrap took spaces out and nothing
+/// where it broke a word.
 pub(super) fn marked_rows(
     line: &str,
     start: usize,
@@ -901,7 +922,7 @@ pub(super) fn marked_rows(
 /// `text`'s lines wrapped in `width` columns, each row with what joins it to the row before.
 pub(super) fn joined_rows(text: &str, width: usize) -> Vec<(String, &'static str)> {
     let lines = text.split('\n');
-    let rows = lines.flat_map(|line| marked_rows(line, 0, &Marks::new(), width));
+    let rows = lines.flat_map(|line| marked_rows(&drawn(line), 0, &Marks::new(), width));
     rows.map(|(row, _, join)| (row, join)).collect()
 }
 
@@ -912,12 +933,13 @@ pub(super) fn wrap_lines(text: &str, width: usize) -> Vec<String> {
 
 /// `text` within `room` columns, ending in `…` where it is cut.
 pub fn clip(text: &str, room: usize) -> String {
-    if Span::raw(text).width() <= room {
-        return text.to_string();
+    let text = expand_tabs(text);
+    if Span::raw(text.as_ref()).width() <= room {
+        return text.into_owned();
     }
     let mut kept = String::new();
     let mut used = 0;
-    for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
+    for grapheme in Span::raw(text.as_ref()).styled_graphemes(Style::new()) {
         let cell = Span::raw(grapheme.symbol).width();
         if used + cell + 1 > room {
             break;
@@ -932,6 +954,8 @@ pub fn clip(text: &str, room: usize) -> String {
 /// `path` within `room` columns, cut in the middle: its first segment, `…`, and as many of its
 /// last segments as fit; else `…/` and its last segment; else cut at the end.
 pub fn shorten_path(path: &str, room: usize) -> String {
+    let path = expand_tabs(path);
+    let path = path.as_ref();
     let segments: Vec<&str> = path.split('/').collect();
     let (first, count) = (segments[0], segments.len());
     let middle = (1..count.saturating_sub(1))
@@ -1038,7 +1062,16 @@ pub fn elapsed(spent: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{shorten_path, Tool, ToolState};
+    use super::{joined_rows, shorten_path, Tool, ToolState};
+
+    #[test]
+    fn a_line_with_a_tab_wraps_into_the_rows_the_buffer_draws() {
+        let rows = joined_rows("\tbcé d\u{7}", 7);
+        assert_eq!(
+            rows,
+            [("    bcé".to_string(), "\n"), ("d".to_string(), " ")]
+        );
+    }
 
     #[test]
     fn tool_rows_shorten_paths_in_the_middle_and_clip_commands() {
@@ -1058,6 +1091,7 @@ mod tests {
         assert_eq!(tool("edit", wide).row(None, 24).0, "✓ edit  docs/…/args.rs");
         let command = "cargo test -p gents-cli --lib";
         assert_eq!(tool("run", command).row(None, 20).0, "✓ run   cargo test …");
+        assert_eq!(tool("run", "a\tb").row(None, 14).0, "✓ run   a    b");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use gents_observe::client_projection::observe::{
     Retry, Settlement,
 };
 use gents_observe::client_projection::query::{
-    load_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
+    load_active_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
     load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
@@ -42,6 +42,7 @@ use gents_shell::source::{
     Image, Input, Intent, Job, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
+use gents_store::config_client::agent_session::load_agent_session_owner;
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::runtime_status::{takes_files, FilesRefused};
 use nuclei::sync::mpsc;
@@ -636,6 +637,9 @@ struct Asking {
     told: Option<bool>,
     /// Working child scopes whose latest tool calls this read refreshes.
     children: Vec<SessionScope>,
+    /// The changes its model calls had when asked, and at its context's last read.
+    calls: u64,
+    context_read: Option<u64>,
 }
 
 struct SessionRead {
@@ -649,6 +653,8 @@ struct SessionRead {
     activities: RapidHashMap<String, Option<String>>,
     /// The latest accounting, read with the transcript; none when there is none to tell.
     context: Option<gents_shell::source::Context>,
+    /// The `Asking::calls` this read read the context at, when it did and did not fail.
+    context_read: Option<u64>,
     queue: Option<Result<queue::Read, String>>,
 }
 
@@ -763,7 +769,7 @@ async fn read_node(
     store: &ObservedStore,
 ) -> (Settlement, Option<String>) {
     let captured = store.capture_read();
-    let read = load_node_snapshot_on(access, node).await;
+    let read = load_active_node_snapshot_on(access, node).await;
     let error = read.as_ref().err().map(|error| format!("{error:#}"));
     (settle_node_reload(store, &captured, read), error)
 }
@@ -785,6 +791,8 @@ async fn read_session(
         mut next,
         told,
         children: known_children,
+        calls,
+        context_read,
     } = asked;
     let requester = requester.as_deref();
     let (transcript, edits) = match stale.transcripts {
@@ -797,17 +805,24 @@ async fn read_session(
         },
         false => (None, Vec::new()),
     };
-    let context = match stale.context {
+    // Only a session's own model calls move its figure, so what the last read found, a
+    // figure or none, stands until one changes.
+    let due = stale.context && context_read != Some(calls);
+    let mut context_read = None;
+    let context = match due {
         true => {
             let latest = gents_observe::client_inference::load_latest_session_request_context(
                 access, node, requester, &session,
             );
             match latest.await {
-                Ok(latest) => latest.map(|latest| gents_shell::source::Context {
-                    used: latest.accounting.estimated_input_tokens,
-                    window: latest.accounting.context_window,
-                    threshold: latest.accounting.compaction_threshold_tokens,
-                }),
+                Ok(latest) => {
+                    context_read = Some(calls);
+                    latest.map(|latest| gents_shell::source::Context {
+                        used: latest.accounting.estimated_input_tokens,
+                        window: latest.accounting.context_window,
+                        threshold: latest.accounting.compaction_threshold_tokens,
+                    })
+                }
                 // A failed read would repeat on every reread, so it is logged and not noticed.
                 Err(error) => {
                     let error = format!("{error:#}");
@@ -904,6 +919,7 @@ async fn read_session(
         children,
         activities,
         context,
+        context_read,
         queue,
     }
 }
@@ -967,6 +983,12 @@ struct Chat {
     queue: Option<PendingQueueSnapshot>,
     /// What its tab was last told of the queue, none before the first.
     queued: Option<Vec<Queued>>,
+    /// Counts the changes to its model calls that the node told of.
+    calls: u64,
+    /// The `calls` its context was last read at, none before a read succeeded.
+    context_read: Option<u64>,
+    /// The recap its tab was last told, none before the first.
+    recap: Option<String>,
 }
 
 /// One message the source submitted successfully.
@@ -1014,6 +1036,8 @@ struct Source {
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
     chat_live: RapidHashSet<&'static str>,
+    /// The model calls' feed failed to open, and no call made since was told.
+    calls_unwatched: bool,
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
@@ -1124,6 +1148,7 @@ impl Source {
             store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
+            calls_unwatched: false,
             chatting: false,
             chat_again: None,
             node_failures: 0,
@@ -2213,6 +2238,9 @@ impl Source {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
             Watched::Changed(Feed::Questions, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
+                if collection == "InferenceCall" {
+                    self.calls_changed(Some(&change));
+                }
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
                 if matches!(collection, "AgentRequest" | "AgentSession") {
@@ -2569,6 +2597,9 @@ impl Source {
         match changes? {
             Ok(changes) => {
                 self.chat_live.insert(collection);
+                if collection == "InferenceCall" {
+                    self.calls_unwatched = false;
+                }
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
@@ -2577,7 +2608,10 @@ impl Source {
                 }
                 None
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                self.calls_unwatched |= collection == "InferenceCall";
+                Some(error)
+            }
         }
     }
 
@@ -2605,6 +2639,12 @@ impl Source {
             return self.owe(stale);
         }
         self.chatting = true;
+        // Calls made while their feed was down were told to nobody, so this read, which opens
+        // the feed again, searches for them.
+        if self.calls_unwatched {
+            self.calls_changed(None);
+            stale.context = true;
+        }
         if stale.sessions() {
             self.read_ended();
         }
@@ -2619,6 +2659,8 @@ impl Source {
             next: chat.next,
             told: chat.queued.as_ref().map(|told| !told.is_empty()),
             children: self.child_scopes(session),
+            calls: chat.calls,
+            context_read: chat.context_read,
         });
         let asking = asking.collect();
         let (node, store) = (self.principal.clone(), self.store.clone());
@@ -2663,6 +2705,7 @@ impl Source {
         };
         if published {
             self.tell_sessions();
+            self.tell_recaps();
             self.tell_turns();
         }
         for session in read.sessions {
@@ -2687,6 +2730,26 @@ impl Source {
         }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
+        }
+    }
+
+    /// Counts a model call change for the open sessions `change` names, or for every one when
+    /// there is none to go by.
+    fn calls_changed(&mut self, change: Option<&Value>) {
+        let rows = change.and_then(|change| change.pointer("/data/InferenceCall")?.as_array());
+        let named: Option<Vec<&str>> = rows.and_then(|rows| {
+            let sessions = rows.iter().map(|row| row["session_id"].as_str());
+            sessions
+                .map(|session| session.filter(|id| !id.is_empty()))
+                .collect()
+        });
+        for (session, chat) in &mut self.chats {
+            let changed = named
+                .as_ref()
+                .is_none_or(|named| named.contains(&session.as_str()));
+            if changed {
+                chat.calls += 1;
+            }
         }
     }
 
@@ -2738,6 +2801,7 @@ impl Source {
             children,
             activities,
             context,
+            context_read,
             queue,
         } = read;
         let Some(chat) = self.chats.get_mut(&session) else {
@@ -2747,6 +2811,7 @@ impl Source {
             return;
         }
         self.edits.extend(edits);
+        chat.context_read = context_read.or(chat.context_read);
         match transcript {
             Some(Ok(transcript)) => {
                 chat.next = transcript.next;
@@ -2809,6 +2874,25 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// Each open session's recap, when it differs from what its tab was last told.
+    fn tell_recaps(&mut self) {
+        let snapshot = self.store.snapshot();
+        let mut changed = Vec::new();
+        for (session, chat) in &mut self.chats {
+            let recap = items::recap(&snapshot, &self.principal, session);
+            if chat.recap != recap {
+                chat.recap = recap.clone();
+                changed.push(Update::Recap {
+                    session: session.clone(),
+                    recap,
+                });
+            }
+        }
+        for update in changed {
+            self.tell(update);
         }
     }
 
@@ -2980,7 +3064,7 @@ impl Source {
         };
         let access = work.access();
         let captured = self.store.capture_read();
-        let fresh = match load_node_snapshot_on(&access, &self.principal).await {
+        let fresh = match load_active_node_snapshot_on(&access, &self.principal).await {
             Ok(fresh) => fresh,
             Err(error) => {
                 let message = format!("{error:#}");
@@ -2996,9 +3080,22 @@ impl Source {
                 ..Default::default()
             });
         }
-        let listed = fresh.sessions.iter();
-        let mut listed = listed.filter(|row| row.node_did == self.principal);
-        let found = listed.find(|row| row.session_id == session);
+        let listed = fresh
+            .sessions
+            .iter()
+            .find(|row| row.node_did == self.principal && row.session_id == session);
+        let selected = if listed.is_none() {
+            match load_agent_session_owner(&access, &self.principal, &session).await {
+                Ok(row) => row,
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    return self.tell(Update::OpenFailed { session, message });
+                }
+            }
+        } else {
+            None
+        };
+        let found = listed.or_else(|| selected.as_ref().map(|row| &row.session));
         if let Some(name) = found.and_then(items::session_name) {
             let session = session.clone();
             self.tell(Update::Named { session, name });
@@ -3020,6 +3117,8 @@ impl Source {
             next: 0,
             told: None,
             children: Vec::new(),
+            calls: self.chats.get(&session).map_or(0, |chat| chat.calls),
+            context_read: None,
         };
         let every = Stale {
             node: true,
@@ -3048,7 +3147,9 @@ impl Source {
         chat.opened += 1;
         chat.queue = None;
         chat.queued = None;
+        chat.recap = None;
         chat.requester = requester;
+        chat.context_read = read.context_read;
         chat.next = transcript.next;
         chat.turn = turn.clone();
         let shown = transcript.lines.iter();
@@ -3092,6 +3193,7 @@ impl Source {
             });
         }
         self.tell_queue(&session, read.queue);
+        self.tell_recaps();
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
         self.tell_prompts();
@@ -3894,10 +3996,51 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{home_serving, within, WAIT};
+    use super::super::tests::{home_serving, within, ChatNode, OWNER, WAIT};
     use super::*;
 
     const OFF: &str = "jobs are off";
+
+    #[nuclei::test]
+    async fn a_node_reload_reads_unarchived_heads_and_keeps_nonterminal_requests() {
+        let node = ChatNode::new().await;
+        for session in ["current", "archived"] {
+            node.session(session, "a").await;
+            let request = node
+                .request(session, &format!("head-{session}"), "completed")
+                .await;
+            let observation = serde_json::json!({
+                "last_activity_at": "2026-11-05T12:00:00Z",
+                "latest_request": {
+                    "request_doc_id": request.doc_id,
+                    "request_id": request.request_id,
+                    "lifecycle_state": "completed",
+                },
+            });
+            let input = gents_protocol::graphql::graphql_input_literal(&observation).unwrap();
+            node.run(&format!(
+                r#"mutation {{ update_AgentSession(filter: {{session_id: {{_eq: "{session}"}}}},
+                    input: {{observation: {input}}}) {{ _docID }} }}"#
+            ))
+            .await;
+        }
+        node.run(
+            r#"mutation { update_AgentSession(filter: {session_id: {_eq: "archived"}},
+                input: {archived_at: "2026-11-06T00:00:00Z"}) { _docID } }"#,
+        )
+        .await;
+        node.request("archived", "pending", "pending").await;
+
+        let store = ObservedStores::new().ensure(OWNER);
+        let (settled, error) = read_node(&node.work().access(), OWNER, &store).await;
+        assert_eq!(settled, Settlement::Published, "{error:?}");
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.sessions.len(), 1);
+        assert_eq!(snapshot.sessions[0].session_id, "current");
+        assert_eq!(snapshot.requests.len(), 2);
+        assert!(snapshot.request_row("head-current").is_some());
+        assert!(snapshot.request_row("pending").is_some());
+    }
 
     /// A source with `work` off, so no intent can start a real sign-in, and the updates it
     /// tells and the events its loop would read.
@@ -4741,7 +4884,7 @@ mod tests {
 
     #[nuclei::test]
     async fn a_matching_typed_send_installs_its_following_and_a_foreign_tab_s_does_not() {
-        use super::super::tests::{did, ChatNode, OWNER};
+        use super::super::tests::did;
         let node = ChatNode::new().await;
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, _watched) = mpsc::unbounded_channel();

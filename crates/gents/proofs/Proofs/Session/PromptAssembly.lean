@@ -23,3 +23,5 @@ import Proofs.Session.PromptAssembly.CapturedContext
 import Proofs.Session.PromptAssembly.RequestContext
 import Proofs.Session.PromptAssembly.ToolCallIdentity
 import Proofs.Session.PromptAssembly.SourceTagging
+import Proofs.Session.PromptAssembly.JsonSyntaxHeal
+import Proofs.Session.PromptAssembly.TailDedup

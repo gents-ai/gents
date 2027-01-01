@@ -111,6 +111,16 @@ theorem a_title_cannot_enter_a_goal_budget (observation : Observation)
     simp [title]
   · simp [same, title]
 
+theorem a_recap_cannot_enter_a_goal_budget (observation : Observation)
+    (parent : ParentScope) (row : UsageRow)
+    (recap : observation.purpose row.physicalRequest = some .recap) :
+    goalBelongsTo observation parent row = false := by
+  simp only [goalBelongsTo, normalBelongsTo]
+  by_cases same : row.physicalRequest = parent.physical
+  · simp [same] at recap ⊢
+    simp [recap]
+  · simp [same, recap]
+
 theorem a_review_without_a_parent_cannot_enter_a_goal_budget
     (observation : Observation) (parent : ParentScope) (row : UsageRow)
     (review : observation.purpose row.physicalRequest = some .accessReview)
@@ -273,14 +283,15 @@ inductive BudgetError where
   | unreportedUsage
   deriving DecidableEq, Repr
 
-/-- Goal usage reads only normal and access-review requests. A title is
-audit-only (`a_title_cannot_enter_a_goal_budget`), so a title-audit row neither
-charges a goal nor fails its observation. -/
+/-- Goal usage reads only normal and access-review requests. A title and a recap are
+audit-only (`a_title_cannot_enter_a_goal_budget`, `a_recap_cannot_enter_a_goal_budget`),
+so their rows neither charge a goal nor fail its observation. -/
 def projectGoal (records : List (Nat × UsageRow))
     (purpose : CanonicalOutput.DocId → Option RequestPurpose)
     (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
     (parent : ParentScope) : Except CatalogError Nat := do
-  let records := records.filter fun (_, row) => purpose row.physicalRequest != some .titleAudit
+  let records := records.filter fun (_, row) =>
+    purpose row.physicalRequest != some .titleAudit && purpose row.physicalRequest != some .recap
   let records := filedRows records auxiliaryBinding parent
   let _ ← validateAndProject records purpose auxiliaryBinding parent
   let unique ← validateCatalog records

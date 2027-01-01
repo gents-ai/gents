@@ -75,6 +75,7 @@ pub enum AuxiliaryKind {
     CompactionFallback,
     Title,
     AccessReview,
+    Recap,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -806,6 +807,7 @@ pub fn source(source: &Source) -> OutputSource {
                     AuxiliaryKind::CompactionFallback => CaptureScopeKind::CompactionFallback,
                     AuxiliaryKind::Title => CaptureScopeKind::Title,
                     AuxiliaryKind::AccessReview => CaptureScopeKind::AccessReview,
+                    AuxiliaryKind::Recap => CaptureScopeKind::Recap,
                 },
                 seq: *scope,
             },

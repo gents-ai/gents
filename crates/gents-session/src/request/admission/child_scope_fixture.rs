@@ -116,6 +116,7 @@ fn capture_kind(source: &str) -> CaptureScopeKind {
     match source {
         "title" => CaptureScopeKind::Title,
         "access-review" => CaptureScopeKind::AccessReview,
+        "recap" => CaptureScopeKind::Recap,
         "ordinary" => CaptureScopeKind::Inference,
         value => panic!("unknown modeled source {value}"),
     }

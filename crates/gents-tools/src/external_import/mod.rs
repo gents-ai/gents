@@ -371,6 +371,26 @@ async fn apply_bounded(
         }
     }
 
+    apply_plan(
+        access,
+        target,
+        options,
+        plan,
+        on_progress,
+        session_concurrency,
+    )
+    .await
+}
+
+/// Writes what `plan` found, against whatever the home holds by now.
+async fn apply_plan(
+    access: &ConfigAccess,
+    target: &ImportTarget<'_>,
+    options: &ImportOptions,
+    plan: EvaluatedPlan,
+    on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
+    session_concurrency: usize,
+) -> Result<ImportApplyReport, ExternalImportError> {
     let agent_doc_id = load_agent_doc_id(access, target.node_did, target.agent_did).await?;
 
     let mut report = ImportApplyReport {

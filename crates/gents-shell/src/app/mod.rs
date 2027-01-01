@@ -555,10 +555,11 @@ impl App {
                 message,
                 request,
             } => {
-                self.start_failed(tab, message);
+                let message = bang::clean(message.as_bytes());
                 if let Some(request) = request {
-                    self.replied(&request, false);
+                    self.replied(&request, Some(&message));
                 }
+                self.start_failed(tab, message);
                 self.stop_working(tab);
             }
             Update::OpenFailed { session, message } => {
@@ -583,7 +584,7 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
-                let answered = self.replied(&turn, true);
+                let answered = self.replied(&turn, None);
                 let own = sent::follows_turn(answered, self.started_accepted(&turn));
                 if let Some(tab) = self.showing(&session) {
                     if own {
@@ -594,7 +595,7 @@ impl App {
                 }
             }
             Update::Accepted { session, request } => {
-                if self.replied(&request, true) {
+                if self.replied(&request, None) {
                     self.accepted.push(request);
                 }
                 if let Some(id) = self.showing(&session).map(|tab| tab.id) {
@@ -613,6 +614,11 @@ impl App {
                 // Any turn can change the folder. A hidden pane reads it as it is shown again.
                 if self.right_pane_shown() {
                     self.read_tree();
+                }
+            }
+            Update::Recap { session, recap } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.recap = recap;
                 }
             }
             Update::Context { session, context } => {
@@ -895,8 +901,9 @@ impl App {
         };
         tab.reopen(lines);
         tab.opening = None;
-        // The source tells the prompts again after each open.
+        // The source tells the prompts and the recap again after each open.
         tab.prompts.clear();
+        tab.recap = None;
         self.settle();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
         let active = &self.tabs[self.active];
@@ -1952,6 +1959,7 @@ impl App {
         tab.starting = tab.session.is_none();
         tab.input.clear();
         tab.scroll = 0;
+        tab.recap = None;
         let intent = match sending {
             Sending::Text => self.compose(self.active, text, images, false),
             Sending::Steer => self.compose(self.active, text, images, true),

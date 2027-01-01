@@ -508,6 +508,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         .map(|turn| serde_json::json!({
             "request_doc_id": "request-a", "node_did": "n", "session_id": "s",
             "source": {"kind": "provider_turn", "scope": "inference.1", "turn_index": turn, "attempt": 0},
+            "source_key": format!("provider_turn:inference.1:{turn}:0"),
             "payload": format!("turn-{turn}"),
         }))
         .collect::<Vec<_>>();
@@ -519,6 +520,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         output_inputs.push(serde_json::json!({
             "request_doc_id": request, "node_did": "n", "session_id": "s",
             "source": {"kind": "provider_turn", "scope": "inference.1", "turn_index": 17, "attempt": 0},
+            "source_key": "provider_turn:inference.1:17:0",
             "payload": payload,
         }));
     }
@@ -550,7 +552,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         assert_eq!(before_output.version_id, after.version_id);
         assert_eq!(before_output.collection_id, after.collection_id);
         let query = r#"query { AgentOutputSegment(filter: {
-            request_doc_id: {_eq: "request-a"}, source: {turn_index: {_eq: 17}}
+            request_doc_id: {_eq: "request-a"}, source_key: {_eq: "provider_turn:inference.1:17:0"}
         }) { payload } }"#;
         let rows = node.execute(query).await;
         assert!(!rows.has_errors(), "{:?}", rows.errors);
@@ -2361,7 +2363,7 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
     assert_eq!(null_list[0]["call_id"].as_str(), Some("call-legacy-null"));
 
     // Verify AgentOutputSegment live-tip and single-source dependency queries
-    // stay bounded on `AgentOutputSegment_request_doc_id_source`.
+    // stay bounded on `AgentOutputSegment_request_source_key_ordinal`.
     let seg_entry = base
         .iter()
         .find(|entry| entry.name == AGENT_OUTPUT_SEGMENT_NAME)
@@ -2430,14 +2432,14 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
         session_id: { _eq: "sess-hot" },
         request_doc_id: { _eq: "req-live" },
         _and: [
-            { source: { kind: { _eq: "provider_turn" } } },
-            { source: { scope: { _like: "inference.%" } } }
+            { source_key: { _ge: "provider_turn:inference." } },
+            { source_key: { _lt: "provider_turn:inference/" } }
         ]
     }, order: [{ ordinal: ASC }, { _docID: ASC }], limit: 2049) { _docID payload } }"#;
     assert_indexed_query(
         node.as_ref(),
         live_tip_query,
-        "AgentOutputSegment_request_doc_id_source",
+        "AgentOutputSegment_request_source_key_ordinal",
         3,
     )
     .await;
@@ -2445,15 +2447,12 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
         node_did: { _eq: "did:key:node" },
         requester_did: { _eq: "did:key:user" },
         request_doc_id: { _eq: "req-live" },
-        _and: [
-            { source: { tool_call_doc_id: { _eq: "tool-1" } } },
-            { source: { kind: { _eq: "tool_call" } } }
-        ]
+        source_key: { _eq: "tool_call:tool-1" }
     }, order: [{ ordinal: ASC }, { _docID: ASC }], limit: 2049) { _docID payload } }"#;
     assert_indexed_query(
         node.as_ref(),
         single_source_query,
-        "AgentOutputSegment_request_doc_id_source",
+        "AgentOutputSegment_request_source_key_ordinal",
         1,
     )
     .await;

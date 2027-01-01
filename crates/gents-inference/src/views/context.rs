@@ -165,6 +165,9 @@ impl View for ContextCalls {
         )
         .filter(Filter::eq(inference_call::NODE_DID, &self.node_did))
         .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
+        // A session whose calls account nothing, as an import's do, is otherwise paged through
+        // to its end on every read.
+        .filter(Filter::not_null(inference_call::CONTEXT_ACCOUNTING_JSON))
         .order_by(inference_call::QUEUED_AT, Direction::Desc)
         .order_by(inference_call::CALL_SEQ, Direction::Desc)
         .order_by(inference_call::CALL_ID, Direction::Desc)

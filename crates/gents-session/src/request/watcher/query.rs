@@ -14,7 +14,7 @@ const ACTIVE_SCHEDULING_FIELDS: &str = r#"
                     node_did
                     agent_did
                     session_id
-                    filed_under { node_did session_id }
+                    filed_under_ref: _filed_underID
                     lifecycle_state
                     relationships_pending
                     execution_origin
@@ -938,7 +938,7 @@ async fn load_backend_waits(
     let ids = parked_ids.join(", ");
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id filed_under {{ node_did session_id }} retry_at wait_started_at wait_kind }} }}"#
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id filed_under_ref: _filed_underID retry_at wait_started_at wait_kind }} }}"#
         ))
         .await?;
     let string = |row: &serde_json::Value, name: &str| {

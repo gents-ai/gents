@@ -175,6 +175,9 @@ pub(super) async fn status_handler(
                 json!(report),
             );
         }
+        if let Some(recovery) = state.recovery_status() {
+            map.insert(RECOVERY_STATUS_FIELD.to_owned(), json!(recovery));
+        }
     }
     append_status_contracts(&state, &mut body).await;
     attest_status(&state, nonce, &mut body).await;
@@ -206,6 +209,10 @@ pub const NATIVE_EXECUTORS_STATUS_FIELD: &str = "native_executors";
 /// This node's measured backend probes; the replicated `InferenceBackend`
 /// document never carries them, so a failed probe's reason is read here.
 pub const BACKEND_PROBES_STATUS_FIELD: &str = "backend_probes";
+
+/// Recovery posture, fenced subsystems, and latest crash evidence bundle
+/// metadata for this process.
+pub const RECOVERY_STATUS_FIELD: &str = "recovery";
 
 fn backend_probe_reports(
     snapshot: &rapidhash::RapidHashMap<

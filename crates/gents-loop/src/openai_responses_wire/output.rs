@@ -35,9 +35,18 @@ pub(super) fn function_call(
         })
     };
     let (arguments, raw) = match &item["arguments"] {
-        Value::String(raw) if raw.trim().is_empty() => (Value::Object(Map::new()), None),
+        Value::String(raw)
+            if raw
+                .trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
+                .is_empty() =>
+        {
+            (Value::Object(Map::new()), None)
+        }
         Value::String(raw) => (
-            serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.clone())),
+            match serde_json::from_str::<Value>(raw) {
+                Ok(Value::Object(map)) => Value::Object(map),
+                _ => Value::String(raw.clone()),
+            },
             Some(raw.clone()),
         ),
         other => (other.clone(), None),

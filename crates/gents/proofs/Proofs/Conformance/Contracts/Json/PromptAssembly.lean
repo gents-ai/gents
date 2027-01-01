@@ -3,8 +3,11 @@ import Proofs.Conformance.Family
 import Proofs.Conformance.Contracts.Json.FileInventoryClosure
 import Proofs.Conformance.ContractCases.PromptAssembly
 import Proofs.Session.Compaction.Executable
+import Proofs.Session.Compaction.Ladder
 import Proofs.Session.PromptAssembly.ClaudeWire
 import Proofs.Session.PromptAssembly.ResponsesStorage
+import Proofs.Session.PromptAssembly.JsonSyntaxHeal
+import Proofs.Session.PromptAssembly.TailDedup
 
 namespace Conformance.Contracts
 
@@ -718,48 +721,178 @@ def promptAssemblyResponsesStorage : Family ResponsesStorageInput ResponsesStora
       encryptedInclude :=
         storage.includes.contains PromptAssembly.ResponsesStorage.encryptedReasoningInclude }
 
-def codexItemWire : PromptAssembly.ResponsesStorage.Item → Option String
-  | .system text => some text
-  | .other => none
+structure CodexItemWire where
+  role : String
+  text : Option String
+  deriving Lean.ToJson
+
+def codexItemWire : PromptAssembly.ResponsesStorage.Item → CodexItemWire
+  | .system text => { role := "system", text := some text }
+  | .developer text => { role := "developer", text := some text }
+  | .user text => { role := "user", text := some text }
+  | .other => { role := "other", text := none }
+
+def codexItemOfWire (item : CodexItemWire) : PromptAssembly.ResponsesStorage.Item :=
+  match item.role, item.text with
+  | "system", some text => .system text
+  | "developer", some text => .developer text
+  | "user", some text => .user text
+  | _, _ => .other
+
+structure CodexInputWire where
+  text : Option String
+  items : List CodexItemWire
+  deriving Lean.ToJson
+
+def codexInputWire : PromptAssembly.ResponsesStorage.CodexInput → CodexInputWire
+  | .items entries => { text := none, items := entries.map codexItemWire }
+  | .text content => { text := some content, items := [] }
+
+def codexInputOfWire (wire : CodexInputWire) : PromptAssembly.ResponsesStorage.CodexInput :=
+  match wire.text with
+  | some content => .text content
+  | none => .items (wire.items.map codexItemOfWire)
 
 structure CodexRequestInput where
   name : String
   instructions : Option String
-  input : List (Option String)
+  input : CodexInputWire
   params : List String
   deriving Lean.ToJson
 
 structure CodexRequestOutput where
   instructions : String
-  input : List (Option String)
+  input : CodexInputWire
   params : List String
   store : Option Bool
   stream : Bool
   encryptedInclude : Bool
   strictTools : Bool
+  repatchedUnchanged : Bool
   deriving Lean.ToJson
 
 /-- The body the ChatGPT Codex transport sends for a Responses body whose
-`input` holds a system item for each `some` text: production
+`input` holds array items or string-form input: production
 `patch_instructions_body`. -/
 @[conformance_family]
 def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput where
   inputs := PromptAssembly.ResponsesStorage.codexCases.map fun c =>
     { name := c.name, instructions := c.instructions
-      input := c.input.map codexItemWire, params := c.params }
+      input := codexInputWire c.input, params := c.params }
   model := fun i =>
     let request := PromptAssembly.ResponsesStorage.codexRequest i.instructions
-      (i.input.map fun
-        | some text => .system text
-        | none => .other) i.params
+      (codexInputOfWire i.input) i.params
+    let twice := PromptAssembly.ResponsesStorage.codexRequest
+      (some request.instructions) request.input request.params
     { instructions := request.instructions
-      input := request.input.map codexItemWire
+      input := codexInputWire request.input
       params := request.params
       store := request.storage.store
       stream := request.stream
       encryptedInclude := request.storage.includes.contains
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
-      strictTools := request.strictTools }
+      strictTools := request.strictTools
+      repatchedUnchanged := twice == request }
+
+structure JsonSyntaxParseWire where
+  raw : String
+  accepted : Bool
+  parsed : Lean.Json
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealInput where
+  name : String
+  raw : String
+  parses : List JsonSyntaxParseWire
+  deriving Lean.ToJson
+
+structure JsonSyntaxHealOutput where
+  kind : String
+  healed : Option Lean.Json
+  deriving Lean.ToJson
+
+/-- Top-level malformed-JSON tool-argument syntax healer: production
+`gents_loop::loop_stream::json_syntax_heal::heal_json_object`. -/
+@[conformance_family]
+def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutput where
+  inputs := PromptAssembly.JsonSyntaxHeal.cases.map fun c =>
+    { name := c.name
+      raw := c.raw
+      parses := c.parses.map fun p =>
+        { raw := p.raw
+          accepted := p.parsed.isSome
+          parsed := p.parsed.getD .null } }
+  model := fun i =>
+    let observations := i.parses.map fun p =>
+      { raw := p.raw, parsed := if p.accepted then some p.parsed else none
+        : PromptAssembly.SchemaArgumentRepair.ParseObservation }
+    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
+    { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
+
+structure TailDedupObservationWire where
+  nativeId : String
+  callId : Option String
+  tool : String
+  args : String
+  body : String
+  isRead : Bool
+  hasAttachments : Bool
+  isStubbed : Bool
+  deriving Lean.ToJson
+
+def tailDedupObservationWire (obs : PromptAssembly.TailDedup.CaseObservation) :
+    TailDedupObservationWire :=
+  { nativeId := obs.nativeId
+    callId := obs.callId
+    tool := obs.tool
+    args := obs.args
+    body := obs.body
+    isRead := obs.isRead
+    hasAttachments := obs.hasAttachments
+    isStubbed := obs.isStubbed }
+
+def tailDedupObservationOfWire (responses : Bool) (wire : TailDedupObservationWire) :
+    PromptAssembly.TailDedup.Observation :=
+  PromptAssembly.TailDedup.CaseObservation.toObservation responses
+    { nativeId := wire.nativeId
+      callId := wire.callId
+      tool := wire.tool
+      args := wire.args
+      body := wire.body
+      isRead := wire.isRead
+      hasAttachments := wire.hasAttachments
+      isStubbed := wire.isStubbed }
+
+structure TailDedupInput where
+  name : String
+  responses : Bool
+  history : List TailDedupObservationWire
+  appendSuffix : List TailDedupObservationWire
+  deriving Lean.ToJson
+
+structure TailDedupOutput where
+  prefixRendered : List String
+  combinedRendered : List String
+  prefixPreserved : Bool
+  deriving Lean.ToJson
+
+/-- Deterministic forward deduplication of read-only tool results: production
+`gents_loop::loop_stream::tail_dedup::dedup_projected_messages`. -/
+@[conformance_family]
+def promptAssemblyTailDedup : Family TailDedupInput TailDedupOutput where
+  inputs := PromptAssembly.TailDedup.cases.map fun c =>
+    { name := c.name
+      responses := c.responses
+      history := c.history.map tailDedupObservationWire
+      appendSuffix := c.appendSuffix.map tailDedupObservationWire }
+  model := fun i =>
+    let base := i.history.map (tailDedupObservationOfWire i.responses)
+    let suffix := i.appendSuffix.map (tailDedupObservationOfWire i.responses)
+    let prefixRendered := PromptAssembly.TailDedup.dedup base
+    let combinedRendered := PromptAssembly.TailDedup.dedup (base ++ suffix)
+    { prefixRendered
+      combinedRendered
+      prefixPreserved := combinedRendered.take base.length == prefixRendered }
 
 structure ResponsesEffortInput where
   name : String
@@ -908,11 +1041,13 @@ def auxiliaryKindName : CanonicalOutput.AuxiliaryKind → String
   | .compactionFallback => "compaction_fallback"
   | .title => "title"
   | .accessReview => "access_review"
+  | .recap => "recap"
 
 def auxiliaryKindOfName : Option String → CanonicalOutput.AuxiliaryKind
   | some "compaction_fallback" => .compactionFallback
   | some "title" => .title
   | some "access_review" => .accessReview
+  | some "recap" => .recap
   | _ => .compaction
 
 structure SourceWire where
@@ -1203,45 +1338,55 @@ example : promptAssemblyReasoningSuffixCases.any
 structure ProtectedReplayCompactionInput where
   name : String
   messageCount : Nat
-  rawIndex : Nat
+  checkpoints : List Nat
   required : List ReplayTagWire
   rows : List ReplayRowWire
   deriving Lean.ToJson
 
 structure ProtectedReplayCompactionOutput where
-  ceilingError : String
-  ceiling : Option Nat
-  selectedSplit : Option Nat
+  shapeError : String
+  shape : String
+  split : Option Nat
+  requiredAfter : Nat
   outcome : String
   deriving Lean.ToJson
 
-/-- The reduction ceiling a pending tool round sets, the pair-safe split under
-it and the composed checkpoint: production `replay_compaction_prefix_bound`,
-`protected_pair_safe_split_index` and `prepare_replay_checkpoint`. -/
+/-- The split a running request's replay allows: production `replay_closes_loop`,
+`closed_loop_split` and `prepare_replay_checkpoint`. -/
 @[conformance_family]
 def protectedReplayCompaction :
     Family ProtectedReplayCompactionInput ProtectedReplayCompactionOutput where
   inputs := Compaction.protectedReplayCompactionCases.map fun c =>
-    { name := c.name, messageCount := c.messageCount, rawIndex := c.rawIndex
+    { name := c.name, messageCount := c.messageCount, checkpoints := c.checkpoints
       required := c.required.map .ofModel, rows := c.rows.map .ofModel }
   model := fun i =>
-    let msgs := Compaction.caseFixture i.messageCount
-    let required := i.required.map ReplayTagWire.toModel
-    let rows := i.rows.map ReplayRowWire.toModel
-    match Compaction.replayReductionCeiling required rows with
-    | .error error =>
-        { ceilingError := PromptAssembly.ClaudeMap.errorName error, ceiling := none
-          selectedSplit := none, outcome := "ceiling_refused" }
-    | .ok none => { ceilingError := "", ceiling := none, selectedSplit := none, outcome := "unbounded" }
-    | .ok (some ceiling) =>
-        { ceilingError := "", ceiling := some ceiling
-          selectedSplit := Compaction.protectedPairSafeBoundary msgs i.rawIndex ceiling
-          outcome := match Compaction.prepareProtectedReplayCheckpoint msgs i.rawIndex ceiling
-              required rows with
-            | .ok _ => "ok"
-            | .error .cannotFit => "cannot_fit"
-            | .error .misalignedAssistantProjection => "misaligned_assistant_projection"
-            | .error (.replay error) => PromptAssembly.ClaudeMap.errorName error }
+    let decision := Compaction.protectedReplayCompaction
+      { name := i.name, messageCount := i.messageCount, checkpoints := i.checkpoints
+        required := i.required.map ReplayTagWire.toModel
+        rows := i.rows.map ReplayRowWire.toModel }
+    { shapeError := decision.shapeError, shape := decision.shape, split := decision.split
+      requiredAfter := decision.requiredAfter, outcome := decision.outcome }
+
+structure ReductionLadderInput where
+  name : String
+  summary : Option Nat
+  target : Nat
+  roomy : Nat
+  hard : Nat
+  rungs : List Nat
+  deriving Lean.ToJson
+
+/-- The reduction the ladder selects: production `choose_reduction`. The output
+is the digest rung, absent when the model's summary is kept. -/
+@[conformance_family]
+def reductionLadder : Family ReductionLadderInput (Option Nat) where
+  inputs := Compaction.Ladder.cases.map fun c =>
+    { name := c.name, summary := c.summary, target := c.target, roomy := c.roomy
+      hard := c.hard, rungs := c.rungs }
+  model := fun i =>
+    match Compaction.Ladder.choose i.summary i.target i.roomy i.hard i.rungs with
+    | .summary => none
+    | .rung index => some index
 
 structure ServiceTierInput where
   family : String

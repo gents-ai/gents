@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearCommands, registerCommand } from "@/ui/commands/commands";
 import { dispatchKey } from "@/ui/commands/dispatch";
 import { preferences, resetPreferences } from "@/ui/preferences";
-import { KeyTip } from "@/ui/screens/session/KeyTip";
+import { KeyTip, KeyTipOnReturn } from "@/ui/screens/session/KeyTip";
+import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const search = () =>
   registerCommand({
@@ -106,4 +107,20 @@ describe("a key tip on New session", () => {
     act(() => preferences.setKeyTips(true));
     expect(screen.getByText(/^Tip:/)).toBeTruthy();
   });
+});
+
+it("waits for the first visit after the person has started a session", () => {
+  search();
+  const tip = () => screen.queryByText(/^Tip:/);
+  const own = { sessionId: "own", nodeDid: "node", startedBy: null, tags: [] };
+  /* one a schedule started isn't theirs */
+  const nightly = { ...own, sessionId: "nightly", triggerId: "nightly" };
+  const app = testApp({ deployments: [node({ sessions: [nightly] })] });
+  const first = renderIn(app, <KeyTipOnReturn />);
+  expect(tip()).toBeNull();
+  act(() => publish(app, [node({ sessions: [nightly, own] })]));
+  expect(tip()).toBeNull();
+  first.unmount();
+  renderIn(app, <KeyTipOnReturn />);
+  expect(tip()).toBeInTheDocument();
 });

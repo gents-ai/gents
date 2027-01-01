@@ -1086,14 +1086,14 @@ fn fencing_title_provider(
         .capturing_openai("scripted")
 }
 
-struct TitleFixture {
+pub(super) struct TitleFixture {
     _db: gents_store::test_support::TestStore,
     user_access: ConfigAccess,
-    node: Arc<EmbeddedNode>,
-    agent_config: Arc<ResolvedAgent>,
+    pub(super) node: Arc<EmbeddedNode>,
+    pub(super) agent_config: Arc<ResolvedAgent>,
     tool_config: Arc<AgentToolSurfaceConfig>,
-    identity: Arc<dyn NodeIdentity>,
-    parent: AgentRequest,
+    pub(super) identity: Arc<dyn NodeIdentity>,
+    pub(super) parent: AgentRequest,
     title: AgentRequest,
     /// When the auxiliary request was written; an access review expires 60
     /// seconds later.
@@ -1141,7 +1141,7 @@ impl TitleFixture {
 
     /// The parent Agent's managed access. Its requests, sessions and output rows
     /// are readable and writable only as that Agent.
-    fn agent_access(&self) -> ConfigAccess {
+    pub(super) fn agent_access(&self) -> ConfigAccess {
         ConfigAccess::local_managed_agent(
             self.node.clone(),
             identity::Did::new(&self.agent_config.agent_did).unwrap(),
@@ -1150,7 +1150,7 @@ impl TitleFixture {
         .unwrap()
     }
 
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self::with_auxiliary(RequestPurpose::TitleAudit, None, None).await
     }
 
@@ -1310,7 +1310,7 @@ impl TitleFixture {
         }
     }
 
-    fn task<M>(&self, model: M, capture: bool) -> AuxiliaryTask
+    pub(super) fn task<M>(&self, model: M, capture: bool) -> AuxiliaryTask
     where
         M: gents_loop::provider::ProviderModel,
     {
@@ -1336,7 +1336,7 @@ impl TitleFixture {
         }
     }
 
-    async fn start_ready_daemon_parts(
+    pub(super) async fn start_ready_daemon_parts(
         &self,
         provider: ScriptedProvider,
         include_agents: bool,

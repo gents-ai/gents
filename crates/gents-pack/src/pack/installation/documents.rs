@@ -213,6 +213,7 @@ pub struct PreparedDependency {
     pub config: PackConfig,
     pub inference: PackInferenceBindingPreview,
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
+    pub declared_collections: Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
     pub(crate) manifest: super::super::PackManifest,
     pub(crate) digest: String,
     pub(crate) assets: BTreeMap<String, Vec<u8>>,
@@ -231,6 +232,7 @@ pub struct PreparedDocumentPackInstall {
     pub dependency_inference: BTreeMap<String, PackInferenceBindingPreview>,
     pub dependencies: Vec<PreparedDependency>,
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
+    pub declared_collections: Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) pin_migration: Option<super::PinPlan>,
@@ -437,12 +439,42 @@ impl PreparedDocumentPackInstall {
     pub fn preserves_root_values(&self) -> bool {
         self.root_snapshot.is_some()
     }
+    pub fn sync_applied_collections(
+        &mut self,
+        root_coordinate: &str,
+        applied: &super::super::collection_ownership::AppliedPackGraphSchemas,
+    ) {
+        if let Some(recorded) = applied.plan.pack_collections.get(root_coordinate) {
+            self.collections = recorded.clone();
+        }
+        if let Some(declared) = applied.plan.declared_collections.get(root_coordinate) {
+            self.declared_collections = declared.clone();
+        }
+        for dependency in &mut self.dependencies {
+            if let Some(recorded) = applied.plan.pack_collections.get(&dependency.coordinate) {
+                dependency.collections = recorded.clone();
+            }
+            if let Some(declared) = applied
+                .plan
+                .declared_collections
+                .get(&dependency.coordinate)
+            {
+                dependency.declared_collections = declared.clone();
+            }
+        }
+    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
 }
 
 impl PreparedDependency {
+    pub fn coordinate(&self) -> &str {
+        &self.coordinate
+    }
+    pub fn writes_documents(&self) -> bool {
+        self.snapshot.is_none() || self.reconfigure
+    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
@@ -1350,6 +1382,7 @@ async fn prepare_document_pack_install_inner(
                 config,
                 inference: preview.clone(),
                 collections: Vec::new(),
+                declared_collections: Vec::new(),
                 manifest: archive.manifest().clone(),
                 digest: archive.digest().to_owned(),
                 assets,
@@ -1466,9 +1499,19 @@ async fn prepare_document_pack_install_inner(
             .get(&dependency.coordinate)
             .cloned()
             .unwrap_or_default();
+        dependency.declared_collections = schema_plan
+            .declared_collections
+            .get(&dependency.coordinate)
+            .cloned()
+            .unwrap_or_default();
     }
     let root_collections = schema_plan
         .pack_collections
+        .get(&coordinate)
+        .cloned()
+        .unwrap_or_default();
+    let root_declared_collections = schema_plan
+        .declared_collections
         .get(&coordinate)
         .cloned()
         .unwrap_or_default();
@@ -1481,6 +1524,7 @@ async fn prepare_document_pack_install_inner(
         dependency_inference,
         dependencies: prepared_dependencies,
         collections: root_collections,
+        declared_collections: root_declared_collections,
         sources: BTreeMap::new(),
         root_snapshot: root.snapshot,
         pin_migration: None,
@@ -1635,6 +1679,10 @@ pub trait DocumentGraphGuard: Send + Sync {
     fn check_in_txn<'a>(
         &'a self,
         txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
+        declared_collections: &'a BTreeMap<
+            String,
+            Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
+        >,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>>;
 }
 
@@ -1774,10 +1822,8 @@ pub async fn install_prepared_document_pack_with_options(
             "{}/{}",
             stage.manifest.metadata.namespace, stage.manifest.name
         );
-        if stage.collections.is_empty() {
-            if let Some(recorded) = applied_schemas.plan.pack_collections.get(&coordinate) {
-                stage.collections = recorded.clone();
-            }
+        if let Some(recorded) = applied_schemas.plan.pack_collections.get(&coordinate) {
+            stage.collections = recorded.clone();
         }
     }
     let (reports, plugins) = match install_document_graph_with_finality(
@@ -1787,6 +1833,7 @@ pub async fn install_prepared_document_pack_with_options(
         grant_authority,
         prepared.node_binding.clone(),
         guard,
+        applied_schemas.plan.declared_collections.clone(),
     )
     .await
     {
@@ -2000,6 +2047,7 @@ pub async fn install_prepared_document_graph_with_finality(
         consent,
         prepared.node_binding.clone(),
         None,
+        BTreeMap::new(),
     )
     .await?;
     let report = assemble_document_graph_report(prepared, reports)
@@ -2145,12 +2193,66 @@ pub struct HostedDocumentGraph {
     plugin_root: bool,
 }
 
+impl HostedDocumentGraph {
+    pub(super) fn sync_applied_collections(
+        &mut self,
+        applied: &super::super::collection_ownership::AppliedPackGraphSchemas,
+    ) {
+        for identity in &mut self.identities {
+            if let Some(recorded) = applied.plan.pack_collections.get(&identity.coordinate) {
+                identity.collections = recorded.clone();
+            }
+        }
+    }
+}
+
 pub fn hosted_document_graph(
     archive: &PackArchive,
     prepared: &PreparedDocumentPackInstall,
     explicit: bool,
 ) -> Result<HostedDocumentGraph> {
-    let stages = document_graph_stages(archive, prepared, explicit)?;
+    let mut stages = document_graph_stages(archive, prepared, explicit)?;
+    if archive.manifest().has_documents() {
+        let root_coordinate = format!(
+            "{}/{}",
+            archive.manifest().metadata.namespace,
+            archive.manifest().name
+        );
+        let mut planned_publishes: BTreeMap<&str, std::collections::BTreeSet<&str>> =
+            BTreeMap::new();
+        for dep in &prepared.dependencies {
+            planned_publishes.insert(
+                dep.coordinate(),
+                dep.declared_collections
+                    .iter()
+                    .filter(|col| col.published_by_this_pack)
+                    .map(|col| col.name.as_str())
+                    .collect(),
+            );
+        }
+        planned_publishes.insert(
+            root_coordinate.as_str(),
+            prepared
+                .declared_collections
+                .iter()
+                .filter(|col| col.published_by_this_pack)
+                .map(|col| col.name.as_str())
+                .collect(),
+        );
+        for stage in &mut stages {
+            let coord = format!(
+                "{}/{}",
+                stage.manifest.metadata.namespace, stage.manifest.name
+            );
+            if let Some(published) = planned_publishes.get(coord.as_str()) {
+                for entry in &mut stage.collections {
+                    if published.contains(entry.name.as_str()) {
+                        entry.introduced_by_pack = true;
+                    }
+                }
+            }
+        }
+    }
     hosted_document_graph_from_stages(&stages, prepared)
 }
 
@@ -2443,6 +2545,7 @@ pub(super) async fn install_document_graph(
         consent,
         node_binding,
         None,
+        BTreeMap::new(),
     )
     .await
     .map_err(|(error, _)| *error)
@@ -2455,6 +2558,10 @@ pub(super) async fn install_document_graph_with_finality(
     consent: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
+    declared_collections: BTreeMap<
+        String,
+        Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
+    >,
 ) -> std::result::Result<
     (
         Vec<InstallReport>,
@@ -2580,9 +2687,10 @@ pub(super) async fn install_document_graph_with_finality(
                 let reused_plugins = reused_plugins.clone();
                 let node_owner = owner.to_owned();
                 let guard = guard.clone();
+                let declared_collections = declared_collections.clone();
                 Box::pin(async move {
                     if let Some(guard) = &guard {
-                        guard.check_in_txn(txn).await?;
+                        guard.check_in_txn(txn, &declared_collections).await?;
                     }
                     txn.stage_plugin_delete_roots(
                         &previous_plugins

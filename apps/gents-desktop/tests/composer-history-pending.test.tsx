@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import { MemoryNavProvider } from "@gents/shell";
 import { SessionScreen } from "@/ui/screens/SessionScreen";
@@ -15,8 +15,6 @@ vi.mock("@/ui/screens/Markdown", () => ({
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-beforeEach(() => {});
-
 const NODE = deployment.nodeDid;
 
 /* the session as the node last answered it: the first message, its turn done */

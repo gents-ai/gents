@@ -239,6 +239,7 @@ async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
         &config,
         &[TaggedMessage::unassociated(Message::user("summary"))],
         &[TaggedMessage::unassociated(Message::user("three"))],
+        &[],
     )
     .await
     .unwrap();
@@ -321,6 +322,7 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
                     .map(TaggedMessage::unassociated)
                     .collect::<Vec<_>>(),
                 &[TaggedMessage::unassociated(prompt.clone())],
+                &[],
             )
             .await
             .unwrap();
@@ -1159,7 +1161,10 @@ async fn turn_rebuild_matches_the_lean_model() {
                     &error,
                 )
                 .is_some_and(|reason| {
-                    matches!(reason, crate::compaction::ReductionError::CannotFit)
+                    matches!(
+                        reason,
+                        crate::compaction::ReductionError::FixedInputExceedsBudget { .. }
+                    )
                 }) {
                     "cannot_fit"
                 } else if gents_protocol::error_chain::find_source::<

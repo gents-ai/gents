@@ -18,7 +18,7 @@ import {
 import { href, navigate } from "@/ui/lib/router";
 import { NodeSwitcher } from "@/ui/app/NodeSwitcher";
 import { useShownNodeCount } from "@/ui/lib/hidden";
-import { placeholderFor } from "@/ui/lib/send-status";
+import { messageOnItsWay, placeholderFor } from "@/ui/lib/send-status";
 import { agentOf } from "@/ui/lib/agents";
 import { ENGINEER_AGENT_TAG } from "@/ui/lib/engineer";
 import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
@@ -35,12 +35,14 @@ import {
   SessionSubmissionStatus,
   presentedComposerSendStatus,
 } from "./composerParts";
-import { useAgentChoice, useComposerSend } from "./useComposerSend";
+import { GOAL_COMMAND, useAgentChoice, useComposerSend } from "./useComposerSend";
+import { useNextMessages } from "./useNextMessages";
+import { PendingTray } from "@/ui/screens/PendingTray";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
-import { KeyTip } from "./KeyTip";
+import { KeyTipOnReturn } from "./KeyTip";
 import { useDraftField } from "@/hooks/draftStore";
 
 export function NewSession() {
@@ -125,7 +127,7 @@ export function NewSession() {
           )}
         </p>
       )}
-      <KeyTip />
+      <KeyTipOnReturn />
     </div>
   );
 }
@@ -144,16 +146,23 @@ function NewSessionComposer() {
     draft,
     setDraft,
     send,
+    sendAfter,
+    sendNext,
     setGoal,
     error: sendError,
   } = useComposerSend(choice.agentDid);
+  /* those behind the message that creates the session go along to it */
+  const next = useNextMessages(
+    sendStatus,
+    sendError !== null,
+    (message) => void sendNext(message),
+  );
+  const onItsWay = messageOnItsWay(sendStatus);
+  const waits = onItsWay || next.length > 0;
+  const blocked = sendStatus.kind === "disabled" && !onItsWay;
   const attachmentRoot = useRef<HTMLDivElement | null>(null);
   const textarea = useRef<HTMLDivElement | null>(null);
-  const attachments = useAttachmentDraft(
-    attachmentRoot,
-    sendStatus.kind === "disabled",
-    textarea,
-  );
+  const attachments = useAttachmentDraft(attachmentRoot, blocked, textarea);
   const agent = agentOf(deployment, choice.agentDid);
   /* what nothing typed could get past stands in the input's place */
   const reason = composerReason(deployment, choice.agentDid, sendStatus);
@@ -184,123 +193,138 @@ function NewSessionComposer() {
   const [folderOpen, setFolderOpen] = useState(false);
   const folderOffered = useFolderOffered();
   const addActions = composerActions({
-    attach: { run: attachments.pick, disabled: sendStatus.kind === "disabled" },
+    attach: { run: attachments.pick, disabled: blocked },
     folder: folderOffered ? () => setFolderOpen(true) : null,
   });
   return (
-    <div
-      data-testid="composer"
-      ref={attachmentRoot}
-      {...attachments.dropProps}
-      className={cn("relative", attachments.over && "rounded-2xl ring-2 ring-ring")}
-    >
-      <input
-        {...attachments.fileInputProps}
-        className="hidden"
-        aria-label="Choose attachments"
-      />
-      <div className="grid">
-        <div
-          inert={reason ? true : undefined}
-          className={cn("[grid-area:1/1]", reason && "invisible")}
-        >
-          <RichComposer
-            key={draftKey}
-            editorState={field}
-            onEditorStateChange={setField}
-            /* a size container, so a long name can't widen the row past the page */
-            className="@container/composer text-foreground"
-            fieldProps={composerField}
-            value={draft}
-            onChange={setDraft}
-            onSend={
-              goalMode.mode
-                ? (text) => void goalMode.submit(text)
-                : (text) => send(text, undefined, undefined, slash.prepare(text))
-            }
-            models={[]}
-            fieldRef={textarea}
-            commands={slash.names}
-            composerRef={slash.field}
-            commandsAt="word"
-            chipKinds={chipKinds}
-            triggers={goalMode.mode ? undefined : [slash.trigger, mention.trigger]}
-            hasAttachments={attachments.hasAttachments}
-            submitDisabled={attachments.pending}
-            onPaste={attachments.onPaste}
-            disabled={sendStatus.kind === "disabled"}
-            above={
-              goalMode.mode ? (
-                <GoalChip editing={false} onCancel={goalMode.leave} />
-              ) : (
-                <>
-                  {attachments.over && (
-                    <p
-                      role="status"
-                      className="px-3 pt-2 text-xs text-muted-foreground"
-                    >
-                      Drop files to attach
-                    </p>
-                  )}
-                  <AttachmentTray
-                    items={attachments.items}
-                    remove={attachments.remove}
-                    error={attachments.error}
-                  />
-                </>
-              )
-            }
-            onKeyDown={(event) => {
-              if (startsLine(event, sendKey, slash.field)) return;
-              goalMode.onKeyDown(event);
-            }}
-            submitLabel={goalMode.mode ? "Set goal" : "Send"}
-            leading={
-              reason ? null : (
-                <>
-                  <ComposerActionsMenu actions={addActions} />
-                  {picker}
-                  <ModelChip deployment={deployment} agentDid={choice.agentDid} />
-                </>
-              )
-            }
-            sending={sending}
-            placeholder={
-              goalMode.mode
-                ? "Describe the goal"
-                : placeholderFor(
-                    presentedComposerSendStatus(
-                      draft,
-                      sendStatus,
-                      attachments.hasAttachments,
-                    ),
-                    "Ask anything",
-                  )
-            }
-          />
+    <div>
+      <PendingTray next={next} />
+      <div
+        data-testid="composer"
+        ref={attachmentRoot}
+        {...attachments.dropProps}
+        className={cn("relative", attachments.over && "rounded-2xl ring-2 ring-ring")}
+      >
+        <input
+          {...attachments.fileInputProps}
+          className="hidden"
+          aria-label="Choose attachments"
+        />
+        <div className="grid">
+          <div
+            inert={reason ? true : undefined}
+            className={cn("[grid-area:1/1]", reason && "invisible")}
+          >
+            <RichComposer
+              key={draftKey}
+              editorState={field}
+              onEditorStateChange={setField}
+              /* a size container, so a long name can't widen the row past the page */
+              className="@container/composer text-foreground"
+              fieldProps={composerField}
+              value={draft}
+              onChange={setDraft}
+              onSend={
+                goalMode.mode
+                  ? (text) => void goalMode.submit(text)
+                  : (text) =>
+                      waits
+                        ? sendAfter(text, slash.prepare(text))
+                        : void send(text, undefined, undefined, slash.prepare(text))
+              }
+              models={[]}
+              fieldRef={textarea}
+              commands={slash.names}
+              composerRef={slash.field}
+              commandsAt="word"
+              chipKinds={chipKinds}
+              triggers={goalMode.mode ? undefined : [slash.trigger, mention.trigger]}
+              hasAttachments={attachments.hasAttachments}
+              submitDisabled={attachments.pending}
+              onPaste={attachments.onPaste}
+              disabled={blocked}
+              above={
+                goalMode.mode ? (
+                  <GoalChip editing={false} onCancel={goalMode.leave} />
+                ) : (
+                  <>
+                    {attachments.over && (
+                      <p
+                        role="status"
+                        className="px-3 pt-2 text-xs text-muted-foreground"
+                      >
+                        Drop files to attach
+                      </p>
+                    )}
+                    <AttachmentTray
+                      items={attachments.items}
+                      remove={attachments.remove}
+                      error={attachments.error}
+                    />
+                  </>
+                )
+              }
+              onKeyDown={(event) => {
+                if (startsLine(event, sendKey, slash.field)) return;
+                goalMode.onKeyDown(event);
+              }}
+              submitLabel={goalMode.mode ? "Set goal" : "Send"}
+              leading={
+                reason ? null : (
+                  <>
+                    <ComposerActionsMenu actions={addActions} />
+                    {picker}
+                    <ModelChip deployment={deployment} agentDid={choice.agentDid} />
+                  </>
+                )
+              }
+              sending={
+                sending &&
+                (!!goalMode.mode ||
+                  GOAL_COMMAND.test(draft) ||
+                  (draft.trim() === "" && !attachments.hasAttachments))
+              }
+              placeholder={
+                goalMode.mode
+                  ? "Describe the goal"
+                  : placeholderFor(
+                      presentedComposerSendStatus(
+                        draft,
+                        sendStatus,
+                        attachments.hasAttachments,
+                      ),
+                      "Ask anything",
+                    )
+              }
+            />
+          </div>
+          {reason && (
+            <ComposerReasonBox
+              reason={reason}
+              deployment={deployment}
+              leading={picker}
+            />
+          )}
         </div>
-        {reason && (
-          <ComposerReasonBox reason={reason} deployment={deployment} leading={picker} />
+        <GoalDeliveryFeedback />
+        <ChatDeliveryFeedback />
+        {sendError && (
+          <p role="alert" className="mt-2 text-xs text-destructive">
+            {sendError}
+          </p>
         )}
+        <ComposerFooter
+          folder={
+            <>
+              <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
+              <SelectedAccessMode deployment={deployment} agentDid={choice.agentDid} />
+            </>
+          }
+          status={
+            reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
+          }
+        />
       </div>
-      <GoalDeliveryFeedback />
-      <ChatDeliveryFeedback />
-      {sendError && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {sendError}
-        </p>
-      )}
-      <ComposerFooter
-        folder={
-          <>
-            <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
-            <SelectedAccessMode deployment={deployment} agentDid={choice.agentDid} />
-          </>
-        }
-        status={
-          reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
-        }
-      />
     </div>
   );
 }

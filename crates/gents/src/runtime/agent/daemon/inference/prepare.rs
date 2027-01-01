@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -64,7 +65,16 @@ struct TurnCompaction {
     message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
     prior_file_activity: Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
+    /// Reductions still to make without a summary call, after one failed.
+    summary_cooldown: Arc<AtomicUsize>,
+    /// The `<context>` the model is being sent. It leaves the messages with the
+    /// first reduction, and later ones state it from here.
+    request_context: Arc<std::sync::Mutex<Option<Message>>>,
 }
+
+/// How many reductions of a request follow a failed or oversized summary
+/// without asking for another.
+const SUMMARY_COOLDOWN: usize = 2;
 
 type TurnCompactorCallback = Arc<
     dyn Fn(
@@ -114,6 +124,8 @@ fn compact_turn(
         message_time_mode,
         turn_context_window,
         prior_file_activity,
+        summary_cooldown,
+        request_context,
     } = compaction;
     Box::pin(async move {
         options.prior_file_activity = prior_file_activity
@@ -121,12 +133,40 @@ fn compact_turn(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         let pre_split = gents_inference::compaction::pre_split_action(options.mode);
+        let mut admission = compaction_request.admission;
+        {
+            let mut sent = request_context
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // The last one is this request's.
+            if let Some(row) = compaction_request.messages.iter().rev().find(|row| {
+                crate::runtime::agent::loop_stream::is_request_context_message(&row.message)
+            }) {
+                *sent = Some(row.message.clone());
+            }
+            options.request_context = sent.clone();
+        }
         let provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
-                crate::runtime::agent::loop_stream::provider_view_tagged(
+                let measured = crate::runtime::agent::loop_stream::provider_messages_with_time(
+                    provider_profile,
+                    message_time_mode,
+                    &compaction_request.messages,
+                );
+                let view = crate::runtime::agent::loop_stream::provider_view_tagged(
                     compaction_request.messages,
                 )
-                .map_err(compactor_failure)?
+                .map_err(compactor_failure)?;
+                admission = compactor.admission_for_view(
+                    admission,
+                    &measured,
+                    &crate::runtime::agent::loop_stream::provider_messages_with_time(
+                        provider_profile,
+                        message_time_mode,
+                        &view,
+                    ),
+                )?;
+                view
             }
             gents_inference::compaction::PreSplitAction::KeepToolResults => {
                 crate::runtime::agent::loop_stream::sanitize_tagged_history(
@@ -135,12 +175,11 @@ fn compact_turn(
                 .map_err(compactor_failure)?
             }
         };
-        options.max_compacted_prefix_messages =
-            crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
-                &provider_view,
-                &compaction_request.required,
-            )
-            .map_err(gents_inference::compaction::CompactionError::from)?;
+        options.close_loop = crate::runtime::agent::loop_stream::replay_closes_loop(
+            &provider_view,
+            &compaction_request.required,
+        )
+        .map_err(gents_inference::compaction::CompactionError::from)?;
         let native_messages = crate::runtime::agent::loop_stream::provider_messages_with_time(
             provider_profile,
             message_time_mode,
@@ -149,7 +188,7 @@ fn compact_turn(
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
-            compaction_request.admission,
+            admission,
             &options,
             turn_context_window,
         )?;
@@ -162,6 +201,22 @@ fn compact_turn(
             signer.clone(),
         )
         .map_err(compactor_failure)?;
+        // Read now: the user may have steered the request since it was prepared.
+        for input in gents_session::request::lifecycle::queue::load_inputs_folded_into_retry_chain(
+            &access, &request,
+        )
+        .await
+        .map_err(compactor_failure)?
+        {
+            options
+                .instructions
+                .push(input.message().map_err(compactor_failure)?);
+        }
+        options.skip_summary = summary_cooldown
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
         let source_boundary =
             gents_session::session::provider_context_reduction::capture_source_boundary(
                 &access,
@@ -185,18 +240,16 @@ fn compact_turn(
         let result = {
             let _compacting = observation.upgrade().map(|owner| owner.begin_compaction());
             compactor
-                .reduce(
-                    native_messages,
-                    turn_context_window,
-                    &options,
-                    compaction_request.admission,
-                )
+                .reduce(native_messages, turn_context_window, &options, admission)
                 .await
         };
         let producer_join = call_admission.current_join();
         let result = result?;
+        if result.digest && !options.skip_summary {
+            summary_cooldown.store(SUMMARY_COOLDOWN, Ordering::SeqCst);
+        }
         let producer_call = producer_join
-            .filter(|join| matches!(join.call_kind, CallKind::Compaction))
+            .filter(|join| !result.digest && matches!(join.call_kind, CallKind::Compaction))
             .map(
                 |join| gents_session::session::provider_context_reduction::ProducerCallRef {
                     call_id: join.call_id,
@@ -261,9 +314,14 @@ fn compact_turn(
             exact,
         )?;
         let exact = native.exact();
+        let mut required = compaction_request.required;
+        crate::runtime::agent::loop_stream::retain_required(
+            &mut required,
+            provider_view[split..].iter(),
+        );
         let associations =
             gents_session::session::provider_context_reduction::ReplayAssociations::from_tagged_split(
-                compaction_request.required,
+                required,
                 &provider_view[..split],
                 &provider_view[split..],
             );
@@ -392,6 +450,8 @@ impl AgentDaemon {
                 .transpose()?,
         );
         turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
+        turn_compaction_options.instructions =
+            vec![request.input.authored_message(&request.content)?];
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
@@ -407,6 +467,9 @@ impl AgentDaemon {
         let prior_file_activity = Arc::new(std::sync::Mutex::new(
             preparation.prior_file_activity.clone(),
         ));
+        // A resume from a restored checkpoint sends no context message, so the
+        // rendered one stands for it.
+        let request_context = Arc::new(std::sync::Mutex::new(request_context_message.clone()));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
             observation: preparation
                 .inference_observation
@@ -424,6 +487,8 @@ impl AgentDaemon {
             message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
             prior_file_activity: prior_file_activity.clone(),
+            summary_cooldown: Arc::default(),
+            request_context: request_context.clone(),
         }));
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;
@@ -436,6 +501,12 @@ impl AgentDaemon {
                 &prior_file_activity,
             )
             .await?;
+        // Recall may have added to it since it was prepared.
+        if let Some(sent) = loop_config.context_message.clone() {
+            *request_context
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sent);
+        }
         if lifecycle.resumed_from_backend() {
             loop_config.initial_turn_index = loop_config
                 .initial_turn_index

@@ -45,6 +45,7 @@ def trial_counts(rows, planned, label, *, contained):
     seen = set()
     finished = passes = 0
     failures = []
+    ungraded = []
     for row in rows:
         index = row["trial_index"]
         if type(index) is not int or not 0 <= index < planned:
@@ -60,12 +61,18 @@ def trial_counts(rows, planned, label, *, contained):
         if grade in ("pass", "fail"):
             finished += 1
             passes += grade == "pass"
+        else:
+            ungraded.append({field: row[field] for field in (
+                "trial_index", "class", "state", "attempts", "stages", "timings"
+            ) if field in row})
         if grade == "fail":
             failures.append({"trial_index": index, **{field: row[field] for field in (
                 "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages",
                 "tokens", "tool_calls", "model_turns", "timings"
             ) if field in row}})
-    return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
+    for group in (failures, ungraded):
+        group.sort(key=lambda trial: trial["trial_index"])
+    return (finished, passes), failures, ungraded
 
 
 def graded_usage(rows):
@@ -120,12 +127,22 @@ def validate_launch(report):
 
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
-    configuration = {"seed_base": reports[0].get("seed_base"), "agent_memory": "default", **configuration}
+    first = reports[0]
+    for field in ("reasoning_effort", "scope"):
+        if not isinstance(first.get(field), str) or not first[field].strip():
+            raise ValueError(f"release evidence requires a recorded {field}")
+    if type(first.get("concurrency")) is not int or first["concurrency"] < 1:
+        raise ValueError("release evidence requires a positive concurrency")
+    configuration = {"seed_base": first.get("seed_base"), "agent_memory": "default",
+                     "reasoning_effort": first["reasoning_effort"], "scope": first["scope"],
+                     "concurrency": first["concurrency"], "shards": first.get("shards"),
+                     "subject": first.get("subject"), **configuration, "trials": trials}
     seed_base = configuration["seed_base"]
     if type(seed_base) is not int or seed_base < 0:
         raise ValueError("release evidence requires a recorded nonnegative seed_base")
     observed = {}
     failures = {}
+    gaps = {}
     graded = {suite: [] for suite in expected}
     for report in reports:
         for field, required in configuration.items():
@@ -148,12 +165,14 @@ def check(expected, reports, configuration, trials, minimum):
             if not 0 <= passes <= finished <= planned:
                 raise ValueError(f"inconsistent trial counts: {label}")
             rows = case["trials"] if contained is None else contained.pop(key, [])
-            counts, failed = trial_counts(rows, planned, label, contained=contained is not None)
+            counts, failed, ungraded = trial_counts(rows, planned, label, contained=contained is not None)
             if counts != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
             validate_trial_seeds(rows, seed_base, label)
             observed[key] = (planned, finished, passes)
             graded[key[0]].extend(row for row in rows if row.get("class") in ("pass", "fail"))
+            if finished != trials or planned != trials:
+                gaps[key] = {"planned": planned, "unobserved": planned - len(rows), "ungraded": ungraded}
             if failed:
                 failures[key] = failed
         if contained:
@@ -180,6 +199,8 @@ def check(expected, reports, configuration, trials, minimum):
                        "incomplete_cases": [key[1:] for key in incomplete]}
     return {"configuration": configuration, "trials_per_case": trials, "minimum_pass_rate": str(minimum),
             "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows,
+            "incomplete_evidence": [{"suite": suite, "case_id": case, "split": split, **gap}
+                                    for (suite, case, split), gap in sorted(gaps.items())],
             "failed_cases": [{"suite": suite, "case_id": case, "split": split, "trials": trials}
                              for (suite, case, split), trials in sorted(failures.items())]}
 
@@ -199,11 +220,7 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
     first = candidate_reports[0]
     if first.get("agent_memory") not in suites.AGENT_MEMORY:
         raise ValueError("comparison requires a recorded agent_memory mode")
-    if not first.get("reasoning_effort"):
-        raise ValueError("comparison requires recorded reasoning_effort")
-    shared = {**configuration, "agent_memory": first["agent_memory"],
-              "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
-              "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
+    shared = {**configuration, "agent_memory": first["agent_memory"]}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
     baseline = check(expected, baseline_reports, {**candidate["configuration"], "model": baseline_model}, trials, minimum)
     rows = {}

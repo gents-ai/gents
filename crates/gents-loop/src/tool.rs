@@ -506,85 +506,7 @@ fn schema_args_error(error: serde_json::Error) -> ToolError {
 }
 
 pub fn repair_tool_arguments(raw: &str) -> Option<String> {
-    let escaped = escape_lone_backslashes(raw);
-    let escaped = escape_control_characters_in_strings(&escaped);
-    if escaped == raw {
-        None
-    } else {
-        Some(escaped)
-    }
-}
-
-fn escape_lone_backslashes(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = String::with_capacity(raw.len() + 8);
-    let mut chars = raw.char_indices().peekable();
-    while let Some((idx, ch)) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match bytes.get(idx + 1).copied() {
-            Some(b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't') => {
-                out.push('\\');
-                if let Some((_, next)) = chars.next() {
-                    out.push(next);
-                }
-            }
-            Some(b'u') if is_valid_unicode_escape(bytes, idx) => {
-                out.push('\\');
-                if let Some((_, next)) = chars.next() {
-                    out.push(next);
-                }
-            }
-            _ => out.push_str("\\\\"),
-        }
-    }
-    out
-}
-
-fn is_valid_unicode_escape(bytes: &[u8], backslash_idx: usize) -> bool {
-    let hex_start = backslash_idx + 2;
-    bytes
-        .get(hex_start..hex_start + 4)
-        .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
-}
-
-fn escape_control_characters_in_strings(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() + 8);
-    let mut in_string = false;
-    let mut chars = raw.chars();
-    while let Some(ch) = chars.next() {
-        if !in_string {
-            if ch == '"' {
-                in_string = true;
-            }
-            out.push(ch);
-            continue;
-        }
-        match ch {
-            '\\' => {
-                out.push(ch);
-                if let Some(next) = chars.next() {
-                    out.push(next);
-                }
-            }
-            '"' => {
-                in_string = false;
-                out.push(ch);
-            }
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000c}' => out.push_str("\\f"),
-            control if (control as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", control as u32));
-            }
-            other => out.push(other),
-        }
-    }
-    out
+    crate::loop_stream::json_syntax_heal::clean_json_text(raw).filter(|cleaned| cleaned != raw)
 }
 
 pub fn normalize_tool_call_arguments(
@@ -596,20 +518,13 @@ pub fn normalize_tool_call_arguments(
     match arguments {
         Value::Object(_) => arguments.clone(),
         Value::Null => Value::Object(serde_json::Map::new()),
-        Value::String(raw) if raw.trim().is_empty() => Value::Object(serde_json::Map::new()),
-        Value::String(raw) => {
-            let parsed = serde_json::from_str::<Value>(raw).ok().or_else(|| {
-                repair_tool_arguments(raw)
-                    .and_then(|repaired| serde_json::from_str::<Value>(&repaired).ok())
-            });
-            match parsed {
-                Some(Value::Object(map)) => Value::Object(map),
-                _ => {
-                    warn_nonobject_arguments_coerced(seam, tool_name, arguments);
-                    Value::Object(serde_json::Map::new())
-                }
+        Value::String(raw) => match crate::loop_stream::json_syntax_heal::heal_json_object(raw) {
+            (_, Some(Value::Object(map))) => Value::Object(map),
+            _ => {
+                warn_nonobject_arguments_coerced(seam, tool_name, arguments);
+                Value::Object(serde_json::Map::new())
             }
-        }
+        },
         _ => {
             warn_nonobject_arguments_coerced(seam, tool_name, arguments);
             Value::Object(serde_json::Map::new())
@@ -869,6 +784,14 @@ mod tests {
         let corrupt = serde_json::Value::String(test_support::CORRUPT_TOOL_ARGS_589.into());
         let salvaged = normalize(&corrupt);
         assert!(salvaged.is_object() && salvaged["tool_name"] == "list_hosts");
+        assert_eq!(
+            normalize(&serde_json::json!("```json\n{\"path\":\"a.rs\",}\n```")),
+            serde_json::json!({"path": "a.rs"})
+        );
+        assert_eq!(
+            normalize(&serde_json::json!("\"{\\\"path\\\":\\\"a.rs\\\"}\"")),
+            serde_json::json!({"path": "a.rs"})
+        );
 
         for poison in [
             serde_json::json!("[]"),

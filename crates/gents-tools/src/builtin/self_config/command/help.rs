@@ -296,7 +296,7 @@ impl ConfigCommandTool {
         let pack = self.core.held_grants().pack_install;
         let has_any = !enabled.is_empty();
         let mut out = String::from(
-            "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID.",
+            "Config resources: list, get, create, update, delete. target_id names the resource; set writes fields, clear removes optional fields. list takes options.limit/cursor and omits body fields (system_prompt, module, etc. — use get for full contents or secret sweeps). create requires a new ID; update requires an existing ID.",
         );
         if has_catalog {
             out.push_str(
@@ -733,7 +733,10 @@ fn command_help(resource: &str, page: &Page, command: &[&str]) -> Option<String>
         let _ = writeln!(out, "{note}");
     }
     if writes && resource == "datastore" {
-        let _ = writeln!(out, "Omit output_obligation for inbox writers: it requires handler writes too, which retrigger inputs.");
+        let _ = writeln!(
+            out,
+            "Omit output_obligation for inbox writers (retriggers inputs). Warning: scope: \"trigger\" applies to every trigger firing on that agent — do not put a periodic/digest obligation on a toolset shared with per-event triggers."
+        );
     }
     let _ = write!(out, "{}: [\"help\",\"{resource}\"]", page_label(resource));
     Some(out)

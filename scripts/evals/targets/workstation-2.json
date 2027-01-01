@@ -16,7 +16,8 @@
     {
       "profile_id": "workstation-2",
       "backend_id": "workstation-2",
-      "model_name": "DeepSeek-V4.1-Flash-1017"
+      "model_name": "DeepSeek-V4.1-Flash-1017",
+      "replay_plaintext_reasoning": true
     }
   ]
 }

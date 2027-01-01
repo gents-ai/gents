@@ -69,7 +69,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
   automation  Goals, tasks and plugin jobs
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
-  import      Import local Claude, Codex and Antigravity history and config
+  import      Import local agent history and configuration
   migrate     Inspect or run a staged store migration for an offline home
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
@@ -273,6 +273,15 @@ Examples:
   gents runtime diagnose
   gents runtime diagnose --home /path/to/home
   gents runtime diagnose --graphql http://127.0.0.1:9191/api/v0/graphql";
+const RECOVERY_AFTER_HELP: &str = "\
+Examples:
+  gents runtime recovery status
+  gents runtime recovery inspect
+  gents runtime recovery inspect --bundle bundle-20261229T160000.000Z-abcd1234 --output json
+  gents runtime recovery promote
+  gents runtime recovery quarantine plugin acme/broken --reason \"crash loop\"
+  gents runtime recovery unquarantine plugin acme/broken
+  gents runtime recovery export-bundle --out /tmp/gents-recovery-bundle.json";
 const RUNTIME_MCP_AFTER_HELP: &str = "\
 Examples:
   gents runtime mcp connect
@@ -345,15 +354,22 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
     let cli = parse_cli(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let stderr = gents_session::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
+    let edge_config = if is_eval_store_memory(cli.command.as_ref()) {
+        gents_store::edge_runtime::gents_eval_edge_config(
+            "gents-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    } else {
+        gents_store::edge_runtime::gents_edge_config(
+            "gents-cli",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        )
+    };
     let result = std::thread::Builder::new()
         .name("gents-cli".into())
         .stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .spawn(move || {
-            let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
-                "gents-cli",
-                gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
-            ))
-            .context("building edge runtime")?;
+            let runtime = edge::EdgeRuntime::start(edge_config).context("building edge runtime")?;
             let edge = runtime.edge().clone();
             gents_protocol::graphql::install_process_edge(edge.clone());
             #[expect(
@@ -384,6 +400,18 @@ fn system_log(command: Option<&Command>) -> bool {
         Some(Command::PrepareRuntime(args)) => args.serve.system_log,
         _ => false,
     }
+}
+
+fn is_eval_store_memory(command: Option<&Command>) -> bool {
+    let serve = match command {
+        Some(Command::Server(args)) => Some(args),
+        Some(Command::Runtime {
+            command: RuntimeCommand::Server(args),
+        }) => Some(args.as_ref()),
+        Some(Command::PrepareRuntime(args)) => Some(&args.serve),
+        _ => None,
+    };
+    serve.is_some_and(|args| args.store_memory == Some(gents_host::args::StoreMemoryArg::Eval))
 }
 
 async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
@@ -547,6 +575,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
+            RuntimeCommand::Recovery { command } => commands::recovery::dispatch(command).await,
             RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
             RuntimeCommand::ClientAccess { command } => {
                 commands::client_access::dispatch(command).await

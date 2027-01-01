@@ -205,6 +205,7 @@ def titlePurposeWire : Conformance.Family TitlePurposeWireInput (Option RequestP
     , { name := "normal-purpose-explicit", wire := some "normal" }
     , { name := "title-purpose-explicit", wire := some "title-audit" }
     , { name := "access-review-purpose-explicit", wire := some "access-review" }
+    , { name := "recap-purpose-explicit", wire := some "recap" }
     , { name := "access-review-camel-case-is-invalid", wire := some "accessReview" } ]
   model := fun i => i.wire.bind RequestPurpose.fromWire?
 

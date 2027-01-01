@@ -23,6 +23,7 @@ import {
   type TranscriptSend,
 } from "@/hooks/chatDeliveryView";
 import { runtimeName } from "@/hooks/chatDelivery";
+import { nextSlowSend, quietSend } from "@/hooks/chatDeliveryQuiet";
 import { useSendDeadlineClock } from "@/hooks/sendDeadlineClock";
 import { heldFor, sessionHoldsRequest, useSessionValue } from "@/hooks/sessionStore";
 
@@ -69,6 +70,17 @@ export function ChatDeliveryFeedback() {
       state.snapshot?.client?.deployments?.find((node) => node.nodeDid === nodeDid)
         ?.runtimeConnection === "connected",
   );
+  /* a send in flight shows only once it is slow, so this wakes then */
+  const slowAt = nextSlowSend(kept, now);
+  const [woken, wake] = useState(0);
+  useEffect(() => {
+    if (slowAt === null) return;
+    const timer = setTimeout(
+      () => wake((count) => count + 1),
+      Math.max(0, slowAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [slowAt, woken]);
   const waiting = kept
     .filter((draft) => draft.locallyRetained && keepsFiles(draft))
     .map((draft) => draft.requestId)
@@ -111,9 +123,8 @@ export function ChatDeliveryFeedback() {
           {readError}
         </p>
       )}
-      {/* every kept message is in view from the moment it is sent: pending
-          while its send is in flight, failed with Retry and Discard, or a
-          confirmed answer waiting for its question to close */}
+      {/* a failed message is always in view, with Retry and Discard; one in
+          flight only once it is slow, as the composer's status shows it too */}
       {kept.map((draft) => {
         const status = sendStatus(draft, now);
         if (shownElsewhere(draft, status)) return null;
@@ -123,6 +134,7 @@ export function ChatDeliveryFeedback() {
             draft={draft}
             status={status}
             disabled={sending || status === "pending"}
+            quiet={quietSend(draft, status, now)}
           />
         );
       })}
@@ -215,12 +227,15 @@ function SavedMessage({
   status,
   disabled,
   details = true,
+  quiet = false,
 }: {
   draft: ChatDraft;
   status: SendStatus;
   disabled: boolean;
 
   details?: boolean;
+  /** left out of view, unless a Retry from it is under way */
+  quiet?: boolean;
 }) {
   const { actions, stores, drafts } = useApp();
   const mounted = useRef(true);
@@ -278,6 +293,7 @@ function SavedMessage({
     }
   }
   const failed = shown.view === "failed";
+  if (quiet && busy === null) return null;
   return (
     <Notice
       tone={failed ? "destructive" : "info"}

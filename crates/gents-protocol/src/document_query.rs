@@ -539,6 +539,13 @@ where
 }
 
 /// Rows filed under any of one node's sessions.
+///
+/// The node condition excludes, under `_not`, every other value and the lack
+/// of one. DefraDB finds the sessions of a condition on a relation through an
+/// index one of its comparisons offers: beside `session_id: {_in}`,
+/// `node_did: {_eq}` offers the node's, and every session the node holds is
+/// read. The `null` case is separate because DefraDB fails `_ne` on a field
+/// an object lacks.
 pub fn filed_under_sessions<C, V, I>(node_did: &str, session_ids: I) -> Filter<C>
 where
     C: gents_schemas::FiledUnderSession,
@@ -546,22 +553,24 @@ where
     I: IntoIterator<Item = V>,
 {
     use gents_schemas::fields::agent_session as session;
+    let another_node = Expr::compare(
+        session::NODE_DID.name(),
+        "_ne",
+        kind::Str::GRAPHQL,
+        Value::String(node_did.to_owned()),
+    );
+    let no_node = Expr::null(session::NODE_DID.name(), "_eq");
     Filter::wrap(Expr::Nested {
         field: "filed_under",
         inner: Box::new(Expr::Group {
             operator: "_and",
             members: vec![
-                Expr::compare(
-                    session::NODE_DID.name(),
-                    "_eq",
-                    kind::Str::GRAPHQL,
-                    Value::String(node_did.to_owned()),
-                ),
                 Expr::any_of(
                     session::SESSION_ID.name(),
                     kind::Str::GRAPHQL,
                     session_ids.into_iter().map(Scalar::into_json).collect(),
                 ),
+                Expr::group("_or", vec![another_node, no_node]).negate(),
             ],
         }),
     })
@@ -723,11 +732,12 @@ fn conjuncts<'a>(members: &'a [Expr], required: &mut Vec<&'a Expr>) {
     }
 }
 
-/// A conjunction of comparisons on distinct fields renders as sibling keys,
-/// the form DefraDB plans against a composite index; `_and` is kept for a
-/// field that appears twice and for nested groups. A condition on a related
-/// document stays beside that `_and`: inside it DefraDB loads every related
-/// document before it filters.
+/// A conjunction of conditions on distinct keys renders as sibling keys, the
+/// form DefraDB plans against a composite index and the only one it accepts
+/// inside a condition on a related document; `_and` is kept for a key that
+/// appears twice and for nested groups. A condition on a related document
+/// stays beside that `_and`: inside it DefraDB loads every related document
+/// before it filters.
 fn distinct_leaves(members: &[&Expr]) -> bool {
     let mut fields = Vec::with_capacity(members.len());
     for member in members {
@@ -736,7 +746,8 @@ fn distinct_leaves(members: &[&Expr]) -> bool {
             | Expr::Null { field, .. }
             | Expr::Contains { field, .. }
             | Expr::Nested { field, .. } => *field,
-            Expr::Group { .. } | Expr::Not(_) => return false,
+            Expr::Not(_) => "_not",
+            Expr::Group { .. } => return false,
         };
         if fields.contains(&field) {
             return false;
@@ -840,21 +851,17 @@ impl<C> Selection<C> {
         Self::wrap(RawSelection::doc_id())
     }
 
-    /// The node and session of the session the row is filed under, which
+    /// The session the row is filed under, which
     /// `session::filed_under_named_session` compares with the row's own.
     pub fn filed_session(self) -> Self
     where
         C: gents_schemas::FiledUnderSession,
     {
-        use gents_schemas::fields::agent_session as session;
-        Self::wrap(
-            self.raw.nested(
-                "filed_under",
-                RawSelection::new()
-                    .field(session::NODE_DID.name())
-                    .field(session::SESSION_ID.name()),
-            ),
-        )
+        // DefraDB answers a field selected twice under one name with null.
+        if self.raw.body.contains(crate::session::FILED_SESSION_REF) {
+            return self;
+        }
+        Self::wrap(self.raw.field(crate::session::FILED_SESSION_REF))
     }
 
     /// A selection text an owner publishes as a constant, such as

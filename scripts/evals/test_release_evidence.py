@@ -21,7 +21,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
                          "second": {("second", "case-c", "validation")}}
 
     def report(self, *rows, **overrides):
-        return {**self.configuration, "outcome": "pass", "divergences": [], "seed_base": 1000,
+        return {**self.configuration, "scope": "suites", "concurrency": 2, "trials": 3,
+                "reasoning_effort": "high", "outcome": "pass", "divergences": [], "seed_base": 1000,
                 "agent_memory": "default", **overrides, "cases": {
             f"{suite}/{case}": {"suite": suite, "case_id": case, "split": split,
                               "planned": 3, "finished": finished, "passes": passes,
@@ -41,6 +42,18 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(result["suites"]["second"]["status"], "below_bar")
         self.assertFalse(result["passed"])
         self.assertTrue(check(self.expected, reports, self.configuration, 3, Decimal("0.65"))["passed"])
+
+    def test_candidate_only_cannot_pool_different_launch_settings(self):
+        first = self.report(("first", "case-a", "train", 3, 3),
+                            ("first", "case-b", "validation", 3, 3))
+        second = self.report(("second", "case-c", "validation", 3, 3))
+        for name, value in {"reasoning_effort": "low", "scope": "case", "concurrency": 3,
+                            "trials": 4, "shards": 2, "subject": "another"}.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                check(self.expected, [first, {**second, name: value}], self.configuration, 3, Decimal("1"))
+        for name in ("reasoning_effort", "scope", "concurrency", "trials"):
+            with self.subTest(missing=name), self.assertRaisesRegex(ValueError, name):
+                check(self.expected, [{**first, name: None}], self.configuration, 3, Decimal("1"))
 
     def test_diagnose_failures_even_in_passing_suites(self):
         report = self.report(("first", "case-a", "train", 3, 2))
@@ -65,6 +78,29 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(result["suites"]["first"]["status"], "insufficient_evidence")
         self.assertEqual(result["suites"]["first"]["missing_cases"], [("case-b", "validation")])
         self.assertEqual(result["suites"]["first"]["incomplete_cases"], [("case-a", "train")])
+
+    def test_ungraded_observations_are_distinct_from_missing_trials_and_failed_grades(self):
+        key = ("first", "case-a", "train")
+        for contained in (False, True):
+            report = self.report((*key, 1, 0), outcome="fail")
+            case = report["cases"]["first/case-a"]
+            observation = ({"state": "unreadable", "attempts": 2, "class": None} if contained else
+                           {"class": "abandoned", "stages": [{"terminal_state": "cancelled"}]})
+            if contained:
+                report["trials_detail"] = [
+                    dict(suite=key[0], case_id=key[1], split=key[2], trial_index=1, **observation),
+                    dict(suite=key[0], case_id=key[1], split=key[2], state="done", **case.pop("trials")[0]),
+                ]
+            else:
+                case["trials"].append(dict(trial_index=1, **observation))
+            result = check({"first": {key}}, [report], self.configuration, 3, Decimal("0"))
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["suites"]["first"]["graded"], 1)
+            self.assertEqual(result["failed_cases"][0]["trials"], [{"trial_index": 0}])
+            self.assertEqual(result["incomplete_evidence"], [{
+                "suite": key[0], "case_id": key[1], "split": key[2], "planned": 3,
+                "unobserved": 1, "ungraded": [dict(trial_index=1, **observation)],
+            }])
 
     def test_duplicate_incomparable_and_unusable_reports_are_refused(self):
         row = ("first", "case-a", "train", 3, 3)

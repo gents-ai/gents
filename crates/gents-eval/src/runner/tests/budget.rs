@@ -62,7 +62,7 @@ async fn shared_trial_budget_reuses_capacity_across_runs_without_exceeding_ceili
     assert_eq!(a_result.unwrap().completed, 2);
     assert_eq!(b_result.unwrap().completed, 2);
     assert_eq!(executor.peak.load(Ordering::SeqCst), 2);
-    assert_eq!(opts.trial_budget.as_ref().unwrap().0.available_permits(), 2);
+    assert_eq!(opts.trial_budget.as_ref().unwrap().available_permits(), 2);
 }
 
 #[nuclei::test]
@@ -75,7 +75,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
         .await
         .unwrap();
     let budget = TrialBudget::new(1).unwrap();
-    let held = budget.0.acquire().await.unwrap();
+    let held = budget.acquire_many(1).await.unwrap();
     let cancel = CancellationToken::new();
     let executor = ScriptedExecutor::new().with_default(passed());
     let recorder = DocumentRecorder::new(&launching.access);
@@ -99,11 +99,19 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
         registry: &registry,
         cancel: &cancel,
         trial_budget: Some(&budget),
+        budget_priority: BudgetPriority::Normal,
         trial_timeout: None,
         progress: &progress,
         views: &views,
     };
-    let trial = execute_trial(&context, &planned[0], &stop, &admission_stopped);
+    let trial = execute_trial(
+        &context,
+        &planned[0],
+        &stop,
+        &admission_stopped,
+        None,
+        |_| {},
+    );
     let mut trial = std::pin::pin!(trial);
     assert!(futures::poll!(&mut trial).is_pending());
     cancel.cancel();
@@ -114,7 +122,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
         .unwrap()
         .is_empty());
     drop(held);
-    assert_eq!(budget.0.available_permits(), 1);
+    assert_eq!(budget.available_permits(), 1);
     let mut opts = options();
     opts.trial_budget = Some(budget.clone());
     let outcome = execute_frozen(
@@ -129,7 +137,7 @@ async fn cancelled_budget_wait_creates_no_attempt_and_does_not_leak_capacity() {
     .unwrap();
     assert_eq!(outcome.completed, 1);
     assert_eq!(outcome.abandoned, 0);
-    assert_eq!(budget.0.available_permits(), 1);
+    assert_eq!(budget.available_permits(), 1);
 }
 
 #[nuclei::test]
@@ -142,7 +150,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
         .await
         .unwrap();
     let budget = TrialBudget::new(1).unwrap();
-    let held = budget.0.acquire().await.unwrap();
+    let held = budget.acquire_many(1).await.unwrap();
     let cancel = CancellationToken::new();
     let executor = ScriptedExecutor::new().with_default(passed());
     let recorder = DocumentRecorder::new(&launching.access);
@@ -166,11 +174,19 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
         registry: &registry,
         cancel: &cancel,
         trial_budget: Some(&budget),
+        budget_priority: BudgetPriority::Normal,
         trial_timeout: None,
         progress: &progress,
         views: &views,
     };
-    let trial = execute_trial(&context, &planned[0], &stop, &admission_stopped);
+    let trial = execute_trial(
+        &context,
+        &planned[0],
+        &stop,
+        &admission_stopped,
+        None,
+        |_| {},
+    );
     let mut trial = std::pin::pin!(trial);
     assert!(futures::poll!(&mut trial).is_pending());
     stop.store(true, Ordering::Relaxed);
@@ -185,7 +201,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
         .unwrap()
         .is_empty());
     drop(held);
-    assert_eq!(budget.0.available_permits(), 1);
+    assert_eq!(budget.available_permits(), 1);
     let mut opts = options();
     opts.trial_budget = Some(budget.clone());
     let outcome = execute_frozen(
@@ -200,7 +216,7 @@ async fn stopped_budget_wait_finishes_without_waiting_for_unrelated_capacity() {
     .unwrap();
     assert_eq!(outcome.completed, 1);
     assert_eq!(outcome.abandoned, 0);
-    assert_eq!(budget.0.available_permits(), 1);
+    assert_eq!(budget.available_permits(), 1);
 }
 
 #[nuclei::test]
@@ -272,4 +288,87 @@ fn trial_ceiling_holds_only_embedded_trials() {
         "contained trials are embedded trials"
     );
     assert_eq!(trial_ceiling(16, Isolation::Process), 16);
+}
+
+#[nuclei::test]
+async fn pooled_budget_priority_overtakes_queued_normal_waiters_and_drops_cancelled_cleanly() {
+    let budget = TrialBudget::new(1).unwrap();
+    let held = budget.acquire_many(1).await.unwrap();
+
+    let mut normal_1 = std::pin::pin!(budget.acquire_with_priority(1, BudgetPriority::Normal));
+    let mut normal_2 = std::pin::pin!(budget.acquire_with_priority(1, BudgetPriority::Normal));
+    assert!(futures::poll!(&mut normal_1).is_pending());
+    assert!(futures::poll!(&mut normal_2).is_pending());
+
+    {
+        let mut cancelled_pooled =
+            std::pin::pin!(budget.acquire_with_priority(1, BudgetPriority::Pooled));
+        assert!(futures::poll!(&mut cancelled_pooled).is_pending());
+    }
+    let mut pooled = std::pin::pin!(budget.acquire_with_priority(1, BudgetPriority::Pooled));
+    assert!(futures::poll!(&mut pooled).is_pending());
+
+    drop(held);
+    let std::task::Poll::Ready(Ok(pooled_permit)) = futures::poll!(&mut pooled) else {
+        panic!("pooled waiter must receive freed permit ahead of queued normal waiters");
+    };
+    assert!(futures::poll!(&mut normal_1).is_pending());
+    assert!(futures::poll!(&mut normal_2).is_pending());
+
+    drop(pooled_permit);
+    let std::task::Poll::Ready(Ok(normal_1_permit)) = futures::poll!(&mut normal_1) else {
+        panic!("first normal waiter must receive permit once pooled queue drains");
+    };
+    assert!(futures::poll!(&mut normal_2).is_pending());
+
+    drop(normal_1_permit);
+    let std::task::Poll::Ready(Ok(normal_2_permit)) = futures::poll!(&mut normal_2) else {
+        panic!("second normal waiter must receive permit in FIFO order");
+    };
+    drop(normal_2_permit);
+    assert_eq!(budget.available_permits(), 1);
+}
+
+#[nuclei::test]
+async fn cancelling_multi_permit_head_waiter_unblocks_smaller_waiter_behind_it() {
+    let budget = TrialBudget::new(2).unwrap();
+    let held = budget.acquire_many(1).await.unwrap();
+    assert_eq!(budget.available_permits(), 1);
+
+    let mut small = std::pin::pin!(budget.acquire_many(1));
+    {
+        let mut large_head = std::pin::pin!(budget.acquire_many(2));
+        assert!(futures::poll!(&mut large_head).is_pending());
+        assert!(futures::poll!(&mut small).is_pending());
+    }
+
+    let std::task::Poll::Ready(Ok(small_permit)) = futures::poll!(&mut small) else {
+        panic!(
+            "cancelling needed=2 head waiter must immediately unblock needed=1 waiter behind it"
+        );
+    };
+    assert_eq!(budget.available_permits(), 0);
+    drop(small_permit);
+    drop(held);
+    assert_eq!(budget.available_permits(), 2);
+}
+
+#[nuclei::test]
+async fn dropping_notified_waiter_returns_permit_to_next_waiter() {
+    let budget = TrialBudget::new(1).unwrap();
+    let held = budget.acquire_many(1).await.unwrap();
+
+    let mut second = std::pin::pin!(budget.acquire_many(1));
+    {
+        let mut first = std::pin::pin!(budget.acquire_many(1));
+        assert!(futures::poll!(&mut first).is_pending());
+        assert!(futures::poll!(&mut second).is_pending());
+        drop(held);
+    }
+
+    let std::task::Poll::Ready(Ok(second_permit)) = futures::poll!(&mut second) else {
+        panic!("permit handed to dropped waiter must return immediately to the next waiter");
+    };
+    drop(second_permit);
+    assert_eq!(budget.available_permits(), 1);
 }

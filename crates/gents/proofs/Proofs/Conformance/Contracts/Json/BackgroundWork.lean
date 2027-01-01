@@ -61,7 +61,8 @@ private def BackgroundSourceWire.ofModel : CanonicalOutput.Source → Background
         | .compaction => "compaction"
         | .compactionFallback => "compaction_fallback"
         | .title => "title"
-        | .accessReview => "access_review"), some scope, some turn, some attempt, none, none⟩
+        | .accessReview => "access_review"
+        | .recap => "recap"), some scope, some turn, some attempt, none, none⟩
   | .toolEffectArguments call => ⟨"tool_effect_arguments", none, none, none, none, some call, none⟩
   | .tool call => ⟨"tool", none, none, none, none, some call, none⟩
   | .authored key => ⟨"authored", none, none, none, none, none, some key⟩

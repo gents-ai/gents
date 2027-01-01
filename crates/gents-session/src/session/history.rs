@@ -290,6 +290,36 @@ pub(crate) async fn load_sequenced_history_projection(
     Ok(history)
 }
 
+/// The newest `window` canonical sequence numbers of a session, oldest first.
+pub async fn load_recent_sequenced_history_on(
+    access: &gents_store::config_client::ConfigAccess,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    window: u32,
+) -> Result<Vec<SequencedMessage>> {
+    let newest = super::output::sequenced::newest_sequence_using(
+        super::output::access::ReadAccess::Config(access),
+        session_id,
+        node_did,
+        requester_did,
+    )
+    .await?;
+    let Some(newest) = newest else {
+        return Ok(Vec::new());
+    };
+    load_sequenced_history_projection_on(
+        access,
+        session_id,
+        node_did,
+        requester_did,
+        None,
+        newest.checked_sub(window),
+        None,
+    )
+    .await
+}
+
 pub async fn load_sequenced_history_projection_on(
     access: &gents_store::config_client::ConfigAccess,
     session_id: &str,

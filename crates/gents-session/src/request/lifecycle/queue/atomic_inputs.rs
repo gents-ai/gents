@@ -515,6 +515,7 @@ async fn background_completion_transaction_attempt(
                 parent_ctx.session_open,
                 parent_ctx.parent_has_later_active_or_completed_turn,
                 parent_ctx.parent_redrivable,
+                parent_ctx.parent_ends_with_answer,
                 already_consumed,
             ) {
                 super::super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(
@@ -616,6 +617,7 @@ async fn background_completion_transaction_attempt(
         parent_ctx.session_open,
         parent_ctx.parent_has_later_active_or_completed_turn,
         parent_ctx.parent_redrivable,
+        parent_ctx.parent_ends_with_answer,
         false,
     );
     if let super::super::wake_eligibility::CompletionWakeDisposition::SettleWithoutWake(reason) =
