@@ -354,7 +354,7 @@ async fn a_contained_backend_returns_when_its_unreadable_observation_goes() {
     let metadata = file(
         (&agent, false),
         "InferenceBackendMetadata",
-        json!({"node_did": node_did, "backend_id": "from-agent", "name": "from-agent", "provider_kind": "OpenAiCompatible", "endpoint": "http://127.0.0.1:9/v1", "auth": {"kind": "unauthenticated"}, "max_concurrent": 1, "max_queue_depth": 1, "enabled": true}),
+        json!({"node_did": node_did, "backend_id": "from-agent", "name": "from-agent", "provider_kind": "OpenAiCompatible", "endpoint": "http://127.0.0.1:9/v1", "auth_kind": "unauthenticated", "max_concurrent": 1, "max_queue_depth": 1, "enabled": true}),
         node(),
     )
     .await;
