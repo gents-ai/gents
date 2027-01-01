@@ -595,8 +595,20 @@ class Selection(unittest.TestCase):
         self.assertIn("contains(fromJSON(needs.plan.outputs.jobs), 'ts-mobile-perf')", desktop_ui)
         self.assertIn("if: matrix.suite != 'unit'", desktop_ui)
 
+    def test_reporting_changes_run_only_the_always_on_checks(self):
+        guard = workflow_jobs(CI)["repository-guard"]
+        self.assertIn("repository-guard", gate.ALWAYS)
+        for report in ("ci_latency", "coverage_overlap"):
+            self.assertIn(f"python3 scripts/ci/test_{report}.py", guard)
+        for path in gate.REPORTING_FILES:
+            with self.subTest(path=path):
+                self.assertEqual(select(path)["jobs"], [])
+                self.assertEqual(select(path, "crates/gents-store/src/lib.rs"),
+                                 select("crates/gents-store/src/lib.rs"))
+
     def test_build_inputs_and_unknown_paths_select_everything(self):
-        for path in ("Makefile", "scripts/ci/gate.py", "third_party/noq/src/lib.rs", "new-top-level/file"):
+        for path in ("Makefile", "scripts/ci/gate.py", "scripts/ci/new-script.py",
+                     "third_party/noq/src/lib.rs", "new-top-level/file"):
             selection = select(path)
             self.assertTrue(selection["everything"], path)
             self.assertEqual(len(selection["affected"]), len(MEMBERS))
@@ -3405,6 +3417,9 @@ class ReuseKeys(unittest.TestCase):
         for path in (inert[0], next(path for path in inert if path.startswith(".github/scripts/test-"))):
             with self.subTest(path=path):
                 self.assertEqual(self.changed_units(path), set())
+
+    def test_reporting_changes_preserve_product_pass_keys(self):
+        self.assertEqual(self.changed_units(*gate.REPORTING_FILES), set())
 
     def test_build_inputs_and_the_gates_own_files_change_every_key(self):
         units = set(keys_of(self.SELECTION))
