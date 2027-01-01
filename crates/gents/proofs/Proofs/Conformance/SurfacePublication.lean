@@ -8,7 +8,7 @@ open Lean RuntimeReconcile.SurfacePublication
 
 deriving instance ToJson for Disposition, StartupCause, StoreWatch
 
-attribute [conformance_function] startupCause sendProposal recreateSlot retryAfterFailure watchStore
+attribute [conformance_function] startupCause sendProposal recreateSlot retryAfterFailure watchStore waitForReference
 
 structure EpochInput where
   opened : Option Nat
@@ -37,6 +37,19 @@ def reconcile : Family ReconcileInput Disposition where
     [(0, 60000), (59999, 60000), (60000, 60000), (90000, 60000)].map fun (now, deadline) =>
       { busy, now, deadline }
   model := fun i => RuntimeReconcile.SurfacePublication.reconcile i.busy i.now i.deadline
+
+structure VisibilityInput where
+  now : Nat
+  deadline : Option Nat
+  deriving ToJson
+
+@[conformance_family]
+def settling : Family VisibilityInput Bool where
+  inputs := [ { now := 1, deadline := none }
+            , { now := 1, deadline := some 2 }
+            , { now := 2, deadline := some 2 }
+            , { now := 3, deadline := some 2 } ]
+  model := fun i => RuntimeReconcile.SurfacePublication.settling i.now i.deadline
 
 structure StartupInput where
   runnable : Nat

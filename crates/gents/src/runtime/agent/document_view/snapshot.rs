@@ -11,6 +11,7 @@ use gents_documents::Agent as AgentDocument;
 use gents_inference::admission::BackendAvailability;
 use gents_tools::surface::AgentWithTools;
 
+use super::super::runtime::surface_publication::wait_for_reference;
 use super::DocumentRuntimeView;
 
 use crate::runtime::agent::{
@@ -480,29 +481,34 @@ fn ensure_inference_available(
     Ok(())
 }
 
-pub(super) fn wait_for_reference(sampling: bool, settled: bool) -> bool {
-    !(sampling && settled)
-}
-
 pub(super) fn collect_unresolved_behavior_references(
     view: &DocumentRuntimeView,
     tenant_id: &str,
     agent_config: &AgentDocument,
-    settled: bool,
+    settling: bool,
     details: &mut Vec<String>,
 ) {
     let scope = view.node.value.node_did.as_str();
+    let check_profile = |id: &str, compaction| {
+        if let Err(error) = select_inference_documents(view, tenant_id, id) {
+            let sampling = matches!(error, InferenceSelectionError::Sampling(_));
+            if wait_for_reference(sampling, compaction, settling) {
+                return Err(error);
+            }
+        }
+        Ok(())
+    };
     let result: std::result::Result<(), InferenceSelectionError> = (|| {
         if agent_config.node_did != scope {
             return Err(anyhow!("agent owner mismatch").into());
         }
-        select_inference_documents(view, tenant_id, &agent_config.inference_profile_id)?;
+        check_profile(&agent_config.inference_profile_id, false)?;
         if let Some(id) = &agent_config.context_id {
             let context = owned_doc!(&view.contexts, tenant_id, id.as_str(), scope)?;
             if let Some(id) = &context.compaction_id {
                 let compaction = owned_doc!(&view.compactions, tenant_id, id.as_str(), scope)?;
                 if let Some(id) = &compaction.inference_profile_id {
-                    select_inference_documents(view, tenant_id, id)?;
+                    check_profile(id, true)?;
                 }
             }
             if let Some(id) = &context.tools_id {
@@ -515,12 +521,7 @@ pub(super) fn collect_unresolved_behavior_references(
         Ok(())
     })();
     if let Err(error) = result {
-        if !matches!(error, InferenceSelectionError::UnknownKind(_))
-            && wait_for_reference(
-                matches!(error, InferenceSelectionError::Sampling(_)),
-                settled,
-            )
-        {
+        if !matches!(error, InferenceSelectionError::UnknownKind(_)) {
             details.push(format!("agent {}: {error:#}", agent_config.agent_did));
         }
     }
@@ -621,12 +622,6 @@ fn select_inference_documents<'a>(
         .into());
     }
     let backend = owned_doc!(&view.backends, profile.backend_id.as_str(), scope)?;
-    let sampling = profile
-        .sampling_id
-        .as_deref()
-        .map(|id| owned_doc!(&view.inference_sampling, tenant_id, id, scope))
-        .transpose()
-        .map_err(InferenceSelectionError::Sampling)?;
     let execution = profile
         .execution_id
         .as_deref()
@@ -636,6 +631,12 @@ fn select_inference_documents<'a>(
         .and_then(|execution| execution.retry_policy_id.as_deref())
         .map(|id| owned_doc!(&view.inference_retry_policies, tenant_id, id, scope))
         .transpose()?;
+    let sampling = profile
+        .sampling_id
+        .as_deref()
+        .map(|id| owned_doc!(&view.inference_sampling, tenant_id, id, scope))
+        .transpose()
+        .map_err(InferenceSelectionError::Sampling)?;
     Ok(SelectedInferenceDocuments {
         profile,
         backend,

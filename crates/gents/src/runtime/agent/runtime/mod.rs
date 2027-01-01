@@ -3,7 +3,7 @@ pub(in crate::runtime::agent) mod control_watcher;
 pub(in crate::runtime::agent) mod router;
 pub(in crate::runtime::agent) mod slot_tools;
 mod startup;
-mod surface_publication;
+pub(in crate::runtime::agent) mod surface_publication;
 pub(in crate::runtime::agent) mod tool_surface_failure;
 
 pub(super) use context::StartupBarrier;

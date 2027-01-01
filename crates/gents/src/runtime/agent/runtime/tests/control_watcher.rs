@@ -165,6 +165,7 @@ impl WatchedAgent {
         let (shutdown, shutdown_rx) = watch::channel(false);
         let (proposals_tx, proposals) = mpsc::channel(8);
         let (health, health_events_rx) = nuclei::sync::mpsc::channel::<()>(1);
+        let (placement, placement_resolves) = watch::channel(0);
         let run = run_control_watcher_with_timing(
             ControlWatcherInputs {
                 node: self.node.clone(),
@@ -181,7 +182,7 @@ impl WatchedAgent {
                 proposals_tx,
                 runtime_status: self.runtime_status.clone(),
                 health_events_rx,
-                placement_resolves: nuclei::sync::watch::channel(0).1,
+                placement_resolves,
                 shutdown: shutdown_rx,
                 surface_failures: Default::default(),
             },
@@ -194,6 +195,7 @@ impl WatchedAgent {
         Watcher {
             proposals,
             health,
+            placement,
             shutdown,
             task,
         }
@@ -203,6 +205,7 @@ impl WatchedAgent {
 pub(super) struct Watcher {
     pub(super) proposals: mpsc::Receiver<ResolvedRuntimeSnapshot>,
     pub(super) health: nuclei::sync::mpsc::Sender<()>,
+    placement: watch::Sender<u64>,
     shutdown: watch::Sender<bool>,
     pub(super) task: nuclei::task::Task<Result<()>>,
 }
@@ -881,9 +884,9 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         .await
         .unwrap();
     assert!(
-        !view.has_unresolved_agent_references(false),
+        view.pending_visibility_details(true).is_empty(),
         "permanently invalid inference selection is not a pending document: {:?}",
-        view.pending_visibility_details(false)
+        view.pending_visibility_details(true)
     );
 }
 
@@ -1679,6 +1682,29 @@ async fn a_disabled_agent_starts_a_new_failure_episode_when_it_fails_again() {
         2,
         "a disabled agent that fails again starts a new failure episode"
     );
+}
+
+#[nuclei::test]
+async fn missing_sampling_settles_on_placement_resync_without_a_deadline() {
+    let fixture = AgentRuntimeHome::start(
+        "sampling-placement",
+        None,
+        "http://127.0.0.1:8115/v1",
+        1,
+        "healthy",
+    )
+    .await;
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let agent_did = watched.agent.default_agent_did().to_string();
+    super::startup_recovery::set_sampling(&fixture, Some("missing")).await;
+    let mut watcher = watched.spawn(watched.subscribe(), TEST_CONTROL_WATCHER_TIMING, None);
+    watcher.placement.send(1).unwrap();
+    let snapshot = watcher.next_proposal("placement resync must settle").await;
+    assert_eq!(
+        snapshot.unavailable_agents[&agent_did].public_reason,
+        AgentReadinessUnavailableReason::InferenceProfileInvalid
+    );
+    watcher.stop().await;
 }
 
 #[nuclei::test]

@@ -14,7 +14,7 @@ use gents_tools::surface::ToolRuntimeContext;
 use super::super::document_view;
 use super::super::DocumentResolveContext;
 use super::surface_publication::{
-    epoch_deadline, reconcile, send_proposal, watch_store, Disposition, StoreWatch,
+    epoch_deadline, reconcile, send_proposal, settling, watch_store, Disposition, StoreWatch,
 };
 use super::tool_surface_failure::retry_reconcile_resolve;
 use gents_pack::plugin::store::{PublishedPluginReadError, ReadOutcome, StoreReadPin};
@@ -282,8 +282,18 @@ pub(super) async fn run_control_watcher_with_timing(
                     ).await {
                         Ok(reloaded) => {
                             document_view = reloaded;
-                            let settled = settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() >= deadline);
-                            pending_visibility = document_view.has_unresolved_agent_references(settled);
+                            let settling = settling(nuclei::time::Instant::now(), settle_deadline);
+                            let pending_details = document_view.pending_visibility_details(settling);
+                            pending_visibility = !pending_details.is_empty();
+                            if pending_visibility && !settling {
+                                let pending_summary = super::router::format_pending_visibility_error(&pending_details);
+                                tracing::warn!(
+                                    node_did = %node_did,
+                                    pending_references = %pending_details.join("; "),
+                                    "runtime control watcher is still waiting for referenced control documents"
+                                );
+                                runtime_status.publish_error(&pending_summary).await;
+                            }
                             resync_required = false;
                         }
                         Err(error) => {
@@ -300,9 +310,7 @@ pub(super) async fn run_control_watcher_with_timing(
                             runtime_status.publish_error(&format!("{error:#}")).await;
                             if resync_required
                                 || retry_reconcile_resolve(
-                                    settle_deadline.is_some_and(|deadline| {
-                                        nuclei::time::Instant::now() < deadline
-                                    }),
+                                    settling(nuclei::time::Instant::now(), settle_deadline),
                                     recovery_pending,
                                     transient_store,
                                 )
@@ -320,22 +328,7 @@ pub(super) async fn run_control_watcher_with_timing(
                         }
                     }
                 }
-                if pending_visibility
-                    && settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() >= deadline)
-                {
-                    let pending_details = document_view.pending_visibility_details(true);
-                    let pending_summary = super::router::format_pending_visibility_error(&pending_details);
-                    tracing::warn!(
-                        node_did = %node_did,
-                        pending_references = %pending_details.join("; "),
-                        "runtime control watcher is still waiting for referenced control documents"
-                    );
-                    runtime_status
-                        .publish_error(&pending_summary)
-                        .await;
-                }
-                if pending_visibility
-                {
+                if pending_visibility {
                     dirty = true;
                     sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
                     continue;
@@ -419,7 +412,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 if resolve_failed {
                     phase_transition_pending |= phase_announced;
                     if retry_reconcile_resolve(
-                        settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline),
+                        settling(nuclei::time::Instant::now(), settle_deadline),
                         recovery_pending,
                         resolve_transient_store,
                     ) {

@@ -22,14 +22,6 @@ def allowsStartup : Reason → Bool
   | .toolConfigurationInvalid | .toolSurfaceUnavailable | .workspaceRootReaderMissing
   | .executorStartFailed => false
 
-/-- A profile's sampling record may arrive separately. Once the visibility
-window ends, publish the unavailable Agent so pending requests receive the
-same refusal as after startup. Other missing references retain their gate. -/
-def waitForReference (sampling settled : Bool) : Bool :=
-  !(sampling && settled)
-
-theorem missing_sampling_settles : waitForReference true true = false := rfl
-
 /-- Whether an unavailable Agent makes the node report itself degraded. A
 disabled Agent is off by choice, its owner's or a not-enabled pack's
 (`Pack.CorePacks.initWiring`): it is not reconciled, has no tool surface to
