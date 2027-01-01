@@ -376,10 +376,9 @@ async fn joining_channel(
     config.bind = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
     let path = home.data.parent().expect("home directory").join("pinc.key");
     config.secret_key_path = Some(path.clone());
-    let seed = gents_store::test_support::test_edge()
-        .spawn(async move { defra_node::defra_pinc::load_or_generate_seed(Some(&path)).await })
-        .await??;
-    let peer = defra_node::defra_pinc::peer_id_from_seed(&seed)?
+    let edge = gents_store::test_support::test_edge();
+    let seeds = defra_node::defra_pinc::load_or_generate_seeds(&edge, Some(&path)).await?;
+    let peer = defra_node::defra_pinc::peer_id_from_seeds(&seeds)?
         .as_str()
         .to_owned();
     let ticket = format!("{}@{}", peer, config.bind);

@@ -13,18 +13,23 @@ use gents_session::workspace::sandbox::{SandboxBackend, SANDBOX_EXEC};
 
 #[test]
 fn standard_runtime_credentials_include_p2p_and_hub_secret_keys() {
-    let home = Path::new("/tmp/gents-home");
-    let paths = standard_runtime_credentials(home);
-    assert!(paths.contains(&home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)));
-    assert!(paths.contains(&home.join(format!(
-        "{}.tmp",
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let p2p_tmp = home.join(format!(
+        "{}.0123456789abcdef0123456789abcdef.tmp",
         gents_store::local::home::P2P_SECRET_KEY_FILE_NAME
-    ))));
-    assert!(paths.contains(&home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)));
-    assert!(paths.contains(&home.join(format!(
-        "{}.tmp",
+    ));
+    let hub_tmp = home.join(format!(
+        "{}.fedcba9876543210fedcba9876543210.tmp",
         gents_store::local::home::HUB_SECRET_KEY_FILE_NAME
-    ))));
+    ));
+    std::fs::write(&p2p_tmp, [0_u8; 64]).unwrap();
+    std::fs::write(&hub_tmp, [0_u8; 64]).unwrap();
+    let paths = standard_runtime_credentials(home).unwrap();
+    assert!(paths.contains(&home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)));
+    assert!(paths.contains(&p2p_tmp));
+    assert!(paths.contains(&home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)));
+    assert!(paths.contains(&hub_tmp));
 }
 
 #[test]
@@ -725,7 +730,7 @@ fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
     let sources = inactive_runtime_homes(std::slice::from_ref(&account)).unwrap();
     let paths = sources
         .iter()
-        .flat_map(|home| standard_runtime_credentials(home));
+        .flat_map(|home| standard_runtime_credentials(home).unwrap());
     let snapshot = CredentialProtection::capture(paths).unwrap().snapshot();
     assert!(
         snapshot.iter().all(|path| !path.starts_with(&account)),

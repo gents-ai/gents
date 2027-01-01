@@ -60,6 +60,7 @@ pub async fn store_check(
     match check_home_store(home).await {
         Ok(StoreCompatibility::Refused(store)) => {
             if store.kind.made_by_older_version()
+                && store.kind != IncompatibleStoreKind::LegacyPeerKey
                 && gents_store::local::store_migration::home_admits_automatic_migration(home)
             {
                 None
