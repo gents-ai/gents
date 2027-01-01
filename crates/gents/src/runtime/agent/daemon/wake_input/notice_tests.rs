@@ -306,6 +306,11 @@ async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status(
     assert!(!body.contains("&amp;amp;&amp;amp;"));
     assert_eq!(evidence["answer"], raw_answer);
     assert_eq!(evidence["result"], "summary");
+    // What the child became is not part of the row: it would change later.
+    assert!(
+        evidence.get("assignment").is_none() && evidence.get("action").is_none(),
+        "{evidence}"
+    );
     let live = status(&access, parent.request(), notice).await;
     assert_eq!(live["assignment"], "unknown");
     assert_eq!(live["action"], "unknown");
@@ -327,7 +332,6 @@ async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status(
         assert_eq!(live["assignment"], expected_assignment);
         assert_eq!(live["action"], expected_action);
         assert_eq!(live["basis"], expected_basis);
-        assert_eq!(render(notice, &row.message).unwrap(), projected);
     }
 
     drop(parent);
@@ -376,8 +380,12 @@ async fn delegated_notice_detects_multi_hop_retry_recovery_and_supersession() {
 
     let row = load_notification_row(&node, parent.request()).await;
     let notice = row.completion_notice.as_ref().unwrap();
-    let sent = render(notice, &row.message).unwrap();
-    assert_eq!(decode_projected_evidence(&sent).1["result"], "omitted");
+    let (_, sent) = decode_projected_evidence(&render(notice, &row.message).unwrap());
+    assert_eq!(sent["result"], "omitted");
+    assert!(
+        sent.get("stale").is_none() && sent.get("action").is_none(),
+        "{sent}"
+    );
     let r0 = load_request_row(&access, &caused_request_doc_id).await;
 
     let ctx0 = gents_observe::goal::load_completion_context(&access, &r0)
@@ -442,7 +450,6 @@ async fn delegated_notice_detects_multi_hop_retry_recovery_and_supersession() {
     assert_eq!(ev_sup["action"], "none_indicated");
     assert_eq!(ev_sup["basis"], "superseded");
     assert_eq!(ev_sup["superseded_by"], "replacement-req");
-    assert_eq!(render(notice, &row.message).unwrap(), sent);
 
     drop(parent);
     node.shutdown().await.unwrap();

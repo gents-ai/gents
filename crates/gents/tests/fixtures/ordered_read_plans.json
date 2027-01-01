@@ -333,25 +333,22 @@
     "read": {
       "path": "crates/gents-session/src/session/notice_placement.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { $GENTS_session_scope$, sequence: { _le: $GENTS_upper$ }$GENTS_notices$ }, order: { sequence: DESC }, limit: $GENTS_limit$"
+      "arguments": "filter: { $GENTS_scope$, sequence: { _le: $GENTS_upper$ } }, order: { sequence: DESC }, limit: $GENTS_limit$"
     },
     "bindings": [
       {
-        "session_scope": "@session",
+        "scope": "@session",
         "upper": "10",
-        "notices": ", message_key: { _ge: \"background-completion-notification:\", _lt: \"background-completion-notification;\" }",
-        "limit": "1"
+        "limit": "32"
       },
       {
-        "session_scope": "@session",
+        "scope": "@session",
         "upper": "10",
-        "notices": "",
         "limit": "256"
       },
       {
-        "session_scope": "@session-absent",
+        "scope": "@session-absent",
         "upper": "10",
-        "notices": "",
         "limit": "256"
       }
     ]

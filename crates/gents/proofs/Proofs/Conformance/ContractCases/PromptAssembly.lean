@@ -87,6 +87,20 @@ def loaded (witness : NoticePlacementCase) (cursor : Nat) : List Nat :=
   (PromptAssembly.NoticePlacement.loadedRows witness.sight witness.current (some cursor)
     witness.rows).map (·.sequence)
 
+/-- `loaded` over only the rows a history read past `cursor` fetches. -/
+def loadedFromFloor (witness : NoticePlacementCase) (cursor : Nat) : List Nat :=
+  let floor := PromptAssembly.NoticePlacement.loadFloor witness.rows cursor
+  (PromptAssembly.NoticePlacement.loadedRows witness.sight witness.current (some cursor)
+    (witness.rows.filter fun row => decide (floor ≤ row.sequence))).map (·.sequence)
+
+def splits (witness : NoticePlacementCase) : List (Option Nat) :=
+  (List.range witness.order.length).map fun k =>
+    PromptAssembly.NoticePlacement.splitCursor witness.sight witness.current witness.rows (k + 1)
+
+def firstSent (witness : NoticePlacementCase) : List Nat :=
+  (PromptAssembly.NoticePlacement.firstSent witness.sight witness.current witness.rows).map
+    (·.sequence)
+
 def cases : List NoticePlacementCase :=
   [ ⟨"wake_then_user_turn", [.claimedAt 0, .through 3, .claimedAt 9], 2,
       [own 0 0, notice 1 1, own 2 1, own 3 1]⟩
@@ -108,7 +122,34 @@ def cases : List NoticePlacementCase :=
       [own 0 0, own 1 1, notice 2 3, own 3 1, own 4 2, own 5 2]⟩
   , ⟨"unknown_owner_has_read_everything", [.unknown, .claimedAt 9], 1,
       [notice 0 2, own 1 0, own 2 1]⟩
+  , ⟨"clock_steps_back_between_call_and_result", [.claimedAt 5, .claimedAt 9], 1,
+      [own 0 0, own 1 0, notice 2 1, own 3 0, own 4 1]⟩
+  , ⟨"publisher_clock_ahead_of_the_next_claim", [.claimedAt 0, .claimedAt 9, .claimedAt 30], 2,
+      [own 0 0, notice 1 20, own 2 1, own 3 1, own 4 2]⟩
+  , ⟨"split_right_after_a_moved_notice", [.claimedAt 0, .claimedAt 9], 1,
+      [own 0 0, notice 1 1, own 2 0, own 3 1, own 4 1]⟩
+  , ⟨"first_turn_to_send_its_notices", [.claimedAt 0, .claimedAt 9], 1,
+      [own 0 0, notice 1 1, own 2 0, notice 3 2]⟩
+  , ⟨"held_notice_behind_earlier_turns",
+      [.claimedAt 0, .claimedAt 2, .claimedAt 4, .claimedAt 9], 3,
+      [own 0 0, notice 1 1, own 2 1, own 3 2, notice 4 5, own 5 2, own 6 2, own 7 3]⟩
   ]
+
+/-- A cursor at any row loads the same reading from its floor as from the
+start. -/
+example : cases.all (fun witness => witness.rows.all fun row =>
+    witness.loaded row.sequence == witness.loadedFromFloor row.sequence) = true := by
+  native_decide
+
+/-- No cursor expresses a split right after a notice that moved past a turn;
+one expresses the split behind the turn that follows it. -/
+example :
+    let witness : NoticePlacementCase :=
+      ⟨"split", [.claimedAt 0, .claimedAt 9], 1,
+        [own 0 0, notice 1 1, own 2 0, own 3 1]⟩
+    witness.order = [0, 2, 1, 3] ∧
+      witness.splits = [some 0, some 2, none, some 3] := by
+  native_decide
 
 end NoticePlacementCase
 

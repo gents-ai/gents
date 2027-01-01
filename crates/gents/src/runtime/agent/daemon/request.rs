@@ -139,9 +139,16 @@ impl AgentDaemon {
         } = inputs;
         let prepare::PromptAssembly {
             request_context_message,
+            current_notices,
             folded_prompts,
             ..
         } = assembly;
+        // The context sent also states in full what a compaction covered.
+        let request_context_message = super::wake_input::restate_covered(
+            request_context_message.clone(),
+            current_notices,
+            &built.messages,
+        )?;
         let request_context_message = request_context_message.as_ref();
         let mut config = crate::turn::completion_factory::loop_config_for_request(
             &self.agent_config,

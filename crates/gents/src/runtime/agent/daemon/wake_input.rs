@@ -60,15 +60,15 @@ pub(super) fn restate_covered(
     Ok(context)
 }
 
-/// The request context with the live state of the notifications the wake
-/// answers.
+/// The request context with the live state of the notifications the request
+/// is sent for the first time.
 pub(super) async fn with_status(
     access: &ConfigAccess,
     request: &crate::AgentRequest,
     context: Option<Message>,
-    current: &[CurrentNotice],
+    notices: &[&CompletionNotice],
 ) -> Option<Message> {
-    match notice::status_section(access, request, current).await {
+    match notice::status_section(access, request, notices).await {
         Some(section) => Some(gents_tools::memory::merge_context(context, section)),
         None => context,
     }

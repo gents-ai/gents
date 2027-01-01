@@ -26,7 +26,7 @@ mod history;
 pub mod interrupt_marker;
 pub mod message_times;
 mod notice_placement;
-pub use notice_placement::{kept_after, place_notices, LogRow, Placed, Sight};
+pub use notice_placement::{first_sent, kept_after};
 #[cfg(test)]
 mod model_test_support;
 pub mod observations;

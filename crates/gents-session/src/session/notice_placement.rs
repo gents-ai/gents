@@ -9,7 +9,7 @@ use super::SequencedMessage;
 
 /// What a request had read of its session when it built its input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sight {
+enum Sight {
     Through(u32),
     ClaimedAt(DateTime<Utc>),
     #[default]
@@ -28,7 +28,7 @@ impl Sight {
 
 /// One canonical message header.
 #[derive(Clone, Copy, Debug)]
-pub struct LogRow<'a> {
+struct LogRow<'a> {
     pub sequence: u32,
     pub owner: Option<&'a str>,
     /// Marks a completion notice.
@@ -36,7 +36,7 @@ pub struct LogRow<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Placed {
+struct Placed {
     /// The row's position in the log.
     pub index: usize,
     /// Compaction cursors that leave this notice in the history: they cover
@@ -45,20 +45,28 @@ pub struct Placed {
 }
 
 /// `log` in sequence order, into provider order: a notice stands directly
-/// before the first row of a request that had read it, and one the `current`
-/// request has not read is left out.
-pub fn place_notices<'a>(
+/// before the first turn that had read it, and one the `current` request has
+/// not read is left out. It moves to a turn boundary only, never between a
+/// turn's own rows. Lean `NoticePlacement.place`.
+fn place_notices<'a>(
     log: &[LogRow<'a>],
     sight: impl Fn(Option<&'a str>) -> Sight,
-    current: Sight,
+    current: &'a str,
 ) -> Vec<Placed> {
     let mut placed = Vec::with_capacity(log.len());
-    // A notice no row has read, and the first row published after it.
+    // A notice no turn has taken, and the first row published after it.
     let mut pending: Vec<(usize, Option<u32>)> = Vec::new();
+    // The owner of the last turn row placed.
+    let mut turn: Option<Option<&str>> = None;
     let held = |first: Option<u32>, until: u32| {
         first
             .filter(|first| *first < until)
             .map(|first| first..until)
+    };
+    let saw = |sight: Sight, notice: usize| {
+        log[notice]
+            .published_at
+            .is_some_and(|at| sight.saw(log[notice].sequence, at))
     };
     for (index, row) in log.iter().enumerate() {
         if row.published_at.is_some() {
@@ -66,37 +74,53 @@ pub fn place_notices<'a>(
             continue;
         }
         if !pending.is_empty() {
-            let owner = sight(row.owner);
-            pending.retain_mut(|(notice, first)| {
-                first.get_or_insert(row.sequence);
-                let read = log[*notice]
-                    .published_at
-                    .is_some_and(|at| owner.saw(log[*notice].sequence, at));
-                if read {
-                    placed.push(Placed {
-                        index: *notice,
-                        held: held(*first, row.sequence),
-                    });
+            if row.owner.is_some() && turn == Some(row.owner) {
+                for (_, first) in &mut pending {
+                    first.get_or_insert(row.sequence);
                 }
-                !read
-            });
+            } else {
+                let owner = sight(row.owner);
+                pending.retain_mut(|(notice, first)| {
+                    // An earlier turn's row follows it, so this one read it.
+                    let read = first.is_some() || saw(owner, *notice);
+                    let first = *first.get_or_insert(row.sequence);
+                    if read {
+                        placed.push(Placed {
+                            index: *notice,
+                            held: held(Some(first), row.sequence),
+                        });
+                    }
+                    !read
+                });
+            }
         }
+        turn = Some(row.owner);
         placed.push(Placed { index, held: None });
     }
-    placed.extend(
-        pending
-            .into_iter()
-            .filter(|(notice, _)| {
-                log[*notice]
-                    .published_at
-                    .is_some_and(|at| current.saw(log[*notice].sequence, at))
-            })
-            .map(|(index, first)| Placed {
-                index,
-                held: held(first, u32::MAX),
-            }),
-    );
+    // A turn under way sends what it started with and what it publishes.
+    if turn != Some(Some(current)) {
+        let current = sight(Some(current));
+        placed.extend(
+            pending
+                .into_iter()
+                .filter(|(notice, first)| first.is_some() || saw(current, *notice))
+                .map(|(index, first)| Placed {
+                    index,
+                    held: held(first, u32::MAX),
+                }),
+        );
+    }
     placed
+}
+
+/// The notices no turn's row follows in provider order, which a request that
+/// has published nothing is the first to send. Lean `NoticePlacement.firstSent`.
+pub fn first_sent<T>(rows: &[T], is_notice: impl Fn(&T) -> bool) -> &[T] {
+    let turns = rows
+        .iter()
+        .rposition(|row| !is_notice(row))
+        .map_or(0, |last| last + 1);
+    &rows[turns..]
 }
 
 /// Lean `NoticePlacement.covered`, negated: whether a compaction cursor leaves
@@ -210,7 +234,7 @@ pub(super) async fn place_history(
             published_at,
         })
         .collect::<Vec<_>>();
-    let placed = place_notices(&log, sight, sight(Some(current_request_doc_id)));
+    let placed = place_notices(&log, sight, current_request_doc_id);
     drop(log);
     let mut rows = rows.into_iter().map(Some).collect::<Vec<_>>();
     Ok(placed
@@ -223,92 +247,127 @@ pub(super) async fn place_history(
         .collect())
 }
 
-#[derive(serde::Deserialize)]
-struct FloorRow {
-    sequence: u32,
-    message_key: String,
-    request_doc_id: Option<String>,
-    created_at: String,
+/// Lean `NoticePlacement.loadFloor`, over headers read newest first from a
+/// compaction cursor.
+#[derive(Default)]
+struct LoadFloor {
+    /// The owner of the last turn through the cursor, and its newest row.
+    turn: Option<(Option<String>, u32)>,
+    /// A notice has a turn's row behind it, so the cursor may hold it.
+    open: bool,
 }
 
-/// The oldest sequence at or below `cursor` a history load must read to find
-/// every notice the cursor holds: no row through the cursor had read it.
+impl LoadFloor {
+    /// The floor, once a row of an earlier turn settles it: every notice
+    /// before that row stands before the last turn.
+    fn visit(&mut self, sequence: u32, owner: Option<&str>, notice: bool) -> Option<u32> {
+        if notice {
+            self.open |= self.turn.is_some();
+            return None;
+        }
+        match &self.turn {
+            None => {
+                self.turn = Some((owner.map(str::to_owned), sequence));
+                None
+            }
+            Some((turn, _)) if turn.is_some() && turn.as_deref() == owner => None,
+            Some(_) => Some(self.floor(sequence)),
+        }
+    }
+
+    fn floor(&self, before: u32) -> u32 {
+        if self.open {
+            before
+        } else {
+            self.turn.as_ref().map_or(0, |(_, newest)| *newest)
+        }
+    }
+
+    /// The floor once the session's first row has been visited.
+    fn exhausted(&self) -> u32 {
+        self.floor(0)
+    }
+}
+
+/// The oldest sequence a history load past `cursor` reads: enough to find every
+/// notice the cursor holds and the turn the later rows belong to.
 #[cfg(feature = "embedded-node")]
-pub(super) async fn held_floor(
+pub(super) async fn load_floor(
     access: &gents_store::config_client::ConfigAccess,
-    session_scope: &str,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
     cursor: u32,
-) -> Result<Option<u32>> {
-    use gents_protocol::background_completion::{
-        is_background_completion_notification_message_key as is_notice,
-        BACKGROUND_COMPLETION_NOTIFICATION_KEY_GE as GE,
-        BACKGROUND_COMPLETION_NOTIFICATION_KEY_LT as LT,
-    };
-    const PAGE: usize = 256;
-    let read = |upper: u32, notices: String, limit: usize| async move {
-        let response = access
-            .execute(&format!(
-                "{{ AgentMessage(filter: {{ {session_scope}, sequence: {{ _le: {upper} }}{notices} }}, order: {{ sequence: DESC }}, limit: {limit}) {{ sequence message_key request_doc_id created_at }} }}"
-            ))
-            .await?;
-        serde_json::from_value::<Vec<FloorRow>>(response["data"]["AgentMessage"].clone())
-            .context("held notice query omitted AgentMessage rows")
-    };
-    let newest = read(
-        cursor,
-        format!(", message_key: {{ _ge: \"{GE}\", _lt: \"{LT}\" }}"),
-        1,
-    )
-    .await?;
-    if newest.is_empty() {
-        return Ok(None);
-    }
-    let mut sights = Sights::default();
-    let (mut through, mut claimed_at) = (None::<u32>, None::<DateTime<Utc>>);
-    let mut floor = None;
-    let mut upper = cursor;
-    loop {
-        let page = read(upper, String::new(), PAGE).await?;
-        load_sights(
-            access,
-            page.iter()
-                .filter(|row| !is_notice(&row.message_key))
-                .filter_map(|row| row.request_doc_id.as_deref()),
-            &mut sights,
-        )
-        .await?;
-        for row in &page {
-            if is_notice(&row.message_key) {
-                let published_at = parse_time(&row.created_at)?;
-                if through.is_some_and(|through| row.sequence <= through)
-                    || claimed_at.is_some_and(|claimed_at| published_at <= claimed_at)
-                {
-                    return Ok(floor);
+) -> Result<u32> {
+    use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
+    use gents_protocol::output::MessagePublication;
+
+    // The last turn usually fits the first page.
+    const FIRST_PAGE: u64 = 32;
+    const PAGE: u64 = 256;
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
+    let scope = scope.as_str();
+    access
+        .transact_readonly("session.history_load_floor", |txn| {
+            Box::pin(async move {
+                let mut floor = LoadFloor::default();
+                let (mut upper, mut limit) = (cursor, FIRST_PAGE);
+                loop {
+                    let response = txn
+                        .execute(&format!(
+                            "{{ AgentMessage(filter: {{ {scope}, sequence: {{ _le: {upper} }} }}, order: {{ sequence: DESC }}, limit: {limit}) {{ {AGENT_MESSAGE_FIELDS} }} }}"
+                        ))
+                        .await?;
+                    let page = response["data"]["AgentMessage"]
+                        .as_array()
+                        .context("load floor query omitted AgentMessage rows")?
+                        .iter()
+                        .map(|row| decode_transcript_message_row(row).map_err(anyhow::Error::from))
+                        .collect::<Result<Vec<_>>>()?;
+                    // A fork's header names its row; the origin says what it is.
+                    let forks = page
+                        .iter()
+                        .filter(|row| {
+                            matches!(row.message.publication, MessagePublication::Fork { .. })
+                        })
+                        .map(|row| row.doc_id.as_str())
+                        .collect::<Vec<_>>();
+                    let origins = super::output::visible_fork_origins(
+                        txn,
+                        node_did,
+                        requester_did,
+                        &forks,
+                    )
+                    .await?;
+                    for row in &page {
+                        let header = origins.get(&row.doc_id).unwrap_or(&row.message);
+                        if let Some(found) = floor.visit(
+                            row.message.sequence,
+                            header.request_doc_id.as_deref(),
+                            header.completion_notice().is_some(),
+                        ) {
+                            return Ok(found);
+                        }
+                    }
+                    match page.last() {
+                        Some(last) if page.len() as u64 == limit && last.message.sequence > 0 => {
+                            upper = last.message.sequence - 1;
+                            limit = PAGE;
+                        }
+                        _ => return Ok(floor.exhausted()),
+                    }
                 }
-                floor = Some(row.sequence);
-                continue;
-            }
-            match row
-                .request_doc_id
-                .as_deref()
-                .and_then(|owner| sights.get(owner))
-            {
-                Some(Sight::Through(sequence)) => through = through.max(Some(*sequence)),
-                Some(Sight::ClaimedAt(at)) => claimed_at = claimed_at.max(Some(*at)),
-                Some(Sight::Unknown) | None => {}
-            }
-        }
-        match page.last() {
-            Some(last) if page.len() == PAGE && last.sequence > 0 => upper = last.sequence - 1,
-            _ => return Ok(floor),
-        }
-    }
+            })
+        })
+        .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use gents_lean_vocab::families::contracts_notice_placement as model;
+    use gents_protocol::message::Message;
 
     #[test]
     fn notices_stand_where_the_lean_model_places_them() {
@@ -335,9 +394,55 @@ mod tests {
                     published_at: row.published.map(time),
                 })
                 .collect::<Vec<_>>();
-            let current = sight(Some(&owners[usize::try_from(case.current).unwrap()]));
+            let current = &owners[usize::try_from(case.current).unwrap()];
             let placed = place_notices(&log, sight, current);
+            let sequence = |at: usize| u64::from(log[at].sequence);
+            let profile = gents_loop::provider_input::ProviderInputProfile::ClaudeMessages;
+            let rows = placed
+                .iter()
+                .map(|row| {
+                    let sequence = log[row.index].sequence;
+                    (sequence, Message::user(sequence.to_string()))
+                })
+                .collect::<Vec<_>>();
+            let kept = |at: usize, cursor: u32| {
+                let row: &Placed = &placed[at];
+                kept_after(log[row.index].sequence, row.held.as_ref(), cursor)
+            };
+            let notice = |at: usize| log[placed[at].index].published_at.is_some();
+            let unsplittable =
+                gents_loop::compaction::splits_without_cursor(profile, &rows, notice, kept);
+            let floor = |cursor: u32| {
+                let mut floor = LoadFloor::default();
+                log.iter()
+                    .rev()
+                    .filter(|row| row.sequence <= cursor)
+                    .find_map(|row| {
+                        floor.visit(row.sequence, row.owner, row.published_at.is_some())
+                    })
+                    .unwrap_or_else(|| floor.exhausted())
+            };
             model::NoticePlacementOutput {
+                splits: (1..=rows.len())
+                    .map(|split| {
+                        (!unsplittable.contains(&split))
+                            .then(|| {
+                                gents_loop::compaction::compacted_through_sequence(
+                                    profile, &rows, split,
+                                )
+                            })
+                            .flatten()
+                            .map(u64::from)
+                    })
+                    .collect(),
+                floors: log
+                    .iter()
+                    .map(|row| u64::from(floor(row.sequence)))
+                    .collect(),
+                first_sent: first_sent(&placed, |row| log[row.index].published_at.is_some())
+                    .iter()
+                    .map(|row| sequence(row.index))
+                    .collect(),
                 order: placed
                     .iter()
                     .map(|row| case.rows[row.index].sequence)

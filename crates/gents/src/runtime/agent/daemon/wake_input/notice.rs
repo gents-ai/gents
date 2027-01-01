@@ -14,8 +14,6 @@ use gents_toolcalls::{
 };
 use serde_json::json;
 
-use super::CurrentNotice;
-
 struct View {
     action: &'static str,
     basis: &'static str,
@@ -107,10 +105,10 @@ pub(in crate::runtime::agent::daemon) fn project_history(
 pub(super) async fn status_section(
     access: &ConfigAccess,
     request: &AgentRequest,
-    current: &[CurrentNotice],
+    notices: &[&CompletionNotice],
 ) -> Option<String> {
-    let mut lines = Vec::with_capacity(current.len());
-    for notice in current.iter().filter_map(|row| row.notice.as_ref()) {
+    let mut lines = Vec::new();
+    for notice in notices {
         lines.push(status(access, request, notice).await.to_string());
     }
     (!lines.is_empty()).then(|| {
@@ -121,7 +119,7 @@ pub(super) async fn status_section(
     })
 }
 
-const FRAMING: &str = "State of the background execution results this turn answers. Their status describes a turn/tool result, not assignment completion.";
+const FRAMING: &str = "State of the background execution results new to this turn. Their status describes a turn/tool result, not assignment completion.";
 
 async fn status(
     access: &ConfigAccess,

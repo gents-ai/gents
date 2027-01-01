@@ -220,17 +220,28 @@ structure NoticePlacementOutput where
   order : List Nat
   /-- The provider rows left by a compaction cursor at each row's sequence. -/
   loaded : List (List Nat)
+  /-- The cursor of each split of the provider rows, after one row and up. -/
+  splits : List (Option Nat)
+  /-- Where a history read past a cursor at each row's sequence starts. -/
+  floors : List Nat
+  firstSent : List Nat
   deriving Lean.ToJson
 
-/-- Where each notice stands and what a compaction cursor leaves: production
-`place_notices` and `Placed::kept_after`. -/
+/-- Where each notice stands, what a compaction cursor leaves and which splits
+it expresses: production `place_notices`, `first_sent`, `kept_after`,
+`splits_without_cursor` and `LoadFloor`. -/
 @[conformance_family]
 def noticePlacement : Family NoticePlacementInput NoticePlacementOutput where
   inputs := NoticePlacementCase.cases.map .ofCase
   model := fun i =>
     let witness := (NoticePlacementCase.cases.find? (·.name == i.name)).getD
       ⟨i.name, [], 0, []⟩
-    { order := witness.order, loaded := witness.rows.map fun row => witness.loaded row.sequence }
+    { order := witness.order
+    , loaded := witness.rows.map fun row => witness.loaded row.sequence
+    , splits := witness.splits
+    , floors := witness.rows.map fun row =>
+        PromptAssembly.NoticePlacement.loadFloor witness.rows row.sequence
+    , firstSent := witness.firstSent }
 
 structure WakeProviderOrderInput where
   placement : NoticePlacementInput

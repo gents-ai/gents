@@ -86,15 +86,16 @@ pub async fn load_sequenced_history_for_request(
         identity::Did::new(request.agent_did.clone())?,
     );
     let started = std::time::Instant::now();
-    let floor = match after_sequence {
-        Some(cursor) => {
-            let scope = gents_protocol::session::filed_session_scope_filter(
-                &request.node_did,
-                &request.session_id,
-                request.requester_did.as_deref(),
-            );
-            super::notice_placement::held_floor(&access, &scope, cursor).await?
-        }
+    let after = match after_sequence {
+        Some(cursor) => super::notice_placement::load_floor(
+            &access,
+            &request.node_did,
+            &request.session_id,
+            request.requester_did.as_deref(),
+            cursor,
+        )
+        .await?
+        .checked_sub(1),
         None => None,
     };
     let mut history = super::output::sequenced::load_sequenced_messages_using(
@@ -104,7 +105,7 @@ pub async fn load_sequenced_history_for_request(
         request.requester_did.as_deref(),
         super::output::sequenced::SequencedMessageFilter {
             through_sequence,
-            after_sequence: floor.map_or(after_sequence, |floor| floor.checked_sub(1)),
+            after_sequence: after,
             exclude_request_doc_id: (!include_request_input).then_some(request.doc_id.as_str()),
             replay_profile: Some(provider_profile),
             output_reads: super::output::sequenced::OutputReads::default(),
@@ -123,10 +124,12 @@ pub async fn load_sequenced_history_for_request(
     Ok(history)
 }
 
+/// Whether the request already holds its authored row under `input`.
 #[cfg(feature = "embedded-node")]
 pub async fn resumed_request_has_published_input(
     node: &std::sync::Arc<EmbeddedNode>,
     request: &gents_protocol::row::AgentRequest,
+    input: &str,
 ) -> Result<bool> {
     let access = gents_store::config_client::ConfigAccess::local_as(
         node.clone(),
@@ -138,7 +141,7 @@ pub async fn resumed_request_has_published_input(
         request.requester_did.as_deref(),
     );
     let key = gents_store::graphql::escape_graphql_string(
-        &gents_protocol::output::rows::authored_message_key(&request.doc_id, "prompt"),
+        &gents_protocol::output::rows::authored_message_key(&request.doc_id, input),
     );
     let fields = gents_protocol::output::rows::AGENT_MESSAGE_FIELDS;
     let response = access

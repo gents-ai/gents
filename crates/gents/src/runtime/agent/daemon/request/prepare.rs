@@ -64,6 +64,8 @@ pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {
 #[derive(Clone, Copy)]
 pub(super) struct PromptAssembly<'a> {
     pub(super) request_context_message: &'a Option<Message>,
+    /// The notifications a wake answers.
+    pub(super) current_notices: &'a [super::super::wake_input::CurrentNotice],
     pub(super) folded_prompts: &'a [FoldedPrompt],
     pub(super) message_times:
         &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
@@ -104,10 +106,12 @@ impl AgentDaemon {
                 .await
                 .context("validating current WorkspaceRoot policy for fresh request")?;
         }
+        // A retry sends its parent's prompt, so it publishes none of its own.
+        let retried = session::retry_has_published_input(&self.node, request).await?;
+        let own_input = if retried { "context" } else { "prompt" };
         let resume_same_request = resumed_from_backend
-            && session::resumed_request_has_published_input(&self.node, request).await?;
-        let resume_from_history =
-            resume_same_request || session::retry_has_published_input(&self.node, request).await?;
+            && session::resumed_request_has_published_input(&self.node, request, own_input).await?;
+        let resume_from_history = resume_same_request || retried;
         let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let aggregate_token_budget =
             crate::turn::completion_factory::aggregate_token_budget_for_request(&access, request)
@@ -266,6 +270,8 @@ impl AgentDaemon {
         if timed || !resume_same_request {
             let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let through = lifecycle.background_completion_input_through_sequence();
+            // A resumed request's own rows are past what its claim snapshotted.
+            let history_through = through.filter(|_| !resume_same_request);
             if timed {
                 message_times = session::message_times::load(
                     &access,
@@ -274,7 +280,7 @@ impl AgentDaemon {
                         session_id: request.session_id.clone(),
                         requester_did: request.requester_did.clone(),
                     },
-                    through,
+                    history_through,
                 )
                 .await?;
             }
@@ -284,17 +290,21 @@ impl AgentDaemon {
                     &access,
                     request,
                     request_context_message,
-                    &current_notices,
+                    &current_notices
+                        .iter()
+                        .filter_map(|current| current.notice.as_ref())
+                        .collect::<Vec<_>>(),
                 )
                 .await;
             }
         }
-        let (built, replay, prior_file_activity) = self
+        let (built, replay, prior_file_activity, request_context_message) = self
             .assemble_prompt(
                 lifecycle,
                 inputs,
                 PromptAssembly {
                     request_context_message: &request_context_message,
+                    current_notices: &current_notices,
                     folded_prompts: &folded_prompts,
                     message_times: &message_times,
                 },
@@ -330,7 +340,12 @@ impl AgentDaemon {
         lifecycle: &gents_session::request::lifecycle::RequestLifecycle,
         inputs: RequestInputs<'_>,
         assembly: PromptAssembly<'_>,
-    ) -> Result<(BuiltPrompt, LoopReplayInput, compaction::FileActivity)> {
+    ) -> Result<(
+        BuiltPrompt,
+        LoopReplayInput,
+        compaction::FileActivity,
+        Option<Message>,
+    )> {
         let RequestInputs {
             request,
             request_commit_cid,
@@ -410,7 +425,7 @@ impl AgentDaemon {
             let mut sequenced_history = session::load_sequenced_history_for_request(
                 &self.node,
                 request,
-                background_cutoff,
+                background_cutoff.filter(|_| !resume_same_request),
                 prior_cursor,
                 provider_profile,
                 resume_same_request,
@@ -427,6 +442,26 @@ impl AgentDaemon {
             ))
             .await?;
             super::super::wake_input::project_history(&mut sequenced_history)?;
+            // A wake states the notifications it claimed; any other request
+            // states those it is the first to send.
+            let stated = if assembly.current_notices.is_empty() && !resume_same_request {
+                super::super::wake_input::with_status(
+                    &compaction_access,
+                    request,
+                    assembly.request_context_message.clone(),
+                    &session::first_sent(&sequenced_history, |row| row.completion_notice.is_some())
+                        .iter()
+                        .filter_map(|row| row.completion_notice.as_ref())
+                        .collect::<Vec<_>>(),
+                )
+                .await
+            } else {
+                assembly.request_context_message.clone()
+            };
+            let assembly = PromptAssembly {
+                request_context_message: &stated,
+                ..assembly
+            };
             let protected_call_ids =
                 load_protected_plugin_call_ids(&compaction_access, request, &sequenced_history)
                     .await;
@@ -679,7 +714,7 @@ impl AgentDaemon {
                 prior_file_activity = updated_file_activity;
             }
 
-            return Ok::<_, anyhow::Error>((built, replay, prior_file_activity));
+            return Ok::<_, anyhow::Error>((built, replay, prior_file_activity, stated));
         }
         unreachable!("bounded prompt assembly retry returns")
     }
@@ -744,6 +779,32 @@ impl AgentDaemon {
             &options,
             self.agent_config.context_window,
         )?;
+        let sequence_rows = sequenced_history
+            .iter()
+            .map(|row| {
+                (
+                    row.sequence,
+                    gents_loop::provider_input::message_time::project_message(
+                        &row.message,
+                        message_time_mode,
+                        message_times.get(&row.document_id).copied(),
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
+        let kept = |index: usize, cursor: u32| {
+            let row = &sequenced_history[index];
+            session::kept_after(row.sequence, row.held.as_ref(), cursor)
+        };
+        // Without a moved notice every split has its cursor.
+        if sequenced_history.iter().any(|row| row.held.is_some()) {
+            options.unsplittable = compaction::splits_without_cursor(
+                provider_profile,
+                &sequence_rows,
+                |index| sequenced_history[index].completion_notice.is_some(),
+                kept,
+            );
+        }
         options.provider_call.admission = Some(admission_context.for_call(CallKind::Compaction, 1));
         options.provider_call.capture = capture.cloned();
         options.provider_call.files = Some(files.clone());
@@ -815,26 +876,10 @@ impl AgentDaemon {
             repaired
         };
         if let Some(exact) = result.exact_reduction() {
-            let sequence_rows = sequenced_history
-                .iter()
-                .map(|row| {
-                    (
-                        row.sequence,
-                        gents_loop::provider_input::message_time::project_message(
-                            &row.message,
-                            message_time_mode,
-                            message_times.get(&row.document_id).copied(),
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
             let compacted_through_sequence = compaction::session_cursor_for_reduction(
                 provider_profile,
                 &sequence_rows,
-                |index, cursor| {
-                    let row = &sequenced_history[index];
-                    session::kept_after(row.sequence, row.held.as_ref(), cursor)
-                },
+                kept,
                 prior_provider_prefix,
                 exact,
             )?
