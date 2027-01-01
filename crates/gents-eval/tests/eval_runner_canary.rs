@@ -826,45 +826,62 @@ async fn a_failing_first_stage_skips_the_second_and_grades_it_skipped_prerequisi
 
 #[nuclei::test]
 async fn a_slot_whose_provider_dropped_its_streams_is_attempted_again() {
-    let backend = ScriptedBackend::start_with_plans(MODEL, answering_plans()).unwrap();
-    backend.hold(SOLO_MARKER).close();
+    let mut plans = answering_plans();
+    plans[2] = StreamPlan::new(
+        SOLO_MARKER,
+        vec![
+            StreamResponse::Disconnect,
+            StreamResponse::completes(SOLO_MARKER, ["reported"]),
+        ],
+    );
+    let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
     let (canary, mut request) = canary_request(backend.endpoint(), "run-dropped").await;
+    let mut profile = profile_document(&canary.owner, "canary-fast-retry", "canary-backend", MODEL);
+    profile["execution_id"] = json!("canary-fast-retry-exec");
+    canary
+        .install(vec![
+            (
+                Collection::InferenceRetryPolicy,
+                json!({
+                    "node_did": canary.owner,
+                    "retry_policy_id": "canary-fast-retry",
+                    "max_transport_retries": 0,
+                    "backoff_ms": [1],
+                    "max_rate_limit_wait_ms": 10,
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": canary.owner,
+                    "execution_id": "canary-fast-retry-exec",
+                    "retry_policy_id": "canary-fast-retry",
+                }),
+            ),
+            (Collection::InferenceProfile, profile),
+        ])
+        .await;
+    request.cells[0].inference_profile_id = "canary-fast-retry".into();
     request.case_ids = Some(vec!["one-stage".into()]);
     request.max_infra_retries = 2;
     let executor = canary.executor();
     let registry = CheckRegistry::builtin();
-    let options = RunOptions::default();
-    let mut trial_changes =
-        gents_store::subscription_source::subscribe_collections(&canary._home.node, ["EvalTrial"])
-            .unwrap();
-    let provider_returns = async {
-        loop {
-            let trials = load_trials(&canary.access, &request.owner, &request.run_id)
-                .await
-                .unwrap();
-            if trials.iter().any(|trial| trial.completion.is_some()) {
-                backend.release(SOLO_MARKER);
-                break;
-            }
-            trial_changes
-                .recv()
-                .await
-                .expect("the trial change stream stays open");
-        }
+    let options = RunOptions {
+        poll_backoff_base: Duration::from_millis(10),
+        poll_backoff_cap: Duration::from_millis(50),
+        ..RunOptions::default()
     };
 
-    let (outcome, ()) = nuclei::join!(
-        run(
-            &canary.access,
-            &request,
-            &executor,
-            &registry,
-            CancellationToken::new(),
-            &options,
-        ),
-        provider_returns
-    );
-    let outcome = outcome.unwrap();
+    let outcome = run(
+        &canary.access,
+        &request,
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        &options,
+    )
+    .await
+    .unwrap();
 
     let mut trials = load_trials(&canary.access, &request.owner, &request.run_id)
         .await
@@ -2068,6 +2085,8 @@ async fn pooled_node_oauth_provider_rate_limit_grades_not_evidence_not_subject_f
     let options = RunOptions {
         allow_node_oauth: true,
         scope: ScopeSelection::Pooled,
+        poll_backoff_base: Duration::from_millis(10),
+        poll_backoff_cap: Duration::from_millis(50),
         ..RunOptions::default()
     };
     let outcome = run(

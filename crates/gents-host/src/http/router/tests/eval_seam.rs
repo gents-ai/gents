@@ -888,7 +888,7 @@ async fn eval_http_catalog_case_detail_and_guards() {
     .await;
 }
 
-#[nuclei::test]
+#[nuclei::test(threads = 4)]
 async fn eval_http_launch_stream_trial_detail_and_batch() {
     let backend = ScriptedBackend::start_with_plans(
         "scripted-model",
@@ -912,7 +912,6 @@ async fn eval_http_launch_stream_trial_detail_and_batch() {
     .unwrap();
     let harness = EvalSeamHarness::start(backend.endpoint()).await;
 
-    // 1. Launch single-case run via POST /eval/launch with explicit case_ids and scope: Auto.
     let mut single_req = harness.launch_req("run-alpha-1", "suite-alpha", EvalLaunchScope::Auto);
     single_req.case_ids = Some(vec!["case-pass".into()]);
     let launch_resp = harness
@@ -923,17 +922,51 @@ async fn eval_http_launch_stream_trial_detail_and_batch() {
     assert_eq!(receipt.run_id, "run-alpha-1");
     assert_eq!(receipt.planned_slots, 1);
 
-    // 2. Follow SSE stream until completion.
-    let events = harness.read_sse_until_complete("run-alpha-1").await;
+    let pooled_resp = harness
+        .post_as(
+            &harness.user_endpoint,
+            EVAL_LAUNCH_PATH,
+            &harness.launch_req("run-beta-pooled", "suite-beta", EvalLaunchScope::Pooled),
+        )
+        .await;
+    assert_eq!(pooled_resp.status(), StatusCode::OK);
+
+    let batch_resp = harness
+        .post_as(
+            &harness.user_endpoint,
+            EVAL_LAUNCH_BATCH_PATH,
+            &EvalBatchLaunchRequest {
+                batch_id: "batch-1".into(),
+                runs: vec![
+                    harness.launch_req("batch-alpha", "suite-alpha", EvalLaunchScope::Isolated),
+                    harness.launch_req("batch-beta", "suite-beta", EvalLaunchScope::Isolated),
+                ],
+            },
+        )
+        .await;
+    assert_eq!(batch_resp.status(), StatusCode::OK);
+    let batch_receipt: EvalBatchLaunchReceipt = batch_resp.json().await.unwrap();
+    assert_eq!(batch_receipt.batch_id, "batch-1");
+    assert_eq!(batch_receipt.runs.len(), 2);
+
+    let (events, pooled_events, batch_alpha_events, batch_beta_events) = futures::future::join4(
+        harness.read_sse_until_complete("run-alpha-1"),
+        harness.read_sse_until_complete("run-beta-pooled"),
+        harness.read_sse_until_complete("batch-alpha"),
+        harness.read_sse_until_complete("batch-beta"),
+    )
+    .await;
     assert!(
         events.iter().any(|(name, _)| name == "snapshot"),
         "expected snapshot event in {events:?}"
     );
-    assert_eq!(
-        events.last().map(|(name, _)| name.as_str()),
-        Some("complete"),
-        "expected clean SSE complete event: {events:?}"
-    );
+    for stream_events in [events, pooled_events, batch_alpha_events, batch_beta_events] {
+        assert_eq!(
+            stream_events.last().map(|(name, _)| name.as_str()),
+            Some("complete"),
+            "expected clean SSE complete event: {stream_events:?}"
+        );
+    }
 
     // 3. GET /eval/runs lists the completed run.
     let runs_resp = harness.get_as(&harness.user_endpoint, EVAL_RUNS_PATH).await;
@@ -1012,50 +1045,7 @@ async fn eval_http_launch_stream_trial_detail_and_batch() {
     assert!(!serialized.contains("access_token"));
     assert!(!serialized.contains("refresh_token"));
 
-    // 6. Launch with explicit scope: Pooled on suite-beta.
-    let pooled_resp = harness
-        .post_as(
-            &harness.user_endpoint,
-            EVAL_LAUNCH_PATH,
-            &harness.launch_req("run-beta-pooled", "suite-beta", EvalLaunchScope::Pooled),
-        )
-        .await;
-    assert_eq!(pooled_resp.status(), StatusCode::OK);
-    let pooled_events = harness.read_sse_until_complete("run-beta-pooled").await;
-    assert_eq!(
-        pooled_events.last().map(|(n, _)| n.as_str()),
-        Some("complete")
-    );
-    let pooled_detail: EvalRunDetailResponse = harness
-        .get_as(&harness.user_endpoint, "/eval/runs/run-beta-pooled")
-        .await
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(pooled_detail.status, EvalRunStatus::Completed);
-
-    // 7. POST /eval/launch-batch launches 2 suites sharing the host's TrialBudget.
-    let batch_resp = harness
-        .post_as(
-            &harness.user_endpoint,
-            EVAL_LAUNCH_BATCH_PATH,
-            &EvalBatchLaunchRequest {
-                batch_id: "batch-1".into(),
-                runs: vec![
-                    harness.launch_req("batch-alpha", "suite-alpha", EvalLaunchScope::Isolated),
-                    harness.launch_req("batch-beta", "suite-beta", EvalLaunchScope::Isolated),
-                ],
-            },
-        )
-        .await;
-    assert_eq!(batch_resp.status(), StatusCode::OK);
-    let batch_receipt: EvalBatchLaunchReceipt = batch_resp.json().await.unwrap();
-    assert_eq!(batch_receipt.batch_id, "batch-1");
-    assert_eq!(batch_receipt.runs.len(), 2);
-
-    for run_id in ["batch-alpha", "batch-beta"] {
-        let events = harness.read_sse_until_complete(run_id).await;
-        assert_eq!(events.last().map(|(n, _)| n.as_str()), Some("complete"));
+    for run_id in ["run-beta-pooled", "batch-alpha", "batch-beta"] {
         let detail: EvalRunDetailResponse = harness
             .get_as(&harness.user_endpoint, &format!("/eval/runs/{run_id}"))
             .await

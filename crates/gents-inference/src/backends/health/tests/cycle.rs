@@ -566,24 +566,36 @@ fn backend_index_for(prefix: &str, backend_id: &str) -> u64 {
         .unwrap_or_else(|| panic!("unexpected backend id {backend_id}, expected {prefix}<index>"))
 }
 
-fn backend_indexes(prefix: &str, backend_ids: impl IntoIterator<Item = String>) -> Vec<u64> {
+fn backend_indexes_by<F>(backend_ids: impl IntoIterator<Item = String>, resolve: F) -> Vec<u64>
+where
+    F: Fn(&str) -> u64,
+{
     backend_ids
         .into_iter()
-        .map(|backend_id| backend_index_for(prefix, &backend_id))
+        .map(|backend_id| resolve(&backend_id))
         .collect()
 }
 
-async fn measured_entries(
-    prefix: &str,
+fn backend_indexes(prefix: &str, backend_ids: impl IntoIterator<Item = String>) -> Vec<u64> {
+    backend_indexes_by(backend_ids, |backend_id| {
+        backend_index_for(prefix, backend_id)
+    })
+}
+
+async fn measured_entries_by<F>(
     health: &BackendHealthMap,
-) -> Vec<(u64, BackendHealthState, u64)> {
+    resolve: F,
+) -> Vec<(u64, BackendHealthState, u64)>
+where
+    F: Fn(&str) -> u64,
+{
     let mut entries = health
         .snapshot()
         .await
         .into_values()
         .map(|snapshot| {
             (
-                backend_index_for(prefix, &snapshot.backend_id),
+                resolve(&snapshot.backend_id),
                 snapshot.state,
                 u64::from(snapshot.failure_count),
             )
@@ -593,105 +605,147 @@ async fn measured_entries(
     entries
 }
 
-const RETENTION_CASES_AT_ONCE: usize = 4;
+async fn measured_entries(
+    prefix: &str,
+    health: &BackendHealthMap,
+) -> Vec<(u64, BackendHealthState, u64)> {
+    measured_entries_by(health, |backend_id| backend_index_for(prefix, backend_id)).await
+}
 
-#[nuclei::test(threads = 4)]
+fn retention_backend(
+    fixture: &CycleFixture,
+    listener: &ScriptedBackend,
+    id: &str,
+    target: &str,
+) -> gents_documents::InferenceBackend {
+    let endpoint = if target == "unreachable" {
+        format!("{}/missing", listener.endpoint())
+    } else {
+        listener.endpoint().to_owned()
+    };
+    let mut backend = fixture.backend(id, endpoint);
+    backend.discovery_timeout_secs =
+        Some(i64::try_from(gents_store::test_support::UNREACHED_DEADLINE.as_secs()).unwrap());
+    if target == "node_oauth" {
+        backend.provider_kind =
+            crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+        backend.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+    }
+    backend
+}
+
+#[nuclei::test]
 async fn cycle_retention_matches_the_lean_model() {
-    use futures::StreamExt as _;
     use gents_lean_vocab::families::backend_health_retention_cycle as family;
     let fixture = CycleFixture::new().await;
     let node = fixture.db.node.clone();
     let listener = ScriptedBackend::start("test-model", Vec::new()).unwrap();
     let client = net::http::Client::new(gents_store::test_support::test_edge());
     let cases = family::cases::<BackendHealthState, String>();
-    futures::stream::iter(cases.into_iter().enumerate())
-        .map(|(number, case)| {
-            let (fixture, node, listener, client) = (&fixture, &node, &listener, &client);
-            async move {
-                let prefix = format!("c{number}-{BACKEND_PREFIX}");
-                let backend_id = |id: u64| format!("{prefix}{id}");
-                let health = BackendHealthMap::new();
-                for entry in &case.input.entries {
-                    health
-                        .set_for_test(
-                            backend_id(entry.id),
-                            entry.state,
-                            u32::try_from(entry.failure_count).unwrap(),
-                        )
-                        .await;
-                }
-                let mut backends = Vec::new();
-                for wire in &case.input.backends {
-                    let endpoint = match wire.target.as_str() {
-                        "unreachable" => format!("{}/missing", listener.endpoint().to_owned()),
-                        _ => listener.endpoint().to_owned(),
-                    };
-                    let mut backend = fixture.backend(&backend_id(wire.id), endpoint);
-                    backend.discovery_timeout_secs = Some(
-                        i64::try_from(gents_store::test_support::UNREACHED_DEADLINE.as_secs())
-                            .unwrap(),
-                    );
-                    if wire.target == "node_oauth" {
-                        backend.provider_kind =
-                            crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
-                        backend.auth =
-                            gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+
+    let mut seeded = rapidhash::RapidHashMap::<(u64, bool, bool), String>::default();
+    for case in &cases {
+        for wire in &case.input.backends {
+            if wire.target == "node_oauth" {
+                continue;
+            }
+            let unreachable = wire.target == "unreachable";
+            let key = (wire.id, unreachable, wire.status_unknown);
+            if seeded.contains_key(&key) {
+                continue;
+            }
+            let tag = match (unreachable, wire.status_unknown) {
+                (true, true) => "xu",
+                (true, false) => "xh",
+                (false, true) => "ru",
+                (false, false) => "rh",
+            };
+            let id = format!("{BACKEND_PREFIX}{tag}-{}", wire.id);
+            let backend = retention_backend(&fixture, &listener, &id, &wire.target);
+            fixture
+                .seed(
+                    &backend,
+                    if wire.status_unknown {
+                        "unknown"
                     } else {
-                        fixture
-                            .seed(
-                                &backend,
-                                if wire.status_unknown {
-                                    "unknown"
-                                } else {
-                                    "healthy"
-                                },
-                            )
-                            .await;
-                    }
-                    backends.push(backend);
-                }
-                let cancel = CancellationToken::new();
-                if case.input.cancelled {
-                    cancel.cancel();
-                }
-                let options = BackendProberOptions {
-                    failure_threshold_k: u32::try_from(case.input.threshold_k).unwrap(),
-                    probe_timeout: gents_store::test_support::UNREACHED_DEADLINE,
-                    ..probe_options()
-                };
-                let outcome = probe_selected_backends(
-                    node,
-                    client,
-                    &backends,
-                    ProbeEnv {
-                        now: Utc::now(),
-                        health_map: &health,
-                        options: &options,
-                        cancel: Some(&cancel),
-                        progress: None,
+                        "healthy"
                     },
-                    None,
-                    None,
                 )
                 .await;
-                case.check(family::CycleOutput {
-                    entries: measured_entries(&prefix, &health)
-                        .await
-                        .into_iter()
-                        .map(|(id, state, failure_count)| family::EntryWire {
-                            id,
-                            state,
-                            failure_count,
-                        })
-                        .collect(),
-                    flipped: backend_indexes(&prefix, outcome.flipped),
-                    promotable: backend_indexes(&prefix, outcome.promotable),
-                });
-            }
-        })
-        .buffer_unordered(RETENTION_CASES_AT_ONCE)
-        .for_each(|()| async {})
+            seeded.insert(key, id);
+        }
+    }
+
+    for (number, case) in cases.into_iter().enumerate() {
+        let mut id_by_slot = rapidhash::RapidHashMap::<u64, String>::default();
+        let mut slot_by_id = rapidhash::RapidHashMap::<String, u64>::default();
+        let mut backends = Vec::with_capacity(case.input.backends.len());
+        for wire in &case.input.backends {
+            let unreachable = wire.target == "unreachable";
+            let id = if wire.target == "node_oauth" {
+                format!("{BACKEND_PREFIX}no{number}-{}", wire.id)
+            } else {
+                seeded[&(wire.id, unreachable, wire.status_unknown)].clone()
+            };
+            let backend = retention_backend(&fixture, &listener, &id, &wire.target);
+            id_by_slot.insert(wire.id, id.clone());
+            slot_by_id.insert(id, wire.id);
+            backends.push(backend);
+        }
+        let health = BackendHealthMap::new();
+        for entry in &case.input.entries {
+            let id = id_by_slot.get(&entry.id).cloned().unwrap_or_else(|| {
+                let id = format!("{BACKEND_PREFIX}only-{}", entry.id);
+                slot_by_id.insert(id.clone(), entry.id);
+                id
+            });
+            health
+                .set_for_test(id, entry.state, u32::try_from(entry.failure_count).unwrap())
+                .await;
+        }
+        let resolve = |backend_id: &str| -> u64 {
+            *slot_by_id
+                .get(backend_id)
+                .unwrap_or_else(|| panic!("unexpected backend id {backend_id}"))
+        };
+        let cancel = CancellationToken::new();
+        if case.input.cancelled {
+            cancel.cancel();
+        }
+        let options = BackendProberOptions {
+            failure_threshold_k: u32::try_from(case.input.threshold_k).unwrap(),
+            probe_timeout: gents_store::test_support::UNREACHED_DEADLINE,
+            ..probe_options()
+        };
+        let outcome = probe_selected_backends(
+            &node,
+            &client,
+            &backends,
+            ProbeEnv {
+                now: Utc::now(),
+                health_map: &health,
+                options: &options,
+                cancel: Some(&cancel),
+                progress: None,
+            },
+            None,
+            None,
+        )
         .await;
+        case.check(family::CycleOutput {
+            entries: measured_entries_by(&health, resolve)
+                .await
+                .into_iter()
+                .map(|(id, state, failure_count)| family::EntryWire {
+                    id,
+                    state,
+                    failure_count,
+                })
+                .collect(),
+            flipped: backend_indexes_by(outcome.flipped, resolve),
+            promotable: backend_indexes_by(outcome.promotable, resolve),
+        });
+    }
     node.shutdown().await.expect("node shutdown");
 }
 
