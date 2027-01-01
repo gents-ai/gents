@@ -695,6 +695,33 @@ fn a_linked_settings_file_is_kept_and_nothing_it_leads_to_is_excluded() {
     assert!(protection.snapshot().contains(&kept));
 }
 
+#[test]
+fn command_access_to_kept_names_conforms_to_the_model() {
+    use gents_lean_vocab::families::tool_policy_operator_paths_command_access as family;
+    family::replay(|input| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let name = root.join(if input.shell_settings {
+            "shell.json"
+        } else {
+            "credential"
+        });
+        let target = root.join("target");
+        std::fs::write(&target, "led to").unwrap();
+        if input.linked {
+            std::os::unix::fs::symlink(&target, &name).unwrap();
+        } else {
+            std::fs::write(&name, "kept").unwrap();
+        }
+        let protection = CredentialProtection::capture([name.clone()]).unwrap();
+        let denied = protection.snapshot();
+        family::CommandAccess {
+            uses_target: input.linked && !denied.contains(&target),
+            replaces_name: !denied.contains(&name) && !protection.kept.contains(&name),
+        }
+    });
+}
+
 fn write_identity_config(home: &Path, custom_key: &Path) {
     gents_store::local::home::write_init_config(
         home,

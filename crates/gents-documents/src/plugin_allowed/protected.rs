@@ -269,12 +269,12 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
                 })
                 .unwrap_or_else(|| (PathBuf::new(), path));
             let spelled = stored.join(missing);
-            let folded = fold_case(missing);
+            let folded = PathBuf::from(fold_case(missing));
             return Ok(paths.iter().any(|guarded| {
                 spelled.starts_with(guarded)
                     || guarded
                         .strip_prefix(&stored)
-                        .is_ok_and(|rest| fold_case(rest) == folded)
+                        .is_ok_and(|rest| folded.starts_with(fold_case(rest)))
             }));
         }
         Err(error) => return Err(error),
