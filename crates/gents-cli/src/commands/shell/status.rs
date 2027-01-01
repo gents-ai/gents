@@ -593,23 +593,24 @@ mod tests {
 
     #[nuclei::test]
     async fn the_next_run_starts_only_once_a_cut_run_s_leader_is_reaped() {
-        async fn reap(reaped: &Cell<bool>) {
-            reaped.set(true);
-        }
         let (updates, _inputs) = channel();
         let close = CancellationToken::new();
-        let reaped = Cell::new(false);
-        let (mut runs, mut reaped_before_next) = (0, None);
+        let reaped = CancellationToken::new();
+        let runs = Cell::new(0);
         let run = || {
-            runs += 1;
-            if runs == 2 {
-                reaped_before_next = Some(reaped.get());
+            runs.set(runs.get() + 1);
+            if runs.get() == 2 {
                 close.cancel();
             }
-            cut(reap(&reaped))
+            cut(reaped.cancelled())
         };
-        repeat(run, Duration::ZERO, &close, &updates).await;
-        assert_eq!(reaped_before_next, Some(true));
+        // A pause of no length has fired by its first poll, so only the reap can hold a run back.
+        let mut repeating = std::pin::pin!(repeat(run, Duration::ZERO, &close, &updates));
+        assert!(repeating.as_mut().now_or_never().is_none());
+        assert_eq!(runs.get(), 1);
+        reaped.cancel();
+        assert!(repeating.now_or_never().is_some());
+        assert_eq!(runs.get(), 2);
     }
 
     #[nuclei::test]
