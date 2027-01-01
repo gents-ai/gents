@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::fmt::Write as _;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
@@ -449,7 +450,21 @@ fn run_again(test: &str) -> nuclei::process::Command {
 }
 
 #[derive(Clone, Default)]
-struct Warned(Arc<Mutex<Vec<&'static str>>>);
+struct Warned(Arc<Mutex<Vec<(&'static str, String)>>>);
+
+impl Warned {
+    fn take(&self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut self.0.lock().unwrap())
+    }
+}
+
+struct Text(String);
+
+impl tracing::field::Visit for Text {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, "{field}={value:?} ");
+    }
+}
 
 impl tracing::Subscriber for Warned {
     fn enabled(&self, record: &tracing::Metadata<'_>) -> bool {
@@ -462,32 +477,28 @@ impl tracing::Subscriber for Warned {
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        self.0.lock().unwrap().push(event.metadata().target());
+        let mut text = Text(String::new());
+        event.record(&mut text);
+        let heard = (event.metadata().target(), text.0);
+        self.0.lock().unwrap().push(heard);
     }
     fn enter(&self, _: &tracing::span::Id) {}
     fn exit(&self, _: &tracing::span::Id) {}
 }
 
-#[nuclei::test]
-async fn the_system_log_is_given_the_targets_the_status_warnings_carry() {
+/// External premise: a filter that matches no test exits 0.
+const PASSED: i32 = 7;
+
+/// Runs `test` again as a process of its own, whose one subscriber no other test's records reach.
+/// There it returns what collects them, and the test exits with [`PASSED`].
+async fn alone(test: &str) -> Option<Warned> {
     const CHILD: &str = "GENTS_TEST_STATUS_LOG_CHILD";
-    /// External premise: a filter that matches no test exits 0.
-    const PASSED: i32 = 7;
-    // A process of its own, whose one subscriber no other test's records reach.
     if std::env::var_os(CHILD).is_some() {
         let warned = Warned::default();
         tracing::subscriber::set_global_default(warned.clone()).unwrap();
-        assert_eq!(first_run("exit 3").await, None);
-        let home = tempfile::tempdir().unwrap();
-        let real = home.path().join("real.json");
-        std::fs::write(&real, json!({"status": {"command": "a"}}).to_string()).unwrap();
-        std::os::unix::fs::symlink(&real, home.path().join("shell.json")).unwrap();
-        assert_eq!(read_status(home.path()), None);
-        outlive_the_reap_bound().await;
-        assert_eq!(*warned.0.lock().unwrap(), SYSTEM_LOG_TARGETS);
-        std::process::exit(PASSED);
+        return Some(warned);
     }
-    let mut shell = run_again("the_system_log_is_given_the_targets_the_status_warnings_carry");
+    let mut shell = run_again(test);
     shell.env(CHILD, "1");
     let mut shell = gents_store::native_spawn::spawn_nuclei(&mut shell).unwrap();
     let ended = nuclei::time::timeout(STALL_CEILING, shell.wait())
@@ -495,6 +506,56 @@ async fn the_system_log_is_given_the_targets_the_status_warnings_carry() {
         .expect("the run ends")
         .unwrap();
     assert_eq!(ended.code(), Some(PASSED), "{ended:?}");
+    None
+}
+
+#[nuclei::test]
+async fn the_system_log_is_given_the_targets_the_status_warnings_carry() {
+    let test = "the_system_log_is_given_the_targets_the_status_warnings_carry";
+    let Some(warned) = alone(test).await else {
+        return;
+    };
+    assert_eq!(first_run("exit 3").await, None);
+    {
+        let home = tempfile::tempdir().unwrap();
+        let real = home.path().join("real.json");
+        std::fs::write(&real, json!({"status": {"command": "a"}}).to_string()).unwrap();
+        std::os::unix::fs::symlink(&real, home.path().join("shell.json")).unwrap();
+        assert_eq!(read_status(home.path()), None);
+    }
+    outlive_the_reap_bound().await;
+    let targets: Vec<_> = warned
+        .take()
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect();
+    assert_eq!(targets, SYSTEM_LOG_TARGETS);
+    std::process::exit(PASSED);
+}
+
+#[nuclei::test]
+async fn a_shell_json_that_is_not_taken_is_warned_about_once_with_its_place() {
+    let test = "a_shell_json_that_is_not_taken_is_warned_about_once_with_its_place";
+    let Some(warned) = alone(test).await else {
+        return;
+    };
+    {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("shell.json");
+        std::fs::write(&file, "{\"status\":\n{\"command\":\"s3cret\"},}").unwrap();
+        let mut logging = false;
+        assert_eq!(prefs::read_status(home.path(), || logging = true), None);
+        assert!(logging, "the system log is set up with no command to run");
+        let heard = warned.take();
+        let [(target, text)] = heard.as_slice() else {
+            panic!("{heard:?}");
+        };
+        assert_eq!(*target, prefs::LOG_TARGET);
+        assert!(text.contains(&file.display().to_string()), "{text}");
+        assert!(text.contains("at line 2 column "), "{text}");
+        assert!(!text.contains("s3cret"), "{text}");
+    }
+    std::process::exit(PASSED);
 }
 
 #[nuclei::test]

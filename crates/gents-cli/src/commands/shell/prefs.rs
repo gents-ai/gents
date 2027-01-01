@@ -16,33 +16,48 @@ fn keys_path(home: &Path) -> std::path::PathBuf {
     home.join(SHELL_CONFIG_FILE_NAME)
 }
 
-fn read_file(home: &Path) -> Option<Value> {
-    let bytes = std::fs::read(keys_path(home)).ok()?;
-    serde_json::from_slice(&bytes).ok()
+/// Safety: saving replaces the whole file, so one that cannot be taken as an object is an error,
+/// never an empty one. `None` where nothing is there to lose: no file, or a link that leads
+/// nowhere.
+fn read_file(home: &Path) -> std::io::Result<Option<Map<String, Value>>> {
+    let path = keys_path(home);
+    let why = match std::fs::read(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => format!("cannot be read ({error})"),
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(saved)) => return Ok(Some(saved)),
+            Ok(_) => "not a JSON object".to_string(),
+            Err(error) => format!(
+                "not valid JSON at line {} column {}",
+                error.line(),
+                error.column()
+            ),
+        },
+    };
+    Err(std::io::Error::other(format!("{why}: {}", path.display())))
 }
 
-/// The saved choices, each at its default when the file is missing, unreadable or invalid.
+/// The saved choices, each at its default when the file is missing or cannot be taken.
 pub(super) fn read_prefs(home: &Path) -> Prefs {
-    let saved = read_file(home);
-    let saved = saved.as_ref();
-    let keys = match saved.and_then(|saved| saved["keys"].as_str()) {
+    let saved = read_file(home).ok().flatten().unwrap_or_default();
+    let keys = match saved.get("keys").and_then(Value::as_str) {
         Some("vim") => KeySet::Vim,
         Some("emacs") => KeySet::Emacs,
         _ => KeySet::Regular,
     };
-    let theme = match saved.and_then(|saved| saved["theme"].as_str()) {
+    let theme = match saved.get("theme").and_then(Value::as_str) {
         Some("light") => Theme::Light,
         _ => Theme::Dark,
     };
-    let motion = saved
-        .and_then(|saved| saved["motion"].as_bool())
-        .unwrap_or(true);
+    let motion = saved.get("motion").and_then(Value::as_bool).unwrap_or(true);
     let sessions = saved
-        .and_then(|saved| saved["sessions"].as_bool())
+        .get("sessions")
+        .and_then(Value::as_bool)
         .unwrap_or(true);
     // The right panel's share of the window in thousandths; the layout keeps it in its bounds.
     let side = saved
-        .and_then(|saved| saved["side"].as_u64())
+        .get("side")
+        .and_then(Value::as_u64)
         .and_then(|side| u16::try_from(side).ok())
         .filter(|side| (1..=1000).contains(side));
     Prefs {
@@ -74,14 +89,21 @@ fn linked_folder(home: &Path) -> Option<&Path> {
 }
 
 /// Safety: the command runs as the person, outside every agent's tools, so only their own file
-/// may name it. Ordering: `configured` runs before anything about a command is logged.
-pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<StatusCommand> {
-    let saved = read_file(home)?;
-    let status = &saved["status"];
+/// may name it. Ordering: `start_log` runs before anything is logged.
+pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<StatusCommand> {
+    let saved = match read_file(home) {
+        Ok(saved) => saved?,
+        Err(error) => {
+            start_log();
+            tracing::warn!(%error, "shell.json is not read, so the defaults apply");
+            return None;
+        }
+    };
+    let status = saved.get("status")?;
     let command = status["command"]
         .as_str()
         .filter(|command| !command.trim().is_empty())?;
-    configured();
+    start_log();
     if !is_own_file(home) {
         tracing::warn!("the status command is read only from a shell.json that is not a link");
         return None;
@@ -103,10 +125,7 @@ pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<Stat
 /// Safety: saving puts a plain file where a link was, so a status command is kept only from
 /// `home`'s own file.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
-    let mut contents = match read_file(home) {
-        Some(Value::Object(saved)) => saved,
-        _ => Map::new(),
-    };
+    let mut contents = read_file(home)?.unwrap_or_default();
     if contents.contains_key("status") && !is_own_file(home) {
         contents.remove("status");
     }

@@ -6624,11 +6624,54 @@ fn saving_keeps_the_fields_the_shell_does_not_own() {
     assert_eq!(saved["theme"], "light");
     assert_eq!(saved["keys"], "vim");
     assert_eq!(saved["sessions"], false);
-    for replaced in ["garbage", "[1]"] {
-        std::fs::write(&file, replaced).unwrap();
-        save_prefs(home.path(), prefs).unwrap();
-        assert_eq!(read_prefs(home.path()), prefs, "{replaced}");
+}
+
+#[test]
+fn a_save_leaves_a_shell_json_that_is_not_an_object_as_it_was() {
+    use super::prefs::{read_prefs, save_prefs};
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home.path())
+    };
+    for contents in [
+        "garbage",
+        "",
+        "[1]",
+        "\"vim\"",
+        r#"{"status":{"command":"date"},}"#,
+    ] {
+        std::fs::write(&file, contents).unwrap();
+        let refused = save_prefs(home.path(), prefs).unwrap_err().to_string();
+        assert!(refused.contains(&file.display().to_string()), "{refused}");
+        assert_eq!(std::fs::read(&file).unwrap(), contents.as_bytes());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_a_shell_json_it_cannot_read_and_replaces_a_link_to_nowhere() {
+    use super::prefs::{read_prefs, save_prefs};
+    use std::os::unix::fs::symlink;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home.path())
+    };
+    // A link to itself cannot be read, whoever runs this.
+    symlink(&file, &file).unwrap();
+    let refused = save_prefs(home.path(), prefs).unwrap_err().to_string();
+    assert!(refused.contains(&file.display().to_string()), "{refused}");
+    assert_eq!(std::fs::read_link(&file).unwrap(), file);
+
+    let nowhere = home.path().join("nowhere");
+    std::fs::remove_file(&file).unwrap();
+    symlink(&nowhere, &file).unwrap();
+    save_prefs(home.path(), prefs).unwrap();
+    assert!(!file.is_symlink() && !nowhere.exists());
+    assert_eq!(read_prefs(home.path()), prefs);
 }
 
 #[test]
@@ -6715,17 +6758,7 @@ fn a_status_command_is_read_through_no_link() {
     assert!(kept.contains("date"), "{kept}");
 }
 
-#[nuclei::test]
-async fn a_failed_key_save_says_so() {
-    let node = ChatNode::new().await;
-    let missing = tempfile::tempdir().unwrap().path().join("gone");
-    let launch = Launch {
-        home: Some(missing),
-        ..Default::default()
-    };
-    let shell = open_shell_with(Ok(node.work()), launch);
-    shell.opened().await;
-
+async fn failed_key_save(shell: &Shell) -> String {
     shell.intend(Intent::SavePrefs(Prefs {
         keys: KeySet::Emacs,
         theme: Theme::Dark,
@@ -6744,6 +6777,29 @@ async fn a_failed_key_save_says_so() {
         notice.starts_with("could not save the shell preferences: "),
         "{notice}"
     );
+    notice.clone()
+}
+
+#[nuclei::test]
+async fn a_failed_key_save_says_so() {
+    let node = ChatNode::new().await;
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().join("home");
+    let launch = Launch {
+        home: Some(home.clone()),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+    shell.opened().await;
+
+    failed_key_save(&shell).await;
+
+    std::fs::create_dir(&home).unwrap();
+    let file = home.join("shell.json");
+    std::fs::write(&file, "garbage").unwrap();
+    let notice = failed_key_save(&shell).await;
+    assert!(notice.contains(&file.display().to_string()), "{notice}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"garbage");
 }
 
 #[nuclei::test]
