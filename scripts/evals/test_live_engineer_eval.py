@@ -393,6 +393,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = qualify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 0)
+        daily = json.loads(path.read_text())
+        for field, value in (("smoke_runs", daily["smoke_runs"][:-1]),
+                             ("smoke_runs", daily["smoke_runs"][:2] + daily["smoke_runs"][:1]),
+                             ("smoke_runs", [{**run, "stopped_at_deadline": True} for run in daily["smoke_runs"]]),
+                             ("smoke_runs", [{**run, "target_sampling": False} for run in daily["smoke_runs"]]),
+                             ("smoke_source", {**daily["smoke_source"], "sha": "def"})):
+            with self.subTest(field=field, value=value):
+                path.write_text(json.dumps({**daily, field: value}))
+                self.assertNotEqual(qualify().returncode, 0)
+        path.write_text(json.dumps(daily))
         failure = self.result()
         failure["smoke_source"] = json.loads(path.read_text())["smoke_source"]
         failure["gents_revision"] = "abc"
