@@ -106,7 +106,8 @@ def operationSourceCases : Family P2pGrant (List OperationSource) where
         p2pRead := grant.p2pRead
         p2pMutate := grant.p2pMutate
         queryTools := .none
-        writeTools := .none }
+        writeTools := .none
+        deleteTools := .none }
     (Identity.Configuration.toolOperationSources surface false).map fun (purpose, permission) =>
       { purpose, permission }
 
