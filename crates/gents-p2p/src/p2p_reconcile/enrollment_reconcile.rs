@@ -232,6 +232,7 @@ pub struct EnrollmentAuthorityOwner {
     commands: mpsc::Receiver<EnrollmentAuthorityCommand>,
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 impl EnrollmentAuthorityOwner {
     pub(crate) async fn serve_next_command<R>(&mut self, reader: &R)
     where
@@ -775,6 +776,7 @@ async fn handle_authority_command_with_cache(
     drained
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 async fn handle_authority_command(
     store: &impl EnrollmentProjectionReader,
     sender: &watch::Sender<EnrollmentAuthorityState>,

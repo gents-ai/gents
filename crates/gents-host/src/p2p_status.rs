@@ -60,7 +60,7 @@ fn peer_replication(row: P2pReplicatorOutputRow) -> Option<PeerReplication> {
     let address = row.addresses.into_iter().next();
     let peer_id = address
         .as_deref()
-        .and_then(peer_id_from_public_addr)
+        .and_then(gents_p2p::p2p::peer_id_from_addr)
         .or(row.id)?;
     Some(PeerReplication::named(
         peer_id,
