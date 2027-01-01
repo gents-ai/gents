@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use defra_node::defra_pinc::{load_or_generate_seed, PincAllowlistConfig};
+use defra_node::defra_pinc::{load_or_generate_seeds, PeerSeeds, PincAllowlistConfig};
 use defra_node::{spawn_pinc_hub, PincHubConfig};
 
 /// The most hubs a node names.
@@ -23,6 +23,13 @@ pub enum DeviceHubError {
     Runtime(#[source] edge::EdgeError),
     #[error("this device could not start relaying for the account's other devices")]
     Start(#[source] defra_node::defra_pinc::Error),
+    #[error(
+        "{} is an older 32-byte peer key file which this version cannot load; nothing in it was changed",
+        .0.display()
+    )]
+    LegacyPeerKey(PathBuf),
+    #[error("this device could not read its peer key file")]
+    InspectKey(#[source] std::io::Error),
 }
 
 /// A hub this device runs. It stops when [`stop`](Self::stop) is called or
@@ -143,17 +150,26 @@ impl std::fmt::Debug for DeviceHub {
     }
 }
 
+async fn load_peer_seeds(edge: &edge::Edge, key_file: &Path) -> Result<PeerSeeds, DeviceHubError> {
+    let check_path = key_file.to_path_buf();
+    let legacy = edge
+        .spawn_blocking(move || gents_store::local::home::is_legacy_peer_key_file(&check_path))
+        .await
+        .map_err(DeviceHubError::Runtime)?
+        .map_err(DeviceHubError::InspectKey)?;
+    if legacy {
+        return Err(DeviceHubError::LegacyPeerKey(key_file.to_path_buf()));
+    }
+    load_or_generate_seeds(edge, Some(key_file))
+        .await
+        .map_err(DeviceHubError::Start)
+}
+
 /// Read or create a file-backed PINC identity and return its public peer ID.
 pub async fn device_peer_id(edge: &edge::Edge, key_file: &Path) -> Result<String, DeviceHubError> {
-    let key_file = key_file.to_path_buf();
-    edge.spawn(async move {
-        let seed = load_or_generate_seed(Some(&key_file)).await?;
-        let peer = defra_node::defra_pinc::peer_id_from_seed(&seed)?;
-        Ok(peer.as_str().to_owned())
-    })
-    .await
-    .map_err(DeviceHubError::Runtime)?
-    .map_err(DeviceHubError::Start)
+    let seeds = load_peer_seeds(edge, key_file).await?;
+    let peer = defra_node::defra_pinc::peer_id_from_seeds(&seeds).map_err(DeviceHubError::Start)?;
+    Ok(peer.as_str().to_owned())
 }
 
 /// Run a hub with the relay role at `bind`, under the key kept in
@@ -168,13 +184,8 @@ pub async fn run_device_hub(
     let scope = edge.scope();
     let scope_edge = scope.edge().clone();
     let key_file = key_file.to_path_buf();
-    let path = key_file.clone();
-    let seed = scope_edge
-        .spawn(async move { load_or_generate_seed(Some(&path)).await })
-        .await
-        .map_err(DeviceHubError::Runtime)?
-        .map_err(DeviceHubError::Start)?;
-    let mut config = PincHubConfig::new(seed, bind);
+    let seeds = load_peer_seeds(&scope_edge, &key_file).await?;
+    let mut config = PincHubConfig::new(seeds, bind);
     config.relay = true;
     let mut members: Vec<_> = members.into_iter().collect();
     members.sort_unstable();

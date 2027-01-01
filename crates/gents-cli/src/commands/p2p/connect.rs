@@ -106,9 +106,11 @@ mod tests {
 
     #[nuclei::test]
     async fn connect_posts_peer_payload_directly_without_active_peers_precheck() {
-        let peer_a = defra_node::defra_pinc::peer_id_from_seed(&[11; 32])
-            .unwrap()
-            .to_string();
+        let peer_a = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([11; 32], [11; 32]),
+        )
+        .unwrap()
+        .to_string();
         let addr_a = format!("{peer_a}@127.0.0.1:19211");
 
         let active_peers_calls = Arc::new(AtomicUsize::new(0));
@@ -160,9 +162,11 @@ mod tests {
 
     #[nuclei::test]
     async fn connect_surfaces_connect_url_and_status_on_error() {
-        let peer_b = defra_node::defra_pinc::peer_id_from_seed(&[33; 32])
-            .unwrap()
-            .to_string();
+        let peer_b = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([33; 32], [33; 32]),
+        )
+        .unwrap()
+        .to_string();
         let addr_b = format!("{peer_b}@127.0.0.1:19233");
 
         let connect_calls = Arc::new(AtomicUsize::new(0));

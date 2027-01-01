@@ -996,11 +996,19 @@ async fn older_refused(home: &Path, last_exit: Option<&ServiceExit>) -> Option<I
         return None;
     };
     let data = default_data_dir(home);
-    let probe = data.clone();
-    let on_disk = nuclei::task::spawn_blocking(move || incompatible_store_kind(&probe))
-        .await
-        .ok()
-        .flatten();
+    let probe_home = home.to_path_buf();
+    let on_disk = nuclei::task::spawn_blocking(move || {
+        incompatible_store_kind(&default_data_dir(&probe_home))
+            .ok()
+            .flatten()
+            .or_else(|| {
+                gents_store::local::home::legacy_peer_key_in_home(&probe_home)
+                    .ok()
+                    .flatten()
+                    .map(|_| IncompatibleStoreKind::LegacyPeerKey)
+            })
+    })
+    .await;
     let kind = on_disk.unwrap_or(reported);
     kind.made_by_older_version().then_some(IncompatibleStore {
         kind,

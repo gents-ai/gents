@@ -347,9 +347,11 @@ mod tests {
     #[nuclei::test]
     async fn middleware_preserves_body_and_logs_success_and_error_statuses() {
         let capture = EventCapture::new();
-        let peer_id = defra_node::defra_pinc::peer_id_from_seed(&[7; 32])
-            .unwrap()
-            .to_string();
+        let peer_id = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([7; 32], [7; 32]),
+        )
+        .unwrap()
+        .to_string();
         let valid_body = format!(r#"["{peer_id}@127.0.0.1:19201"]"#);
         let expected_body = valid_body.clone();
         let router = attach_capture(
