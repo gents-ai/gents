@@ -655,10 +655,12 @@ def run_full_ladder(args, out, home, work, result):
     ports = free_ports(len(homes))
     started = time.monotonic()
     processes = []
+    slots, extra = divmod(args.concurrency, args.shards)
     for index, (shard_home, port) in enumerate(zip(homes, ports), 1):
         processes.append(launch(args, shard_home, out / f"ladder-s{index}.log", work / f"{TARGET}.json", "all",
-                                max(1, args.concurrency // args.shards), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
-        time.sleep(args.stagger)
+                                slots + (index <= extra), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
+        if index < args.shards:
+            time.sleep(args.stagger)
     statuses = wait_all(processes, started + args.eval_timeout)
     result["launcher_exits"] = statuses
     cases, usage, failing_slots = {}, [], []
@@ -1025,6 +1027,10 @@ def main():
     args = parser.parse_args()
     if args.trials < 1 or args.concurrency < 1 or not 0 < args.min_pass_rate <= 1:
         parser.error("--trials and --concurrency must be positive and --min-pass-rate in (0, 1]")
+    if args.scope == "ladder":
+        if args.shards < 1:
+            parser.error("--shards must be positive")
+        args.shards = min(args.shards, args.concurrency)
     if args.scope == "smoke":
         args.trials = max(args.trials, SMOKE_TRIALS)
         args.min_pass_rate = (args.trials // 2 + 1) / args.trials
