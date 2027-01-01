@@ -7,7 +7,7 @@ use super::InsecureKeyPermissions;
 /// An OS custody failure does not prove the recorded identity is absent and
 /// must never authorize creation of a replacement key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("macOS could not access recorded identity {label} (Keychain error {code}); allow access and try again; the identity is unchanged")]
+#[error("The Keychain could not provide recorded identity {label} (Keychain error {code}); allow access and try again; the identity is unchanged")]
 pub struct IdentityKeyUnavailable {
     pub label: String,
     pub code: i32,
@@ -35,6 +35,24 @@ pub enum IdentityError {
     AgentBlockSigner(#[source] defra_node::Error),
     #[error(transparent)]
     InsecureKey(#[from] InsecureKeyPermissions),
+    #[error("iOS requires a Keychain signing key at {}. Choose a fresh client folder.", path.display())]
+    InvalidPrincipalReference { path: PathBuf },
+    #[error("syncing the directory after publishing key {}", path.display())]
+    SyncPublishedKey {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[cfg(target_os = "ios")]
+    #[error("iOS Keychain operation failed: {0}")]
+    IosKeychain(#[from] security_framework::base::Error),
+    #[cfg(target_os = "ios")]
+    #[error("deleting Keychain item {label}: {source}")]
+    DeleteKeychainItem {
+        label: String,
+        #[source]
+        source: security_framework::base::Error,
+    },
     #[error("identity key does not exist at {}", path.display())]
     KeyMissing { path: PathBuf },
     #[error("constructing identity from {}", path.display())]
@@ -226,27 +244,27 @@ pub enum IdentityError {
     BlsRegistered,
     #[error("registered identity key type {key_type} cannot be used as a gents runtime identity")]
     UnsupportedRegisteredKeyType { key_type: SigningKeyType },
-    #[error("macOS keychain identity not found for label {label}")]
+    #[error("Keychain identity not found for label {label}")]
     KeychainIdentityNotFound { label: String },
-    #[error("loading macOS keychain identity {label}")]
+    #[error("loading Keychain identity {label}")]
     LoadKeychainIdentity {
         label: String,
         #[source]
         source: identity::Error,
     },
-    #[error("storing macOS keychain identity {label}")]
+    #[error("storing Keychain identity {label}")]
     StoreKeychainIdentity {
         label: String,
         #[source]
         source: Box<IdentityError>,
     },
-    #[error("constructing macOS keychain identity {label}")]
+    #[error("constructing Keychain identity {label}")]
     ConstructKeychainIdentity {
         label: String,
         #[source]
         source: identity::Error,
     },
-    #[error("reading macOS keychain identity {label}")]
+    #[error("reading Keychain identity {label}")]
     KeychainReadFailed {
         label: String,
         #[source]

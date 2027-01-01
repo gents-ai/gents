@@ -1257,7 +1257,21 @@ impl HomeResetPlan {
                     )
             })
             .collect();
+        #[cfg(target_os = "ios")]
+        let principal = if disposition == HomeResetDisposition::Delete {
+            let paths =
+                gents_store::client_journal::paths::DesktopPaths::from_root(&self.desktop_root);
+            self.client_entries
+                .iter()
+                .find(|path| *path == paths.identity_key_path())
+        } else {
+            None
+        };
         let keep_record = |path: &&PathBuf| {
+            #[cfg(target_os = "ios")]
+            if principal == Some(*path) {
+                return false;
+            }
             !keychain_keys
                 .iter()
                 .any(|key| key.record_files.contains(*path))
@@ -1345,6 +1359,33 @@ impl HomeResetPlan {
         } else {
             Vec::new()
         };
+        #[cfg(target_os = "ios")]
+        if let Some(path) = principal {
+            gents_store::client_journal::principal_identity::PrincipalIdentity::delete_device_key(
+                path,
+            )
+            .map_err(|error| {
+                BridgeError::new(
+                    BridgeErrorCode::Backend,
+                    gents_protocol::error_chain::ErrorChain(&error).to_string(),
+                )
+            })?;
+            retired.extend(
+                gents_store::local::home::retire_entries(
+                    &[gents_store::local::home::RetireGroup {
+                        name: "desktop",
+                        entries: std::slice::from_ref(path),
+                    }],
+                    gents_store::local::home::RetireDisposition::Delete,
+                )
+                .map_err(|error| {
+                    BridgeError::new(
+                        BridgeErrorCode::Backend,
+                        gents_protocol::error_chain::ErrorChain(&error).to_string(),
+                    )
+                })?,
+            );
+        }
         retired.extend(
             gents_store::local::home::retire_entries(&groups, retire_as).map_err(|error| {
                 BridgeError::new(
@@ -1701,6 +1742,32 @@ mod tests {
                 case.check(retired);
             }
         }
+    }
+
+    #[cfg(target_os = "ios")]
+    #[nuclei::test]
+    async fn client_reset_retires_the_referenced_keychain_item() {
+        use gents_store::client_journal::principal_identity::PrincipalIdentity;
+        use gents_store::identity::IdentityError;
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().canonicalize().unwrap();
+        let paths = DesktopPaths::from_root(user.join("desktop"));
+        paths.ensure_root_dirs().await.unwrap();
+        PrincipalIdentity::load_or_create(&paths).await.unwrap();
+        let reference = std::fs::read(paths.identity_key_path()).unwrap();
+        let metadata = std::fs::read(paths.principal_metadata_path()).unwrap();
+        let plan = plan_client_reset(&paths, &user).unwrap();
+        plan.retire(HomeResetDisposition::Delete, None).unwrap();
+        assert!(!paths.identity_key_path().exists());
+        assert!(!paths.principal_metadata_path().exists());
+        paths.ensure_root_dirs().await.unwrap();
+        std::fs::write(paths.principal_metadata_path(), metadata).unwrap();
+        std::fs::write(paths.identity_key_path(), reference).unwrap();
+        let error = PrincipalIdentity::load_existing(&paths).unwrap_err();
+        assert!(matches!(
+            gents_protocol::error_chain::find_source::<IdentityError>(error.as_ref()),
+            Some(IdentityError::KeychainIdentityNotFound { .. })
+        ));
     }
 
     #[test]

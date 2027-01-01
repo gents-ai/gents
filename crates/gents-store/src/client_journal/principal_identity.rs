@@ -9,13 +9,15 @@ use super::paths::DesktopPaths;
 
 #[cfg(target_os = "ios")]
 use crate::ios_keychain::principal;
+#[cfg(any(target_os = "ios", test))]
+pub(crate) mod custody;
 
 #[cfg(not(target_os = "ios"))]
-fn principal(path: &Path, create: bool) -> Result<RawIdentity> {
+fn principal(path: &Path, create: bool) -> Result<RawIdentity, IdentityError> {
     if create {
-        Ok(crate::identity::load_or_create_file_identity(path)?)
+        crate::identity::load_or_create_file_identity(path)
     } else {
-        Ok(crate::identity::load_file_identity(path)?)
+        crate::identity::load_file_identity(path)
     }
 }
 
@@ -42,6 +44,11 @@ struct NodeIdentityMetadata {
 }
 
 impl PrincipalIdentity {
+    #[cfg(target_os = "ios")]
+    pub fn delete_device_key(path: &Path) -> Result<(), IdentityError> {
+        crate::ios_keychain::delete_principal(path)
+    }
+
     pub async fn load_or_create(paths: &DesktopPaths) -> Result<Self> {
         let paths = paths.clone();
         nuclei::task::spawn_blocking(move || {

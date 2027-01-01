@@ -91,7 +91,12 @@ pub(crate) fn publish_private_key_file(path: &Path, bytes: &[u8]) -> Result<bool
     match staged.persist_noclobber(path) {
         Ok(_) => {
             #[cfg(unix)]
-            fs::File::open(parent.unwrap_or_else(|| Path::new(".")))?.sync_all()?;
+            fs::File::open(parent.unwrap_or_else(|| Path::new(".")))
+                .and_then(|directory| directory.sync_all())
+                .map_err(|source| IdentityError::SyncPublishedKey {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
             Ok(true)
         }
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => Ok(false),
