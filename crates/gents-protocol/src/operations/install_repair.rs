@@ -14,6 +14,7 @@ pub enum IncompatibleStoreKind {
     InsecureKey,
     UnencryptedStore,
     MissingStoreKey,
+    FileCustodyUnsupported,
     OtherVersionSchema,
     LegacyPeerKey,
 }
@@ -120,6 +121,9 @@ fn describe(kind: IncompatibleStoreKind, data_path: &Path) -> String {
         ),
         IncompatibleStoreKind::ForeignVersion => format!(
             "{path} was written by a newer version of Gents, which this version does not know. Nothing in it was changed. Open it with that newer version of Gents"
+        ),
+        IncompatibleStoreKind::FileCustodyUnsupported => format!(
+            "The store at {path} uses a file-backed key. iOS requires a Keychain key. Choose a fresh client folder."
         ),
         IncompatibleStoreKind::MissingStoreKey => format!(
             "{path} is encrypted, but the key this home recorded for it no longer exists (its Keychain item or key file was removed), so its data cannot be read. Nothing in it was changed. To set it aside and start fresh, run `gents --home {home_word}` in a terminal and choose to set it aside"

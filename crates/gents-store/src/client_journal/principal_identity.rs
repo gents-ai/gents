@@ -1,13 +1,25 @@
 use std::path::Path;
 
-use crate::identity::{
-    load_file_identity, load_or_create_file_identity, IdentityError, NodeIdentity, ServiceAccount,
-};
+use crate::identity::{IdentityError, NodeIdentity, ServiceAccount};
 use anyhow::{Context, Result};
 use identity::{FullIdentity as _, Identity as _, RawIdentity};
 use serde::{Deserialize, Serialize};
 
 use super::paths::DesktopPaths;
+
+#[cfg(target_os = "ios")]
+use crate::ios_keychain::principal;
+#[cfg(any(target_os = "ios", test))]
+pub(crate) mod custody;
+
+#[cfg(not(target_os = "ios"))]
+fn principal(path: &Path, create: bool) -> Result<RawIdentity, IdentityError> {
+    if create {
+        crate::identity::load_or_create_file_identity(path)
+    } else {
+        crate::identity::load_file_identity(path)
+    }
+}
 
 #[derive(Clone)]
 pub struct PrincipalIdentity {
@@ -32,6 +44,11 @@ struct NodeIdentityMetadata {
 }
 
 impl PrincipalIdentity {
+    #[cfg(target_os = "ios")]
+    pub fn delete_device_key(path: &Path) -> Result<(), IdentityError> {
+        crate::ios_keychain::delete_principal(path)
+    }
+
     pub async fn load_or_create(paths: &DesktopPaths) -> Result<Self> {
         let paths = paths.clone();
         nuclei::task::spawn_blocking(move || {
@@ -57,10 +74,10 @@ impl PrincipalIdentity {
                     "node identity metadata {} is not a regular file",
                     metadata_path.display()
                 );
-                load_file_identity(key_path)?
+                principal(key_path, false)?
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                load_or_create_file_identity(key_path)?
+                principal(key_path, true)?
             }
             Err(error) => {
                 return Err(error).with_context(|| {
@@ -91,7 +108,7 @@ impl PrincipalIdentity {
     /// Synchronous callers may load an existing client key, but must never substitute
     /// a co-hosted runtime key when client identity is unavailable.
     pub fn load_existing(paths: &DesktopPaths) -> Result<Self> {
-        let identity = load_file_identity(paths.identity_key_path())?;
+        let identity = principal(paths.identity_key_path(), false)?;
         let did = identity.did().map_err(anyhow::Error::from)?.to_string();
         let public_key_bytes = identity.public_key_bytes();
         let private_key_bytes = identity.private_key_bytes().to_vec();

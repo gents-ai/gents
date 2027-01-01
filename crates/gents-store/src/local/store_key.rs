@@ -58,13 +58,13 @@ pub enum StoreKeyError {
         #[source]
         source: std::io::Error,
     },
-    #[error("storing store key {label} in the macOS keychain")]
+    #[error("storing store key {label} in the Keychain: {source}")]
     KeychainStore {
         label: String,
         #[source]
         source: Box<crate::identity::IdentityError>,
     },
-    #[error("removing store key {label} from the macOS keychain")]
+    #[error("removing store key {label} from the Keychain: {source}")]
     KeychainDelete {
         label: String,
         #[source]
@@ -163,7 +163,7 @@ pub enum StoreKeyCustodyChoice {
 
 impl Default for StoreKeyCustodyChoice {
     fn default() -> Self {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
             Self::Keychain
         } else {
             Self::File
@@ -266,14 +266,16 @@ impl StoreKey {
     }
 }
 
-/// The store key is recorded but the macOS Keychain did not hand it over. The
+/// The store key is recorded but the Keychain did not hand it over. The
 /// store and its key are intact, so this is never a store refusal and never
 /// offers a reset.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreKeyUnavailable {
-    #[error("the encryption key for {} is in the macOS Keychain but could not be read (Keychain error {code}). Unlock the login keychain or allow Gents access, then try again; the store is unchanged", data_path.display())]
+    #[cfg_attr(target_os = "ios", error("the encryption key for {} could not be read (iOS Keychain error {code}). Unlock the device and try again; the store is unchanged", data_path.display()))]
+    #[cfg_attr(not(target_os = "ios"), error("the encryption key for {} is in the macOS Keychain but could not be read (Keychain error {code}). Unlock the login keychain or allow Gents access, then try again; the store is unchanged", data_path.display()))]
     Refused { data_path: PathBuf, code: i32 },
-    #[error("the encryption key for {} is in the macOS login Keychain (service `{service}`, account `{keychain_label}`), which did not answer within {}s; the store is unchanged. The Keychain is waiting on an access dialog, usually because the item's access list names the binary that created it, not this one. Approve this binary's access at the Mac (Always Allow), or run the binary that created the item, then try again", data_path.display(), waited.as_secs())]
+    #[cfg_attr(target_os = "ios", error("the iOS Keychain (service `{service}`, account `{keychain_label}`) did not answer within {}s for {}; the store is unchanged", waited.as_secs(), data_path.display()))]
+    #[cfg_attr(not(target_os = "ios"), error("the encryption key for {} is in the macOS login Keychain (service `{service}`, account `{keychain_label}`), which did not answer within {}s; the store is unchanged. The Keychain is waiting on an access dialog, usually because the item's access list names the binary that created it, not this one. Approve this binary's access at the Mac (Always Allow), or run the binary that created the item, then try again", data_path.display(), waited.as_secs()))]
     Unanswered {
         data_path: PathBuf,
         service: &'static str,
@@ -291,6 +293,18 @@ impl StoreEncryption {
         key_file: &Path,
         data_path: &Path,
     ) -> Result<Self> {
+        Self::prepare_for(choice, key_file, data_path, !cfg!(target_os = "ios"))
+    }
+
+    fn prepare_for(
+        choice: StoreKeyCustodyChoice,
+        key_file: &Path,
+        data_path: &Path,
+        file_allowed: bool,
+    ) -> Result<Self> {
+        if choice == StoreKeyCustodyChoice::File {
+            require_file_custody(file_allowed, data_path)?;
+        }
         reject_unrecorded_store(data_path)?;
         require_unoccupied_key_file(key_file)?;
         Ok(Self {
@@ -308,7 +322,16 @@ impl StoreEncryption {
     /// Only a definitely absent key with no store may be created. Once a
     /// MANIFEST exists, a lost key must never be replaced.
     pub fn initialize(&self, key_file: &Path, data_path: &Path) -> Result<StoreKey> {
-        match self.load(key_file, data_path) {
+        self.initialize_for(key_file, data_path, !cfg!(target_os = "ios"))
+    }
+
+    fn initialize_for(
+        &self,
+        key_file: &Path,
+        data_path: &Path,
+        file_allowed: bool,
+    ) -> Result<StoreKey> {
+        match self.load_for(key_file, data_path, file_allowed) {
             Ok(key) => return Ok(key),
             Err(StoreKeyError::Incompatible(store))
                 if store.kind == IncompatibleStoreKind::MissingStoreKey =>
@@ -327,7 +350,7 @@ impl StoreEncryption {
             }
             StoreKeyCustody::File => {
                 if !crate::identity::publish_private_key_file(key_file, key.0.as_ref())? {
-                    return self.load(key_file, data_path);
+                    return self.load_for(key_file, data_path, file_allowed);
                 }
             }
         }
@@ -335,6 +358,10 @@ impl StoreEncryption {
     }
 
     pub fn load(&self, key_file: &Path, data_path: &Path) -> Result<StoreKey> {
+        self.load_for(key_file, data_path, !cfg!(target_os = "ios"))
+    }
+
+    fn load_for(&self, key_file: &Path, data_path: &Path, file_allowed: bool) -> Result<StoreKey> {
         if self.version != STORE_ENCRYPTION_VERSION {
             return Err(StoreKeyError::Incompatible(IncompatibleStore {
                 kind: IncompatibleStoreKind::ForeignVersion,
@@ -352,13 +379,16 @@ impl StoreEncryption {
                 )?
                 .in_keychain(keychain_label))
             }
-            StoreKeyCustody::File => match crate::identity::read_private_key_file(key_file)? {
-                Some(bytes) => {
-                    let bytes = Zeroizing::new(bytes);
-                    StoreKey::from_slice(&bytes, &key_file.display().to_string())
+            StoreKeyCustody::File => {
+                require_file_custody(file_allowed, data_path)?;
+                match crate::identity::read_private_key_file(key_file)? {
+                    Some(bytes) => {
+                        let bytes = Zeroizing::new(bytes);
+                        StoreKey::from_slice(&bytes, &key_file.display().to_string())
+                    }
+                    None => Err(missing_key(data_path)),
                 }
-                None => Err(missing_key(data_path)),
-            },
+            }
         }
     }
 
@@ -377,6 +407,17 @@ impl StoreEncryption {
             },
         }
     }
+}
+
+fn require_file_custody(file_allowed: bool, data_path: &Path) -> Result<()> {
+    if file_allowed {
+        return Ok(());
+    }
+    Err(IncompatibleStore {
+        kind: IncompatibleStoreKind::FileCustodyUnsupported,
+        data_path: data_path.to_path_buf(),
+    }
+    .into())
 }
 
 fn has_existing_store(data_path: &Path) -> bool {
@@ -522,7 +563,7 @@ fn read_keychain_key(
         data_path = %data_path.display(),
         service = MACOS_KEYCHAIN_SERVICE,
         keychain_label,
-        "reading the store key from the login Keychain"
+        "reading the store key from the Keychain"
     );
     let (answer, answered) = std::sync::mpsc::sync_channel(1);
     let reader = std::thread::spawn(move || drop(answer.send(lookup())));
@@ -572,10 +613,11 @@ fn new_keychain_label() -> String {
 /// Store keys share the `macos-keychain` identity's login-keychain helpers
 /// under their own service.
 mod keychain {
-    use super::{Result, StoreKeyError};
+    use super::Result;
+    use super::StoreKeyError;
     use zeroize::Zeroizing;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     use super::MACOS_KEYCHAIN_SERVICE as SERVICE;
 
     #[cfg(target_os = "macos")]
@@ -606,19 +648,44 @@ mod keychain {
         Ok(())
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    pub(super) fn store(label: &str, bytes: &[u8]) -> Result<()> {
+        crate::ios_keychain::add(SERVICE, label, bytes).map_err(|source| {
+            StoreKeyError::KeychainStore {
+                label: label.to_owned(),
+                source: Box::new(source.into()),
+            }
+        })
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn load(label: &str) -> Result<std::result::Result<Zeroizing<Vec<u8>>, i32>> {
+        Ok(crate::ios_keychain::load(SERVICE, label).map_err(|error| error.code()))
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn delete(label: &str) -> Result<()> {
+        crate::ios_keychain::delete(SERVICE, label).map_err(|source| {
+            StoreKeyError::KeychainDelete {
+                label: label.to_owned(),
+                source: Box::new(source.into()),
+            }
+        })
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn store(_label: &str, _bytes: &[u8]) -> Result<()> {
         Err(StoreKeyError::KeychainUnsupported)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn load(label: &str) -> Result<std::result::Result<Zeroizing<Vec<u8>>, i32>> {
         Err(StoreKeyError::KeychainUnavailable {
             label: label.to_owned(),
         })
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub(super) fn delete(label: &str) -> Result<()> {
         Err(StoreKeyError::KeychainUnavailable {
             label: label.to_owned(),

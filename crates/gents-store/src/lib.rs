@@ -22,6 +22,8 @@ pub mod graphql;
 #[cfg(feature = "http-server")]
 pub mod http_server;
 pub mod identity;
+#[cfg(target_os = "ios")]
+mod ios_keychain;
 pub mod local;
 pub mod native_spawn;
 #[cfg(feature = "p2p")]

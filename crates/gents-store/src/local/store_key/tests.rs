@@ -1,21 +1,28 @@
 use super::*;
 use crate::local::storage_backend::incompatible_store;
+#[cfg(not(target_os = "ios"))]
 use serde_json::json;
+#[cfg(not(target_os = "ios"))]
 use storage::corekv::{AppendLog, Reader, Store, Writer};
 
+#[cfg(not(target_os = "ios"))]
 const ACCESS_TOKEN: &str = "at-rest-access-token-5f0c1d";
+#[cfg(not(target_os = "ios"))]
 const REFRESH_TOKEN: &str = "at-rest-refresh-token-9a7e42";
 
+#[cfg(not(target_os = "ios"))]
 fn arrival_log() -> AppendLog {
     AppendLog::new(b"s/arrival/c1/head".to_vec(), b"s/arrival/c1/row/".to_vec())
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn append_log_entry(store: &dyn Store, log: &AppendLog, entry: &[u8], once: &[u8]) {
     let mut txn = store.new_txn(false).await.unwrap();
     txn.append(log, entry, Some(once)).await.unwrap();
     txn.commit().await.unwrap();
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn read_log_head(store: &dyn Store, log: &AppendLog) -> Option<Vec<u8>> {
     let txn = store.new_txn(true).await.unwrap();
     let head = txn
@@ -27,6 +34,7 @@ async fn read_log_head(store: &dyn Store, log: &AppendLog) -> Option<Vec<u8>> {
     head
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn as_node(node: &defra_node::Node, document: &str) -> defra_node::QueryResponse {
     let actor = node
         .node_identity_did()
@@ -35,6 +43,7 @@ async fn as_node(node: &defra_node::Node, document: &str) -> defra_node::QueryRe
         .await
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn write_credential(node: &defra_node::Node) {
     crate::schema::ensure_runtime_schemas(node)
         .await
@@ -54,6 +63,7 @@ async fn write_credential(node: &defra_node::Node) {
     assert!(!response.has_errors(), "{:?}", response.errors);
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn read_refresh_token(node: &defra_node::Node) -> Option<String> {
     let response = as_node(node, "{ OAuthCredential { refresh_token } }").await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -62,6 +72,7 @@ async fn read_refresh_token(node: &defra_node::Node) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(not(target_os = "ios"))]
 fn files_containing(root: &Path, needle: &[u8]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
@@ -82,6 +93,7 @@ fn files_containing(root: &Path, needle: &[u8]) -> Vec<PathBuf> {
     found
 }
 
+#[cfg(not(target_os = "ios"))]
 fn file_key(temp: &tempfile::TempDir) -> (StoreEncryption, StoreKey, PathBuf) {
     let key_file = home_key_file(temp.path());
     let data = temp.path().join("data");
@@ -96,6 +108,7 @@ fn file_key(temp: &tempfile::TempDir) -> (StoreEncryption, StoreKey, PathBuf) {
     (record, key, key_file)
 }
 
+#[cfg(not(target_os = "ios"))]
 #[nuclei::test]
 async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_its_key() {
     use crate::config_client::ConfigAccess;
@@ -204,6 +217,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
     );
 }
 
+#[cfg(not(target_os = "ios"))]
 #[test]
 fn a_removed_key_file_is_a_missing_key_refusal() {
     let temp = tempfile::tempdir().unwrap();
@@ -275,6 +289,7 @@ fn an_unanswered_keychain_lookup_is_an_unavailable_key_naming_its_item() {
         "/tmp/gents-home/data",
         MACOS_KEYCHAIN_SERVICE,
         "store-unanswered",
+        #[cfg(not(target_os = "ios"))]
         "Always Allow",
         "the store is unchanged",
     ] {
@@ -282,6 +297,7 @@ fn an_unanswered_keychain_lookup_is_an_unavailable_key_naming_its_item() {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[nuclei::test]
 async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let temp = tempfile::tempdir().unwrap();
@@ -419,6 +435,7 @@ enum Outcome {
     UnrecordedKeyFile,
     MissingStoreKey,
     ForeignVersion,
+    FileCustodyUnsupported,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -464,6 +481,7 @@ fn custody_step<T>(
             Some(IncompatibleStoreKind::UnencryptedStore) => Outcome::UnencryptedStore,
             Some(IncompatibleStoreKind::MissingStoreKey) => Outcome::MissingStoreKey,
             Some(IncompatibleStoreKind::ForeignVersion) => Outcome::ForeignVersion,
+            Some(IncompatibleStoreKind::FileCustodyUnsupported) => Outcome::FileCustodyUnsupported,
             _ => panic!("{error}"),
         },
     };
@@ -496,18 +514,18 @@ fn custody_steps_match_the_lean_model() {
             i.store_data,
             i.key_present,
             Outcome::Prepared,
-            |key, data| StoreEncryption::prepare(choice, key, data),
+            |key, data| StoreEncryption::prepare_for(choice, key, data, i.file_allowed),
         );
         gents_lean_vocab::family::recode(&step)
     });
     families::store_key_custody_load::replay::<KeyFile, Outcome>(|i| {
         custody_step(false, i.key_present, Outcome::Loaded, |key, data| {
-            file_record(i.current_version).load(key, data)
+            file_record(i.current_version).load_for(key, data, i.file_allowed)
         })
     });
     families::store_key_custody_resume::replay::<KeyFile, Outcome>(|i| {
         let step = custody_step(i.store_data, i.key_present, Outcome::Loaded, |key, data| {
-            file_record(i.current_version).initialize(key, data)
+            file_record(i.current_version).initialize_for(key, data, i.file_allowed)
         });
         gents_lean_vocab::family::recode(&step)
     });
@@ -539,6 +557,7 @@ fn records_round_trip_through_their_persisted_shape() {
     );
 }
 
+#[cfg(not(target_os = "ios"))]
 #[test]
 fn a_store_key_is_never_printed() {
     let temp = tempfile::tempdir().unwrap();
@@ -558,7 +577,14 @@ fn an_unrecorded_identity_file_is_preserved_for_every_custody_choice() {
     for choice in [StoreKeyCustodyChoice::File, StoreKeyCustodyChoice::Keychain] {
         let error =
             StoreEncryption::prepare(choice, &key_file, &temp.path().join("data")).unwrap_err();
-        assert!(error.to_string().contains("refusing to replace"), "{error}");
+        if cfg!(target_os = "ios") && choice == StoreKeyCustodyChoice::File {
+            assert_eq!(
+                error.incompatible().unwrap().kind,
+                IncompatibleStoreKind::FileCustodyUnsupported
+            );
+        } else {
+            assert!(error.to_string().contains("refusing to replace"), "{error}");
+        }
         assert_eq!(std::fs::read(&key_file).unwrap(), original);
         crate::identity::load_file_identity(&key_file).unwrap();
     }

@@ -153,7 +153,7 @@ theorem a_newer_store_is_never_offered_for_deletion (beforeLock keyPresent : Boo
     (later : Marker.version n ∈ markers) (h : current < n)
     (notCurrent : Marker.version current ∉ markers) :
     refusal beforeLock (classify current markers) = some .newer
-      ∧ Refusal.newer.offersFreshStart = (StoreKeyCustody.load false keyPresent).older
+      ∧ Refusal.newer.offersFreshStart = (StoreKeyCustody.load true false keyPresent).older
       ∧ Refusal.newer.offersFreshStart = some false := by
   have any : markers.any (Marker.newerThan current) = true :=
     List.any_eq_true.mpr ⟨_, later, by simpa [Marker.newerThan] using h⟩
