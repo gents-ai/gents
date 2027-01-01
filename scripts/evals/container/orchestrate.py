@@ -363,6 +363,11 @@ class Run:
         self.target_sampling = self.config.get("target_sampling", False)
         if not isinstance(self.target_sampling, bool):
             raise ValueError("target_sampling must be a boolean")
+        self.require_ux_preview = self.config["require_ux_preview"]
+        if not isinstance(self.require_ux_preview, bool):
+            raise ValueError("require_ux_preview must be a boolean")
+        if self.require_ux_preview and self.config["command_execution"] != "unrestricted":
+            raise ValueError("require_ux_preview requires command_execution=unrestricted")
         self.export_jsonl = self.config.get("export_jsonl", False)
         if not isinstance(self.export_jsonl, bool):
             raise ValueError("export_jsonl must be a boolean")
@@ -475,7 +480,8 @@ class Run:
                 }
                 self.slot_weights[slot_id] = weight
                 planned.append((slot_id, weight, trial_index, suite_id, case_id))
-        self.record_plan({"suites_commit": self.suites_commit, "slots": dict(sorted(specs.items()))})
+        self.record_plan({"suites_commit": self.suites_commit, "require_ux_preview": self.require_ux_preview,
+                          "slots": dict(sorted(specs.items()))})
         for slot_id, spec in specs.items():
             control = self.dir / "slots" / slot_id / "control"
             if not (control / "slot.json").is_file() or load(control / "slot.json") != spec:
@@ -591,6 +597,7 @@ class Run:
                 relay_script = HERE / "relay.py"
             dump(container_spec_path, {
                 "image_id": self.config["image_id"],
+                "require_ux_preview": self.require_ux_preview,
                 "relay_dir": str(sockets),
                 "relay_script": str(relay_script),
                 "model_port": replica.port,
@@ -877,6 +884,7 @@ def summarize(run, slots):
         "image_commit": run.config.get("image_commit"),
         "suites_dir": run.config.get("suites_dir"), "suites_commit": run.suites_commit,
         "command_execution": run.config["command_execution"],
+        "require_ux_preview": run.require_ux_preview,
         "agent_memory": run.agent_memory, "target_sampling": run.target_sampling,
         "results": "unauthenticated" if host_bash else "grader-written",
         "results_note": (

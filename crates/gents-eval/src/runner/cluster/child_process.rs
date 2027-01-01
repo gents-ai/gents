@@ -50,6 +50,7 @@ impl ChildBashMode {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContainerSpec {
     pub image_id: String,
+    pub require_ux_preview: bool,
     pub relay_dir: PathBuf,
     pub relay_script: PathBuf,
     pub model_port: u16,
@@ -913,13 +914,21 @@ impl ChildProcessNodeControl {
         } else {
             "--p2p-transport none".to_owned()
         };
+        let (preview_probe, preview_args) = if container.require_ux_preview {
+            (
+                include_str!("../../../../../scripts/evals/container/preview-probe.sh"),
+                " --ux-preview-assets \"$assets\"",
+            )
+        } else {
+            ("", "")
+        };
         let script = format!(
-            "python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
+            "{preview_probe}python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
              python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
              exec /opt/gents/bin/gents runtime server \
                --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
                --report-database-time --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
-               --bash-mode {bash_mode} --store-memory eval {p2p_flag}",
+               --bash-mode {bash_mode} --store-memory eval {p2p_flag}{preview_args}",
             model_port = container.model_port,
             bash_mode = self.config.bash_mode.as_cli_arg(),
         );

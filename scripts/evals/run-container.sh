@@ -8,7 +8,7 @@
 #       [--scope auto|pooled|dedicated] [--agent-memory default|off] [--target-sampling]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N]
-#       [--order lpt|lexical] [--export-jsonl] [--gents-bin PATH]
+#       [--order lpt|lexical] [--export-jsonl] [--require-ux-preview] [--gents-bin PATH]
 #   scripts/evals/run-container.sh resume|status|stop --name RUN
 #
 # image builds gents-eval:<commit> on the docker host from `git archive COMMIT`
@@ -34,6 +34,8 @@
 # Each --target is a target file whose endpoint is http://127.0.0.1:<port> on
 # the host; slots run --per-replica (default 2) at a time on each and
 # --max-running (default no cap beyond that) in all.
+# --require-ux-preview enables the image's UX renderer for unrestricted trials.
+# The container must pass a sandboxed Chromium render before starting the server.
 # --target-sampling leaves temperature and top_p to the model.
 # --per-trial is how many model calls each trial makes at once (default 1).
 # --order chooses slot launch order: lpt (default) schedules the heaviest
@@ -79,7 +81,7 @@ COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' GENTS_BIN_OPT='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
 TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off SCOPE=auto AGENT_MEMORY=default
-CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 ORDER=lpt EXPORT_JSONL=0 TARGET_SAMPLING=0
+CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 ORDER=lpt EXPORT_JSONL=0 TARGET_SAMPLING=0 REQUIRE_UX_PREVIEW=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=$2; shift 2 ;;
@@ -107,6 +109,7 @@ while [ $# -gt 0 ]; do
     --pids) PIDS=$2; shift 2 ;;
     --per-trial) PER_TRIAL=$2; shift 2 ;;
     --order) ORDER=$2; shift 2 ;;
+    --require-ux-preview) REQUIRE_UX_PREVIEW=1; shift ;;
     --export-jsonl) EXPORT_JSONL=1; shift ;;
     --gents-bin) GENTS_BIN_OPT=$2; shift 2 ;;
     -h|--help) usage 0 ;;
@@ -173,6 +176,9 @@ start() {
      "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$SCOPE" =~ ^(auto|pooled|dedicated)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
      "$AGENT_MEMORY" =~ ^(default|off)$ &&
      "$ORDER" =~ ^(lpt|lexical)$ ]] || usage
+  if [[ "$REQUIRE_UX_PREVIEW" = 1 && "$COMMAND_EXECUTION" != unrestricted ]]; then
+    echo '--require-ux-preview requires --command-execution unrestricted' >&2; exit 2
+  fi
   if [[ "$AGENT_MEMORY" = off && -n "$SUBJECT" ]]; then
     echo '--agent-memory off requires the shipped Engineer subject' >&2
     exit 2
@@ -224,10 +230,10 @@ start() {
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$suites_dir" "$suites_commit" "$launcher_commit" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$SCOPE" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
-    "$TRIAL_SECS" "$PER_TRIAL" "$ORDER" "$TARGET_SAMPLING" "$EXPORT_JSONL" "$GENTS_BIN_OPT" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
+    "$TRIAL_SECS" "$PER_TRIAL" "$ORDER" "$TARGET_SAMPLING" "$EXPORT_JSONL" "$REQUIRE_UX_PREVIEW" "$GENTS_BIN_OPT" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
 (stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, scope, agent_memory, cpus, memory,
- pids, disk, trial_secs, per_trial, order, target_sampling, export_jsonl, gents_bin, suite_count, case_count, *rest) = sys.argv[1:]
+ pids, disk, trial_secs, per_trial, order, target_sampling, export_jsonl, require_ux_preview, gents_bin, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
 case_end = suite_end + int(case_count)
@@ -241,7 +247,7 @@ config = {"name": name, "image": image, "image_id": image_id, "image_commit": co
           "launcher_sha256": launcher_files, "suites_dir": suites_dir, "suites_commit": suites_commit or None,
           "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
           "per_trial": int(per_trial), "order": order, "target_sampling": target_sampling == "1",
-          "export_jsonl": export_jsonl == "1",
+          "export_jsonl": export_jsonl == "1", "require_ux_preview": require_ux_preview == "1",
           "max_running": int(max_running) or None,
           "seed_base": int(seed_base), "command_execution": command_execution, "scope": scope, "agent_memory": agent_memory, "replicas": replicas,
           "limits": {"cpus": cpus, "memory": memory, "pids": int(pids), "disk": disk,

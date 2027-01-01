@@ -52,7 +52,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             "gents_bin": str(self.fake_gents),
             "suites": ["s1"], "cases": [], "splits": ["train"],
             "trials": 1, "per_replica": 1, "per_trial": 1, "seed_base": 1000,
-            "command_execution": "off", "replicas": ["replica-a"],
+            "command_execution": "off", "require_ux_preview": False, "replicas": ["replica-a"],
             "limits": {"cpus": "4", "memory": "8g", "pids": 4096, "disk": "1g", "trial_secs": 60},
             "suites_dir": str(self.fixtures), "suites_commit": None,
         }
@@ -100,7 +100,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         self.assertEqual(summary["slots"][0]["class"], "pass")
 
     def test_command_execution_unrestricted_uses_container_spec_and_relay_and_grades_on_host(self):
-        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted", "target_sampling": True})
+        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted",
+                                          "target_sampling": True, "require_ux_preview": True})
         run = orchestrate.Run(self.run_dir)
         run.gents_bin = self.fake_gents
         slots = run.plan()
@@ -151,13 +152,29 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         spec_path = pathlib.Path(captured["env"]["GENTS_EVAL_CONTAINER_SPEC"])
         container_spec = json.loads(spec_path.read_text())
         self.assertEqual(container_spec["image_id"], IMAGE_ID)
+        self.assertIs(container_spec["require_ux_preview"], True)
         self.assertEqual(container_spec["model_port"], 18781)
         self.assertEqual(container_spec["slot_id"], slots[0])
         summary = orchestrate.summarize(run, slots)
         self.assertEqual(summary["results"], "unauthenticated")
+        self.assertIs(summary["require_ux_preview"], True)
         self.assertIn("--network none", summary["results_note"])
         self.assertIn("shares a UID", summary["results_note"])
         self.assertEqual(summary["totals"]["pass"], 1)
+
+    def test_preview_requires_a_container_and_is_pinned_in_the_plan(self):
+        write(self.run_dir / "run.json", {**self.config, "require_ux_preview": True})
+        with self.assertRaisesRegex(ValueError, "requires command_execution=unrestricted"):
+            orchestrate.Run(self.run_dir)
+        config = {**self.config, "command_execution": "unrestricted"}
+        write(self.run_dir / "run.json", config)
+        run = orchestrate.Run(self.run_dir)
+        self.assertIs(run.require_ux_preview, False)
+        (slot,) = run.plan()
+        write(self.run_dir / "slots" / slot / "state.json", {"state": "done"})
+        write(self.run_dir / "run.json", {**config, "require_ux_preview": True})
+        with self.assertRaisesRegex(SystemExit, "finished slots under the slot plan"):
+            orchestrate.Run(self.run_dir).plan()
 
     def test_unrestricted_mode_requires_a_pinned_image_id(self):
         bad = dict(self.config, command_execution="unrestricted")
@@ -363,7 +380,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             ["bash", str(script), "start", "--name", "host-run", "--image", "gents-eval:abc",
              "--target", str(self.run_dir / "targets" / "replica-a.json"),
              "--suite", "s1", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
-             "--target-sampling", "--gents-bin", str(self.fake_gents)],
+             "--target-sampling", "--gents-bin", str(self.fake_gents),
+             "--command-execution", "unrestricted", "--require-ux-preview"],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -374,6 +392,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
         self.assertTrue(cfg["target_sampling"])
+        self.assertIs(cfg["require_ux_preview"], True)
         self.assertEqual(cfg["agent_memory"], "off")
         self.assertEqual(cfg["scope"], "auto")
         self.assertEqual(cfg["gents_bin"], str(self.fake_gents))
