@@ -201,7 +201,12 @@ pub(super) async fn preload_request_output_segments(
 
 /// `session_id` is the session of the header that first published these
 /// references; its records are filed there.
-pub(super) async fn load_referenced_segments(
+struct ReferencedSegments {
+    rows: Vec<gents_protocol::output::rows::OutputSegmentRow>,
+    reused: BTreeSet<RequestKey>,
+}
+
+async fn load_referenced_segments(
     access: ReadAccess<'_, '_>,
     header: &gents_protocol::output::rows::TranscriptMessageRow,
     request_hint: Option<&str>,
@@ -209,7 +214,7 @@ pub(super) async fn load_referenced_segments(
     session_id: &str,
     requester_did: Option<&str>,
     cache: &mut ReadCache,
-) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
+) -> Result<ReferencedSegments> {
     let requester = requester_did
         .map(|did| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(did)))
         .unwrap_or_else(|| "null".into());
@@ -256,6 +261,25 @@ pub(super) async fn load_referenced_segments(
                 .collect::<Result<Vec<_>>>()?,
         );
     }
+    // Snapshot membership before invalidation, but only for requests this
+    // header can reference. A history pass may have preloaded the entire session.
+    let reused = if cache.reuse_node_scans && !matches!(access, ReadAccess::Txn(_)) {
+        request_hint
+            .into_iter()
+            .chain(
+                closures
+                    .iter()
+                    .map(|row| row.segment.request_doc_id.as_str()),
+            )
+            .map(|id| request_key(scope(id)))
+            .filter(|key| {
+                cache.requests.contains_key(key)
+                    || cache.sources.keys().any(|(request, _)| request == key)
+            })
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
     for closure in &closures {
         let key = request_key(scope(&closure.segment.request_doc_id));
         if cache
@@ -318,7 +342,10 @@ pub(super) async fn load_referenced_segments(
         cache.requests.extend(local);
         cache.sources.extend(read_sources);
     }
-    Ok(records)
+    Ok(ReferencedSegments {
+        rows: records,
+        reused,
+    })
 }
 
 /// The records copied into a fork header's own session for its references,
@@ -486,17 +513,10 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
     };
     // A node scan reused from an earlier message may predate this message's
     // payload segments; an incomplete result from it is re-read once.
-    let reused = if cache.reuse_node_scans && !matches!(access, ReadAccess::Txn(_)) {
-        cache
-            .requests
-            .keys()
-            .chain(cache.sources.keys().map(|(request, _)| request))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-    } else {
-        BTreeSet::new()
-    };
-    let mut segments = load_referenced_segments(
+    let ReferencedSegments {
+        rows: mut segments,
+        reused,
+    } = load_referenced_segments(
         access,
         &header,
         request_hint.as_deref(),
@@ -529,7 +549,8 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
                 requester_did,
                 cache,
             )
-            .await?;
+            .await?
+            .rows;
             reconstructed = reconstruct(&segments);
         }
     }
