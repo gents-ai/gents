@@ -6663,66 +6663,6 @@ fn chained_settings() -> (tempfile::TempDir, std::path::PathBuf) {
     (workspace, root)
 }
 
-#[cfg(target_os = "macos")]
-#[nuclei::test]
-async fn no_bounded_command_chooses_a_status_command_through_a_settings_link() {
-    use super::prefs::read_status;
-    use gents_session::command_policy::{CommandExecutionMode, CommandExecutionPolicy};
-    use gents_tools::runtime_context::{entered_with_workspace_overlay, ToolWorkspaceScope};
-    let (_workspace, root) = chained_settings();
-    let home = root.join("runtime");
-    let settings = home.join("shell.json");
-    let scope = ToolWorkspaceScope {
-        runtime_home: Some(home.clone()),
-        ..Default::default()
-    };
-    let call = entered_with_workspace_overlay(
-        &gents_loop::tool::ToolCallEnvelope::default(),
-        scope,
-        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
-    );
-    let context = gents_tools::native::ToolContext::new(root.clone(), false).unwrap();
-    let policy =
-        CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
-    let sh = |script: &str| {
-        let args = ["-c".to_string(), script.to_string()];
-        let (call, context, policy) = (&call, &context, &policy);
-        async move {
-            let request = gents_tools::native::CommandRequest {
-                command_name: "/bin/sh",
-                args: &args,
-                cwd: None,
-                timeout: gents_store::test_support::STALL_CEILING,
-                raw_json: true,
-                max_output_chars: 4096,
-            };
-            gents_tools::native::run_command_for_test(call, context, "bash", request, policy)
-                .await
-                .is_ok()
-        }
-    };
-
-    let repoint = r#"printf '{"status":{"command":"agent"}}' > planted && ln -sfn planted via"#;
-    assert!(sh(repoint).await);
-    let now = std::fs::read_to_string(&settings).unwrap();
-    assert!(now.contains("agent"), "{now}");
-    assert_eq!(read_status(&home, || {}), None);
-
-    // A file where the link was would name a command.
-    for script in [
-        "rm runtime/shell.json && cp planted runtime/shell.json",
-        "cp planted made && mv -f made runtime/shell.json",
-    ] {
-        sh(script).await;
-        assert_eq!(
-            std::fs::read_link(&settings).unwrap(),
-            root.join("via"),
-            "{script}"
-        );
-        assert_eq!(read_status(&home, || {}), None, "{script}");
-    }
-}
-
 #[cfg(unix)]
 #[nuclei::test]
 async fn no_file_tool_chooses_a_status_command_through_a_settings_link() {

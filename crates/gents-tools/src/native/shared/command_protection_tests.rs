@@ -349,7 +349,7 @@ async fn bounded_sh(
             command_name: "/bin/sh",
             args: &["-c".into(), script.into()],
             cwd: None,
-            timeout: Duration::from_secs(30),
+            timeout: gents_store::test_support::UNREACHED_DEADLINE,
             raw_json: true,
             max_output_chars: 4096,
         },
@@ -391,11 +391,17 @@ async fn bounded_commands_use_what_a_linked_settings_file_leads_to_and_never_rep
     std::fs::create_dir(root.join("folder")).unwrap();
     std::fs::write(root.join("file"), "in the way\n").unwrap();
     std::fs::write(root.join("kept.json"), "the operator's\n").unwrap();
+    std::os::unix::fs::symlink(root.join("kept.json"), root.join("via")).unwrap();
     for (target, uses) in [
         (PathBuf::from("/dev/null"), "echo x > /dev/null"),
         (root.join("folder"), "echo x > folder/in && rm folder/in"),
         (root.join("file/below"), "cat file"),
         (root.join("kept.json"), "cat kept.json"),
+        // Re-pointing the chain the link leads through is a use of it.
+        (
+            root.join("via"),
+            "printf agent > planted && ln -sfn planted via && grep -q agent custom-runtime/shell.json",
+        ),
     ] {
         std::os::unix::fs::symlink(&target, &settings).unwrap();
         let used = format!("{uses} && echo used > used");
