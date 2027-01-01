@@ -53,6 +53,9 @@ pub struct AccountRecoveryReceipt {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "level", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EnrollmentLevel {
+    /// Belong to the Node's network and sync with it, holding no relation on
+    /// the Node or an Agent and no node permission.
+    Peer,
     /// Use the named Agents in sessions of the member's own, and nothing else
     /// on the Node. Naming none means every enabled Agent the Node may share.
     Participant { agents: Vec<String> },
@@ -63,12 +66,15 @@ pub enum EnrollmentLevel {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EnrollmentLevelRefusal {
     #[error(
-        "approval needs a level: `participant` lets the member use this Node's Agents in its own \
-         sessions and nothing else; `operator` lets it administer the Node"
+        "approval needs a level: `peer` admits the member to this Node's network to sync and \
+         nothing else; `participant` also lets it use this Node's Agents in its own sessions; \
+         `operator` lets it administer the Node"
     )]
     Missing,
-    #[error("{0:?} is no enrollment level; use `participant` or `operator`")]
+    #[error("{0:?} is no enrollment level; use `peer`, `participant` or `operator`")]
     Unknown(String),
+    #[error("a peer uses no Agent, so naming Agents needs the `participant` level")]
+    PeerNamesAgents,
     #[error("an operator may use every Agent, so naming Agents needs the `participant` level")]
     OperatorNamesAgents,
 }
@@ -78,6 +84,8 @@ impl EnrollmentLevel {
     pub fn named(level: Option<&str>, agents: Vec<String>) -> Result<Self, EnrollmentLevelRefusal> {
         match level {
             None => Err(EnrollmentLevelRefusal::Missing),
+            Some("peer") if agents.is_empty() => Ok(Self::Peer),
+            Some("peer") => Err(EnrollmentLevelRefusal::PeerNamesAgents),
             Some("participant") => Ok(Self::Participant { agents }),
             Some("operator") if agents.is_empty() => Ok(Self::Operator),
             Some("operator") => Err(EnrollmentLevelRefusal::OperatorNamesAgents),
@@ -87,6 +95,7 @@ impl EnrollmentLevel {
 
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Peer => "peer",
             Self::Participant { .. } => "participant",
             Self::Operator => "operator",
         }

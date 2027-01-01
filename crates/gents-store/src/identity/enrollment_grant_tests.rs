@@ -11,13 +11,8 @@ fn operator() -> Vec<EnrollmentGrantTuple> {
     EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator)
 }
 
-fn level_tuples(participant: Option<&Vec<String>>) -> Vec<EnrollmentGrantTuple> {
-    match participant {
-        Some(agents) => EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
-            agents: agents.clone(),
-        }),
-        None => operator(),
-    }
+fn level_tuples(level: &str, agents: &[String]) -> Vec<EnrollmentGrantTuple> {
+    EnrollmentGrantTuple::of_level(&EnrollmentLevel::named(Some(level), agents.to_vec()).unwrap())
 }
 
 use gents_lean_vocab::families::enrollment_grant_traces_cases as family;
@@ -89,7 +84,7 @@ async fn grant_and_revocation_planners_replay_lean_traces() -> anyhow::Result<()
             match step.action.as_str() {
                 "grant" => {
                     let member = &subject_dids[&step.member];
-                    let want: Vec<_> = level_tuples(step.participant.as_ref())
+                    let want: Vec<_> = level_tuples(&step.level, &step.agents)
                         .iter()
                         .map(&to_real_tuple)
                         .collect();
@@ -133,7 +128,7 @@ async fn grant_and_revocation_planners_replay_lean_traces() -> anyhow::Result<()
                 }
                 "grant_interrupted" => {
                     let member = &subject_dids[&step.member];
-                    let want: Vec<_> = level_tuples(step.participant.as_ref())
+                    let want: Vec<_> = level_tuples(&step.level, &step.agents)
                         .iter()
                         .map(&to_real_tuple)
                         .collect();
@@ -596,8 +591,37 @@ fn level_steps_match_lean() {
             &receipts,
             &input.request,
             "member",
-            &level_tuples(input.participant.as_ref()),
+            &level_tuples(&input.level, &input.agents),
         )
+    });
+}
+
+#[test]
+fn a_receipt_names_the_level_lean_names() {
+    use gents_lean_vocab::families::enrollment_grant_traces_named_cases as named;
+    named::replay(|input| {
+        let receipt = EnrollmentGrantReceipt {
+            doc_id: input.name.clone(),
+            request_id: input.name.clone(),
+            member_did: "member".to_owned(),
+            requested: input
+                .requested
+                .iter()
+                .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                .collect(),
+            tuples: Vec::new(),
+            withdrawn: false,
+            owed: false,
+            restore: false,
+        };
+        let level = receipt.level();
+        named::NamedLevel {
+            level: level.name().to_owned(),
+            agents: match level {
+                EnrollmentLevel::Participant { agents } => agents,
+                EnrollmentLevel::Peer | EnrollmentLevel::Operator => Vec::new(),
+            },
+        }
     });
 }
 

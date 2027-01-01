@@ -1287,6 +1287,21 @@ async fn a_receipt_the_runtime_did_not_write_is_not_read() -> anyhow::Result<()>
         assert!(owed_removal_receipts(&home.node, member.as_str())
             .await?
             .is_empty());
+        for requests in [&["planted"][..], &["planted", "absent"], &[]] {
+            assert!(
+                crate::identity::load_enrollment_grant_receipts_for_requests(&runtime, requests)
+                    .await?
+                    .is_empty()
+            );
+        }
+        home.approve("written", &member).await?;
+        let written = crate::identity::load_enrollment_grant_receipts_for_requests(
+            &runtime,
+            &["planted", "written", "absent"],
+        )
+        .await?;
+        assert_eq!(written.keys().collect::<Vec<_>>(), ["written"]);
+        assert_eq!(written["written"].member_did, member.as_str());
         home.node.shutdown().await?;
     }
     Ok(())
