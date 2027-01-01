@@ -696,8 +696,6 @@ async fn read_file_uses_the_session_root_instead_of_a_nested_configured_base() {
         ),
     );
     let tool = ReadFileTool::new(context, DEFAULT_MAX_FILE_CHARS);
-    let definition = gents_loop::tool::Tool::definition_for(&tool, String::new(), &call).await;
-    assert!(definition.description.contains(root.to_str().unwrap()));
     let args = |name: &str| serde_json::from_value(serde_json::json!({"path": name})).unwrap();
     let output = gents_loop::tool::Tool::call(&tool, args("notes.txt"), &call)
         .await
@@ -3855,4 +3853,58 @@ make gate-run JOB=test:session
     );
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn working_folder_follows_the_request_workspace_beneath_the_tool_root() {
+    let folder = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let nested = root.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let scope = |workspace_root: Option<&Path>, workspace_cwd: Option<&Path>| {
+        crate::runtime_context::ToolWorkspaceScope {
+            workspace_root: workspace_root.map(Path::to_path_buf),
+            workspace_cwd: workspace_cwd.map(Path::to_path_buf),
+            ..Default::default()
+        }
+    };
+    let tools = ToolSet::builder().read_root(&root).read_file().build();
+    for (case, (workspace, expected)) in [
+        (scope(None, None), &root),
+        (scope(None, Some(&nested)), &nested),
+        (scope(None, Some(outside.path())), &root),
+        (scope(None, Some(&root.join("missing"))), &root),
+        (scope(Some(&nested), None), &nested),
+        (scope(Some(&nested), Some(&root)), &nested),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            tools.working_folder(&workspace).as_ref(),
+            Some(expected),
+            "case {case}"
+        );
+    }
+    let cli_only = ToolSet::builder()
+        .read_root(&root)
+        .cli_tool(CliToolConfig {
+            name: "sh".into(),
+            binary_path: "/bin/sh".into(),
+            description: String::new(),
+            allowed_argv_prefixes: Vec::new(),
+            env_vars: Default::default(),
+            working_dir: None,
+            timeout_secs: 1,
+            max_output_chars: DEFAULT_MAX_COMMAND_CHARS,
+        })
+        .build();
+    for (case, tools) in [ToolSet::meta_only(), cli_only].into_iter().enumerate() {
+        assert_eq!(
+            tools.working_folder(&scope(None, Some(&nested))),
+            None,
+            "case {case}"
+        );
+    }
 }

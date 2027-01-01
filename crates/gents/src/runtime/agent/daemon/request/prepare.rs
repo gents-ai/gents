@@ -207,10 +207,23 @@ impl AgentDaemon {
         let frozen_instruction_manifest =
             gents_session::workspace::frozen_instruction_manifest_from_overlay(overlay.as_ref())
                 .map(str::to_owned);
+        let workspace = match overlay {
+            Some(overlay) => gents_tools::runtime_context::ToolWorkspaceScope {
+                runtime_home: None,
+                workspace_cwd: Some(overlay.cwd),
+                workspace_root: Some(overlay.root),
+                workspace_authority: Some(overlay.authority),
+                workspace_artifact: overlay.workspace_artifact,
+            },
+            None => gents_tools::runtime_context::ToolWorkspaceScope::cwd_only(
+                gents_session::workspace::request_workspace_cwd(request),
+            ),
+        };
         let request_context_message = super::super::inference::render_request_context_message(
             &lifecycle.access()?,
             &self.tool_config,
             request,
+            &workspace,
             frozen_instruction_manifest.as_deref(),
             skill_reminders_section,
         )
@@ -243,18 +256,6 @@ impl AgentDaemon {
                 .map(prompt)
                 .collect::<Result<Vec<_>>>()?,
         );
-        let workspace = match overlay {
-            Some(overlay) => gents_tools::runtime_context::ToolWorkspaceScope {
-                runtime_home: None,
-                workspace_cwd: Some(overlay.cwd),
-                workspace_root: Some(overlay.root),
-                workspace_authority: Some(overlay.authority),
-                workspace_artifact: overlay.workspace_artifact,
-            },
-            None => gents_tools::runtime_context::ToolWorkspaceScope::cwd_only(
-                gents_session::workspace::request_workspace_cwd(request),
-            ),
-        };
         let timed = self.agent_config.message_time_mode
             != gents_protocol::message_time::MessageTimeMode::None;
         let mut message_times = rapidhash::RapidHashMap::default();

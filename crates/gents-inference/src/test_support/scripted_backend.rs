@@ -1056,7 +1056,11 @@ enum SessionLabel {
 /// Which session label `body` asks for, or `None` for a request's own
 /// completion.
 fn session_label(body: &Value) -> Option<SessionLabel> {
-    if body.get("tools").is_some() {
+    if body
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| !tools.is_empty())
+    {
         return None;
     }
     let system_messages = ["messages", "input"]

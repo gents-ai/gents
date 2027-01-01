@@ -336,6 +336,21 @@ async fn run_oneshot_owned(
     }
     .call();
     config.provider_call.capture = capture_scope.clone();
+    config.context_message = gents_session::request::context::request_context_body(
+        None,
+        tool_config
+            .host_tools()
+            .working_folder(&gents_tools::runtime_context::ToolWorkspaceScope::cwd_only(
+                None,
+            ))
+            .as_deref(),
+        None,
+        false,
+        None,
+        None,
+        None,
+    )
+    .map(crate::turn::prompt::request_context_message);
     let inference = async {
         let mut stream = Box::pin(crate::runtime::agent::loop_stream::run_loop_stream_dyn(
             model,
