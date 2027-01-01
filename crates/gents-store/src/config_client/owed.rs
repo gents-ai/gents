@@ -20,7 +20,7 @@ pub use client::{
     settle_owed_while_online, spawn_settlement, EndpointPass, OwedPass, OwedSettlementFailed,
 };
 #[cfg(feature = "embedded-node")]
-pub use pass::{settle_pass, OwedPassError};
+pub use pass::{interrupt_parent_owed, settle_pass, OwedPassError};
 
 /// `Identity.OwedRegistration.retrySeconds`.
 pub const OWED_RETRY: Duration = Duration::from_secs(30);
