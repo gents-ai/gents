@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use defra_node::Node as EmbeddedNode;
 use serde_json::Value;
@@ -23,12 +23,19 @@ pub(crate) async fn check_unsettled_ephemeral(
     collection: Collection,
     cv: &schema::CollectionVersion,
 ) -> Result<usize> {
-    let extra_fields = match collection {
-        Collection::AgentToolControlClaim => " settled",
-        Collection::ClientAuthoredSubmission => " pending withdrawn",
-        _ => "",
+    let desired_fields: &[&str] = match collection {
+        Collection::AgentToolControlClaim => &["settled"],
+        Collection::ClientAuthoredSubmission => &["pending", "withdrawn"],
+        _ => &[],
     };
-    let query = format!("{{ {} {{ _docID{extra_fields} }} }}", cv.name);
+    let mut selection = String::from("_docID");
+    for &field in desired_fields {
+        if cv.fields.iter().any(|f| f.name == field) {
+            selection.push(' ');
+            selection.push_str(field);
+        }
+    }
+    let query = format!("{{ {} {{ {selection} }} }}", cv.name);
     let response = ConfigAccess::read_local_as_nac_owner(
         node,
         nac_owner,
@@ -71,7 +78,7 @@ pub(crate) async fn export_tool_file_versions(
     collection_name: &str,
     doc_id: &str,
     col_idx: u32,
-    spill: &mut SpillWriter,
+    spill: &Mutex<SpillWriter>,
 ) -> Result<Vec<ToolFileVersion>> {
     let query = format!(
         r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
@@ -117,7 +124,10 @@ pub(crate) async fn export_tool_file_versions(
         let row = &rows[0];
         let text = row.get("text").and_then(Value::as_str).map(str::to_owned);
         let blob = row.get("blob").and_then(Value::as_str).map(str::to_owned);
-        let handle = spill.append_tool_file_version(col_idx, text, blob)?;
+        let handle = spill
+            .lock()
+            .map_err(|_| StoreMigrationError::Export("spill writer mutex poisoned".to_owned()))?
+            .append_tool_file_version(col_idx, text, blob)?;
         versions.push(ToolFileVersion {
             old_cid: commit.cid,
             spill: handle,

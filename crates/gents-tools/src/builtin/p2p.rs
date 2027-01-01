@@ -642,7 +642,7 @@ impl P2pTool {
                 let addresses = bounded_observation(admin.peer_info().await?);
                 let sync = observe_embedded_sync_status(&self.node).await;
                 Ok(reply(
-                    json!({"connected_peers":peers,"listen_addresses":addresses}),
+                    json!({"node_did":actor.did(),"connected_peers":peers,"listen_addresses":addresses}),
                     None,
                     sync_observations(sync, details)?,
                 ))
@@ -826,10 +826,11 @@ impl P2pTool {
                 Ok(reply(
                     json!({"offer_token":offer.token,"expires_at":offer.offer.expires_at,"peer_id":offer.offer.server_peer,"peer_did":offer.offer.admin_did}),
                     Some(json!({"argv":["p2p","enrollment","pending"]})),
-                    json!({"joining_node_call":{"argv":["p2p","enrollment","request"],"options":{"offer_token":"OFFER_TOKEN"}}}),
+                    json!({"joining_node_call":{"argv":["p2p","enrollment","request"]},"note":"pass outcome.offer_token as options.offer_token on the joining node"}),
                 ))
             }
             ["enrollment", "history"] => {
+                let runtime_did = identity::Did::new(actor.did())?;
                 let projection = GraphqlEnrollmentStore::new(self.node.clone(), actor)
                     .load_projection()
                     .await?;
@@ -851,6 +852,39 @@ impl P2pTool {
                 history.sort_by_key(|entry| std::cmp::Reverse(latest(entry)));
                 let observed_count = history.len();
                 history.truncate(50);
+                let runtime = ConfigAccess::local_as(self.node.clone(), runtime_did);
+                let decided: Vec<&str> = history
+                    .iter()
+                    .filter(|entry| matches!(entry["state"].as_str(), Some("approved" | "revoked")))
+                    .filter_map(|entry| entry["request_id"].as_str())
+                    .collect();
+                let receipts = gents_store::identity::load_enrollment_grant_receipts_for_requests(
+                    &runtime, &decided,
+                )
+                .await?;
+                for entry in &mut history {
+                    let Some(receipt) = entry["request_id"]
+                        .as_str()
+                        .and_then(|request_id| receipts.get(request_id))
+                    else {
+                        continue;
+                    };
+                    if entry["peer_did"] != receipt.member_did.as_str() {
+                        tracing::warn!(
+                            request_id = %receipt.request_id,
+                            "an enrollment grant receipt names another member than its request; its level is not reported"
+                        );
+                        continue;
+                    }
+                    let level = receipt.level();
+                    entry["level"] = json!(level.name());
+                    if let gents_protocol::operations::p2p::EnrollmentLevel::Participant {
+                        agents,
+                    } = level
+                    {
+                        entry["agents"] = json!(agents);
+                    }
+                }
                 Ok(reply(
                     json!({"history":history}),
                     None,
@@ -878,9 +912,9 @@ impl P2pTool {
                     )
                     .await?;
                 Ok(reply(
-                    json!({"request_id":request.request_id,"state":"pending_approval","peer_id":request.server_peer,"peer_did":request.admin_did,"candidate_name":request.candidate_name,"expires_at":request.expires_at}),
+                    json!({"request_id":request.request_id,"state":"pending_approval","peer_id":request.server_peer,"peer_did":request.admin_did,"candidate_did":request.candidate_did,"candidate_peer":request.candidate_peer,"candidate_name":request.candidate_name,"expires_at":request.expires_at}),
                     None,
-                    json!({"approve_on_peer":{"argv":["p2p","enrollment","approve",request.request_id],"options":{"level":"participant"}}}),
+                    json!({"approve_on_peer":{"argv":["p2p","enrollment","approve",request.request_id],"options":{"level":"peer"}}}),
                 ))
             }
             ["enrollment", "renewal-policy"] => {
@@ -1207,7 +1241,7 @@ fn help(resource: Option<&str>, mutate: bool) -> Result<&'static str> {
                 "Commands (prefix argv with \"p2p\"): [\"p2p\",\"status\"] (options: details?); [\"p2p\",\"network\",\"list\"]; [\"p2p\",\"network\",\"get\",PEER_ID]; [\"p2p\",\"pairings\",\"list\"] (options: details?); [\"p2p\",\"pairings\",\"get\",PEER_ID] (options: details?); [\"p2p\",\"pairings\",\"preview\",PEER_ID] (options: peer_did, collections); [\"p2p\",\"enrollment\",\"pending\"]; [\"p2p\",\"enrollment\",\"history\"]. Call [\"help\",\"p2p\",TOPIC] for status, network, pairings, enrollment or scope. Identity comes from the running node and its agent. P2P mutations are not granted on this agent."
             }
         }
-        Some("status" | "network") => "[\"p2p\",\"status\"] returns native connected peer references (raw IDs or transport addresses) and native sync facts; pass options.details=true for native diagnostic counters. [\"p2p\",\"network\",\"list\"] lists up to 50 registered peers with exact DIDs and addresses; online means the peer reports online and its heartbeat is fresh, paired means this node pairs with it. [\"p2p\",\"network\",\"get\",PEER_ID] (or options.peer_id) validates the transport peer ID (hex) and returns its registry record plus observed connection. A registry entry is discovery, not enrollment authority or current connectivity; network get's connected field is the observed transport connection.",
+        Some("status" | "network") => "[\"p2p\",\"status\"] returns this node's node_did, native connected peer references (raw IDs or transport addresses) and native sync facts; pass options.details=true for native diagnostic counters. [\"p2p\",\"network\",\"list\"] lists up to 50 registered peers with exact DIDs and addresses; online means the peer reports online and its heartbeat is fresh, paired means this node pairs with it. [\"p2p\",\"network\",\"get\",PEER_ID] (or options.peer_id) validates the transport peer ID (hex) and returns its registry record plus observed connection. A registry entry is discovery, not enrollment authority or current connectivity; network get's connected field is the observed transport connection.",
         Some("pairings") => {
             if mutate {
                 "Pairing replicates application collections from this node to one enrolled peer on this node's own initiative. Enrollment never starts it. Fields: peer_id (transport hex ID in argv[3] or options.peer_id), peer_did (remote node's DID from pairings list enrolled_peers), collections (1-16 application collection names, e.g. [\"DeploymentNote\"]), details (bool, adds native replicator filters). Recipe: the peer joins this node ([\"p2p\",\"enrollment\",\"offer\"], [\"p2p\",\"enrollment\",\"request\"], [\"p2p\",\"enrollment\",\"approve\",REQUEST_ID]), both nodes hold the same collection definition, then this node calls {\"argv\":[\"p2p\",\"pairings\",\"preview\",PEER_ID],\"options\":{\"peer_did\":\"...\",\"collections\":[\"...\"]}}, then {\"argv\":[\"p2p\",\"pairings\",\"apply\",PEER_ID],\"options\":{...}}, then {\"argv\":[\"p2p\",\"pairings\",\"get\",PEER_ID]} to confirm the replicator. pairings apply replicates this node's documents in those collections toward that peer, including documents written before the opt-in, and only in that direction; for data to flow both ways, the peer must apply its own pairing toward this node, which needs this node enrolled in the peer's network the same way. [\"p2p\",\"pairings\",\"revoke\",PEER_ID] deletes this agent's overlay and stops new data; documents already delivered stay on the peer. A pairing is bound to the peer's enrollment when applied: a lease renewal keeps it, but revocation or expiry ends it for good, and a later enrollment needs pairings apply again. It also stops while its agent is disabled or loses P2P mutation, and the node's user can remove any pairing. pairings list and pairings get report each of this agent's pairings with status and inactive_reason; another actor's pairing appears only if this agent may read it, as active or inactive. Collections must exist here, have no document policy and not be views. Gents protocol, runtime and credential collections are always refused. Collections with @policy are refused because a replica on the peer is owned by its signer and the policy's grants do not replicate; only that signer could read it there. Preview reports local schema identities but does not check the peer. On the peer, paired documents are untrusted content: in a collection without a policy every local actor can read them, a matching document ID merges into the peer's own document, and its triggers fire. pairings list and pairings get show desired, applied, enrolled and connected separately. An overlay another agent owns is not changed. The desired document is not proof of a live route; confirm with pairings get, then a read on the peer."
@@ -1217,9 +1251,9 @@ fn help(resource: Option<&str>, mutate: bool) -> Result<&'static str> {
         }
         Some("enrollment") => {
             if mutate {
-                "Joining: the approving node runs {\"argv\":[\"p2p\",\"enrollment\",\"offer\"]} (optional options.valid_for_secs 1..=3600, default 300; raise when relayed by hand) and hands offer_token to the joining node, which runs {\"argv\":[\"p2p\",\"enrollment\",\"request\"],\"options\":{\"offer_token\":\"...\"}} (optional options.name: the display name shown to the approver); the approver then finds it with {\"argv\":[\"p2p\",\"enrollment\",\"pending\"]} and approves it with {\"argv\":[\"p2p\",\"enrollment\",\"approve\",REQUEST_ID],\"options\":{\"level\":\"participant\"}} (or options.request_id; options.level is required and names what the member may do: \"participant\" lets it start sessions with this node's Agents and use those sessions, and nothing else; \"operator\" lets it administer this node. options.agents lists the Agents a participant may use, by DID or name; without it, every enabled Agent that neither administers this node nor reaches one that does. Choose participant unless you were asked for an administrator; optional options.lease_seconds 1..=7776000, default 30 days). Offers are single use: give each joining node its own offer, because requests from two nodes made with one offer are both refused. [\"p2p\",\"enrollment\",\"deny\",REQUEST_ID] signs a refusal of a pending request; [\"p2p\",\"enrollment\",\"revoke\",REQUEST_ID] ends an approved one. Approval first grants the requester that level under your own Agent identity; deny and revoke check the same Node administration standing under your own Agent identity; DefraDB refuses the decision unless you administer this Node, and then nothing changes. Approval admits the peer to this node's network and materializes its enrollment route, so approve only a request you were asked to approve whose peer_did you checked. Enrollment is one-way: approval enrolls the requester in this node's network, not this node in the requester's. Enrollment in both directions needs each node enrolled in the other's network, through a second offer, request and approval the other way. Do not invent a DID or substitute an unsigned enrollment document. [\"p2p\",\"enrollment\",\"history\"] lists up to 50 current pending, approved, denied and revoked requests, newest first, with decision times and signers; requests that expired undecided or were superseded by the same peer's later request are omitted. Approved entries carry lease_state, lease_remaining_days and renewal_due, which turns true inside the last 7 days of the lease. Automatic renewal is off by default. {\"argv\":[\"p2p\",\"enrollment\",\"renewal-policy\"],\"options\":{\"auto_renew\":true,\"lease_seconds\"?:N}} sets auto_renew (bool) and an optional maximum lease_seconds (1..=7776000; omit to retain current) for this network; disabling it immediately stops automatic approvals. Renewal is re-enrollment before expiry: the same calls with a fresh offer, request and approval for the same peer; the approval takes the peer's next authorization sequence and supersedes the old generation in place, so the peer's enrollment route stays. After expiry the peer's routes and remote requests stop until it re-enrolls. Approval replicates no application data; pairings is a separate opt-in, and a pairing ends with the enrollment it was applied under: re-enrolling restores only the discovery route."
+                "Joining: the approving node runs {\"argv\":[\"p2p\",\"enrollment\",\"offer\"]} (optional options.valid_for_secs 1..=86400, default 3600) and hands offer_token to the joining node, which runs {\"argv\":[\"p2p\",\"enrollment\",\"request\"],\"options\":{\"offer_token\":\"...\"}} (optional options.name: the display name shown to the approver); the approver then finds it with {\"argv\":[\"p2p\",\"enrollment\",\"pending\"]} and approves it with {\"argv\":[\"p2p\",\"enrollment\",\"approve\",REQUEST_ID],\"options\":{\"level\":\"participant\"}} (or options.request_id; options.level is required and names what the member may do: \"peer\" admits the member to this node's network with no Agent and no access to this node (application data replication is separate: see pairings); \"participant\" also lets it start sessions with this node's Agents and use those sessions; \"operator\" lets it administer this node. options.agents lists the Agents a participant may use, by DID or name; without it, every enabled Agent that neither administers this node nor reaches one that does. Choose peer for a node that only joins the network, participant for one whose User talks to this node's Agents, and operator only when asked for an administrator; a member is widened by approving a new request at the wider level and narrowed only after a revoke; optional options.lease_seconds 1..=7776000, default 30 days). Offers are single use: give each joining node its own offer, because requests from two nodes made with one offer are both refused. [\"p2p\",\"enrollment\",\"deny\",REQUEST_ID] signs a refusal of a pending request; [\"p2p\",\"enrollment\",\"revoke\",REQUEST_ID] ends an approved one. Approval first grants the requester that level under your own Agent identity; deny and revoke check the same Node administration standing under your own Agent identity; DefraDB refuses the decision unless you administer this Node, and then nothing changes. Approval admits the peer to this node's network and materializes its enrollment route, so approve only a request you were asked to approve whose peer_did you checked. Enrollment is one-way: approval enrolls the requester in this node's network, not this node in the requester's. Enrollment in both directions needs each node enrolled in the other's network, through a second offer, request and approval the other way. Do not invent a DID or substitute an unsigned enrollment document. [\"p2p\",\"enrollment\",\"history\"] lists up to 50 current pending, approved, denied and revoked requests, newest first, with decision times and signers, and for an approved or revoked request this node granted, its level (and agents, a participant's Agent documents); requests that expired undecided or were superseded by the same peer's later request are omitted. Approved entries carry lease_state, lease_remaining_days and renewal_due, which turns true inside the last 7 days of the lease. Automatic renewal is off by default. {\"argv\":[\"p2p\",\"enrollment\",\"renewal-policy\"],\"options\":{\"auto_renew\":true,\"lease_seconds\"?:N}} sets auto_renew (bool) and an optional maximum lease_seconds (1..=7776000; omit to retain current) for this network; disabling it immediately stops automatic approvals. Renewal is re-enrollment before expiry: the same calls with a fresh offer, request and approval for the same peer; the approval takes the peer's next authorization sequence and supersedes the old generation in place, so the peer's enrollment route stays. After expiry the peer's routes and remote requests stop until it re-enrolls. Approval replicates no application data; pairings is a separate opt-in, and a pairing ends with the enrollment it was applied under: re-enrolling restores only the discovery route."
             } else {
-                "Read-only enrollment commands: [\"p2p\",\"enrollment\",\"pending\"] lists pending requests awaiting a decision, and [\"p2p\",\"enrollment\",\"history\"] lists up to 50 current pending, approved, denied and revoked requests newest first with decision times, signers, lease_state, lease_remaining_days and renewal_due. This agent is read-only for P2P (mutations are disabled)."
+                "Read-only enrollment commands: [\"p2p\",\"enrollment\",\"pending\"] lists pending requests awaiting a decision, and [\"p2p\",\"enrollment\",\"history\"] lists up to 50 current pending, approved, denied and revoked requests newest first with decision times, signers, granted level, lease_state, lease_remaining_days and renewal_due. This agent is read-only for P2P (mutations are disabled)."
             }
         }
         Some("scope") => "P2P carries discovery and enrollment documents, plus application collections an Agent of this node has explicitly paired toward an enrolled peer. Enrollment alone starts no application sync, and a pairing is refused unless the Agent applying it holds the P2P mutation grant. Gents protocol, runtime and credential collections, views and collections with a document policy are never paired, whatever tool grants or document ACP say. Pairing writes an overlay owned by this agent's own DID; only that agent may change it, and the node's administration may delete it. The Node identity is never used in its place. Everything else stays on its home node; read it through db query. Enrollment is a separate signed authority, and mutation authority gates offers, requests, decisions and pairings.",

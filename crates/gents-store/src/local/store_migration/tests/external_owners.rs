@@ -5,7 +5,9 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 
 use super::super::journal::save_journal;
 use super::super::*;
-use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::legacy_fixtures::{
+    create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
+};
 use super::{create_actor_did, create_as, exec_as, open_encrypted_node, TestResult};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::LINEAGE_VERSION;
@@ -20,7 +22,8 @@ async fn lineage_4_with_stale_prior_hop_journal_and_external_owners_migrates_ver
     let deleted_agent = create_actor_did(&fixture.home, "deleted-agent").await?;
     let agent_binding = provision_agent_identity(fixture.node.as_ref())?;
     let agent_did = identity::Did::new(&agent_binding.agent_did)?;
-    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let household_id = legacy_rc8_household_policy_id();
+    let household_id = household_id.as_str();
     let nd = fixture.node.did();
     let ag = agent_did.as_str();
 
@@ -233,6 +236,7 @@ resources:
     assert_eq!(report.verify_outcome, VerifyOutcome::Passed);
 
     let promoted = open_encrypted_node(&fixture.data, &fixture.key, fixture.node.did()).await?;
+    let target_household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
     let acp = promoted.document_acp();
     let sess = exec_as(&promoted, &fixture.owner, "{ AgentSession { _docID } }").await?;
     let new_sess = gents_protocol::graphql::graphql_rows_from_response(&sess, "AgentSession")[0]
@@ -241,7 +245,7 @@ resources:
         .unwrap()
         .to_owned();
     assert_eq!(
-        acp.get_doc_owner(household_id, "sessions", &new_sess)
+        acp.get_doc_owner(target_household_id, "sessions", &new_sess)
             .await?,
         Some(desktop_client.clone())
     );
@@ -252,7 +256,7 @@ resources:
         .unwrap()
         .to_owned();
     assert_eq!(
-        acp.get_doc_owner(household_id, "children", &new_msg)
+        acp.get_doc_owner(target_household_id, "children", &new_msg)
             .await?,
         Some(deleted_agent.clone())
     );
@@ -263,7 +267,7 @@ resources:
         .unwrap()
         .to_owned();
     assert_eq!(
-        acp.get_doc_owner(household_id, "delivered_requests", &new_req)
+        acp.get_doc_owner(target_household_id, "delivered_requests", &new_req)
             .await?,
         Some(desktop_client.clone())
     );
@@ -274,7 +278,7 @@ resources:
         .unwrap()
         .to_owned();
     assert_eq!(
-        acp.get_doc_owner(household_id, "configuration", &new_note)
+        acp.get_doc_owner(target_household_id, "configuration", &new_note)
             .await?,
         Some(desktop_client.clone())
     );

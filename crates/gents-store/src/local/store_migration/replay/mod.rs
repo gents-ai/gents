@@ -24,7 +24,10 @@ use crate::local::store_compat;
 
 mod acp_replay;
 mod cid_rewrite;
+mod custom_deferred;
+mod custom_graph;
 mod custom_replay;
+mod custom_schema_replay;
 mod mutate;
 mod order;
 mod ownership;
@@ -32,6 +35,9 @@ mod parents;
 mod payload_rewrite;
 mod phase1;
 mod phase1_aux;
+mod phase1_batch;
+mod phase1_prepare;
+mod phase1_wave;
 mod phase2;
 mod prior_hop;
 mod remap;
@@ -49,8 +55,8 @@ use prior_hop::verify_and_reclaim_prior_hop;
 pub(crate) use stage::StagedMigrationWriteCap;
 use stage::{build_and_probe_stage, StageBuildInput};
 use types::{
-    DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedCustomCollection,
-    ResolvedCustomDoc, ResolvedDoc,
+    AcpVerifyEntry, DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill,
+    ResolvedCustomCollection, ResolvedCustomDoc, ResolvedDoc,
 };
 pub use types::{MigrationExecutionContext, StagedMigrationReport};
 
@@ -232,7 +238,10 @@ pub async fn stage_and_verify_rebuild(
     let mut snapshot =
         export_source_snapshot(source, Arc::clone(&ctx.store_key), ctx.node_identity.did()).await?;
 
-    let derived_agents = derive_managed_agents(&snapshot, ctx.node_identity.as_ref())?;
+    let derived_agents = Arc::new(derive_managed_agents(
+        &snapshot,
+        ctx.node_identity.as_ref(),
+    )?);
     let (mut resolved_docs, quarantined_durable, mut quarantined_counts) = resolve_batch_ownership(
         requested_provider,
         snapshot.durable_docs,
@@ -263,7 +272,9 @@ pub async fn stage_and_verify_rebuild(
         &snapshot.nac_owner,
         &mut snapshot.spill,
     )?;
+    let spill = Arc::new(snapshot.spill);
     let ordered_docs = topological_sort_docs(ordered_docs)?;
+    let durable_docs_migrated = ordered_docs.len();
 
     let connection = observed_dep
         .recorded
@@ -283,13 +294,14 @@ pub async fn stage_and_verify_rebuild(
             source_doc_counts: &snapshot.source_doc_counts,
             quarantined_counts: &quarantined_counts,
             extra_nac_grants: &snapshot.extra_nac_grants,
-            ordered_docs: &ordered_docs,
+            ordered_docs,
             custom_collections: &resolved_custom,
             custom_policies: &snapshot.custom_policies,
+            source_collection_names: &snapshot.source_collection_names,
             extracted_attachments: &extracted_attachments,
             tool_file_versions: &snapshot.tool_file_versions,
-            derived_agents: &derived_agents,
-            spill: &snapshot.spill,
+            derived_agents: Arc::clone(&derived_agents),
+            spill,
             ctx,
             connection: &connection,
             target_ids,
@@ -327,7 +339,7 @@ pub async fn stage_and_verify_rebuild(
             from_contract: u64::from(manifest.contract_version),
             to_contract: u64::from(STORE_CONTRACT_VERSION),
             strategy: plan.strategy,
-            durable_docs_migrated: ordered_docs.len(),
+            durable_docs_migrated,
             custom_docs_migrated,
             extracted_attachments: inserted_attachments,
             phase2_patches_applied: phase2_count,

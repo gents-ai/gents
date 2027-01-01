@@ -2,11 +2,17 @@ use std::collections::BTreeMap;
 
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use schema::{
-    CType, CollectionVersion, FieldDescription, FieldKind, FullTextIndexDescription,
-    IndexDescription, IndexKind, ScalarArrayKind, ScalarKind,
+    CollectionVersion, FieldDescription, FullTextIndexDescription, IndexDescription, IndexKind,
+    VectorIndexDescription,
 };
-use serde_json::Value;
 
+use super::custom_schema_fields::{
+    render_crdt_directive, render_default_literal, render_scalar_field_kind,
+};
+use super::custom_schema_lookup::{
+    default_relation_name, partner_fk_field, partner_relation_field, SchemaLookup,
+};
+use super::custom_schema_vector::render_vector_index_directive;
 use crate::graphql::escape_graphql_string;
 use crate::local::store_migration::{Result, StoreMigrationError};
 
@@ -22,6 +28,7 @@ pub(crate) fn collection_version_to_sdl(
     source_policy_ids: &BTreeMap<String, String>,
     target_ids: &HomePolicyIds,
     custom_policy_ids: &BTreeMap<String, String>,
+    lookup: &SchemaLookup,
 ) -> Result<String> {
     reject_unsupported_collection_features(cv)?;
 
@@ -34,6 +41,37 @@ pub(crate) fn collection_version_to_sdl(
             ));
         }
         fulltext_by_field.insert(ft.field_name.as_str(), ft);
+    }
+
+    let mut vector_by_field: BTreeMap<&str, Vec<(&IndexDescription, &VectorIndexDescription)>> =
+        BTreeMap::new();
+    for index in &cv.indexes {
+        if let Some(IndexKind::Vector(vec_desc)) = &index.kind {
+            if index.fields.len() != 1 {
+                return Err(custom_err(
+                    &cv.name,
+                    format!(
+                        "vector index {} must reference exactly one field (found {})",
+                        index.name,
+                        index.fields.len()
+                    ),
+                ));
+            }
+            let field_name = index.fields[0].name.as_str();
+            if !cv.fields.iter().any(|f| f.name == field_name) {
+                return Err(custom_err(
+                    &cv.name,
+                    format!(
+                        "vector index {} references unknown field {field_name}",
+                        index.name
+                    ),
+                ));
+            }
+            vector_by_field
+                .entry(field_name)
+                .or_default()
+                .push((index, vec_desc));
+        }
     }
 
     let mut header = format!("type {}", cv.name);
@@ -65,10 +103,18 @@ pub(crate) fn collection_version_to_sdl(
         if field.name == "_docID" || field.name == "_version" {
             continue;
         }
+        if partner_relation_field(cv, field).is_some() {
+            continue;
+        }
         render_field_line(
-            &cv.name,
+            cv,
             field,
+            lookup,
             fulltext_by_field.get(field.name.as_str()).copied(),
+            vector_by_field
+                .get(field.name.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
             &mut header,
         )?;
     }
@@ -117,10 +163,10 @@ fn reject_unsupported_collection_features(cv: &CollectionVersion) -> Result<()> 
             "chunked fields on custom collections are not supported by staged migration",
         ));
     }
-    if cv.governance_root.is_some() || cv.collection_set.is_some() {
+    if cv.governance_root.is_some() {
         return Err(custom_err(
             &cv.name,
-            "governed or circular-relation custom collections are not supported by staged migration",
+            "governed custom collections are not supported by staged migration",
         ));
     }
     Ok(())
@@ -149,15 +195,7 @@ fn render_index_directive(
                 ),
             ));
         }
-        Some(IndexKind::Vector(_)) => {
-            return Err(custom_err(
-                collection,
-                format!(
-                    "vector index {} is not supported by staged migration",
-                    index.name
-                ),
-            ));
-        }
+        Some(IndexKind::Vector(_)) => return Ok(()),
     }
     let fields = index
         .fields
@@ -179,7 +217,7 @@ fn render_index_directive(
         ));
     }
     header.push_str(&format!("fields: [{fields}]"));
-    if index.unique {
+    if index.resolved_unique() {
         header.push_str(", unique: true");
     }
     header.push(')');
@@ -187,11 +225,14 @@ fn render_index_directive(
 }
 
 fn render_field_line(
-    collection: &str,
+    cv: &CollectionVersion,
     field: &FieldDescription,
+    lookup: &SchemaLookup,
     fulltext: Option<&FullTextIndexDescription>,
+    vector_indexes: &[(&IndexDescription, &VectorIndexDescription)],
     out: &mut String,
 ) -> Result<()> {
+    let collection = &cv.name;
     if field.pieces.is_some() {
         return Err(custom_err(
             collection,
@@ -207,16 +248,19 @@ fn render_field_line(
             ),
         ));
     }
+    if field.kind.is_relation() {
+        return render_relation_field_line(cv, field, lookup, out);
+    }
     if field.policy_relation.is_some() || field.relation_name.is_some() {
         return Err(custom_err(
             collection,
             format!(
-                "field {} uses unsupported relation/policy binding",
+                "field {} uses unsupported orphan relation/policy binding",
                 field.name
             ),
         ));
     }
-    let gql_type = render_field_kind(collection, &field.name, &field.kind)?;
+    let gql_type = render_scalar_field_kind(collection, &field.name, &field.kind)?;
     out.push_str(&format!("    {}: {gql_type}", field.name));
     if let Some(default_val) = field.default_value.as_ref() {
         let lit = render_default_literal(collection, &field.name, default_val)?;
@@ -233,39 +277,64 @@ fn render_field_line(
             ft.b
         ));
     }
-    match &field.crdt_type {
-        CType::None | CType::LwwRegister | CType::Object | CType::Composite => {}
-        CType::PnCounter => out.push_str(" @crdt(type: pncounter)"),
-        CType::PCounter => out.push_str(" @crdt(type: pcounter)"),
-        CType::Text => out.push_str(" @crdt(type: text)"),
-        CType::Json => out.push_str(" @crdt(type: json)"),
-        CType::Custom(name) => {
-            out.push_str(&format!(
-                " @crdt(custom: \"{}\")",
-                escape_graphql_string(name.as_str())
-            ));
-        }
-        other => {
-            return Err(custom_err(
-                collection,
-                format!("unsupported CRDT type {other:?} on field {}", field.name),
-            ));
-        }
+    for (idx, vec_desc) in vector_indexes {
+        out.push_str(&render_vector_index_directive(collection, idx, vec_desc)?);
     }
+    render_crdt_directive(collection, field, out)?;
     out.push('\n');
     Ok(())
 }
 
-fn render_default_literal(collection: &str, field: &str, value: &Value) -> Result<String> {
-    match value {
-        Value::Bool(b) => Ok(b.to_string()),
-        Value::Number(n) => Ok(n.to_string()),
-        Value::String(s) => Ok(format!("\"{}\"", escape_graphql_string(s))),
-        other => Err(custom_err(
-            collection,
-            format!("unsupported @default value {other} on field {field}"),
-        )),
+fn render_relation_field_line(
+    cv: &CollectionVersion,
+    field: &FieldDescription,
+    lookup: &SchemaLookup,
+    out: &mut String,
+) -> Result<()> {
+    let target = lookup
+        .resolve_relation_target(cv, &field.kind)
+        .ok_or_else(|| {
+            custom_err(
+                &cv.name,
+                format!(
+                    "relation field {} references unknown collection ({:?})",
+                    field.name, field.kind
+                ),
+            )
+        })?;
+    let gql_type = if field.kind.is_array() {
+        format!("[{target}]")
+    } else {
+        target.to_owned()
+    };
+    out.push_str(&format!("    {}: {gql_type}", field.name));
+    if let Some(rel_name) = field.relation_name.as_deref() {
+        if rel_name != default_relation_name(&cv.name, target) {
+            out.push_str(&format!(
+                " @relation(name: \"{}\")",
+                escape_graphql_string(rel_name)
+            ));
+        }
     }
+    if field.is_primary && !field.kind.is_array() {
+        out.push_str(" @primary");
+    }
+    let partner_fk = partner_fk_field(cv, field);
+    if field.immutable || partner_fk.is_some_and(|fk| fk.immutable) {
+        out.push_str(" @immutable");
+    }
+    let policy_rel = field
+        .policy_relation
+        .as_deref()
+        .or_else(|| partner_fk.and_then(|fk| fk.policy_relation.as_deref()));
+    if let Some(policy_rel) = policy_rel {
+        out.push_str(&format!(
+            " @policy(relation: \"{}\")",
+            escape_graphql_string(policy_rel)
+        ));
+    }
+    out.push('\n');
+    Ok(())
 }
 
 fn remap_policy_id(
@@ -296,67 +365,4 @@ fn remap_policy_id(
         collection,
         format!("policy id {source_id} does not map to a target built-in or custom policy"),
     ))
-}
-
-fn render_field_kind(collection: &str, field: &str, kind: &FieldKind) -> Result<String> {
-    match kind {
-        FieldKind::Scalar(scalar) => render_scalar(*scalar).ok_or_else(|| {
-            custom_err(
-                collection,
-                format!("unsupported scalar field {field} ({scalar:?})"),
-            )
-        }),
-        FieldKind::ScalarArray(arr) => render_scalar_array(collection, field, *arr),
-        other => Err(custom_err(
-            collection,
-            format!("unsupported non-scalar field {field} ({other:?})"),
-        )),
-    }
-}
-
-fn render_scalar(kind: ScalarKind) -> Option<String> {
-    let s = match kind {
-        ScalarKind::DocID => "ID",
-        ScalarKind::NillableBool => "Boolean",
-        ScalarKind::NillableInt => "Int",
-        ScalarKind::NillableFloat64 => "Float64",
-        ScalarKind::NillableFloat32 => "Float32",
-        ScalarKind::NillableDateTime => "DateTime",
-        ScalarKind::NillableString => "String",
-        ScalarKind::NillableBlob => "Blob",
-        ScalarKind::NillableJson => "JSON",
-        ScalarKind::Bool => "Boolean!",
-        ScalarKind::Int => "Int!",
-        ScalarKind::Float64 => "Float64!",
-        ScalarKind::Float32 => "Float32!",
-        ScalarKind::String => "String!",
-        ScalarKind::DateTime => "DateTime!",
-        ScalarKind::Blob => "Blob!",
-        ScalarKind::Json => "JSON!",
-        _ => return None,
-    };
-    Some(s.to_owned())
-}
-
-fn render_scalar_array(collection: &str, field: &str, kind: ScalarArrayKind) -> Result<String> {
-    let inner = match kind.element_kind() {
-        ScalarKind::Bool | ScalarKind::NillableBool => "Boolean",
-        ScalarKind::Int | ScalarKind::NillableInt => "Int",
-        ScalarKind::Float64 | ScalarKind::NillableFloat64 => "Float64",
-        ScalarKind::Float32 | ScalarKind::NillableFloat32 => "Float32",
-        ScalarKind::DateTime | ScalarKind::NillableDateTime => "DateTime",
-        ScalarKind::String | ScalarKind::NillableString => "String",
-        ScalarKind::Blob | ScalarKind::NillableBlob => "Blob",
-        other => {
-            return Err(custom_err(
-                collection,
-                format!("unsupported scalar array element kind {other:?} on field {field}"),
-            ));
-        }
-    };
-    Ok(if kind.has_nillable_elements() {
-        format!("[{inner}]")
-    } else {
-        format!("[{inner}!]")
-    })
 }

@@ -40,6 +40,7 @@ const QUESTION: &str = "enrollment-levels-question";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Admission {
+    Peer,
     Participant,
     Operator,
     EndedParticipant,
@@ -98,9 +99,25 @@ struct Documents {
     owners_session: String,
 }
 
-struct Home {
+/// A served home whose owner administers the Node through its one Agent, the
+/// Engineer.
+struct EngineerHome {
     runtime_home: AgentRuntimeHome,
+    node: String,
+}
+
+/// An [`EngineerHome`] with two more Agents, neither administering the Node.
+struct Home {
+    engineer: EngineerHome,
     documents: Documents,
+}
+
+impl std::ops::Deref for Home {
+    type Target = EngineerHome;
+
+    fn deref(&self) -> &EngineerHome {
+        &self.engineer
+    }
 }
 
 async fn doc_id(access: &ConfigAccess, collection: &str, field: &str, value: &str) -> String {
@@ -228,7 +245,7 @@ fn is_expected_access_refusal(error: &anyhow::Error) -> bool {
     text.contains("not found") || text.contains("unavailable") || text.contains("not authorized")
 }
 
-impl Home {
+impl EngineerHome {
     async fn start(name: &str, backend: &ScriptedBackend) -> Self {
         let runtime_home = AgentRuntimeHome::start_with_p2p(name, backend.endpoint()).await;
         GrantSet::HouseholdOwner
@@ -249,42 +266,69 @@ impl Home {
             )
             .await
             .unwrap();
-        let auth = || json!({"kind": "unauthenticated"});
-        let (shared, _) = runtime_home
+        Self { runtime_home, node }
+    }
+
+    /// The document and DID of a new Agent that does not administer the Node.
+    async fn add_agent(&self, name: &str, backend: &ScriptedBackend) -> (String, String) {
+        let (agent, _) = self
+            .runtime_home
             .add_agent_with_backend(
-                "shared",
+                name,
                 backend.endpoint(),
                 1,
-                auth(),
+                json!({"kind": "unauthenticated"}),
                 HEALTHY_PROBE_STATUS,
             )
             .await;
-        let (other, _) = runtime_home
-            .add_agent_with_backend("other", backend.endpoint(), 1, auth(), HEALTHY_PROBE_STATUS)
-            .await;
-        runtime_home
-            .submit_request(&shared.agent_did, "owners", "owners-session", QUESTION)
-            .await;
-        let documents = Documents {
-            node,
-            configuration: doc_id(
-                owner,
-                "Tools",
-                "tools_id",
-                &format!("{}:tools", shared.agent_did),
+        let owner = &self.runtime_home.home.user_access;
+        (
+            doc_id(owner, "Agent", "agent_did", &agent.agent_did).await,
+            agent.agent_did,
+        )
+    }
+
+    async fn holds(&self, collection: &str, doc: &str, relation: &str, member: &Candidate) -> bool {
+        self.runtime_home
+            .home
+            .user_access
+            .observe_actor_relationship(
+                collection,
+                doc,
+                relation,
+                &member.identity().did().parse().unwrap(),
             )
-            .await,
-            shared: doc_id(owner, "Agent", "agent_did", &shared.agent_did).await,
-            shared_did: shared.agent_did,
-            other_did: other.agent_did,
+            .await
+            .unwrap()
+    }
+}
+
+impl Home {
+    async fn start(name: &str, backend: &ScriptedBackend) -> Self {
+        let engineer = EngineerHome::start(name, backend).await;
+        let (shared, shared_did) = engineer.add_agent("shared", backend).await;
+        let (_, other_did) = engineer.add_agent("other", backend).await;
+        engineer
+            .runtime_home
+            .submit_request(&shared_did, "owners", "owners-session", QUESTION)
+            .await;
+        let owner = &engineer.runtime_home.home.user_access;
+        let documents = Documents {
+            node: engineer.node.clone(),
+            configuration: doc_id(owner, "Tools", "tools_id", &format!("{shared_did}:tools")).await,
+            shared,
+            shared_did,
+            other_did,
             owners_session: doc_id(owner, "AgentSession", "session_id", "owners-session").await,
         };
         Self {
-            runtime_home,
+            engineer,
             documents,
         }
     }
+}
 
+impl EngineerHome {
     fn enrollments(&self) -> GraphqlEnrollmentStore {
         let store = &self.runtime_home.home.store;
         GraphqlEnrollmentStore::new(store.node.clone(), store.node_identity.clone())
@@ -351,7 +395,9 @@ impl Home {
         .map(|_| ())
         .map_err(Box::new)
     }
+}
 
+impl Home {
     async fn ask(
         &self,
         member: &dyn NodeIdentity,
@@ -519,8 +565,12 @@ impl Home {
         member: &Member,
         admission: Admission,
     ) {
-        for case in cases.drain(..PROBES) {
-            assert_eq!(case.input.admission, admission);
+        let (probed, rest): (Vec<_>, Vec<_>) = std::mem::take(cases)
+            .into_iter()
+            .partition(|case| case.input.admission == admission);
+        assert_eq!(probed.len(), PROBES, "{admission:?}");
+        *cases = rest;
+        for case in probed {
             case.check(self.probe(member, admission, case.input.probe).await);
         }
     }
@@ -560,23 +610,163 @@ async fn each_enrollment_level_reaches_what_the_model_admits() {
         .unwrap();
     home.replay(&mut cases, &participant, Admission::EndedParticipant)
         .await;
-    assert!(cases.is_empty());
 
     let owner = &home.runtime_home.home.user_access;
     let node_access = home.runtime_home.home.node_access();
     settle_owed_withdrawals(owner, &node_access, &home.documents.node)
         .await
         .unwrap();
-    assert!(!owner
-        .observe_actor_relationship(
-            "Agent",
-            &home.documents.shared,
-            "session_writer",
-            &participant.candidate.identity().did().parse().unwrap(),
-        )
+    assert!(
+        !home
+            .holds(
+                "Agent",
+                &home.documents.shared,
+                "session_writer",
+                &participant.candidate
+            )
+            .await
+    );
+
+    let rejoined = home.request_to_join(&participant.candidate, "peer").await;
+    home.approve(&rejoined, &EnrollmentLevel::Peer)
         .await
-        .unwrap());
+        .unwrap();
+    home.replay(&mut cases, &participant, Admission::Peer).await;
+    assert!(cases.is_empty());
     runtime.shutdown().await.unwrap();
+}
+
+/// A peer is admitted to the network of a Node whose only Agent administers
+/// it, holds no relation and no node permission, is widened by a later
+/// approval and is never narrowed to while a wider enrollment is live.
+#[nuclei::test(threads = 2)]
+async fn a_peer_joins_an_engineer_only_node_and_holds_nothing() {
+    let backend = answering_backend();
+    let home = EngineerHome::start("enrollment-peer", &backend).await;
+    let runtime = home.runtime_home.home.node_access();
+    let engineer = doc_id(
+        &home.runtime_home.home.user_access,
+        "Agent",
+        "agent_did",
+        &home.runtime_home.binding.agent_did,
+    )
+    .await;
+    let member = Candidate::new("peer-member").await;
+    let member_did: identity::Did = member.identity().did().parse().unwrap();
+    let approved = async |request: &EnrollmentRequestRecord| {
+        home.enrollments()
+            .load_projection()
+            .await
+            .unwrap()
+            .active
+            .iter()
+            .any(|entry| entry.request.request_id == request.request_id)
+    };
+    let receipt = async |request: &EnrollmentRequestRecord| {
+        gents_store::identity::load_enrollment_grant_receipts(&runtime, member_did.as_str())
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|receipt| receipt.request_id == request.request_id)
+    };
+
+    let first = home.request_to_join(&member, "peer").await;
+    let refused = home
+        .approve(&first, &EnrollmentLevel::Participant { agents: Vec::new() })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            *refused,
+            EnrollmentApprovalError::Level(EnrollmentLevelError::NoShareableAgent)
+        ),
+        "{refused:?}"
+    );
+    home.approve(&first, &EnrollmentLevel::Peer).await.unwrap();
+    assert!(approved(&first).await);
+    let recorded = receipt(&first).await.unwrap();
+    assert!(!recorded.withdrawn);
+    assert_eq!(recorded.level(), EnrollmentLevel::Peer);
+    assert!(recorded.tuples.is_empty() && recorded.requested.is_empty());
+    assert!(
+        !home
+            .holds("Node", &home.node, "administrator", &member)
+            .await
+    );
+    assert!(
+        !home
+            .holds("Agent", &engineer, "session_writer", &member)
+            .await
+    );
+    assert!(runtime
+        .explain_node_subject(&member_did)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let (worker, _) = home.add_agent("worker", &backend).await;
+    let second = home.request_to_join(&member, "participant").await;
+    home.approve(
+        &second,
+        &EnrollmentLevel::Participant { agents: Vec::new() },
+    )
+    .await
+    .unwrap();
+    assert!(
+        home.holds("Agent", &worker, "session_writer", &member)
+            .await
+    );
+    assert!(
+        !home
+            .holds("Node", &home.node, "administrator", &member)
+            .await
+    );
+
+    let third = home.request_to_join(&member, "operator").await;
+    home.approve(&third, &EnrollmentLevel::Operator)
+        .await
+        .unwrap();
+    assert!(
+        home.holds("Node", &home.node, "administrator", &member)
+            .await
+    );
+
+    let narrower = home.request_to_join(&member, "peer-again").await;
+    let refused = home
+        .approve(&narrower, &EnrollmentLevel::Peer)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            *refused,
+            EnrollmentApprovalError::Grant(EnrollmentGrantError::LevelExceeded)
+        ),
+        "{refused:?}"
+    );
+    assert!(receipt(&narrower).await.is_none());
+    home.enrollments()
+        .revoke_request(&third.request_id)
+        .await
+        .unwrap();
+    home.approve(&narrower, &EnrollmentLevel::Peer)
+        .await
+        .unwrap();
+    assert!(approved(&narrower).await);
+    assert!(
+        !home
+            .holds("Node", &home.node, "administrator", &member)
+            .await
+    );
+    assert!(
+        !home
+            .holds("Agent", &worker, "session_writer", &member)
+            .await
+    );
+    assert!(runtime
+        .explain_node_subject(&member_did)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[nuclei::test(threads = 2)]

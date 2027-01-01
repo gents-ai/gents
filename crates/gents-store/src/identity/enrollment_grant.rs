@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 
+use gents_protocol::document_query::{fields::network_enrollment_grant as fields, Filter};
 use gents_protocol::operations::p2p::EnrollmentLevel;
+use rapidhash::RapidHashMap;
 use serde_json::{json, Value};
 
 use crate::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError, NodePermission};
@@ -76,6 +78,7 @@ impl EnrollmentGrantTuple {
     /// `Level.tuples`), a participant's Agents being Agent documents.
     pub fn of_level(level: &EnrollmentLevel) -> Vec<Self> {
         let (relations, recipient) = match level {
+            EnrollmentLevel::Peer => return Vec::new(),
             EnrollmentLevel::Operator => (vec![Self::NodeAdministrator], Recipient::EnrolledUser),
             EnrollmentLevel::Participant { agents } => (
                 agents.iter().cloned().map(Self::AgentInvoker).collect(),
@@ -144,6 +147,30 @@ pub struct EnrollmentGrantReceipt {
 }
 
 impl EnrollmentGrantReceipt {
+    /// The level this receipt's approval named (Lean `Level.named`), a
+    /// participant's Agents being the documents it requested.
+    pub fn level(&self) -> EnrollmentLevel {
+        if self.requested.is_empty() {
+            EnrollmentLevel::Peer
+        } else if self
+            .requested
+            .contains(&EnrollmentGrantTuple::NodeAdministrator)
+        {
+            EnrollmentLevel::Operator
+        } else {
+            EnrollmentLevel::Participant {
+                agents: self
+                    .requested
+                    .iter()
+                    .filter_map(|tuple| match tuple {
+                        EnrollmentGrantTuple::AgentInvoker(agent) => Some(agent.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            }
+        }
+    }
+
     /// Lean `accounts`.
     pub fn accounts(&self, member: &str, tuple: &EnrollmentGrantTuple) -> bool {
         !self.withdrawn && self.member_did == member && self.tuples.contains(tuple)
@@ -367,12 +394,48 @@ pub async fn load_enrollment_grant_receipts_owned_by(
     runtime: &identity::Did,
     member: &str,
 ) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
-    let rendered = receipt_query(member);
+    let rendered = receipt_query(Filter::eq(fields::MEMBER_DID, member));
     let response = access
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
     keep_runtime_owned(access, runtime, &response).await
+}
+
+/// The receipt the runtime `runtime` wrote for each of `request_ids`, keyed by
+/// request, in one read and one ownership check. A request without a receipt
+/// has no entry.
+pub async fn load_enrollment_grant_receipts_for_requests(
+    runtime: &ConfigAccess,
+    request_ids: &[&str],
+) -> Result<RapidHashMap<String, EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    let mut receipts = RapidHashMap::default();
+    if request_ids.is_empty() {
+        return Ok(receipts);
+    }
+    let rendered = receipt_query(Filter::any_of(
+        fields::REQUEST_ID,
+        request_ids.iter().copied(),
+    ));
+    let response = runtime
+        .read_for_decision(&rendered)
+        .await
+        .map_err(EnrollmentGrantError::Read)?;
+    for receipt in keep_runtime_owned(runtime, &principal(runtime)?, &response).await? {
+        if !request_ids.contains(&receipt.request_id.as_str()) {
+            return Err(EnrollmentGrantError::MalformedReceipt(format!(
+                "receipt of request {} answered a read that did not name it",
+                receipt.request_id
+            )));
+        }
+        if let Some(other) = receipts.insert(receipt.request_id.clone(), receipt) {
+            return Err(EnrollmentGrantError::MalformedReceipt(format!(
+                "request {} has more than one receipt",
+                other.request_id
+            )));
+        }
+    }
+    Ok(receipts)
 }
 
 pub(crate) fn principal(access: &ConfigAccess) -> Result<identity::Did, EnrollmentGrantError> {
@@ -455,10 +518,8 @@ pub(super) async fn keep_runtime_owned_in_txn(
         .collect()
 }
 
-fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
-    use gents_protocol::document_query::{
-        fields::network_enrollment_grant as fields, Filter, Query, Selection,
-    };
+fn receipt_query(filter: Filter<fields::Doc>) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{Query, Selection};
     Query::select(
         Selection::doc_id()
             .field(fields::REQUEST_ID)
@@ -469,7 +530,7 @@ fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
             .field(fields::WITHDRAWAL_OWED_AT)
             .field(fields::RESTORATION_OWED_AT),
     )
-    .filter(Filter::eq(fields::MEMBER_DID, member))
+    .filter(filter)
     .render()
 }
 
@@ -521,6 +582,11 @@ pub enum EnrollmentGrantError {
     IndependentAccessLost { request_id: String },
     #[error("settlement requires access to the same embedded Node as the runtime")]
     SettlementRequiresLocal,
+    #[error(
+        "an earlier enrollment of this member owes a withdrawal that the runtime did not settle \
+         for the approver; nothing was granted"
+    )]
+    Settle(#[source] crate::identity::RemoteAgentProvisionError),
     #[error("the enrollment operation stopped before it finished")]
     Interrupted,
     #[error(
@@ -597,9 +663,12 @@ impl From<ConfigClientError> for EnrollmentGrantError {
 /// issues the node permissions as the NAC owner, the only actor native admits
 /// for the admin-class ones (`Identity.NodeProvisioning.nacOwner`): the
 /// runtime principal in process, whose NAC changes are issued as the owner, or
-/// the owning User's own client. The receipt is committed before any tuple is
-/// issued, so an interrupted grant never leaves authority that revocation
-/// cannot find; a repeated grant of a request with a live receipt reissues
+/// the owning User's own client. A relation withdrawal outside `want` that an
+/// earlier enrollment of the member owes is settled first as `owner` (Lean
+/// `LevelStep.settleFirst`): in process under the client-access gate, and for
+/// a client over HTTP by one owed-settlement pass of the runtime it reaches.
+/// The receipt is committed before any tuple is issued, so an interrupted
+/// grant never leaves authority that revocation cannot find; a repeated grant of a request with a live receipt reissues
 /// its still-derived tuples.
 pub async fn grant_enrollment_authority(
     owner: &ConfigAccess,
@@ -641,6 +710,19 @@ pub async fn grant_enrollment_authority(
             EnrollmentGrantError::Interrupted,
         )
         .await;
+    }
+    if let ConfigAccess::Graphql(endpoint) = owner {
+        let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+        if level_step(&receipts, request_id, member.as_str(), want) == LevelStep::SettleFirst {
+            use crate::config_client::owed::OwedPass as _;
+            crate::config_client::owed::EndpointPass {
+                endpoint,
+                node_did: principal(runtime)?.as_str(),
+            }
+            .pass()
+            .await
+            .map_err(EnrollmentGrantError::Settle)?;
+        }
     }
     let tuples = NativeTuples {
         owner,
@@ -968,7 +1050,7 @@ pub(super) async fn record_or_load_receipt(
     member: &identity::Did,
     want: &[EnrollmentGrantTuple],
 ) -> Result<(EnrollmentGrantReceipt, Vec<EnrollmentGrantReceipt>, bool), EnrollmentGrantError> {
-    let query = receipt_query(member.as_str());
+    let query = receipt_query(Filter::eq(fields::MEMBER_DID, member.as_str()));
     let runtime_did = principal(runtime)?;
     runtime
         .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {

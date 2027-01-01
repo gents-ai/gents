@@ -4,11 +4,10 @@ use gents_protocol::file_changes::{
     content_hash, FileEncoding, FilePermissions, StoredFileChange, StoredFileChanges,
     StoredFileImage, STORED_FILE_CHANGES_VERSION,
 };
-use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use gents_protocol::transcript::TranscriptFactRef;
 use serde_json::json;
 
-use super::legacy_fixtures::open_legacy_node;
+use super::legacy_fixtures::{legacy_rc8_household_policy_id, open_legacy_node};
 use super::{create_as, exec_as, grant_agent_nac, grant_read_nac, FreshTestHome, TestResult};
 use crate::graphql::{
     commit_holds_field, composite_commits_at, document_composite_version, mutation_documents,
@@ -62,7 +61,8 @@ pub(super) async fn seed_pre_governed_lineage4(
     let nd = fixture.node.did();
     let ow = fixture.owner.as_str();
     let ag = agent_did.as_str();
-    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let household_id = legacy_rc8_household_policy_id();
+    let household_id = household_id.as_str();
 
     let src = open_legacy_node(fixture).await?;
     grant_read_nac(&src, &fixture.owner, authorized_admin).await?;
@@ -94,8 +94,8 @@ pub(super) async fn seed_pre_governed_lineage4(
     let acp = src.document_acp();
     for (actor, rel) in [
         (authorized_admin, "administrator"),
+        (&node_did, "runtime_reader"),
         (&node_did, "attestor"),
-        (&node_did, "tenant_creator"),
     ] {
         acp.add_actor_relationship(
             &fixture.owner,
@@ -109,14 +109,34 @@ pub(super) async fn seed_pre_governed_lineage4(
         .await?;
     }
 
-    let old_tenant = create_vars(&src, &fixture.owner, "Tenant", json!({ "tenant_id": "t-1", "node_did": nd, "display_name": "Default", "default_tenant": true, "created_at": "2026-01-01T00:00:00Z" })).await?;
+    let old_tenant = create_vars(&src, &node_did, "Tenant", json!({ "tenant_id": "t-1", "node_did": nd, "display_name": "Default", "default_tenant": true, "created_at": "2026-01-01T00:00:00Z" })).await?;
+    acp.add_relationship(
+        &node_did,
+        acp::Subject::entity_set("nodes", &old_node, ""),
+        household_id,
+        "tenants",
+        &old_tenant,
+        "parent",
+        &[],
+    )
+    .await?;
     acp.add_actor_relationship(
-        &fixture.owner,
+        &node_did,
         &fixture.owner,
         household_id,
         "tenants",
         &old_tenant,
         "tenant_owner",
+        &[],
+    )
+    .await?;
+    acp.add_actor_relationship(
+        &node_did,
+        &fixture.owner,
+        household_id,
+        "tenants",
+        &old_tenant,
+        "mailbox_recipient",
         &[],
     )
     .await?;
@@ -177,6 +197,16 @@ pub(super) async fn seed_pre_governed_lineage4(
         "sessions",
         &old_cursor,
         "parent",
+        &[],
+    )
+    .await?;
+    acp.add_actor_relationship(
+        agent_did,
+        agent_did,
+        household_id,
+        "sessions",
+        &old_cursor,
+        "working_agent",
         &[],
     )
     .await?;

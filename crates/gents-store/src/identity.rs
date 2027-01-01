@@ -77,13 +77,13 @@ pub(crate) use enrollment_grant::NODE_ADMINISTRATOR_RELATION;
 pub use enrollment_grant::{
     after_removal, ensure_participant_agents_stay_unprivileged, grant_enrollment_authority,
     lapse_clock, level_step, load_enrollment_grant_receipts,
-    load_enrollment_grant_receipts_owned_by, membership_lapsed, owed_removals, owes_tuple,
-    permission_grant_admitted, plan_grant, plan_membership_withdrawal, plan_owing, plan_reissue,
-    plan_withdrawal, reach_change_admitted, resolve_level, restoration_step,
-    settle_owed_withdrawals, settlement_step, shareable_agents, surviving_permissions,
-    withdrawal_owed, AfterRemoval, AgentReach, EnrollmentGrantError, EnrollmentGrantOutcome,
-    EnrollmentGrantReceipt, EnrollmentGrantTuple, EnrollmentGrantWithdrawal, EnrollmentLevelError,
-    LevelStep, RestorationStep, SettlementStep,
+    load_enrollment_grant_receipts_for_requests, load_enrollment_grant_receipts_owned_by,
+    membership_lapsed, owed_removals, owes_tuple, permission_grant_admitted, plan_grant,
+    plan_membership_withdrawal, plan_owing, plan_reissue, plan_withdrawal, reach_change_admitted,
+    resolve_level, restoration_step, settle_owed_withdrawals, settlement_step, shareable_agents,
+    surviving_permissions, withdrawal_owed, AfterRemoval, AgentReach, EnrollmentGrantError,
+    EnrollmentGrantOutcome, EnrollmentGrantReceipt, EnrollmentGrantTuple,
+    EnrollmentGrantWithdrawal, EnrollmentLevelError, LevelStep, RestorationStep, SettlementStep,
 };
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_grant::{close_owed_removal, owed_removal_receipts};

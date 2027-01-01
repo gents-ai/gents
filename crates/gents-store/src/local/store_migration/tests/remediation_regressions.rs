@@ -6,11 +6,13 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use schema::{FieldKind, IndexDescription, IndexKind, ScalarArrayKind, VectorIndexDescription};
 use serde_json::json;
 
-use super::super::export::{collection_version_to_sdl, policy_to_yaml};
+use super::super::export::{collection_version_to_sdl, policy_to_yaml, SchemaLookup};
 use super::super::fs_ops::sync_tree;
 use super::super::journal::save_journal;
 use super::super::*;
-use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::legacy_fixtures::{
+    create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
+};
 use super::{create_as, exec_as, open_encrypted_node, TestResult};
 use crate::local::backend_protection::{ProtectedBackendStore, LINEAGE_VERSION};
 use crate::local::document_acp::DocumentAcp;
@@ -138,7 +140,8 @@ resources:
     )
     .await?;
 
-    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let household_id = legacy_rc8_household_policy_id();
+    let household_id = household_id.as_str();
     let binding_sdl = gents_protocol::schemas::PROJECTION_ACP_BINDING
         .replace(BuiltInPolicy::Household.placeholder(), household_id);
     src.add_collection_as(&owner_ctx, &binding_sdl).await?;
@@ -280,8 +283,9 @@ fn unsupported_custom_schema_policy_restrictions_and_symlinks_fail_closed() -> T
 
     let mut embedded = schema::CollectionVersion::new("EmbeddedChild", "v1", "c1", vec![]);
     embedded.is_embedded_only = true;
+    let embedded_lookup = SchemaLookup::from_versions([&embedded]);
     assert!(matches!(
-        collection_version_to_sdl(&embedded, &empty, ids, &empty),
+        collection_version_to_sdl(&embedded, &empty, ids, &empty, &embedded_lookup),
         Err(StoreMigrationError::CustomCollection { .. })
     ));
 
@@ -297,8 +301,9 @@ fn unsupported_custom_schema_policy_restrictions_and_symlinks_fail_closed() -> T
         kind: Some(IndexKind::Vector(VectorIndexDescription::default())),
         auto_generated: false,
     });
+    let vec_lookup = SchemaLookup::from_versions([&vec_col]);
     assert!(matches!(
-        collection_version_to_sdl(&vec_col, &empty, ids, &empty),
+        collection_version_to_sdl(&vec_col, &empty, ids, &empty, &vec_lookup),
         Err(StoreMigrationError::CustomCollection { .. })
     ));
 

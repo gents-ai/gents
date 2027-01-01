@@ -4,7 +4,10 @@ use defra_node::Node as EmbeddedNode;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::{json, Map, Value};
 
-use super::mutate::{create_document_as, execute_mutation_as};
+use super::mutate::{
+    create_document_as, create_documents_batch_as, execute_mutation_as, json_map_byte_len,
+    PHASE1_CREATE_BATCH_MAX_BYTES, PHASE1_CREATE_BATCH_MAX_DOCS,
+};
 use super::ownership::classify_actor_class;
 use super::phase1::Phase1Context;
 use super::remap::RemapTable;
@@ -13,62 +16,9 @@ use super::{DerivedAgentEntry, ResolvedDoc};
 use crate::config_client::ConfigAccess;
 use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
 use crate::local::store_migration::attachments::ExtractedAttachment;
-use crate::local::store_migration::catalog::{
-    check_migrated_create, edges_for_collection, gated_resource_spec, Collection, ParentField,
-};
+use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
-
-pub(super) async fn verify_create_gate_preflight(
-    staged: &Arc<EmbeddedNode>,
-    household_id: &str,
-    resource_doc_map: &RapidHashMap<(String, String), String>,
-    entry: &ResolvedDoc,
-    fields: &Map<String, Value>,
-    resource_name: &str,
-) -> Result<()> {
-    let Some(spec) = gated_resource_spec(resource_name) else {
-        return Ok(());
-    };
-    let parent_link = edges_for_collection(entry.doc.collection)
-        .find(|e| e.acp_parent)
-        .and_then(|e| {
-            let old_parent = fields.get(e.field)?.as_str()?;
-            let field = parent_field_from_wire(e.field)?;
-            Some((field, old_parent))
-        });
-    let verdict = check_migrated_create(
-        staged.document_acp().as_ref(),
-        household_id,
-        resource_doc_map,
-        &entry.owner_did,
-        &spec.resource,
-        parent_link,
-    )
-    .await
-    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    if !verdict.admitted() {
-        return Err(StoreMigrationError::Replay(format!(
-            "create-gate preflight refused {} {} as {}: {verdict:?}",
-            entry.doc.collection_name, entry.doc.old_doc_id, entry.owner_did
-        )));
-    }
-    Ok(())
-}
-
-fn parent_field_from_wire(wire: &str) -> Option<ParentField> {
-    match wire {
-        "_nodeID" => Some(ParentField::NodeId),
-        "_owning_tenantID" => Some(ParentField::OwningTenantId),
-        "_agentID" => Some(ParentField::AgentId),
-        "_filed_underID" => Some(ParentField::FiledUnderId),
-        "_requestID" => Some(ParentField::RequestId),
-        "_controlID" => Some(ParentField::ControlId),
-        "_workspaceID" => Some(ParentField::WorkspaceId),
-        "_questionID" => Some(ParentField::QuestionId),
-        _ => None,
-    }
-}
 
 pub(super) async fn replay_tool_file_content(
     ctx: &Phase1Context<'_>,
@@ -269,6 +219,10 @@ pub(super) async fn insert_extracted_attachments(
     remap: &RemapTable,
 ) -> Result<usize> {
     let mut inserted = 0usize;
+    let mut batch_owner: Option<(identity::Did, ActorClass)> = None;
+    let mut batch_inputs: Vec<Map<String, Value>> = Vec::new();
+    let mut batch_bytes = 0usize;
+
     for attachment in attachments {
         if existing.contains(&(attachment.session_old_id.clone(), attachment.digest.clone())) {
             continue;
@@ -310,21 +264,58 @@ pub(super) async fn insert_extracted_attachments(
             Value::Number(serde_json::Number::from(attachment.size)),
         );
         input.insert("data".to_owned(), Value::String(attachment.data.clone()));
+        let entry_bytes = json_map_byte_len(&input);
 
-        let _ = create_document_as(
-            ctx.staged,
-            ctx.provider,
-            ctx.write_cap,
-            ctx.nac_owner,
-            &owner,
-            actor_class,
-            ctx.derived_agents,
-            "Attachment",
-            input,
-            false,
-        )
-        .await?;
-        inserted += 1;
+        let must_flush = !batch_inputs.is_empty()
+            && (batch_owner.as_ref() != Some(&(owner.clone(), actor_class))
+                || batch_inputs.len() >= PHASE1_CREATE_BATCH_MAX_DOCS
+                || batch_bytes.saturating_add(entry_bytes) > PHASE1_CREATE_BATCH_MAX_BYTES);
+        if must_flush {
+            if let Some((cur_owner, cur_class)) = batch_owner.take() {
+                let flushed = std::mem::take(&mut batch_inputs);
+                let count = flushed.len();
+                create_documents_batch_as(
+                    ctx.staged,
+                    ctx.provider,
+                    ctx.write_cap,
+                    ctx.nac_owner,
+                    &cur_owner,
+                    cur_class,
+                    ctx.derived_agents,
+                    "Attachment",
+                    flushed,
+                    false,
+                )
+                .await?;
+                inserted += count;
+                batch_bytes = 0;
+            }
+        }
+        if batch_owner.is_none() {
+            batch_owner = Some((owner, actor_class));
+        }
+        batch_bytes = batch_bytes.saturating_add(entry_bytes);
+        batch_inputs.push(input);
+    }
+
+    if let Some((cur_owner, cur_class)) = batch_owner.take() {
+        if !batch_inputs.is_empty() {
+            let count = batch_inputs.len();
+            create_documents_batch_as(
+                ctx.staged,
+                ctx.provider,
+                ctx.write_cap,
+                ctx.nac_owner,
+                &cur_owner,
+                cur_class,
+                ctx.derived_agents,
+                "Attachment",
+                batch_inputs,
+                false,
+            )
+            .await?;
+            inserted += count;
+        }
     }
     Ok(inserted)
 }

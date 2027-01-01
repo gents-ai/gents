@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
-
 use super::super::*;
-use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::legacy_fixtures::{
+    create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
+};
 use super::{create_as, exec_as, open_encrypted_node, TestResult};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::ProtectedBackendStore;
@@ -15,7 +15,8 @@ async fn paginated_chunk_export_and_spill_store_round_trips_large_payloads_clean
     let fixture = create_legacy_pre_governed_home(84, 4).await?;
     let agent_binding = provision_agent_identity(fixture.node.as_ref())?;
     let agent_did = identity::Did::new(&agent_binding.agent_did)?;
-    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let household_id = legacy_rc8_household_policy_id();
+    let household_id = household_id.as_str();
     let nd = fixture.node.did();
     let ag = agent_did.as_str();
     let ow = fixture.owner.as_str();
