@@ -155,10 +155,16 @@ class ReleaseEvidenceTests(unittest.TestCase):
             suites_head = commit(root / "engineer")
             configuration = {"model": "candidate", "sampling": "target", "command_execution": "off", "isolation": "embedded"}
 
-            def gate(suites_revision, gents_revision=gents, passes=3, diagnoses=None):
+            def gate(suites_revision, gents_revision=gents, passes=3, diagnoses=None, memory_control=False):
                 self.configuration = {**configuration, "gents_revision": gents_revision, "suites_revision": suites_revision}
                 (root / "result.json").write_text(json.dumps(self.report(("first", "case-a", "train", 3, passes))))
                 options = []
+                if memory_control:
+                    control = self.report(("first", "case-a", "train", 3, 3), agent_memory="off",
+                                          divergences=[{"kind": "agent_memory_off"}])
+                    (root / "control.json").write_text(json.dumps(control))
+                    options = ["--memory-off-baseline", "--baseline-report", str(root / "control.json"),
+                               "--max-regression", "0"]
                 if diagnoses is not None:
                     (root / "diagnoses.json").write_text(json.dumps(diagnoses))
                     options = ["--diagnoses", str(root / "diagnoses.json")]
@@ -171,6 +177,9 @@ class ReleaseEvidenceTests(unittest.TestCase):
             accepted = gate(suites_head)
             self.assertEqual(accepted.returncode, 0, accepted.stderr)
             self.assertEqual(json.loads(accepted.stdout)["configuration"]["suites_revision"], suites_head)
+            measured = gate(suites_head, memory_control=True)
+            self.assertEqual(measured.returncode, 0, measured.stderr)
+            self.assertEqual(json.loads(measured.stdout)["baseline"]["configuration"]["agent_memory"], "off")
             untriaged = gate(suites_head, passes=2)
             self.assertEqual(untriaged.returncode, 1, untriaged.stderr)
             self.assertFalse(json.loads(untriaged.stdout)["passed"])
@@ -411,6 +420,30 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertFalse(rejected["suites"]["first"]["within_margin"])
         self.assertTrue(rejected["suites"]["second"]["within_margin"])
         self.assertFalse(comparison("0.85", "0.17")["passed"])
+
+        self.assertFalse(comparison("0.8", "0.166666666666666666666666666666666")["passed"])
+        self.assertFalse(comparison("0.833333333333333333333333333333334", "0.17")["passed"])
+
+    def test_memory_comparison_changes_only_memory_and_checks_launch_evidence(self):
+        case = ("first", "case-a", "train")
+        default = self.report((*case, 3, 2))
+        off = self.report((*case, 3, 3), agent_memory="off", divergences=[{"kind": "agent_memory_off"}])
+
+        def paired(candidate, control):
+            return compare({"first": {case}}, [candidate], [control], self.configuration, None,
+                           3, Decimal("0.5"), Decimal("0.3"))
+
+        self.assertFalse(paired(default, off)["suites"]["first"]["within_margin"])
+        self.assertTrue(paired(self.report((*case, 3, 3)), off)["passed"])
+        for field, change in (("model", "other"), ("seed_base", 1), ("agent_memory", "default"),
+                              ("divergences", [])):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                paired(default, dict(off, **{field: change}))
+        with self.assertRaises(ValueError):
+            paired(off, off)
+        with self.assertRaises(ValueError):
+            compare({"first": {case}}, [default], [off], self.configuration, "candidate",
+                    3, Decimal("0.5"), Decimal("0.3"))
 
     def test_comparison_preserves_incomplete_evidence_and_rejects_configuration_drift(self):
         run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,

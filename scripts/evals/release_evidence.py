@@ -4,6 +4,7 @@
 import argparse
 import re
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import json
 from pathlib import Path
 import subprocess
@@ -196,7 +197,7 @@ def check(expected, reports, configuration, trials, minimum):
         incomplete = sorted(key for key in available if observed[key][:2] != (trials, trials))
         if missing or incomplete:
             status = "insufficient_evidence"
-        elif passes < minimum * planned:
+        elif Fraction(passes, planned) < minimum:
             status = "below_bar"
         else:
             status = "passes"
@@ -228,9 +229,15 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
     first = candidate_reports[0]
     if first.get("agent_memory") not in suites.AGENT_MEMORY:
         raise ValueError("comparison requires a recorded agent_memory mode")
+    if baseline_model is None:
+        if first["agent_memory"] != "default":
+            raise ValueError("memory comparison requires default memory on the candidate")
+        control = {"agent_memory": "off"}
+    else:
+        control = {"model": baseline_model}
     shared = {**configuration, "agent_memory": first["agent_memory"]}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
-    baseline = check(expected, baseline_reports, {**candidate["configuration"], "model": baseline_model}, trials, minimum)
+    baseline = check(expected, baseline_reports, {**candidate["configuration"], **control}, trials, minimum)
     rows = {}
     for suite, candidate_row in candidate["suites"].items():
         baseline_row = baseline["suites"][suite]
@@ -239,7 +246,7 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
         delta_passes = candidate_row["passes"] - baseline_row["passes"]
         rows[suite] = {
             "pass_rate_delta": str(Decimal(delta_passes) / trial_count) if complete else None,
-            "within_margin": delta_passes >= -max_regression * trial_count if complete else None,
+            "within_margin": Fraction(-delta_passes, trial_count) <= max_regression if complete else None,
         }
     return {"candidate": candidate, "baseline": baseline, "maximum_pass_rate_regression": str(max_regression),
             "suites": rows, "passed": candidate["passed"] and all(row["within_margin"] for row in rows.values())}
@@ -284,17 +291,21 @@ def main():
     parser.add_argument("--command-execution", required=True, choices=suites.COMMAND_EXECUTION)
     parser.add_argument("--isolation", required=True)
     parser.add_argument("--baseline-report", action="append", type=Path,
-                        help="retained result.json for the stock model, repeat for each report")
-    parser.add_argument("--baseline-model", help="model name in the baseline reports")
+                        help="retained result.json for the control, repeat for each report")
+    baseline = parser.add_mutually_exclusive_group()
+    baseline.add_argument("--baseline-model", help="model name in the baseline reports")
+    baseline.add_argument("--memory-off-baseline", action="store_true",
+                          help="compare default memory with the same model and memory disabled")
     parser.add_argument("--max-regression", help="largest allowed drop in a suite's pass rate, as a fraction in [0, 1]")
     parser.add_argument("--diagnoses", type=Path,
                         help="required for failed candidate cases. JSON array with suite, case_id, split, "
                              "cause (product, grader, model, tool_text) "
                              "and issue URL (required for product and grader) for every failed candidate case")
     args = parser.parse_args()
-    comparison = (args.baseline_report, args.baseline_model, args.max_regression)
-    if any(value is not None for value in comparison) and not all(value is not None for value in comparison):
-        parser.error("comparison requires --baseline-report, --baseline-model and --max-regression")
+    comparison = (bool(args.baseline_report), bool(args.baseline_model) or args.memory_off_baseline,
+                  args.max_regression is not None)
+    if any(comparison) and not all(comparison):
+        parser.error("comparison requires --baseline-report, --max-regression and either --baseline-model or --memory-off-baseline")
     try:
         minimum = Decimal(args.minimum_pass_rate)
         if args.trials < 1 or not minimum.is_finite() or not 0 < minimum <= 1:
