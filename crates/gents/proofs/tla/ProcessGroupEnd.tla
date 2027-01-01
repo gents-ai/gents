@@ -1,5 +1,5 @@
 ---- MODULE ProcessGroupEnd ----
-\* lean: none
+\* lean: ClientShell.CommandGroup.letGo, ClientShell.CommandGroup.admits
 \* crates: gents-cli
 (***************************************************************************)
 (* The shell ending a command's process group (`Group`, `shell/bang.rs`)   *)
@@ -25,7 +25,8 @@
 (*    throughout. The run waits for its leader to exit, then lets the      *)
 (*    group go under the same lock (`Release`): after the hang-up only     *)
 (*    once no member lives, and once `end_all` kills, ending the group     *)
-(*    whole first. Without `Closing` the run ends the group by itself, as  *)
+(*    whole first: `letGo` decides, and `admits` whether a group recorded  *)
+(*    late is ended. Without `Closing` the run ends the group by itself, as *)
 (*    a stop or a status run does.                                         *)
 (*  - `end_all` gives up on a run that still holds its group once its      *)
 (*    bound passes (`GiveUp`). The run then drops the group, which signals *)
@@ -53,9 +54,10 @@
 (* any number of walks); only the leader may outlive its kill; `end_all`'s *)
 (* bound outlasts the spawn and the kill of a leader that does not; and    *)
 (* the look for a live member is one step with `Release` (the code looks   *)
-(* twice and outside the lock, then asks again whether `end_all` kills: a  *)
-(* group with no live member gains none). A late run's signal under the    *)
-(* lock is one step, and it asks to let go once its leader has exited.     *)
+(* twice and outside the lock, then decides again under the close as it is *)
+(* then: a group with no live member gains none). A late run's signal      *)
+(* under the lock is one step, and it asks to let go once its leader has   *)
+(* exited.                                                                 *)
 (*                                                                          *)
 (* The signals are not told apart, so the model cannot show an interrupt   *)
 (* racing the hang-up: it kills the leader alone of a group whose job      *)
@@ -78,7 +80,7 @@
 (* ids it read after letting the lock go) and `ChildFirst` (a run given up *)
 (* on drops its child before its group).                                   *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, LeanDecision_ClientShell_CommandGroup
 
 CONSTANTS
   Quiet,      \* walks in a row that reach nobody before `kill_whole` stops
@@ -142,6 +144,8 @@ Asleep(p) == p = Leader /\ sleep = "asleep"
 Running(p) == life[p] = "live" /\ child[p] = NoChild /\ ~Asleep(p)
 Live == {p \in Procs : life[p] = "live"}
 Delivered(to) == [p \in Procs |-> reached[p] \/ p \in to \cap Live]
+\* How far the close has gone, as the shell records it.
+Stage == IF closing THEN "killing" ELSE IF closer = "idle" THEN "no" ELSE "hung_up"
 
 Fork(p) ==
   /\ Running(p) /\ ~reached[p]
@@ -172,7 +176,7 @@ Record ==
   /\ ~recorded
   /\ Locked => closer \notin {"read", "listed"}
   /\ recorded' = TRUE
-  /\ late' = (EndsLate /\ closer # "idle")
+  /\ late' = (EndsLate /\ ~admits(Stage))
   /\ whole' = (whole \/ late')
   /\ reached' = IF late' THEN Delivered(Live) ELSE reached
   /\ UNCHANGED <<procs, reaped, taken, hit, walk, done, close, ends, quit>>
@@ -200,9 +204,13 @@ Deliver ==
 Release ==
   /\ recorded /\ ~whole /\ ~done /\ ~dropped /\ life[Leader] = "gone"
   /\ Locked => closer \notin {"read", "listed"}
-  /\ (Holds /\ closer = "hung") => Live = {}
-  /\ whole' = (Handoff /\ closing)
-  /\ done' = ~(Handoff /\ closing)
+  /\ LET decided == letGo(Stage, Live # {})
+         \* A run without `Holds` or `Handoff` forgets where it was not to.
+         made == IF (decided = "held" /\ ~Holds) \/ (decided = "kill" /\ ~Handoff)
+                 THEN "forgotten" ELSE decided
+     IN /\ made # "held"
+        /\ whole' = (made = "kill")
+        /\ done' = (made = "forgotten")
   /\ UNCHANGED <<procs, reached, reaped, taken, hit, walk, close, ends, spawn>>
 
 HangUp ==

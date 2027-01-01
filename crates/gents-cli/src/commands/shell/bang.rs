@@ -293,22 +293,58 @@ impl Recorded {
     fn idle(&self) -> bool {
         self.pgids.is_empty() && self.spawning == 0
     }
+
+    /// Decides and forgets under one lock, so the close decided on is the close at the forget.
+    fn let_go(&mut self, pgid: i32, lives: bool) -> LetGo {
+        let decided = self.closing.let_go(lives);
+        if decided == LetGo::Forgotten {
+            self.forget(pgid);
+        }
+        decided
+    }
 }
 
-/// How far `end_all` has gone. Past `No`, no command starts.
+/// Lean `ClientShell.CommandGroup.Closing`.
 #[cfg(unix)]
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(Debug, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
 enum Closing {
     #[default]
     No,
-    /// A group is held while a process of it runs, its leader or not.
     HungUp,
-    /// A group is to be ended whole before it is forgotten.
     Killing,
 }
 
-/// What became of a group its run asked to let go.
 #[cfg(unix)]
+impl Closing {
+    /// Lean `ClientShell.CommandGroup.admits`.
+    fn admits(self) -> bool {
+        self == Closing::No
+    }
+
+    /// Lean `ClientShell.CommandGroup.letGo`.
+    fn let_go(self, lives: bool) -> LetGo {
+        match self {
+            Closing::No => LetGo::Forgotten,
+            Closing::HungUp if lives => LetGo::Held,
+            Closing::HungUp => LetGo::Forgotten,
+            Closing::Killing => LetGo::Kill,
+        }
+    }
+}
+
+/// Lean `ClientShell.CommandGroup.LetGo`.
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(Debug, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 enum LetGo {
     Forgotten,
     Held,
@@ -331,7 +367,7 @@ impl Groups {
         #[cfg(unix)]
         {
             let mut recorded = self.recorded();
-            if recorded.closing != Closing::No {
+            if !recorded.closing.admits() {
                 return Ok(None);
             }
             recorded.spawning += 1;
@@ -343,7 +379,7 @@ impl Groups {
             recorded.spawning -= 1;
             let child = spawned?;
             let pgid = recorded.record(&child);
-            let late = recorded.closing != Closing::No;
+            let late = !recorded.closing.admits();
             // Under the lock, so the group is signalled even if its run goes no further.
             if let Some(pgid) = pgid.filter(|_| late) {
                 signal(pgid, libc::SIGKILL);
@@ -412,27 +448,15 @@ impl Groups {
     /// leader, so the id stays this group's meanwhile.
     #[cfg(unix)]
     async fn let_go(&self, pgid: i32, vacated: impl FnOnce(i32) -> bool + Send + 'static) -> LetGo {
-        {
-            let mut recorded = self.recorded();
-            match recorded.closing {
-                Closing::Killing => return LetGo::Kill,
-                Closing::No => {
-                    recorded.forget(pgid);
-                    return LetGo::Forgotten;
-                }
-                Closing::HungUp => {}
-            }
+        // Taken to live, so that only a group a live process would hold is looked at.
+        let decided = self.recorded().let_go(pgid, true);
+        if decided != LetGo::Held {
+            return decided;
         }
-        // What a leader leaves running after the hang-up has the rest of the grace.
-        if !nuclei::task::spawn_blocking(move || vacated(pgid)).await {
-            return LetGo::Held;
-        }
-        let mut recorded = self.recorded();
-        if recorded.closing == Closing::Killing {
-            return LetGo::Kill;
-        }
-        recorded.forget(pgid);
-        LetGo::Forgotten
+        // `vacated` reads the whole process list, so it runs unlocked and off the runtime
+        // threads: only this group's run reaps its leader, so the id stays this group's meanwhile.
+        let lives = !nuclei::task::spawn_blocking(move || vacated(pgid)).await;
+        self.recorded().let_go(pgid, lives)
     }
 
     #[cfg(unix)]
@@ -912,6 +936,20 @@ pub(super) mod tests {
         })
         .await;
         assert_eq!(ends, vec![ShellEnd::Stopped; RUNS]);
+    }
+
+    #[test]
+    fn letting_a_group_go_conforms_to_the_model() {
+        gents_lean_vocab::families::client_shell_command_group_let_go::replay(|input| {
+            Closing::let_go(input.stage, input.lives)
+        });
+    }
+
+    #[test]
+    fn admitting_a_command_conforms_to_the_model() {
+        gents_lean_vocab::families::client_shell_command_group_admits::replay(|input| {
+            Closing::admits(input.stage)
+        });
     }
 
     #[nuclei::test]
