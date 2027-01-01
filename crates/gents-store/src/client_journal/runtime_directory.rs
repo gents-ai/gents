@@ -1,5 +1,5 @@
 use std::{
-    fs::{File, OpenOptions},
+    fs::{OpenOptions, TryLockError},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -7,6 +7,8 @@ use std::{
 use gents_protocol::runtime_connection::RuntimeConnection;
 use nuclei::sync::{watch, Mutex};
 use serde::{Deserialize, Serialize};
+
+use crate::local::file_lock::FileLock;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DirectoryError {
@@ -32,7 +34,7 @@ struct Stored {
 
 struct Writer {
     path: PathBuf,
-    _lease: File,
+    _lease: FileLock,
 }
 
 #[derive(Clone)]
@@ -78,17 +80,17 @@ impl RuntimeDirectory {
         let (writer, records) = nuclei::task::spawn_blocking(move || {
             let parent = path.parent().ok_or(DirectoryError::Binding)?;
             std::fs::create_dir_all(parent)?;
-            let lease = OpenOptions::new()
+            let file = OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create(true)
                 .truncate(false)
                 .open(path.with_extension("lock"))?;
-            match lease.try_lock() {
-                Ok(()) => {}
-                Err(std::fs::TryLockError::WouldBlock) => return Err(DirectoryError::Busy),
-                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
-            }
+            let lease = match FileLock::try_exclusive(file) {
+                Ok(lease) => lease,
+                Err(TryLockError::WouldBlock) => return Err(DirectoryError::Busy),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            };
             let records = read(&path)?;
             Ok::<_, DirectoryError>((
                 Writer {
@@ -190,11 +192,34 @@ impl RuntimeDirectory {
             file.persist(&writer.path).map_err(|error| error.error)?;
             current.send_replace(records);
             #[cfg(unix)]
-            File::open(parent)?.sync_all()?;
+            std::fs::File::open(parent)?.sync_all()?;
             Ok::<_, DirectoryError>(true)
         })
         .join()
         .await
         .map_err(|error| DirectoryError::Task(error.to_string()))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[nuclei::test]
+    async fn a_dropped_directory_opens_again_while_its_lease_is_duplicated() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("connections.json");
+        let directory = RuntimeDirectory::open(&path).await.unwrap();
+        let inherited = directory
+            .writer
+            .lock()
+            .await
+            ._lease
+            .file()
+            .try_clone()
+            .unwrap();
+        drop(directory);
+        RuntimeDirectory::open(&path).await.unwrap();
+        drop(inherited);
     }
 }

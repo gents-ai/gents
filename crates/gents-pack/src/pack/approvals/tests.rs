@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Approvals, ApprovalsError, PackApproval, APPROVALS_FILE, MAX_APPROVALS_BYTES};
+use super::{
+    take_lease, Approvals, ApprovalsError, PackApproval, APPROVALS_FILE, MAX_APPROVALS_BYTES,
+};
 use crate::pack::wire_subject::WireSubject;
 use crate::pack::PackPlugin;
 
@@ -148,4 +150,18 @@ async fn an_unparseable_record_is_never_overwritten_by_an_approval() {
         std::fs::read(root.path().join(APPROVALS_FILE)).unwrap(),
         b"not json"
     );
+}
+
+#[nuclei::test]
+async fn a_released_lease_records_again_while_it_is_duplicated() {
+    let root = tempfile::tempdir().unwrap();
+    let lock = root.path().join(APPROVALS_FILE).with_extension("lock");
+    let file = std::fs::File::create(lock).unwrap();
+    let inherited = file.try_clone().unwrap();
+    drop(take_lease(file).unwrap());
+    Approvals::under(root.path())
+        .record("did:key:node", approval("p1", Vec::new()))
+        .await
+        .unwrap();
+    drop(inherited);
 }
