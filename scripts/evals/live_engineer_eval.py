@@ -490,9 +490,11 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
                   suites_revision=summary.get("suites_commit"),
                   divergences=summary.get("divergences"),
                   tokens={side: suites.total_counts(row["tokens"][side] for row in summary["rows"]) for side in ("input", "output")})
-    if args.scope == "smoke" and summary.get("target_sampling") is not True:
-        result.update(outcome="error", reason="the smoke run did not confirm target sampling")
-        return None
+    if args.scope == "smoke":
+        result["target_sampling"] = summary.get("target_sampling")
+        if result["target_sampling"] is not True:
+            result.update(outcome="error", reason="the smoke run did not confirm target sampling")
+            return None
     if summary.get("command_execution") != MODES[args.scope]["command_execution"]:
         result.update(outcome="error", reason=f"the run recorded command execution {summary.get('command_execution')!r}")
         return None
@@ -780,7 +782,7 @@ def base_result(args, model):
     if args.scope == "smoke":
         result["smoke_evidence"] = "harness_error"
         result["smoke_source"] = {key: os.environ.get("GITHUB_" + key.upper())
-                                  for key in ("run_id", "run_attempt", "event_name", "ref")}
+                                  for key in ("run_id", "run_attempt", "event_name", "ref", "sha")}
         if args.job_started:
             started = datetime.datetime.fromtimestamp(args.job_started, datetime.timezone.utc)
             result["smoke_source"]["started_utc"] = started.date().isoformat()
@@ -911,10 +913,17 @@ def smoke_grades(path):
     if (result["scope"] != "smoke" or result["trials"] != SMOKE_TRIALS
             or result["sampling"] != TARGET_SAMPLING or not result["model"]
             or not source["run_id"] or not source["run_attempt"]
+            or source["sha"] != result["gents_revision"]
             or not all(result[field] and all(c in "0123456789abcdef" for c in result[field])
                        for field in REVISIONS)):
         raise ValueError(f"{path}: missing fixed smoke configuration or provenance")
     release_evidence.validate_launch(result)
+    runs = result["smoke_runs"]
+    launched = collections.Counter((run["suite"], run["case_id"]) for run in runs)
+    if (launched != collections.Counter(SMOKE_CASES)
+            or any(run["stopped_at_deadline"] is not False or run["target_sampling"] is not True
+                   for run in runs)):
+        raise ValueError(f"{path}: expected one completed launch per smoke case with target sampling")
     rows = result["trials_detail"]
     cases = result["cases"]
     expected = {"/".join(case) for case in SMOKE_CASES}
