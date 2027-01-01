@@ -3,18 +3,33 @@
 
 use gents::test_support::running_runtime::AgentRuntimeHome;
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
+use gents_loop::compaction::summary::{compaction_request_prompt, ContinuationCheckpoint};
+use gents_protocol::background_completion::background_completion_notification_message_key;
+use gents_session::request::lifecycle::notification_receipt_keys;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::rows_when;
+use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_toolcalls::test_support::held_process::HeldProcess;
 use serde_json::{json, Value};
 
 use super::background_wake_eligibility::{
     boot_bg_runtime, boot_bg_runtime_with_targets, spawn_bash_chunk,
 };
+use crate::support::interrupt::wait_for_request_lifecycle_state;
+use crate::support::snapshots::{
+    fetch_compaction_entry_snapshots_for_session, fetch_tool_call_snapshots_for_session,
+};
 
 const WAKE: &str = "Review the background execution results above";
+
+fn is_wake(body: &Value) -> bool {
+    body["input"]
+        .as_array()
+        .and_then(|items| items.last())
+        .is_some_and(|message| message.to_string().contains(WAKE))
+}
 
 fn process(call_id: &str, argv: Value) -> StreamResponse {
     StreamResponse::tool_call(call_id, "process", json!({ "argv": argv }).to_string())
@@ -74,7 +89,7 @@ async fn home(name: &str, backend: &ScriptedBackend) -> AgentRuntimeHome {
 /// The first request matching `filter` to end, which must have completed.
 async fn completed(access: &ConfigAccess, filter: &str) -> Value {
     let query = format!(
-        "{{ AgentRequest(filter: {{ purpose: {{ _eq: \"normal\" }}, {filter} }}) {{ request_id session_id execution_origin admission_kind requester_did lifecycle_state failure_reason }} }}"
+        "{{ AgentRequest(filter: {{ purpose: {{ _eq: \"normal\" }}, {filter} }}) {{ request_id session_id execution_origin admission_kind requester_did lifecycle_state failure_reason background_completion_notification_keys_json }} }}"
     );
     let ended = |data: &Value| {
         data["AgentRequest"]
@@ -94,13 +109,28 @@ async fn completed(access: &ConfigAccess, filter: &str) -> Value {
     request
 }
 
+async fn completed_wake(access: &ConfigAccess, session: &str) -> Value {
+    completed(
+        access,
+        &format!(
+            r#"session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }}"#,
+            escape_graphql_string(session)
+        ),
+    )
+    .await
+}
+
 async fn process_state(access: &ConfigAccess, handle: &str, state: &str) {
     let query = format!(
-        r#"{{ AgentToolCall(filter: {{ tool_call_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+        r#"{{ AgentToolCall(filter: {{ tool_call_id: {{ _eq: "{}" }} }}) {{ lifecycle_state status completion_notification_delivered_at }} }}"#,
         escape_graphql_string(handle)
     );
     rows_when(access, "AgentToolCall", &query, |data| {
-        data["AgentToolCall"][0]["lifecycle_state"] == state
+        let call = &data["AgentToolCall"][0];
+        call["lifecycle_state"] == state
+            && (state != "completed"
+                || (call["status"] == "completed"
+                    && call["completion_notification_delivered_at"].is_string()))
     })
     .await;
 }
@@ -196,11 +226,7 @@ async fn a_wake_controls_the_processes_its_users_request_started() {
     process_state(access, runs, "running").await;
 
     held[0].release_line().await;
-    let wake = completed(
-        access,
-        r#"session_id: { _eq: "owning-session" }, execution_origin: { _eq: "scheduled" }"#,
-    )
-    .await;
+    let wake = completed_wake(access, "owning-session").await;
     assert_eq!(wake["requester_did"], home.home.user.did(), "{wake}");
     assert_ne!(wake["admission_kind"], "client", "{wake}");
     let read = observed(&backend, "wake-read");
@@ -216,6 +242,182 @@ async fn a_wake_controls_the_processes_its_users_request_started() {
     assert_eq!(observed(&backend, "next-ends")["status"], "completed");
     assert_eq!(observed(&backend, "next-runs")["status"], "cancelled");
 
+    runtime.shutdown().await.unwrap();
+    backend.shutdown().await;
+}
+
+/// A checkpoint can lose both launch receipts. A later turn can recover its
+/// live handle through process list, then use it with process read.
+#[nuclei::test(threads = 2)]
+async fn process_list_recovers_the_running_handle_after_two_compactions() {
+    const SESSION: &str = "compacted-processes";
+    const OTHER: &str = "other-processes";
+    const GOAL: &str = "continue the work";
+    let root = tempfile::tempdir().unwrap();
+    let mut held = Vec::new();
+    for name in ["running", "sibling", "other"] {
+        let directory = root.path().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        held.push(HeldProcess::new(&directory).await);
+    }
+    let spawns = vec![
+        spawn_bash_chunk("spawn-running", &held[0]),
+        spawn_bash_chunk("spawn-sibling", &held[1]),
+    ];
+    let other = spawn_bash_chunk("spawn-other", &held[2]);
+    let checkpoint = serde_json::to_string(&ContinuationCheckpoint {
+        goal: GOAL.into(),
+        next_actions: vec!["check progress".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    let backend = ScriptedBackend::builder("default")
+        .respond(move |body| {
+            let text = body.to_string();
+            Some(if text.contains(compaction_request_prompt()) {
+                StreamResponse::text(&checkpoint)
+            } else if text.contains("inspect-compacted") {
+                match answered(body, "list-compacted") {
+                    None => process("list-compacted", json!(["list"])),
+                    Some(list) => next_call(
+                        body,
+                        [(
+                            "read-compacted",
+                            json!(["read", list["entries"][0]["tool_call_id"]]),
+                        )],
+                    ),
+                }
+            } else if text.contains("inspect-other") {
+                next_call(body, [("list-other", json!(["list"]))])
+            } else if is_wake(body) {
+                StreamResponse::text("sibling finished")
+            } else if text.contains("launch-other") {
+                if answered(body, "spawn-other").is_some() {
+                    StreamResponse::text("started")
+                } else {
+                    StreamResponse::streams("launch-other", vec![other.clone()])
+                }
+            } else if text.contains("launch-pair") && answered(body, "spawn-running").is_none() {
+                StreamResponse::streams("launch-pair", spawns.clone())
+            } else {
+                StreamResponse::text("x".repeat(120_000))
+            })
+        })
+        .start()
+        .unwrap();
+    let summary = backend.hold(compaction_request_prompt());
+    let home = home("compacted-process-handles", &backend).await;
+    let runtime = boot_bg_runtime(&home, root.path()).await;
+    let access = &home.home.user_access;
+    let agent = &home.binding.agent_did;
+    let submit = async |session, prompt| {
+        let doc = home.submit_request(agent, prompt, session, prompt).await;
+        wait_for_request_lifecycle_state(access, &doc, "completed").await;
+    };
+    submit(OTHER, "launch-other").await;
+    submit(SESSION, "launch-pair").await;
+    let running = observed(&backend, "spawn-running")["tool_call_id"].clone();
+    let sibling = observed(&backend, "spawn-sibling")["tool_call_id"].clone();
+    let foreign = observed(&backend, "spawn-other")["tool_call_id"].clone();
+
+    let mut sibling_wake = None;
+    for turn in 1..=10 {
+        let prompt = format!("continue-{turn}");
+        let doc = home.submit_request(agent, &prompt, SESSION, &prompt).await;
+        let completed = wait_for_request_lifecycle_state(access, &doc, "completed");
+        if sibling_wake.is_some() {
+            completed.await;
+        } else {
+            let entered = summary.entered();
+            futures::pin_mut!(entered, completed);
+            if let futures::future::Either::Left(((), completed)) =
+                futures::future::select(entered, completed).await
+            {
+                held[1].release_line().await;
+                process_state(access, sibling.as_str().unwrap(), "completed").await;
+                summary.release();
+                completed.await;
+                sibling_wake = Some(completed_wake(access, SESSION).await);
+            }
+        }
+        if fetch_compaction_entry_snapshots_for_session(access, SESSION)
+            .await
+            .len()
+            >= 2
+        {
+            break;
+        }
+    }
+
+    submit(OTHER, "inspect-other").await;
+    submit(SESSION, "inspect-compacted").await;
+    let entries = fetch_compaction_entry_snapshots_for_session(access, SESSION).await;
+    assert!(entries.len() >= 2, "{entries:?}");
+    let calls = fetch_tool_call_snapshots_for_session(access, SESSION).await;
+    let launches = calls
+        .iter()
+        .filter(|call| call.request_id.as_deref() == Some("launch-pair"));
+    let launch_end = launches.map(|call| call.message_sequence).max().unwrap();
+    for entry in entries {
+        assert!(entry.compacted_through_sequence.unwrap() >= launch_end);
+        assert!(entry.summary.contains(GOAL));
+        for handle in [&running, &sibling, &foreign] {
+            assert!(!entry.summary.contains(handle.as_str().unwrap()));
+        }
+        assert!(!entry.summary.contains("settled"));
+    }
+    let bodies = backend.observed_turn_completion_bodies();
+    let wake = bodies.iter().find(|body| is_wake(body)).unwrap();
+    assert!(wake.to_string().contains(sibling.as_str().unwrap()));
+    let first = bodies
+        .iter()
+        .find(|body| body.to_string().contains("inspect-compacted"))
+        .unwrap();
+    assert!(first.to_string().contains(GOAL));
+    assert!(answered(first, "spawn-running").is_none());
+    assert!(answered(first, "spawn-sibling").is_none());
+    let list = observed(&backend, "list-compacted");
+    assert_eq!(list["entries"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["entries"][0]["tool_call_id"], running);
+    assert_eq!(list["entries"][0]["status"], "running");
+    let read = observed(&backend, "read-compacted");
+    assert_eq!(read["tool_call_id"], running);
+    assert_eq!(read["status"], "running");
+    let other_list = observed(&backend, "list-other");
+    assert_eq!(
+        other_list["entries"].as_array().unwrap().len(),
+        1,
+        "{other_list}"
+    );
+    assert_eq!(other_list["entries"][0]["tool_call_id"], foreign);
+
+    let finished = calls
+        .iter()
+        .find(|call| call.tool_call_id == sibling.as_str().unwrap())
+        .unwrap();
+    let key = background_completion_notification_message_key(&finished.doc_id, "tool");
+    let wake = sibling_wake.unwrap();
+    let receipt = wake["background_completion_notification_keys_json"]
+        .as_str()
+        .unwrap();
+    assert_eq!(notification_receipt_keys(receipt).unwrap(), [key.as_str()]);
+    let query = format!(
+        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+        escape_graphql_string(&key)
+    );
+    let notifications = access.read_data(&query).await;
+    assert_eq!(
+        notifications["AgentMessage"].as_array().unwrap().len(),
+        1,
+        "{notifications}"
+    );
+    assert_eq!(
+        calls.iter().filter(|call| call.tool_name == "bash").count(),
+        2
+    );
+
+    held[0].release_line().await;
+    held[2].release_line().await;
     runtime.shutdown().await.unwrap();
     backend.shutdown().await;
 }
