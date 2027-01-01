@@ -99,7 +99,25 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     assert_eq!(offer["outcome"]["peer_id"], server_peer);
     assert_eq!(offer["outcome"]["peer_did"], server.node_identity.did());
     assert!(offer["outcome"]["expires_at"].is_string());
+    assert_eq!(
+        offer["observations"]["joining_node_call"],
+        json!({"argv":["p2p","enrollment","request"]}),
+    );
+    assert!(!offer["observations"].to_string().contains("OFFER_TOKEN"));
     let offer_token = offer["outcome"]["offer_token"].as_str().unwrap();
+    let mut replay_call = offer["observations"]["joining_node_call"].clone();
+    replay_call["options"] = json!({"offer_token": offer_token, "name": "Ivan's laptop"});
+    let replayed: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &DbTool::for_p2p(candidate_tool.clone()),
+            serde_json::from_value(replay_call).expect("joining_node_call parses as DbParams"),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(replayed["outcome"]["candidate_peer"], candidate_peer);
     let request = json!({"argv":["enrollment","request"],"options":{"offer_token":offer_token,"name":"Ivan's laptop"}});
     let readonly = P2pTool::new(
         candidate.node.clone(),
@@ -118,6 +136,11 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         .to_owned();
     assert_eq!(requested["outcome"]["peer_id"], server_peer);
     assert_eq!(requested["outcome"]["peer_did"], server.node_identity.did());
+    assert_eq!(
+        requested["outcome"]["candidate_did"],
+        candidate.node_identity.did()
+    );
+    assert_eq!(requested["outcome"]["candidate_peer"], candidate_peer);
     assert_eq!(requested["outcome"]["candidate_name"], "Ivan's laptop");
     let approve = requested["observations"]["approve_on_peer"].clone();
     let retried = call(&candidate_tool, request).await;
@@ -289,6 +312,7 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
         .unwrap()
         .contains("Enrollment never starts it"));
     let status = call(&tool, json!({"argv":["status"]})).await;
+    assert_eq!(status["outcome"]["node_did"], db.node_identity.did());
     assert!(status["observations"]["sync"].get("pending_dags").is_some());
     assert!(status["observations"]["sync"]
         .get("car_served_cids")

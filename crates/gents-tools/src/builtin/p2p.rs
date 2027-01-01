@@ -642,7 +642,7 @@ impl P2pTool {
                 let addresses = bounded_observation(admin.peer_info().await?);
                 let sync = observe_embedded_sync_status(&self.node).await;
                 Ok(reply(
-                    json!({"connected_peers":peers,"listen_addresses":addresses}),
+                    json!({"node_did":actor.did(),"connected_peers":peers,"listen_addresses":addresses}),
                     None,
                     sync_observations(sync, details)?,
                 ))
@@ -826,7 +826,7 @@ impl P2pTool {
                 Ok(reply(
                     json!({"offer_token":offer.token,"expires_at":offer.offer.expires_at,"peer_id":offer.offer.server_peer,"peer_did":offer.offer.admin_did}),
                     Some(json!({"argv":["p2p","enrollment","pending"]})),
-                    json!({"joining_node_call":{"argv":["p2p","enrollment","request"],"options":{"offer_token":"OFFER_TOKEN"}}}),
+                    json!({"joining_node_call":{"argv":["p2p","enrollment","request"]},"note":"pass outcome.offer_token as options.offer_token on the joining node"}),
                 ))
             }
             ["enrollment", "history"] => {
@@ -912,7 +912,7 @@ impl P2pTool {
                     )
                     .await?;
                 Ok(reply(
-                    json!({"request_id":request.request_id,"state":"pending_approval","peer_id":request.server_peer,"peer_did":request.admin_did,"candidate_name":request.candidate_name,"expires_at":request.expires_at}),
+                    json!({"request_id":request.request_id,"state":"pending_approval","peer_id":request.server_peer,"peer_did":request.admin_did,"candidate_did":request.candidate_did,"candidate_peer":request.candidate_peer,"candidate_name":request.candidate_name,"expires_at":request.expires_at}),
                     None,
                     json!({"approve_on_peer":{"argv":["p2p","enrollment","approve",request.request_id],"options":{"level":"peer"}}}),
                 ))
@@ -1241,7 +1241,7 @@ fn help(resource: Option<&str>, mutate: bool) -> Result<&'static str> {
                 "Commands (prefix argv with \"p2p\"): [\"p2p\",\"status\"] (options: details?); [\"p2p\",\"network\",\"list\"]; [\"p2p\",\"network\",\"get\",PEER_ID]; [\"p2p\",\"pairings\",\"list\"] (options: details?); [\"p2p\",\"pairings\",\"get\",PEER_ID] (options: details?); [\"p2p\",\"pairings\",\"preview\",PEER_ID] (options: peer_did, collections); [\"p2p\",\"enrollment\",\"pending\"]; [\"p2p\",\"enrollment\",\"history\"]. Call [\"help\",\"p2p\",TOPIC] for status, network, pairings, enrollment or scope. Identity comes from the running node and its agent. P2P mutations are not granted on this agent."
             }
         }
-        Some("status" | "network") => "[\"p2p\",\"status\"] returns native connected peer references (raw IDs or transport addresses) and native sync facts; pass options.details=true for native diagnostic counters. [\"p2p\",\"network\",\"list\"] lists up to 50 registered peers with exact DIDs and addresses; online means the peer reports online and its heartbeat is fresh, paired means this node pairs with it. [\"p2p\",\"network\",\"get\",PEER_ID] (or options.peer_id) validates the transport peer ID (hex) and returns its registry record plus observed connection. A registry entry is discovery, not enrollment authority or current connectivity; network get's connected field is the observed transport connection.",
+        Some("status" | "network") => "[\"p2p\",\"status\"] returns this node's node_did, native connected peer references (raw IDs or transport addresses) and native sync facts; pass options.details=true for native diagnostic counters. [\"p2p\",\"network\",\"list\"] lists up to 50 registered peers with exact DIDs and addresses; online means the peer reports online and its heartbeat is fresh, paired means this node pairs with it. [\"p2p\",\"network\",\"get\",PEER_ID] (or options.peer_id) validates the transport peer ID (hex) and returns its registry record plus observed connection. A registry entry is discovery, not enrollment authority or current connectivity; network get's connected field is the observed transport connection.",
         Some("pairings") => {
             if mutate {
                 "Pairing replicates application collections from this node to one enrolled peer on this node's own initiative. Enrollment never starts it. Fields: peer_id (transport hex ID in argv[3] or options.peer_id), peer_did (remote node's DID from pairings list enrolled_peers), collections (1-16 application collection names, e.g. [\"DeploymentNote\"]), details (bool, adds native replicator filters). Recipe: the peer joins this node ([\"p2p\",\"enrollment\",\"offer\"], [\"p2p\",\"enrollment\",\"request\"], [\"p2p\",\"enrollment\",\"approve\",REQUEST_ID]), both nodes hold the same collection definition, then this node calls {\"argv\":[\"p2p\",\"pairings\",\"preview\",PEER_ID],\"options\":{\"peer_did\":\"...\",\"collections\":[\"...\"]}}, then {\"argv\":[\"p2p\",\"pairings\",\"apply\",PEER_ID],\"options\":{...}}, then {\"argv\":[\"p2p\",\"pairings\",\"get\",PEER_ID]} to confirm the replicator. pairings apply replicates this node's documents in those collections toward that peer, including documents written before the opt-in, and only in that direction; for data to flow both ways, the peer must apply its own pairing toward this node, which needs this node enrolled in the peer's network the same way. [\"p2p\",\"pairings\",\"revoke\",PEER_ID] deletes this agent's overlay and stops new data; documents already delivered stay on the peer. A pairing is bound to the peer's enrollment when applied: a lease renewal keeps it, but revocation or expiry ends it for good, and a later enrollment needs pairings apply again. It also stops while its agent is disabled or loses P2P mutation, and the node's user can remove any pairing. pairings list and pairings get report each of this agent's pairings with status and inactive_reason; another actor's pairing appears only if this agent may read it, as active or inactive. Collections must exist here, have no document policy and not be views. Gents protocol, runtime and credential collections are always refused. Collections with @policy are refused because a replica on the peer is owned by its signer and the policy's grants do not replicate; only that signer could read it there. Preview reports local schema identities but does not check the peer. On the peer, paired documents are untrusted content: in a collection without a policy every local actor can read them, a matching document ID merges into the peer's own document, and its triggers fire. pairings list and pairings get show desired, applied, enrolled and connected separately. An overlay another agent owns is not changed. The desired document is not proof of a live route; confirm with pairings get, then a read on the peer."
