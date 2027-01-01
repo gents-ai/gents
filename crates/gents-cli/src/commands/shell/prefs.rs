@@ -71,13 +71,19 @@ pub(super) fn read_prefs(home: &Path) -> Prefs {
 
 /// Safety: a link can lead where nothing guards what it reads, and a case-insensitive volume also
 /// opens `Shell.json`, which nothing keeps an agent from writing.
-fn is_own_file(home: &Path) -> bool {
-    !keys_path(home).is_symlink()
-        && std::fs::read_dir(home)
-            .into_iter()
+fn not_own_file(home: &Path) -> Option<String> {
+    if keys_path(home).is_symlink() {
+        return Some("shell.json is a link".to_string());
+    }
+    match std::fs::read_dir(home) {
+        Ok(entries) => (!entries
             .flatten()
-            .flatten()
-            .any(|entry| entry.file_name() == SHELL_CONFIG_FILE_NAME)
+            .any(|entry| entry.file_name() == SHELL_CONFIG_FILE_NAME))
+        .then(|| "its name is stored as another spelling of shell.json".to_string()),
+        Err(error) => Some(format!(
+            "the folder holding shell.json cannot be listed ({error})"
+        )),
+    }
 }
 
 /// Safety: whoever writes the folder holding a link on the way to `home` can repoint it. One in
@@ -104,8 +110,8 @@ pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<Statu
         .as_str()
         .filter(|command| !command.trim().is_empty())?;
     start_log();
-    if !is_own_file(home) {
-        tracing::warn!("the status command is read only from a shell.json that is not a link");
+    if let Some(why) = not_own_file(home) {
+        tracing::warn!("the status command is not read: {why}");
         return None;
     }
     if let Some(link) = linked_folder(home) {
@@ -126,7 +132,7 @@ pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<Statu
 /// `home`'s own file.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
     let mut contents = read_file(home)?.unwrap_or_default();
-    if contents.contains_key("status") && !is_own_file(home) {
+    if contents.contains_key("status") && not_own_file(home).is_some() {
         contents.remove("status");
     }
     for (field, value) in [

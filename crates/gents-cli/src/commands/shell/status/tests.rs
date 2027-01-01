@@ -559,6 +559,52 @@ async fn a_shell_json_that_is_not_taken_is_warned_about_once_with_its_place() {
 }
 
 #[nuclei::test]
+async fn a_refused_status_command_is_warned_about_by_what_refused_it() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let test = "a_refused_status_command_is_warned_about_by_what_refused_it";
+    let Some(warned) = alone(test).await else {
+        return;
+    };
+    let refused = |home: &Path, why: &str| {
+        assert_eq!(read_status(home), None, "{why}");
+        let heard = warned.take();
+        let [(_, text)] = heard.as_slice() else {
+            panic!("{why}: {heard:?}");
+        };
+        assert!(text.contains(why), "{text}");
+    };
+    {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path();
+        let file = home.join("shell.json");
+        let saved = json!({"status": {"command": "a"}}).to_string();
+        let real = home.join("real.json");
+        std::fs::write(&real, &saved).unwrap();
+        symlink(&real, &file).unwrap();
+        refused(home, "shell.json is a link");
+
+        std::fs::remove_file(&file).unwrap();
+        let spelled = home.join("Shell.json");
+        std::fs::write(&spelled, &saved).unwrap();
+        // External premise: only a case-insensitive volume opens `Shell.json` as `shell.json`.
+        if file.exists() {
+            refused(home, "another spelling");
+        }
+
+        std::fs::remove_file(&spelled).unwrap();
+        std::fs::write(&file, &saved).unwrap();
+        let mode = |mode| std::fs::set_permissions(home, std::fs::Permissions::from_mode(mode));
+        mode(0o300).unwrap();
+        // External premise: root lists a folder whatever its mode says.
+        if std::fs::read_dir(home).is_err() {
+            refused(home, "cannot be listed");
+        }
+        mode(0o700).unwrap();
+    }
+    std::process::exit(PASSED);
+}
+
+#[nuclei::test]
 async fn a_shell_done_following_ends_on_the_signals_it_would_have_without_a_command() {
     const IGNORED: &str = "GENTS_TEST_STATUS_IGNORED_SIGNAL";
     if let Ok(ignored) = std::env::var(IGNORED) {
