@@ -201,14 +201,19 @@ async fn a_hung_run_is_ended_with_everything_it_started() {
 
 #[nuclei::test]
 async fn the_limit_is_looked_at_before_the_output() {
-    // `first_line` reads 1024 bytes at a time, so this is one read more than a poll's budget:
-    // looked at second, the limit is refused and the output ends on the next poll.
-    let mut flood = nuclei::io::repeat(b'x').take((u64::from(BUDGET) + 1) * 1024);
-    let mut line = Vec::new();
-    let finishing = first_line(&mut flood, &mut line);
-    // A timer of no length has fired by its first poll.
-    let ran = within(ran_past(Duration::ZERO), finishing).await;
-    assert_eq!(ran.unwrap_err().to_string(), "it ran past 0ns");
+    // Unbiased, `select!` looks at the output first on both polls one time in four.
+    for _ in 0..64 {
+        // External premise: each poll has a budget of its own, so each check starts on a whole one.
+        nuclei::task::yield_now().await;
+        // `first_line` reads 1024 bytes at a time, so this is one read more than a poll's budget:
+        // looked at second, the limit is refused and the output ends on the next poll.
+        let mut flood = nuclei::io::repeat(b'x').take((u64::from(BUDGET) + 1) * 1024);
+        let mut line = Vec::new();
+        let finishing = first_line(&mut flood, &mut line);
+        // A timer of no length has fired by its first poll.
+        let ran = within(ran_past(Duration::ZERO), finishing).await;
+        assert_eq!(ran.unwrap_err().to_string(), "it ran past 0ns");
+    }
 }
 
 #[nuclei::test]
