@@ -1,3 +1,4 @@
+import Proofs.Session.SessionQueue.InterruptGeneration
 import Proofs.Automation.EventDelivery.Contract
 import Proofs.Automation.EventDelivery.Properties
 import Proofs.Session.Identity.DelegatedPublicationCases
@@ -179,7 +180,20 @@ settlement. The claim makes the same decision and still requires its own
 marker read by id. A missing marker without an outstanding grant reaches
 the ordinary refusal. -/
 def waitsForInterruptGrant (expired parentOwed markerVisible : Bool) : Bool :=
-  !expired && parentOwed && !markerVisible
+  !offersPending expired (if parentOwed && !markerVisible then .awaited else .published)
+
+open SessionQueue.InterruptGeneration in
+/-- Waiting precedes claim admission. No unreadable marker can supply a generation,
+including while the grant is being delivered. -/
+def interruptClaim (expired parentOwed : Bool) (read : MarkerRead) (createsSession : Bool) :
+    Option (Option Generation) :=
+  if waitsForInterruptGrant expired parentOwed (match read with | .unreadable => false | _ => true)
+  then none else some (claimRecord read createsSession)
+
+theorem only_owed_unreadable_waits (owed createsSession : Bool) :
+    interruptClaim false owed .unreadable createsSession =
+      (if owed then none else some none) := by
+  cases owed <;> rfl
 
 theorem awaiting_marker_withholds_live_request :
     waitsForInterruptGrant false true false = true := rfl

@@ -320,30 +320,32 @@ pub async fn bump_in_txn(
     }))
 }
 
-pub(crate) fn waits_for_interrupt_grant(
-    expired: bool,
-    parent_owed: bool,
-    marker_visible: bool,
-) -> bool {
-    !expired && parent_owed && !marker_visible
+pub(crate) async fn parent_owed(
+    txn: &ConfigApplyTxn<'_>,
+    node: &defra_node::Node,
+    session: &str,
+) -> Result<bool> {
+    if gents_store::local::document_acp::node_delegation_audience(node).is_none() {
+        return Ok(false);
+    }
+    let owners = txn
+        .document_owners("AgentSession", &[session.to_owned()])
+        .await?;
+    let Some(owner) = owners
+        .iter()
+        .find(|row| row.visible && row.doc_id == session)
+        .and_then(|row| row.owner.as_ref())
+    else {
+        return Ok(false);
+    };
+    Ok(
+        gents_store::config_client::owed::interrupt_parent_owed(node, owner.as_str(), session)
+            .await?,
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn pending_grant_defers_only_a_live_uncovered_request() {
-        for case in
-            gents_lean_vocab::families::event_delivery_watcher_waits_for_interrupt_grant::cases()
-        {
-            let input = &case.input;
-            case.check(super::waits_for_interrupt_grant(
-                input.expired,
-                input.parent_owed,
-                input.marker_visible,
-            ));
-        }
-    }
-
     use super::{claim_record, InterruptMarker, SessionMarker};
 
     #[derive(serde::Deserialize)]
