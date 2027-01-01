@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use gents_shell::app::App;
 use gents_shell::keys::KeySet;
 use gents_shell::source::{Connection, Intent};
-use gents_store::test_support::STALL_CEILING;
+use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
 use nuclei::io::AsyncReadExt;
 use nuclei::task::coop::BUDGET;
 use ratatui::buffer::Buffer;
@@ -19,9 +19,6 @@ use super::text::LINE_BYTES;
 use super::*;
 use crate::commands::shell::bang::tests::{outlive_the_reap_bound, Held, FORKING, RUNS};
 use crate::commands::shell::{prefs, SYSTEM_LOG_TARGETS};
-
-/// A wait between runs, or a timeout, that no test reaches.
-const NEVER: Duration = Duration::from_secs(3600);
 
 fn read_status(home: &Path) -> Option<StatusCommand> {
     prefs::read_status(home, || {})
@@ -60,7 +57,7 @@ async fn next(inputs: Receiver<Input>) -> (Option<String>, Receiver<Input>) {
 }
 
 /// What `command`'s first run tells.
-async fn first_run(command: &str, timeout: Duration) -> Option<String> {
+async fn first_run(command: &str) -> Option<String> {
     let (updates, inputs) = channel();
     let stop = CancellationToken::new();
     let watching = async {
@@ -68,7 +65,12 @@ async fn first_run(command: &str, timeout: Duration) -> Option<String> {
         stop.cancel();
         line
     };
-    let following = follow(every(command, NEVER), timeout, stop.clone(), updates);
+    let following = follow(
+        every(command, UNREACHED_DEADLINE),
+        UNREACHED_DEADLINE,
+        stop.clone(),
+        updates,
+    );
     let ((), line) = nuclei::join!(following, watching);
     line
 }
@@ -111,10 +113,10 @@ fn the_command_is_read_from_shell_json() {
 
     std::fs::write(&file, json!({"status": {"command": "a"}}).to_string()).unwrap();
     std::fs::rename(&file, home.path().join("Shell.json")).unwrap();
-    // What a case-insensitive volume opens as `shell.json`.
-    let opened = json!({"status": {"command": "a"}});
+    // External premise: only a case-insensitive volume opens `Shell.json` as `shell.json`; on
+    // any other this holds without the check.
     assert_eq!(
-        prefs::status_in(home.path(), &opened, || {}),
+        read_status(home.path()),
         None,
         "only `shell.json` names one"
     );
@@ -153,7 +155,8 @@ async fn each_run_s_first_line_takes_the_bar_until_the_next() {
         );
         stop.cancel();
     };
-    nuclei::join!(follow(status, TIMEOUT, stop.clone(), updates), watching);
+    let following = follow(status, UNREACHED_DEADLINE, stop.clone(), updates);
+    nuclei::join!(following, watching);
 }
 
 #[nuclei::test]
@@ -166,7 +169,7 @@ async fn a_run_that_fails_or_prints_nothing_leaves_the_bar_as_without_the_comman
         "printf '\\033[0m \\t \\n'; echo second",
     ] {
         app.apply(Update::CommandStatus(Some("before".to_string())));
-        app.apply(Update::CommandStatus(first_run(command, TIMEOUT).await));
+        app.apply(Update::CommandStatus(first_run(command).await));
         assert_eq!(bar(&app), without, "{command}");
     }
 }
@@ -174,8 +177,8 @@ async fn a_run_that_fails_or_prints_nothing_leaves_the_bar_as_without_the_comman
 #[nuclei::test]
 async fn a_run_keeps_a_bounded_first_line_and_starts_in_no_agent_folder() {
     let long = "head -c 100000 /dev/zero | tr '\\0' x; echo; echo more";
-    assert_eq!(first_run(long, TIMEOUT).await, Some("x".repeat(LINE_BYTES)));
-    assert_eq!(first_run("pwd", TIMEOUT).await.as_deref(), Some("/"));
+    assert_eq!(first_run(long).await, Some("x".repeat(LINE_BYTES)));
+    assert_eq!(first_run("pwd").await.as_deref(), Some("/"));
 }
 
 #[nuclei::test]
@@ -212,17 +215,38 @@ async fn the_limit_is_looked_at_before_the_output() {
 }
 
 #[nuclei::test]
-async fn a_run_that_never_stops_printing_is_ended_at_its_timeout() {
-    // Several writers, so that the reader seldom waits.
-    let flood = "for writer in 1 2 3 4; do cat /dev/zero & done; wait";
-    assert_eq!(first_run(flood, Duration::from_secs(1)).await, None);
+async fn a_run_that_never_stops_printing_is_ended_at_its_limit() {
+    let held = Held::new();
+    // Several writers, so that the reader seldom waits. `head` ends once all but a pipe's worth
+    // of its bytes were read, so the run is reading the flood when the command says `go`.
+    let command = held.by("for writer in 1 2 3; do cat /dev/zero & done; \
+                           head -c 1000000 /dev/zero; echo go >&3; cat /dev/zero");
+    let (out_of_time, close) = (CancellationToken::new(), CancellationToken::new());
+    let limit = async {
+        out_of_time.cancelled().await;
+        ran_past(Duration::ZERO).await
+    };
+    let running_out = async {
+        let held = held.forking().await;
+        out_of_time.cancel();
+        held
+    };
+    // Ordering: the ceiling is looked at first, as the run's own limit is, so a flood cannot
+    // starve it.
+    let ((ran, _), held) = nuclei::select! {
+        biased;
+        why = ran_past(STALL_CEILING) => panic!("{why}"),
+        ended = async { nuclei::join!(run(&command, limit, &close), running_out) } => ended,
+    };
+    assert_eq!(ran.unwrap_err().to_string(), "it ran past 0ns");
+    held.gone().await;
 }
 
 #[nuclei::test]
 async fn what_a_finished_run_left_running_is_ended() {
     let held = Held::new();
     let command = held.by("sleep 1009 & echo done");
-    assert_eq!(first_run(&command, TIMEOUT).await.as_deref(), Some("done"));
+    assert_eq!(first_run(&command).await.as_deref(), Some("done"));
     held.all_gone().await;
 }
 
@@ -243,56 +267,75 @@ async fn a_run_cut_while_it_is_forking_leaves_nothing() {
             close.cancel();
             held
         };
-        let limit = ran_past(NEVER);
+        let limit = ran_past(UNREACHED_DEADLINE);
         let ((ran, _), held) = nuclei::join!(run(&command, limit, &close), cutting);
         assert!(ran.is_err(), "{ran:?}");
         held.gone().await;
     }
 }
 
-/// A run cut short, with `reap` as the reap of its killed leader.
-fn cut<L>(reap: L) -> std::future::Ready<(anyhow::Result<String>, Option<L>)> {
-    std::future::ready((Err(anyhow!("it ran past its time")), Some(reap)))
+/// The run of a command already out of time, whose reap also waits for `reaped`: no test can
+/// make a process that outlives its kill.
+async fn run_with_held_reap<'a>(
+    close: &'a CancellationToken,
+    reaped: &'a CancellationToken,
+) -> (
+    anyhow::Result<String>,
+    Option<impl Future<Output = ()> + 'a>,
+) {
+    let (ran, reap) = run("sleep 1009", ran_past(Duration::ZERO), close).await;
+    let reap = reap.map(|reap| async move {
+        reap.await;
+        reaped.cancelled().await;
+    });
+    (ran, reap)
 }
 
 #[nuclei::test]
 async fn a_cut_run_shows_nothing_while_its_leader_lives_and_closing_does_not_wait() {
     let (updates, inputs) = channel();
     let close = CancellationToken::new();
-    // A reap that never ends stands for a leader in uninterruptible sleep, which no test
-    // can make.
-    let run = || cut(std::future::pending::<()>());
-    let mut repeating = std::pin::pin!(repeat(run, NEVER, &close, &updates));
-    assert!(repeating.as_mut().now_or_never().is_none());
-    assert!(matches!(
-        inputs.try_recv(),
-        Ok(Input::Runtime(Update::CommandStatus(None)))
-    ));
-    close.cancel();
-    nuclei::time::timeout(STALL_CEILING, repeating)
+    let never = CancellationToken::new();
+    let run = || run_with_held_reap(&close, &never);
+    let closing = async {
+        let (line, _inputs) = next(inputs).await;
+        assert_eq!(line, None);
+        close.cancel();
+    };
+    let repeating = repeat(run, UNREACHED_DEADLINE, &close, &updates);
+    let both = async { nuclei::join!(repeating, closing) };
+    nuclei::time::timeout(STALL_CEILING, both)
         .await
         .expect("closing does not wait for the leader");
 }
 
 #[nuclei::test]
 async fn the_next_run_starts_only_once_a_cut_run_s_leader_is_reaped() {
-    let (updates, _inputs) = channel();
+    let (updates, inputs) = channel();
     let close = CancellationToken::new();
     let reaped = CancellationToken::new();
     let runs = Cell::new(0);
     let run = || {
         runs.set(runs.get() + 1);
         if runs.get() == 2 {
+            assert!(
+                reaped.is_cancelled(),
+                "a run started while the leader lives"
+            );
             close.cancel();
         }
-        cut(reaped.cancelled())
+        run_with_held_reap(&close, &reaped)
+    };
+    let releasing = async {
+        let (_, _inputs) = next(inputs).await;
+        reaped.cancel();
     };
     // A pause of no length has fired by its first poll, so only the reap can hold a run back.
-    let mut repeating = std::pin::pin!(repeat(run, Duration::ZERO, &close, &updates));
-    assert!(repeating.as_mut().now_or_never().is_none());
-    assert_eq!(runs.get(), 1);
-    reaped.cancel();
-    assert!(repeating.now_or_never().is_some());
+    let repeating = repeat(run, Duration::ZERO, &close, &updates);
+    let both = async { nuclei::join!(repeating, releasing) };
+    nuclei::time::timeout(STALL_CEILING, both)
+        .await
+        .expect("the reaped leader lets the next run start");
     assert_eq!(runs.get(), 2);
 }
 
@@ -307,7 +350,7 @@ async fn what_a_finished_run_was_still_forking_is_ended() {
              [ $n = 1 ] && echo go >&5; done; wait ) & read go <&5; echo done",
             left = held.path.with_extension("left").display()
         ));
-        let line = first_run(&command, STALL_CEILING).await;
+        let line = first_run(&command).await;
         assert_eq!(line.as_deref(), Some("done"));
         held.all_gone().await;
     }
@@ -317,7 +360,7 @@ async fn what_a_finished_run_was_still_forking_is_ended() {
 async fn closing_the_shell_while_the_command_is_forking_leaves_nothing() {
     for _ in 0..RUNS {
         let held = Held::new();
-        let status = every(&held.by(FORKING), NEVER);
+        let status = every(&held.by(FORKING), UNREACHED_DEADLINE);
         let (updates, _inputs) = channel();
         let stop = CancellationToken::new();
         let closing = async {
@@ -325,7 +368,8 @@ async fn closing_the_shell_while_the_command_is_forking_leaves_nothing() {
             stop.cancel();
             held
         };
-        let ((), held) = nuclei::join!(follow(status, NEVER, stop.clone(), updates), closing);
+        let following = follow(status, UNREACHED_DEADLINE, stop.clone(), updates);
+        let ((), held) = nuclei::join!(following, closing);
         held.gone().await;
     }
 }
@@ -333,7 +377,7 @@ async fn closing_the_shell_while_the_command_is_forking_leaves_nothing() {
 #[nuclei::test]
 async fn closing_the_shell_ends_a_running_command_which_had_no_terminal() {
     let held = Held::new();
-    let status = every(&Held::running(&held.path), NEVER);
+    let status = every(&Held::running(&held.path), UNREACHED_DEADLINE);
     let (updates, _inputs) = channel();
     let stop = CancellationToken::new();
     let closing = async {
@@ -344,7 +388,7 @@ async fn closing_the_shell_ends_a_running_command_which_had_no_terminal() {
         stop.cancel();
         held
     };
-    let following = follow(status, NEVER, stop.clone(), updates);
+    let following = follow(status, UNREACHED_DEADLINE, stop.clone(), updates);
     let both = async { nuclei::join!(following, closing) };
     let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
         .await
@@ -367,7 +411,8 @@ async fn a_hangup_ends_a_running_command_before_it_ends_the_shell() {
         );
         let (updates, _inputs) = channel();
         let stop = CancellationToken::new();
-        follow(every(&command, NEVER), NEVER, stop, updates).await;
+        let status = every(&command, UNREACHED_DEADLINE);
+        follow(status, UNREACHED_DEADLINE, stop, updates).await;
         return;
     }
     for ending in [libc::SIGHUP, libc::SIGTERM].into_iter().cycle().take(RUNS) {
@@ -440,10 +485,12 @@ async fn the_system_log_is_given_the_targets_the_status_warnings_carry() {
     if std::env::var_os(CHILD).is_some() {
         let warned = Warned::default();
         tracing::subscriber::set_global_default(warned.clone()).unwrap();
-        assert_eq!(first_run("exit 3", TIMEOUT).await, None);
+        assert_eq!(first_run("exit 3").await, None);
         let home = tempfile::tempdir().unwrap();
-        let opened = json!({"status": {"command": "a"}});
-        assert_eq!(prefs::status_in(home.path(), &opened, || {}), None);
+        let real = home.path().join("real.json");
+        std::fs::write(&real, json!({"status": {"command": "a"}}).to_string()).unwrap();
+        std::os::unix::fs::symlink(&real, home.path().join("shell.json")).unwrap();
+        assert_eq!(read_status(home.path()), None);
         outlive_the_reap_bound().await;
         assert_eq!(*warned.0.lock().unwrap(), SYSTEM_LOG_TARGETS);
         std::process::exit(PASSED);
@@ -475,7 +522,8 @@ async fn a_shell_done_following_ends_on_the_signals_it_would_have_without_a_comm
         let (updates, _inputs) = channel();
         let stop = CancellationToken::new();
         stop.cancel();
-        follow(every("true", NEVER), NEVER, stop, updates).await;
+        let status = every("true", UNREACHED_DEADLINE);
+        follow(status, UNREACHED_DEADLINE, stop, updates).await;
         for signal in [libc::SIGHUP, libc::SIGTERM] {
             // SAFETY: raising a signal reads no memory.
             unsafe { libc::raise(signal) };

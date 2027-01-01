@@ -79,15 +79,7 @@ fn linked_folder(home: &Path) -> Option<&Path> {
 /// name one. `configured` runs once the file names a command, before anything about it
 /// is logged.
 pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<StatusCommand> {
-    status_in(home, &read_file(home)?, configured)
-}
-
-/// [`read_status`] of what opening `shell.json` in `home` gave.
-pub(super) fn status_in(
-    home: &Path,
-    saved: &Value,
-    configured: impl FnOnce(),
-) -> Option<StatusCommand> {
+    let saved = read_file(home)?;
     let status = &saved["status"];
     let command = status["command"]
         .as_str()
@@ -115,12 +107,7 @@ pub(super) fn status_in(
 /// is unreadable or not an object is replaced. A status command is kept only from `home`'s own
 /// file: saving puts a plain file where a link was, which would name what the link led to.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
-    save_over(home, read_file(home), prefs)
-}
-
-/// [`save_prefs`] over what opening `shell.json` in `home` gave.
-pub(super) fn save_over(home: &Path, saved: Option<Value>, prefs: Prefs) -> std::io::Result<()> {
-    let mut contents = match saved {
+    let mut contents = match read_file(home) {
         Some(Value::Object(saved)) => saved,
         _ => Map::new(),
     };

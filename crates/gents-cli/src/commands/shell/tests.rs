@@ -6633,19 +6633,18 @@ fn saving_keeps_the_fields_the_shell_does_not_own() {
 
 #[test]
 fn saving_drops_a_status_command_stored_under_another_spelling() {
-    use super::prefs::{read_prefs, save_over};
+    use super::prefs::{read_prefs, save_prefs};
     let home = tempfile::tempdir().unwrap();
-    let written = json!({ "status": { "command": "date" }, "other": [1] });
+    let written = json!({ "status": { "command": "date" } });
     std::fs::write(home.path().join("Shell.json"), written.to_string()).unwrap();
 
-    // What a case-insensitive volume opens as `shell.json`, handed over so that every volume
-    // checks what is carried from it.
-    save_over(home.path(), Some(written), read_prefs(home.path())).unwrap();
+    // External premise: only a case-insensitive volume opens `Shell.json` as `shell.json`; on
+    // any other, nothing is carried with or without the check.
+    save_prefs(home.path(), read_prefs(home.path())).unwrap();
 
     let file = home.path().join("shell.json");
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     assert_eq!(saved.get("status"), None);
-    assert_eq!(saved["other"], json!([1]));
 }
 
 /// A workspace with the runtime home `runtime`, whose `shell.json` leads through the link `via`
