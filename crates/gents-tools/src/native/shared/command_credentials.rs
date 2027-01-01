@@ -29,10 +29,9 @@ const USER_CREDENTIALS: &[&str] = &[
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
-    /// A linked `shell.json`: commands may use what it leads to and never remove or replace the
-    /// link, since the shell runs nothing from a link and a file in its place could name a
-    /// command. Landlock needs no rule: a command writes nothing in a folder that holds an
-    /// excluded path, as the home holds its keys.
+    /// A linked `shell.json`, Lean `ToolPolicy.OperatorPaths.commandAccess`. Landlock needs no
+    /// rule for it: a command writes nothing in a folder that holds an excluded path, as the home
+    /// holds its keys.
     kept: BTreeSet<PathBuf>,
 }
 

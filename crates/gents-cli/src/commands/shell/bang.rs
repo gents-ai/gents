@@ -1,5 +1,4 @@
-//! `!` commands from the shell's message box: each runs as the user, in the working folder and
-//! outside the agent's tools, and its output is told as it comes. Only the box starts one.
+//! `!` commands run as the user, outside the agent's tools: only the message box may start one.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -17,34 +16,25 @@ use nuclei::io::{AsyncRead, AsyncReadExt};
 use nuclei::process::Child;
 use nuclei::sync::CancellationToken;
 
-/// How long a stopped command has after its interrupt before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(3);
-/// How long output still arrives once the command exited, from what it left running with its
-/// output open.
+/// What a command leaves running may hold its output open for ever.
 const DRAIN_GRACE: Duration = Duration::from_millis(200);
-/// How long the commands still running have to end after the shell closes and hangs them up.
 const HANGUP_GRACE: Duration = Duration::from_secs(1);
-/// How long a group is killed for before what is left of it is given up on.
 #[cfg(unix)]
 const KILL_BOUND: Duration = Duration::from_secs(1);
-/// The pause between two kills of a group, for what the first one reached to exit.
 #[cfg(unix)]
 const KILL_PAUSE: Duration = Duration::from_millis(2);
-/// The pause between two looks at whether a group is still held.
 #[cfg(unix)]
 const HELD_PAUSE: Duration = Duration::from_millis(20);
-/// How long a killed leader has to die before its run stops waiting to reap it.
 const REAP_BOUND: Duration = Duration::from_secs(1);
 const CHUNK: usize = 8 * 1024;
 const NO_FOLDER: &str = "no working folder to run it in";
 const OUTLIVED: &str = "it outlived its kill";
 const CLOSING: &str = "the shell is closing";
 
-/// The target of this module's records, which the system log takes: they name process ids, never
-/// a command or its output.
+/// The system log takes these records: they name process ids, never a command or its output.
 pub(super) const LOG_TARGET: &str = module_path!();
 
-/// The user's shell, with the flags that run a script after their login setup.
 fn user_shell() -> (OsString, &'static [&'static str]) {
     #[cfg(windows)]
     return (OsString::from("cmd"), &["/C"]);
@@ -55,8 +45,6 @@ fn user_shell() -> (OsString, &'static [&'static str]) {
     }
 }
 
-/// Runs `command` as the user in `tree`, telling its output and then how it ended as run `id`,
-/// until it ends or `stop` is cancelled.
 pub(super) async fn run(
     tree: Option<&Path>,
     id: u64,
@@ -75,12 +63,10 @@ pub(super) async fn run(
     run_with(how, tree, id, command, stop, updates).await;
 }
 
-/// What a command runs under, and where its process group is recorded while it runs.
 struct Shell<'a> {
     shell: &'a OsStr,
     flags: &'a [&'a str],
     groups: &'a Groups,
-    /// How long a stopped command has after its interrupt before it is killed.
     stop_grace: Duration,
 }
 
@@ -164,7 +150,6 @@ fn spawn(shell: &OsStr, flags: &[&str], tree: &Path, command: &str) -> io::Resul
     gents_store::native_spawn::spawn_nuclei(&mut spawned)
 }
 
-/// How the command ended: by itself, or once stopped, after its interrupt or else its kill.
 async fn wait(
     child: &mut Child,
     group: &mut Group,
@@ -195,16 +180,14 @@ async fn wait(
     ended(child.wait().await, stopped)
 }
 
-/// Ends the group of a leader that may still run, and reaps the leader.
 async fn end_running(child: &mut Child, group: &mut Group) {
     group.end(child).await;
     group.release().await;
     reap_within(child, REAP_BOUND).await;
 }
 
-/// Reaps a killed leader, waiting at most `bound`: one in uninterruptible sleep, as `df` on a
-/// dead network mount, does not die of its kill. Dropping `child` leaves its reap to nuclei,
-/// which reaps it once it dies.
+/// A leader in uninterruptible sleep, as `df` on a dead network mount, does not die of its kill.
+/// Dropping `child` leaves its reap to nuclei, which reaps it once it dies.
 async fn reap_within(child: &mut Child, bound: Duration) {
     if nuclei::time::timeout(bound, child.wait()).await.is_err() {
         tracing::warn!(pid = child.id(), "a command outlived its kill");
@@ -219,7 +202,6 @@ fn ended(status: io::Result<ExitStatus>, stopped: bool) -> ShellEnd {
     }
 }
 
-/// Tells stdout and stderr as they come, until both close or the drain after the exit passes.
 async fn read_until_drained<O, E>(
     stdout: Option<O>,
     stderr: Option<E>,
@@ -257,14 +239,12 @@ where
     }
 }
 
-/// The process groups of the `!` commands running, shared by every source a shell opens: when
-/// the shell closes, the runtime would wait for their runs, and their children would outlive it.
+/// The process groups of the `!` commands running. Closing the shell has to end them: the runtime
+/// would wait for their runs, and their children would outlive it.
 #[derive(Clone, Default)]
 pub(super) struct Groups {
     #[cfg(unix)]
     recorded: Arc<Mutex<Recorded>>,
-    /// Cancelled once `end_all` has killed a group and its run still has not let it go: its
-    /// leader outlives the kill, and the run is not to wait for it.
     given_up: CancellationToken,
 }
 
@@ -272,7 +252,6 @@ pub(super) struct Groups {
 #[derive(Default)]
 struct Recorded {
     pgids: Vec<i32>,
-    /// The spawns under way, whose groups are not in `pgids` yet.
     spawning: usize,
     closing: Closing,
 }
@@ -289,7 +268,6 @@ impl Recorded {
         self.pgids.retain(|&running| running != pgid);
     }
 
-    /// Whether no command runs or is being spawned.
     fn idle(&self) -> bool {
         self.pgids.is_empty() && self.spawning == 0
     }
@@ -357,9 +335,7 @@ impl Groups {
         self.recorded.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Spawns a command and records its group, or does neither once `end_all` has begun. The
-    /// spawn runs unlocked, as one from a dead mount blocks, and `end_all` waits for it: a group
-    /// recorded after `end_all` began is ended whole here.
+    /// The spawn runs unlocked, as one from a dead mount blocks; `end_all` waits for it.
     async fn start(
         &self,
         spawn: impl FnOnce() -> io::Result<Child>,
@@ -400,10 +376,6 @@ impl Groups {
         Ok(Some((child, group)))
     }
 
-    /// Hangs up every command still running, once, as closing a terminal does. Kills the groups
-    /// with a process still running `HANGUP_GRACE` later, their leader or not, and gives up on
-    /// the runs that still have not let their group go twice `KILL_BOUND` after that. A command
-    /// being spawned is waited for within the same bounds, and ended by its run.
     pub(super) async fn end_all(&self) {
         #[cfg(unix)]
         {
@@ -419,7 +391,7 @@ impl Groups {
         }
     }
 
-    /// Signals every group recorded, under the lock its run forgets it under, so none is reaped.
+    /// Signals under the lock a run forgets its group under, so none signalled is reaped.
     #[cfg(unix)]
     fn signal_all(&self, closing: Closing, number: i32) {
         let mut recorded = self.recorded();
@@ -437,9 +409,6 @@ impl Groups {
         }
     }
 
-    /// Forgets `pgid`, unless the close holds it or is killing. `vacated` reads the whole process
-    /// list, so it runs unlocked and off the runtime threads: only this group's run reaps its
-    /// leader, so the id stays this group's meanwhile.
     #[cfg(unix)]
     async fn let_go(&self, pgid: i32) -> LetGo {
         // Taken to live, so that only a group a live process would hold is looked at.
@@ -459,16 +428,16 @@ impl Groups {
     }
 }
 
-/// Whether no process of the group runs, exited ones aside. Read twice: a member may fork and
-/// exit between a read's list of the group and its look at that member.
+/// Read twice: a member may fork and exit between a read's list of the group and its look at
+/// that member.
 #[cfg(unix)]
 fn vacated(pgid: i32) -> bool {
     (0..2).all(|_| group_has_live_member(pgid) == Some(false))
 }
 
 /// The command's process group, recorded in `Groups` while its leader is unreaped: until then
-/// the id is this group's and no other's, so `release` comes before the reap. A run dropped
-/// without it kills the group once, which a process being forked at that moment outlives.
+/// the id is this group's and no other's. A run dropped without `release` kills the group once,
+/// which a process being forked at that moment outlives.
 pub(super) struct Group {
     #[cfg(unix)]
     pgid: Option<i32>,
@@ -488,8 +457,7 @@ impl Group {
         }
     }
 
-    /// Resolves once the leader has exited. On unix it is left unreaped, where `Child::wait`
-    /// would reap it and free its id.
+    /// On unix the leader is left unreaped, where `Child::wait` would reap it and free its id.
     pub(super) async fn leader_exit(&self, child: &mut Child) -> io::Result<()> {
         #[cfg(unix)]
         {
@@ -507,7 +475,6 @@ impl Group {
         child.wait().await.map(drop)
     }
 
-    /// Interrupts the whole group, as ctrl-c in a terminal would.
     fn interrupt(&self, child: &mut Child) {
         #[cfg(unix)]
         {
@@ -520,7 +487,6 @@ impl Group {
         let _ = child.start_kill();
     }
 
-    /// Kills the group until no process of it is left, and the leader with it.
     pub(super) async fn end(&self, child: &mut Child) {
         #[cfg(unix)]
         if let Some(pgid) = self.pgid {
@@ -529,9 +495,7 @@ impl Group {
         let _ = child.start_kill();
     }
 
-    /// Forgets the group, which is not signalled after: call it once the leader has exited or
-    /// the group was ended, and before reaping the leader. While the shell closes, what the
-    /// leader left running holds the group until it ends or `end_all` kills.
+    /// Call once the leader has exited or the group was ended, and before reaping the leader.
     pub(super) async fn release(&mut self) {
         #[cfg(unix)]
         {
@@ -562,15 +526,13 @@ impl Drop for Group {
     }
 }
 
-/// True if a process of the group was there to take `signal`.
 #[cfg(unix)]
 fn signal(pgid: i32, signal: i32) -> bool {
     // SAFETY: `kill` reads no memory; a group already gone answers ESRCH.
     unsafe { libc::kill(-pgid, signal) == 0 }
 }
 
-/// Kills the group until no process of it is left, or `KILL_BOUND` passes. Its leader must be
-/// unreaped throughout. `proofs/tla/ProcessGroupEnd.tla` models it.
+/// The leader must be unreaped throughout.
 ///
 /// External premise: on macOS a group's signal can miss a child a member is forking, and `kill`
 /// fails once no member is left to take it, unreaped exited ones not counting. Linux fails the
@@ -599,7 +561,6 @@ async fn kill_whole(pgid: i32) {
     }
 }
 
-/// Whether the child `pid` has exited, leaving it unreaped.
 #[cfg(unix)]
 fn has_exited(pid: u32) -> io::Result<bool> {
     // SAFETY: plain data, which the kernel fills.
@@ -624,7 +585,6 @@ pub(super) mod tests {
 
     use super::*;
 
-    /// Says `go` to the held pipe after the first of the 64 processes it forks, which all stay.
     pub(in crate::commands::shell) const FORKING: &str = "n=0; while [ $n -lt 64 ]; do \
         sleep 1009 & n=$((n+1)); [ $n = 1 ] && echo go >&3; done; wait";
 
@@ -632,8 +592,6 @@ pub(super) mod tests {
     /// most such runs.
     pub(in crate::commands::shell) const RUNS: usize = 16;
 
-    /// A perl script that writes its id and then `go` to the held pipe its argument names, and
-    /// after that the name of the interrupt or hang-up that ends it.
     pub(in crate::commands::shell) const TELLS_ITS_SIGNAL: &str = r#"
         open my $out, ">", shift or die;
         $SIG{INT} = $SIG{HUP} = sub { syswrite $out, "$_[0]\n"; exit };
@@ -1149,7 +1107,6 @@ pub(super) mod tests {
                 held.lines.recv_timeout(STALL_CEILING).expect("it runs");
             }
             assert!(groups.recorded.try_lock().is_ok(), "spawned unlocked");
-            // Closing begins while the spawn is still out, and is not done until it is back.
             assert!(groups.end_all().now_or_never().is_none(), "it waits");
             Ok(child)
         });

@@ -22,8 +22,8 @@ fn reserved_paths(home: &Path) -> [PathBuf; 7] {
 
 pub fn protect(home: &Path) {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
-    // The shell runs a command `shell.json` names. It is not a `reserved_paths` entry because
-    // `CommandProtection` refuses every command over a link among those, and this file may be one.
+    // Not a `reserved_paths` entry: `CommandProtection` refuses every command over a link among
+    // those, and `shell.json` may be a link.
     let paths = reserved_paths(&home)
         .into_iter()
         .chain([home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME)]);
@@ -256,7 +256,8 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     let canonical = match path.canonicalize() {
         Ok(path) => path,
         // A case-insensitive volume gives one name many spellings. Canonicalizing yields the
-        // names the volume stored, but nothing stores the spelling of a missing one.
+        // names the volume stored, but nothing stores the spelling of a missing one, and a write
+        // below a missing guarded name creates it.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let (stored, missing) = path
                 .ancestors()
@@ -314,8 +315,6 @@ fn visit_objects<T>(
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
-        // The shell runs nothing from a linked `shell.json`, so what it leads to needs no guard.
-        // The link's own name stays refused.
         if metadata.is_symlink() && is_shell_settings(&guarded) && paths.contains(&guarded) {
             continue;
         }
