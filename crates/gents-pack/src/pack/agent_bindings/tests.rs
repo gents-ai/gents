@@ -593,7 +593,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
         selected_agent_did: None,
         node_binding: None,
     };
-    let prepared = super::super::prepare_document_pack_archive_with_provisioner(
+    let prepared = super::super::installation::prepare_document_pack_archive_inputs(
         &crate::pack::InstallTarget {
             access: &local,
             owner: root.did(),
@@ -608,7 +608,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
         }, overrides: &Default::default() },
         InstalledVia::Operator,
         false,
-        Some(&provisioner),
+        super::super::installation::Preparation::Install(Some(&provisioner)),
     )
     .await
     .unwrap();

@@ -3884,7 +3884,7 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
                 "datastore": {"write_collections": ["TripPlace"]}
             }],
             "contexts": [{
-                "context_id": "trip-ctx",
+                "context_id": "${GENTS_PACK_AGENT_DID.trip}:context",
                 "node_did": "${GENTS_PACK_NODE_DID}",
                 "display_name": "Trip Context",
                 "system_prompt": "Plan trips.",
@@ -3894,7 +3894,7 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
                 "node_did": "${GENTS_PACK_NODE_DID}",
                 "agent_slot": "trip",
                 "display_name": "Trip Agent",
-                "context_id": "trip-ctx",
+                "context_id": "${GENTS_PACK_AGENT_DID.trip}:context",
                 "inference_profile_id": "gents:inference-slot:model"
             }]
         }),
@@ -3948,6 +3948,11 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
     )
     .unwrap();
     assert_eq!(preview["ready"], true, "{preview}");
+    assert_eq!(preview["materialized_ids"]["Agent"], json!(["trip"]));
+    assert_eq!(
+        preview["materialized_ids"]["AgentContext"],
+        json!(["${GENTS_PACK_AGENT_DID.trip}:context"])
+    );
     assert!(
         preview["would_grant"]
             .as_array()
@@ -4022,7 +4027,7 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
             ],
             "contexts": [
                 {
-                    "context_id": "trip-ctx",
+                    "context_id": "${GENTS_PACK_AGENT_DID.trip}:context",
                     "node_did": "${GENTS_PACK_NODE_DID}",
                     "display_name": "Trip Context",
                     "system_prompt": "Plan trips.",
@@ -4033,7 +4038,7 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
                 "node_did": "${GENTS_PACK_NODE_DID}",
                 "agent_slot": "trip",
                 "display_name": "Trip Agent",
-                "context_id": "trip-ctx",
+                "context_id": "${GENTS_PACK_AGENT_DID.trip}:context",
                 "inference_profile_id": "gents:inference-slot:model"
             }]
         }),
@@ -4057,6 +4062,10 @@ async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others()
     )
     .unwrap();
     assert_eq!(upgrade_preview["ready"], true, "{upgrade_preview}");
+    assert_eq!(
+        upgrade_preview["materialized_ids"]["Agent"],
+        json!(["trip"])
+    );
     call_config(
         authority_tool.as_ref(),
         json!([

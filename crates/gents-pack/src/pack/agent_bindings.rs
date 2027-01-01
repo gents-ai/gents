@@ -648,8 +648,10 @@ impl AuthoredPackConfig {
     }
 }
 
+pub(super) const SLOT_STAND_IN: &str = "did:pack:slot:";
+
 fn slot_reference(slot: &str) -> String {
-    format!("did:pack:slot:{slot}")
+    format!("{SLOT_STAND_IN}{slot}")
 }
 
 fn authoring_environment<'a>(

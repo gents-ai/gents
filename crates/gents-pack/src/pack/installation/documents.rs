@@ -296,6 +296,27 @@ pub(super) fn agent_slot_or_did(
 }
 
 impl PreparedDocumentPackInstall {
+    pub fn materialized_ids(&self) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut materialized = BTreeMap::<String, Vec<String>>::new();
+        for (collection, mut id) in super::super::pack_document_digests(&self.config)?.into_keys() {
+            if collection == gents_store::collection::Collection::Agent.graphql_type() {
+                id = agent_slot_or_did(&self.agent_bindings, &id);
+            } else {
+                for (slot, binding) in &self.agent_bindings {
+                    if binding
+                        .agent_did
+                        .starts_with(super::super::agent_bindings::SLOT_STAND_IN)
+                    {
+                        id =
+                            id.replace(&binding.agent_did, &super::super::agent_did_variable(slot));
+                    }
+                }
+            }
+            materialized.entry(collection).or_default().push(id);
+        }
+        Ok(materialized)
+    }
+
     pub async fn prepare_pin_migration(
         &mut self,
         access: &ConfigAccess,
@@ -636,13 +657,13 @@ pub async fn prepare_document_pack_archive(
     graph: &PackGraphInputs<'_>,
     installed_via: InstalledVia,
 ) -> Result<PreparedDocumentPackInstall, PackChangeError> {
-    prepare_document_pack_archive_with_provisioner(
+    prepare_document_pack_archive_inputs(
         target,
         archive,
         graph,
         installed_via,
         false,
-        None,
+        Preparation::Install(None),
     )
     .await
 }
@@ -688,13 +709,13 @@ pub async fn prepare_document_pack_archive_with_runtime(
         selected_agent_did: None,
         node_binding: None,
     };
-    prepare_document_pack_archive_with_provisioner(
+    prepare_document_pack_archive_inputs(
         target,
         archive,
         graph,
         InstalledVia::Operator,
         false,
-        Some(&provisioner),
+        Preparation::Install(Some(&provisioner)),
     )
     .await
 }
@@ -710,26 +731,7 @@ pub(in crate::pack) async fn prepare_document_pack_review(
         graph,
         InstalledVia::Operator,
         false,
-        Preparation::Review,
-    )
-    .await
-}
-
-pub(crate) async fn prepare_document_pack_archive_with_provisioner(
-    target: &InstallTarget<'_>,
-    archive: &PackArchive,
-    graph: &PackGraphInputs<'_>,
-    installed_via: InstalledVia,
-    grant_authority: bool,
-    provisioner: Option<&super::super::agent_bindings::AgentProvisioner<'_>>,
-) -> Result<PreparedDocumentPackInstall, PackChangeError> {
-    prepare_document_pack_archive_inputs(
-        target,
-        archive,
-        graph,
-        installed_via,
-        grant_authority,
-        Preparation::Install(provisioner),
+        Preparation::Review(None),
     )
     .await
 }
@@ -777,13 +779,13 @@ pub async fn prepare_hosted_document_pack_archive(
     .map_err(PackChangeError::into_anyhow)
 }
 
-enum Preparation<'a, 'b> {
-    Review,
+pub(in crate::pack) enum Preparation<'a, 'b> {
+    Review(Option<&'a super::super::agent_bindings::AgentProvisioner<'b>>),
     Install(Option<&'a super::super::agent_bindings::AgentProvisioner<'b>>),
     Hosted(&'a HostedPackPreparation),
 }
 
-async fn prepare_document_pack_archive_inputs(
+pub(in crate::pack) async fn prepare_document_pack_archive_inputs(
     target: &InstallTarget<'_>,
     archive: &PackArchive,
     graph: &PackGraphInputs<'_>,
@@ -792,7 +794,7 @@ async fn prepare_document_pack_archive_inputs(
     preparation: Preparation<'_, '_>,
 ) -> Result<PreparedDocumentPackInstall, PackChangeError> {
     let (commit, provisioner, hosted) = match preparation {
-        Preparation::Review => (false, None, None),
+        Preparation::Review(provisioner) => (false, provisioner, None),
         Preparation::Install(provisioner) => (true, provisioner, None),
         Preparation::Hosted(hosted) => (true, None, Some(hosted)),
     };
