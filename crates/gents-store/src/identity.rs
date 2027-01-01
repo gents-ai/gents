@@ -335,6 +335,37 @@ impl KeyIdentity {
         zeroize::Zeroizing::new(key.underlying().to_bytes())
     }
 
+    /// Generates an ephemeral Ed25519 identity in memory that DefraDB signs
+    /// with only while the returned hold lives, for a node that lives
+    /// shorter than its process: dropping the last hold on a key nothing
+    /// pinned removes it from the process.
+    #[cfg(feature = "vera")]
+    pub(crate) fn generate_held() -> Result<(Self, defra_core::signing::IdentityHold)> {
+        use crypto::Key as _;
+        let private_key = crypto::generate_ed25519()?;
+        let identity = Arc::new(
+            RawIdentity::from_bytes(crypto::KeyType::Ed25519, private_key.raw())
+                .map_err(IdentityError::LoadNodeSigning)?,
+        );
+        let did = identity.did()?.to_string();
+        let hold = defra_core::signing::IdentityHold::new(
+            &did,
+            ed25519_signing_config(
+                &did,
+                &identity.private_key_bytes(),
+                &identity.public_key_bytes(),
+            )?,
+        )?;
+        Ok((
+            Self {
+                did,
+                service_account: None,
+                identity,
+            },
+            hold,
+        ))
+    }
+
     fn from_raw_identity(
         identity: RawIdentity,
         service_account: Option<ServiceAccount>,
@@ -351,11 +382,24 @@ impl KeyIdentity {
     }
 }
 
+/// Pins `did`'s signing key in DefraDB for the life of the process.
 pub fn register_ed25519_signing_identity(
     did: &str,
     private_key_bytes: &[u8],
     public_key_bytes: &[u8],
 ) -> Result<()> {
+    defra_core::signing::store_identity(
+        did,
+        ed25519_signing_config(did, private_key_bytes, public_key_bytes)?,
+    )?;
+    Ok(())
+}
+
+fn ed25519_signing_config(
+    did: &str,
+    private_key_bytes: &[u8],
+    public_key_bytes: &[u8],
+) -> Result<SigningConfig> {
     let identity = RawIdentity::from_bytes(crypto::KeyType::Ed25519, private_key_bytes)
         .map_err(IdentityError::LoadNodeSigning)?;
     let derived_did = identity.did()?.to_string();
@@ -371,20 +415,14 @@ pub fn register_ed25519_signing_identity(
         });
     }
 
-    defra_core::signing::store_identity(
-        did,
-        SigningConfig {
-            key_type: SigningKeyType::Ed25519,
-            private_key_bytes: SigningConfig::private_key_bytes_from_vec(
-                private_key_bytes.to_vec(),
-            ),
-            public_key_bytes: public_key_bytes.to_vec(),
-            public_key_hex: lowercase_hex(public_key_bytes),
-            remote_signer: None,
-            signing_authorization: None,
-        },
-    )?;
-    Ok(())
+    Ok(SigningConfig {
+        key_type: SigningKeyType::Ed25519,
+        private_key_bytes: SigningConfig::private_key_bytes_from_vec(private_key_bytes.to_vec()),
+        public_key_bytes: public_key_bytes.to_vec(),
+        public_key_hex: lowercase_hex(public_key_bytes),
+        remote_signer: None,
+        signing_authorization: None,
+    })
 }
 
 /// Identity string DefraDB stores in commit signature headers for a

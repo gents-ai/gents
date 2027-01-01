@@ -210,7 +210,10 @@ VERA_TESTS = {
     "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
     "gents-cli": {
         ("--lib",): (),
-        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+        ("--test", "integration"): (
+            "cli_runtime::cli_home_document_access::",
+            "cli_seeded::cli_eval_cluster_shared_vera::",
+        ),
     },
 }
 

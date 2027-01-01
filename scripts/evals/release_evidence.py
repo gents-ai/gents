@@ -120,7 +120,16 @@ def validate_launch(report):
 
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
-    configuration = {"seed_base": reports[0].get("seed_base"), "agent_memory": "default", **configuration}
+    first = reports[0]
+    for field in ("reasoning_effort", "scope"):
+        if not isinstance(first.get(field), str) or not first[field].strip():
+            raise ValueError(f"release evidence requires a recorded {field}")
+    if type(first.get("concurrency")) is not int or first["concurrency"] < 1:
+        raise ValueError("release evidence requires a positive concurrency")
+    configuration = {"seed_base": first.get("seed_base"), "agent_memory": "default",
+                     "reasoning_effort": first["reasoning_effort"], "scope": first["scope"],
+                     "concurrency": first["concurrency"], "shards": first.get("shards"),
+                     "subject": first.get("subject"), **configuration, "trials": trials}
     seed_base = configuration["seed_base"]
     if type(seed_base) is not int or seed_base < 0:
         raise ValueError("release evidence requires a recorded nonnegative seed_base")
@@ -199,11 +208,7 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
     first = candidate_reports[0]
     if first.get("agent_memory") not in suites.AGENT_MEMORY:
         raise ValueError("comparison requires a recorded agent_memory mode")
-    if not first.get("reasoning_effort"):
-        raise ValueError("comparison requires recorded reasoning_effort")
-    shared = {**configuration, "agent_memory": first["agent_memory"],
-              "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
-              "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
+    shared = {**configuration, "agent_memory": first["agent_memory"]}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
     baseline = check(expected, baseline_reports, {**candidate["configuration"], "model": baseline_model}, trials, minimum)
     rows = {}

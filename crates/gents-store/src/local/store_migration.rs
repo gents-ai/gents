@@ -18,8 +18,9 @@ pub mod verify;
 #[cfg(feature = "http-server")]
 pub use admission::execute_staged_migration;
 pub use admission::{
-    admit_startup_store, home_admits_automatic_migration, inspect_startup_admission,
-    inspect_store_disposition, startup_decision_error, StartupInspection,
+    admit_startup_store, agreed_home_deployment, home_admits_automatic_migration,
+    inspect_startup_admission, inspect_store_disposition, startup_decision_error,
+    StartupInspection,
 };
 pub use attachments::{AttachmentExtractor, ExtractedAttachment};
 pub use catalog::{

@@ -194,6 +194,23 @@ impl PresentedDelegation {
         })
     }
 
+    /// The Vera delegation `authorization` carries as the bearer of `caller`,
+    /// who holds the key that minted it in this process; an identity token
+    /// is none.
+    #[cfg(feature = "embedded-node")]
+    pub fn of_authorization(
+        node: &defra_node::Node,
+        caller: &str,
+        authorization: &str,
+    ) -> Option<Self> {
+        let token = bearer_of(authorization)?;
+        let _verdict = node.document_acp().caller_of_delegation(token)?;
+        Some(Self {
+            caller: caller.to_owned(),
+            token: std::sync::Arc::new(std::sync::RwLock::new(token.to_owned())),
+        })
+    }
+
     pub fn caller(&self) -> &str {
         &self.caller
     }
@@ -215,10 +232,7 @@ impl PresentedDelegation {
         node: &defra_node::Node,
         authorization: &str,
     ) -> Result<(), RefreshRefused> {
-        let token = authorization
-            .strip_prefix("Bearer ")
-            .filter(|token| !token.is_empty())
-            .ok_or(RefreshRefused)?;
+        let token = bearer_of(authorization).ok_or(RefreshRefused)?;
         let verdict = verdict(node, &self.caller, token);
         match super::owed::adopt(true, verdict) {
             super::owed::Refresh::Adopted => {
@@ -231,6 +245,13 @@ impl PresentedDelegation {
             super::owed::Refresh::Refused => Err(RefreshRefused),
         }
     }
+}
+
+#[cfg(feature = "embedded-node")]
+fn bearer_of(authorization: &str) -> Option<&str> {
+    authorization
+        .strip_prefix("Bearer ")
+        .filter(|token| !token.is_empty())
 }
 
 /// The credential a write the runtime makes in its own process for `signer`

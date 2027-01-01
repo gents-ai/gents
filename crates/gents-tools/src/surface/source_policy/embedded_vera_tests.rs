@@ -710,6 +710,7 @@ mod publication;
 mod quickstart;
 mod rebinding;
 mod restart;
+mod schema_projection;
 mod stored_create;
 mod stored_edit;
 mod user_apply;

@@ -1294,6 +1294,33 @@ theorem a_cluster_runs_only_as_uncontained_child_processes (nodeCount : Nat)
   cases executor <;> cases containerized <;> cases multi : multiNodeCase nodeCount <;>
     simp [multiNodeAdmission, multi]
 
+/-- Where the nodes of a trial decide document access. -/
+inductive TrialLedger where
+  | localPerNode
+  | sharedVera
+  deriving DecidableEq, Repr
+
+/-- The ledger of a trial, from whether it was admitted as a dedicated cluster
+(`multiNodeAdmission = .dedicatedCluster`) and whether the harness is built
+with Vera. A cluster's nodes are clients of one Vera home the harness hosts for
+the trial, under one owner, so a policy one node defines is the policy its
+peers enforce; every other trial leaves each node deciding access in its own
+store.
+
+External premise: the nodes of a dedicated cluster are uncontained child
+processes of the harness (`a_cluster_runs_only_as_uncontained_child_processes`),
+which reach the loopback listener the harness's Vera home serves. -/
+def trialLedger (clustered veraBuilt : Bool) : TrialLedger :=
+  if clustered && veraBuilt then .sharedVera else .localPerNode
+
+theorem only_a_cluster_shares_a_ledger (clustered veraBuilt : Bool) :
+    trialLedger clustered veraBuilt = .sharedVera ↔ clustered = true ∧ veraBuilt = true := by
+  cases clustered <;> cases veraBuilt <;> simp [trialLedger]
+
+theorem a_build_without_vera_shares_no_ledger (clustered : Bool) :
+    trialLedger clustered false = .localPerNode := by
+  cases clustered <;> rfl
+
 inductive SettleNodeObservation where
   | counted
   | departed

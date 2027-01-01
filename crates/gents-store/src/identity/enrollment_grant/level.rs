@@ -341,8 +341,18 @@ async fn load_admitted_agents_and_tenants(
     )
     .filter(Filter::eq(agent_fields::NODE_DID, node_did))
     .render();
+    if !txn.acp_supports_transactions()
+        && txn
+            .has_unsettled_acp_changes()
+            .await
+            .map_err(EnrollmentLevelError::Read)?
+    {
+        return Err(EnrollmentLevelError::Read(
+            ConfigClientError::DecisionReadUnanswered,
+        ));
+    }
     let agent_response = txn
-        .run_configuration(node_did, &agent_query, &["Agent"])
+        .run_configuration_for_decision(node_did, &agent_query, &["Agent"])
         .await
         .map_err(EnrollmentLevelError::Read)?;
     let agents = gents_protocol::graphql::graphql_rows_from_response(&agent_response, "Agent")
@@ -360,7 +370,7 @@ async fn load_admitted_agents_and_tenants(
             .filter(Filter::eq(tenant_fields::NODE_DID, node_did))
             .render();
         let response = txn
-            .run_configuration(node_did, &tenant_query, &["Tenant"])
+            .run_configuration_for_decision(node_did, &tenant_query, &["Tenant"])
             .await
             .map_err(EnrollmentLevelError::Read)?;
         gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
@@ -384,6 +394,9 @@ async fn agent_reaches(
     agents: &[AgentRow],
     tenants: &[TenantRow],
 ) -> Result<Vec<AgentReach>, ConfigClientError> {
+    if !txn.acp_supports_transactions() {
+        return agent_reaches_via_permissions(txn, node_doc_id, agents, tenants).await;
+    }
     let tenant_doc_ids: RapidHashSet<String> =
         tenants.iter().map(|tenant| tenant.doc_id.clone()).collect();
     let node_scope = ControllerScope {
@@ -483,6 +496,99 @@ async fn agent_reaches(
                 .cloned()
                 .collect(),
         });
+    }
+    Ok(result)
+}
+
+#[cfg(feature = "embedded-node")]
+async fn holds_any_permission(
+    txn: &ConfigApplyTxn<'_>,
+    subject: &identity::Did,
+    collection: &str,
+    doc_id: &str,
+    permissions: &[&str],
+) -> Result<bool, ConfigClientError> {
+    for permission in permissions {
+        if txn
+            .check_named_permission(subject, permission, collection, doc_id)
+            .await?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Evaluates [`AgentReach`] against a remote document ACP provider (`Vera`) that
+/// does not expose transaction-bound relationship listing.
+///
+/// External premise: Vera permission checks (`update`/`manage_agents` on `Node`
+/// and `Tenant`, `update`/`invoke` on `Agent`) resolve ownership, inherited
+/// parent relations and wildcards against Vera's settled state rather than the
+/// local transaction's uncommitted outbox. Failing closed whenever the local
+/// outbox holds unsettled ACP changes prevents approving a participant before a
+/// staged control grant takes effect.
+#[cfg(feature = "embedded-node")]
+async fn agent_reaches_via_permissions(
+    txn: &ConfigApplyTxn<'_>,
+    node_doc_id: &str,
+    agents: &[AgentRow],
+    tenants: &[TenantRow],
+) -> Result<Vec<AgentReach>, ConfigClientError> {
+    const NODE_PERMS: &[&str] = &["update", "manage_agents"];
+    const AGENT_PERMS: &[&str] = &["update", "invoke"];
+    const TENANT_PERMS: &[&str] = &["update", "manage_agents"];
+
+    if txn.has_unsettled_acp_changes().await? {
+        return Err(ConfigClientError::DecisionReadUnanswered);
+    }
+
+    let mut result = Vec::with_capacity(agents.len());
+    for agent in agents {
+        let did: identity::Did = agent
+            .agent_did
+            .parse()
+            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let nac_admin = txn.nac_subject_administers_node(&agent.agent_did).await?;
+        let administers = nac_admin
+            || agent.provisioned_as_node_admin == Some(true)
+            || holds_any_permission(txn, &did, "Node", node_doc_id, NODE_PERMS).await?;
+        let mut controls = Vec::new();
+        if !administers {
+            for target in agents {
+                if target.doc_id == agent.doc_id {
+                    continue;
+                }
+                if holds_any_permission(txn, &did, "Agent", &target.doc_id, AGENT_PERMS).await? {
+                    controls.push(target.doc_id.clone());
+                }
+            }
+            for tenant in tenants {
+                let tenant_agents: Vec<&str> = agents
+                    .iter()
+                    .filter(|row| row.tenant_id.as_deref() == Some(tenant.tenant_id.as_str()))
+                    .map(|row| row.doc_id.as_str())
+                    .collect();
+                if tenant_agents.is_empty() {
+                    continue;
+                }
+                if holds_any_permission(txn, &did, "Tenant", &tenant.doc_id, TENANT_PERMS).await? {
+                    for doc_id in tenant_agents {
+                        if doc_id != agent.doc_id && !controls.iter().any(|seen| seen == doc_id) {
+                            controls.push(doc_id.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        result.push(AgentReach {
+            agent: agent.doc_id.clone(),
+            administers,
+            controls,
+        });
+    }
+    if txn.has_unsettled_acp_changes().await? {
+        return Err(ConfigClientError::DecisionReadUnanswered);
     }
     Ok(result)
 }

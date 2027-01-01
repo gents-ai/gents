@@ -13,6 +13,7 @@ use super::evidence::anchor;
 use super::install::{install, install_with_runtime_workspace, InstalledTrial};
 use super::pooled_provisioner::MultiTenantProvisioner;
 use super::scope::{TrialScope, TrialScopeHandle};
+use super::shared_ledger::SharedLedger;
 use super::stage::{run_stages, StageEnv};
 use super::usage::{subject_usage, trial_charge, trial_rows, TrialRows};
 use super::{
@@ -65,10 +66,27 @@ enum ProvisionedNodes {
     },
 }
 
+struct ProvisionedHomes {
+    node_dids: Vec<String>,
+    home_dirs: Vec<PathBuf>,
+    retained_homes: Vec<EmbeddedHome>,
+    installed_per_node: Vec<InstalledTrial>,
+}
+
 struct ProvisionedCluster {
     nodes: ProvisionedNodes,
     locator: TrialLocator,
     workspace: PathBuf,
+    ledger: SharedLedger,
+}
+
+impl ProvisionedCluster {
+    /// Closes a cluster that runs no trial: its open homes, then the ledger
+    /// they verify against.
+    async fn close(self) {
+        close_provisioned(self.nodes).await;
+        self.ledger.shutdown().await;
+    }
 }
 
 /// Bounded I/O budgets used during cancelled/timed-out trial teardown so
@@ -574,7 +592,7 @@ impl HostDrivenExecutor {
                     )
                 })
             });
-            let fut = persist_pooled_trial_sidecars(
+            let fut = persist_trial_sidecars(
                 &spec.trial_dir,
                 leased_guard.tenant().tenant.primary_access(),
                 &locator.trial_node_did,
@@ -641,22 +659,7 @@ impl HostDrivenExecutor {
         evidence.subject_usage = subject_usage;
         evidence.trial_scope = Some(final_scope_record);
         evidence.pooled = Some(provenance);
-        let evidence_path = spec
-            .trial_dir
-            .join(crate::runner::embedded::inspect::POOLED_EVIDENCE_FILE);
-        let evidence_clone = evidence.clone();
-        nuclei::task::spawn_blocking(move || {
-            if let Err(error) =
-                crate::runner::files::write_json_atomically(&evidence_path, &evidence_clone)
-            {
-                tracing::warn!(
-                    path = %evidence_path.display(),
-                    error = %format!("{error:#}"),
-                    "failed to persist pooled trial evidence sidecar"
-                );
-            }
-        })
-        .await;
+        persist_trial_evidence_sidecar(&spec.trial_dir, &evidence).await;
         evidence
     }
 
@@ -709,15 +712,20 @@ impl HostDrivenExecutor {
         }
     }
 
-    /// A case of two or more nodes runs a dedicated cluster of its own,
-    /// whatever the executor places a single-node trial on.
-    fn placement_for(&self, spec: &TrialSpec) -> Result<Placement, ClusterError> {
-        let clustered = admit_trial_nodes(
+    /// Whether the trial runs a dedicated cluster of its own
+    /// (`Eval.multiNodeAdmission`).
+    fn clustered(&self, spec: &TrialSpec) -> Result<bool, ClusterError> {
+        admit_trial_nodes(
             spec.node_count,
             self.executor_kind(),
             self.container_spec.is_some(),
-        )?;
-        Ok(if clustered {
+        )
+    }
+
+    /// A case of two or more nodes runs a dedicated cluster of its own,
+    /// whatever the executor places a single-node trial on.
+    fn placement_for(&self, spec: &TrialSpec) -> Result<Placement, ClusterError> {
+        Ok(if self.clustered(spec)? {
             Placement::dedicated_cluster(spec.node_count)
         } else {
             self.placement
@@ -725,10 +733,10 @@ impl HostDrivenExecutor {
     }
 
     async fn provision_cluster(&self, spec: &TrialSpec) -> Result<TrialLocator> {
-        let (evaluator, capability) = self
-            .evaluator
-            .as_ref()
-            .context("host-driven eval requires a held evaluator signing identity")?;
+        anyhow::ensure!(
+            self.evaluator.is_some(),
+            "host-driven eval requires a held evaluator signing identity"
+        );
         let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
         std::fs::create_dir_all(&workspace)
             .with_context(|| format!("creating {}", workspace.display()))?;
@@ -752,84 +760,29 @@ impl HostDrivenExecutor {
         } else {
             workspace.clone()
         };
-        let mut node_dids = Vec::with_capacity(node_count);
-        let mut home_dirs = Vec::with_capacity(node_count);
-        let mut retained_homes = Vec::new();
-        let mut installed_per_node = Vec::with_capacity(node_count);
-
-        for index in 0..node_count {
-            let dir = Self::node_home_dir(&spec.trial_dir, index);
-            let mut home = match opened(&self.edge, {
-                let dir = dir.clone();
-                move || async move { EmbeddedHome::create_retained(&dir).await }
-            })
-            .await
-            {
-                Ok(home) => home,
-                Err(error) => {
-                    for prev in retained_homes {
-                        close(prev).await;
-                    }
-                    return Err(error);
-                }
-            };
-            home.set_evaluator(evaluator.clone(), capability.clone());
-            let node_spec = TrialSpec {
-                fixtures: bound_spec.fixtures.for_node(index),
-                ..bound_spec.clone()
-            };
-            let installed = match install_with_runtime_workspace(
-                &node_spec,
-                &home,
+        let ledger = SharedLedger::start(&self.edge, self.clustered(spec)?).await?;
+        let homes = self
+            .provision_homes(
+                spec,
+                &bound_spec,
+                node_count,
                 &workspace,
                 &runtime_workspace,
-                self.core_pack_archives,
-                self.isolation,
+                &ledger,
             )
-            .await
-            {
-                Ok(installed) => installed,
-                Err(error) => {
-                    close(home).await;
-                    for prev in retained_homes {
-                        close(prev).await;
-                    }
-                    return Err(error);
-                }
-            };
-            let did = home.did().to_owned();
-            installed_per_node.push(installed);
-            node_dids.push(did.clone());
-            home_dirs.push(dir.clone());
-            match &self.backend {
-                NodeBackend::ChildProcess { .. } => {
-                    close(home).await;
-                    gents_store::local::home::wait_for_store_release(&dir, &dir.join("data"))
-                        .await
-                        .context("waiting for trial home store lock release before spawning child server")?;
-                    let prep_dir = dir.clone();
-                    let prep_did = did.clone();
-                    let prep_workspace = workspace.clone();
-                    let containerized = self.container_spec.is_some();
-                    nuclei::task::spawn_blocking(move || {
-                        if containerized {
-                            prepare_home_for_server_with_mount_paths(
-                                &prep_dir,
-                                &prep_did,
-                                Path::new("/eval/home"),
-                                Path::new("/workspace"),
-                            )
-                        } else {
-                            prepare_home_for_server(&prep_dir, &prep_did, &prep_workspace)
-                        }
-                    })
-                    .await?;
-                }
-                NodeBackend::InProcess { .. } => {
-                    retained_homes.push(home);
-                }
+            .await;
+        let ProvisionedHomes {
+            node_dids,
+            home_dirs,
+            retained_homes,
+            installed_per_node,
+        } = match homes {
+            Ok(homes) => homes,
+            Err(error) => {
+                ledger.shutdown().await;
+                return Err(error);
             }
-        }
+        };
 
         let locator = TrialLocator {
             trial_node_did: node_dids[0].clone(),
@@ -865,6 +818,7 @@ impl HostDrivenExecutor {
                 nodes,
                 locator: locator.clone(),
                 workspace,
+                ledger,
             },
         );
         if let Some(replaced) = replaced {
@@ -872,30 +826,160 @@ impl HostDrivenExecutor {
                 trial_id = %spec.trial_id,
                 "eval trial cluster was provisioned twice; replacing the older one"
             );
-            close_provisioned(replaced.nodes).await;
+            replaced.close().await;
         }
         Ok(locator)
     }
 
+    /// Creates and installs the home of each node in turn, the first before
+    /// the rest: the homes of a shared ledger are created one after another
+    /// under the first's owner key (`DocumentAcpChoice.builtInDefiner`).
+    async fn provision_homes(
+        &self,
+        spec: &TrialSpec,
+        bound_spec: &TrialSpec,
+        node_count: usize,
+        workspace: &Path,
+        runtime_workspace: &Path,
+        ledger: &SharedLedger,
+    ) -> Result<ProvisionedHomes> {
+        let (evaluator, capability) = self
+            .evaluator
+            .as_ref()
+            .context("host-driven eval requires a held evaluator signing identity")?;
+        let mut node_dids = Vec::with_capacity(node_count);
+        let mut home_dirs: Vec<PathBuf> = Vec::with_capacity(node_count);
+        let mut retained_homes = Vec::new();
+        let mut installed_per_node = Vec::with_capacity(node_count);
+
+        for index in 0..node_count {
+            let dir = Self::node_home_dir(&spec.trial_dir, index);
+            let acp = ledger.home_acp(home_dirs.first().map(PathBuf::as_path));
+            let mut home = match opened(&self.edge, {
+                let dir = dir.clone();
+                move || async move { EmbeddedHome::create_retained_with_acp(&dir, None, acp).await }
+            })
+            .await
+            {
+                Ok(home) => home,
+                Err(error) => {
+                    for prev in retained_homes {
+                        close(prev).await;
+                    }
+                    return Err(error);
+                }
+            };
+            home.set_evaluator(evaluator.clone(), capability.clone());
+            let node_spec = TrialSpec {
+                fixtures: bound_spec.fixtures.for_node(index),
+                ..bound_spec.clone()
+            };
+            let installed = match install_with_runtime_workspace(
+                &node_spec,
+                &home,
+                workspace,
+                runtime_workspace,
+                self.core_pack_archives,
+                self.isolation,
+            )
+            .await
+            {
+                Ok(installed) => installed,
+                Err(error) => {
+                    close(home).await;
+                    for prev in retained_homes {
+                        close(prev).await;
+                    }
+                    return Err(error);
+                }
+            };
+            let did = home.did().to_owned();
+            installed_per_node.push(installed);
+            node_dids.push(did.clone());
+            home_dirs.push(dir.clone());
+            match &self.backend {
+                NodeBackend::ChildProcess { .. } => {
+                    close(home).await;
+                    gents_store::local::home::wait_for_store_release(&dir, &dir.join("data"))
+                        .await
+                        .context("waiting for trial home store lock release before spawning child server")?;
+                    let prep_dir = dir.clone();
+                    let prep_did = did.clone();
+                    let prep_workspace = workspace.to_path_buf();
+                    let containerized = self.container_spec.is_some();
+                    nuclei::task::spawn_blocking(move || {
+                        if containerized {
+                            prepare_home_for_server_with_mount_paths(
+                                &prep_dir,
+                                &prep_did,
+                                Path::new("/eval/home"),
+                                Path::new("/workspace"),
+                            )
+                        } else {
+                            prepare_home_for_server(&prep_dir, &prep_did, &prep_workspace)
+                        }
+                    })
+                    .await?;
+                }
+                NodeBackend::InProcess { .. } => {
+                    retained_homes.push(home);
+                }
+            }
+        }
+
+        Ok(ProvisionedHomes {
+            node_dids,
+            home_dirs,
+            retained_homes,
+            installed_per_node,
+        })
+    }
+
+    /// Runs the trial on its cluster, then stops the ledger the cluster's
+    /// nodes verified against, whatever the run came to. The homes of a
+    /// shared ledger decide no access once it stopped, so what a finished
+    /// trial is inspected, exported and recollected from is kept beside them
+    /// while it runs.
     async fn run_provisioned(
         &self,
         spec: &TrialSpec,
         cancel: CancellationToken,
         provisioned: ProvisionedCluster,
     ) -> TrialEvidence {
-        let Some((evaluator, capability)) = self.evaluator.as_ref() else {
-            close_provisioned(provisioned.nodes).await;
-            return infrastructure(
-                &spec.trial_id,
-                provisioned.locator,
-                &anyhow::anyhow!("evaluator signing identity is unavailable"),
-            );
-        };
         let ProvisionedCluster {
             nodes,
             locator,
             workspace,
+            ledger,
         } = provisioned;
+        let shared = ledger.is_shared();
+        let evidence = self
+            .run_nodes(spec, cancel, nodes, locator, workspace, shared)
+            .await;
+        ledger.shutdown().await;
+        if shared {
+            persist_trial_evidence_sidecar(&spec.trial_dir, &evidence).await;
+        }
+        evidence
+    }
+
+    async fn run_nodes(
+        &self,
+        spec: &TrialSpec,
+        cancel: CancellationToken,
+        nodes: ProvisionedNodes,
+        locator: TrialLocator,
+        workspace: PathBuf,
+        keep_sidecars: bool,
+    ) -> TrialEvidence {
+        let Some((evaluator, capability)) = self.evaluator.as_ref() else {
+            close_provisioned(nodes).await;
+            return infrastructure(
+                &spec.trial_id,
+                locator,
+                &anyhow::anyhow!("evaluator signing identity is unavailable"),
+            );
+        };
         let (bound_spec, fixture, installed, cluster) = match nodes {
             ProvisionedNodes::ChildProcess {
                 home_dirs,
@@ -1151,6 +1235,32 @@ impl HostDrivenExecutor {
         } else {
             None
         };
+        if keep_sidecars && cluster.primary().is_running() {
+            let precomputed_usage = rows.as_ref().and_then(|rows| {
+                rows.as_ref().ok().map(|rows| {
+                    crate::runner::embedded::transcript::token_usage_for_rows(
+                        &rows.requests,
+                        &rows.calls,
+                    )
+                })
+            });
+            let stage_request_ids: Vec<String> =
+                stage_requests.iter().map(|id| (*id).to_owned()).collect();
+            let fut = persist_trial_sidecars(
+                &spec.trial_dir,
+                tenant.primary_access(),
+                &locator.trial_node_did,
+                &locator.session_id,
+                &stage_request_ids,
+                &final_scope_record,
+                precomputed_usage,
+            );
+            if cancel.is_cancelled() {
+                let _ = nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut).await;
+            } else {
+                fut.await;
+            }
+        }
         let budget = cancel.is_cancelled().then_some(CANCEL_SHUTDOWN_BUDGET);
         super::shutdown_trial(&cluster, spec, &locator, budget).await;
 
@@ -1400,7 +1510,7 @@ impl TrialExecutor for HostDrivenExecutor {
             let discarded = self.provisioned().remove(trial_id);
             if let Some(discarded) = discarded {
                 tracing::warn!(trial_id = %trial_id, "eval trial cluster discarded unrun");
-                close_provisioned(discarded.nodes).await;
+                discarded.close().await;
             }
         })
     }
@@ -1543,7 +1653,27 @@ pub async fn boot_dedicated_child_cluster(
     Ok((cluster, tenant, locator))
 }
 
-async fn persist_pooled_trial_sidecars(
+/// Keeps a finished trial's evidence beside its sidecars, for recollection
+/// once the store it was read from is gone or decides no access.
+async fn persist_trial_evidence_sidecar(trial_dir: &Path, evidence: &TrialEvidence) {
+    let path = trial_dir.join(crate::runner::embedded::inspect::POOLED_EVIDENCE_FILE);
+    let evidence = evidence.clone();
+    nuclei::task::spawn_blocking(move || {
+        if let Err(error) = crate::runner::files::write_json_atomically(&path, &evidence) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %format!("{error:#}"),
+                "failed to persist trial evidence sidecar"
+            );
+        }
+    })
+    .await;
+}
+
+/// Keeps a trial's request lineage and provider transcript beside its home
+/// while `access` still reads them: before a pooled wave wipes the shared
+/// server store, or before a trial's shared ledger stops.
+async fn persist_trial_sidecars(
     trial_dir: &Path,
     access: &gents_store::config_client::ConfigAccess,
     node_did: &str,
@@ -1560,7 +1690,7 @@ async fn persist_pooled_trial_sidecars(
                     tracing::warn!(
                         path = %path.display(),
                         error = %format!("{error:#}"),
-                        "failed to persist pooled trial requests sidecar"
+                        "failed to persist trial requests sidecar"
                     );
                 }
             })
@@ -1569,7 +1699,7 @@ async fn persist_pooled_trial_sidecars(
         Err(error) => {
             tracing::warn!(
                 error = %format!("{error:#}"),
-                "failed to capture pooled trial requests before wave teardown"
+                "failed to capture trial requests before teardown"
             );
         }
     }
@@ -1598,7 +1728,7 @@ async fn persist_pooled_trial_sidecars(
                     tracing::warn!(
                         path = %path.display(),
                         error = %format!("{error:#}"),
-                        "failed to persist pooled trial transcript sidecar"
+                        "failed to persist trial transcript sidecar"
                     );
                 }
             })
@@ -1607,7 +1737,7 @@ async fn persist_pooled_trial_sidecars(
         Err(error) => {
             tracing::warn!(
                 error = %format!("{error:#}"),
-                "failed to capture pooled trial transcript before wave teardown"
+                "failed to capture trial transcript before teardown"
             );
         }
     }

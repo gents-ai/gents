@@ -282,6 +282,17 @@ impl ConfigAccess {
             } else {
                 TransactionMode::ConflictRetry
             };
+            let presented = match (local.presented_delegation(), local.client_endpoint()) {
+                (Some(presented), _) => Some(presented),
+                (None, Some(endpoint)) => endpoint.authorization()?.and_then(|authorization| {
+                    crate::config_client::user_write::PresentedDelegation::of_authorization(
+                        local.node(),
+                        actor.as_str(),
+                        &authorization,
+                    )
+                }),
+                (None, None) => None,
+            };
             Ok((
                 mode,
                 TransactionStarter::VerifiedPack {
@@ -289,7 +300,7 @@ impl ConfigAccess {
                     actor,
                     proof: local.agent_proof.clone(),
                     approval,
-                    presented: local.presented_delegation(),
+                    presented,
                 },
             ))
         }

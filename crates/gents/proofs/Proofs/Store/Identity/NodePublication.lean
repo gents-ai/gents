@@ -21,7 +21,17 @@ inductive Publication where
 publication. Preflight binds it, except on a backup that still owes requests
 from before a switch: its membership cannot be read yet, so it starts unbound
 and binds once nothing is owed or it is the active device. Once bound, each
-publication checks the device's membership. -/
+publication checks the device's membership.
+
+Decision: a client of the embedded home another node hosts
+(`VeraConnection::Client`) is admitted from its first start. It joins no
+account's devices, so it has no device group to bind or check: its built-in
+collections are defined by its owner (`DocumentAcpChoice.builtInDefiner`)
+under the Household policy of the ledger it shares, and that policy parents
+the peer records its Node writes to the Node document, as on the node's own
+store. `admitted` for such a home is `builtInDefiner client == .owner`. A
+Vera home on one device alone and a shared-home backup that is not yet bound
+stay unadmitted. -/
 def publication (provider : Provider) (admitted : Bool := false) : Publication :=
   match provider with
   | .nodeStore => .proceeds
@@ -35,6 +45,18 @@ theorem an_admitted_vera_home_can_publish :
 
 theorem a_home_on_the_node_store_publishes_as_before :
     publication .nodeStore = .proceeds := rfl
+
+theorem a_client_of_a_hosted_vera_home_publishes :
+    publication .embeddedVera (DocumentAcpChoice.builtInDefiner true == .owner) = .proceeds := rfl
+
+theorem a_vera_home_that_defines_as_its_node_awaits_its_device_group :
+    publication .embeddedVera (DocumentAcpChoice.builtInDefiner false == .owner) =
+      .awaitsTransportGrants := rfl
+
+theorem only_a_client_home_is_admitted_by_its_definer (client : Bool) :
+    (publication .embeddedVera (DocumentAcpChoice.builtInDefiner client == .owner) = .proceeds) ↔
+      client = true := by
+  cases client <;> simp [publication, DocumentAcpChoice.builtInDefiner]
 
 /-- The runtime's periodic writes of its own peer records once it serves: the
 registry heartbeat upserts the Node's `PeerRegistry` row with its addresses and

@@ -196,7 +196,7 @@ impl std::fmt::Debug for StoreKey {
 }
 
 impl StoreKey {
-    fn generate() -> Self {
+    pub(crate) fn generate() -> Self {
         let mut bytes = Zeroizing::new([0_u8; STORE_KEY_LEN]);
         rand::rngs::SysRng
             .try_fill_bytes(bytes.as_mut())

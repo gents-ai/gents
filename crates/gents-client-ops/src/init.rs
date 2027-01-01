@@ -501,7 +501,9 @@ pub async fn init_home_with_core_packs(
                 &identity::Did::new(client_identity.did())?,
                 document_acp,
                 &connection,
-                if connection.is_creator() {
+                if connection.is_creator()
+                    || gents_store::local::document_acp::defined_by_owner(document_acp, &connection)
+                {
                     Some(
                         gents_store::config_client::ClientSigningCapability::from_ed25519_key(
                             client_identity.private_key_bytes(),

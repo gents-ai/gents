@@ -11,8 +11,11 @@ use tempfile::TempDir;
 
 use crate::defra_node::{Node as EmbeddedNode, PincConfig, QueryResponse};
 use crate::{DocumentRuntimeOptions, Gents};
+use gents_store::local::document_acp::{
+    node_delegation_audience, provider_of, recorded, status_reports, DocumentAcp, VeraConnection,
+};
 use gents_store::local::home::{
-    HomeServing, NodeConfigure, NodeProjection, ServedHome, ServedNode,
+    adopt_home_owner_key, HomeServing, NodeConfigure, NodeProjection, ServedHome, ServedNode,
 };
 use gents_store::{identity::KeyIdentity, identity::NodeIdentity, schema::ensure_runtime_schemas};
 
@@ -26,6 +29,46 @@ pub const RUNTIME_READY_TIMEOUT: Duration = Duration::from_secs(120);
 /// Builds a home's P2P configuration from its data directory, so a reopen
 /// restores the same persisted key and collections.
 pub type P2PConfigForPath = Arc<dyn Fn(&Path) -> PincConfig + Send + Sync>;
+
+/// Where a new trial home decides document access, and the owner it is
+/// created under.
+#[derive(Clone, Default)]
+pub struct TrialHomeAcp {
+    pub document_acp: DocumentAcp,
+    pub connection: VeraConnection,
+    /// The key file of the owner the home is created under, copied into the
+    /// home before its store exists; none gives the home an owner of its own.
+    /// Homes that verify against one Vera home share its owner
+    /// (`DocumentAcpChoice.builtInDefiner`).
+    pub owner_key: Option<PathBuf>,
+}
+
+impl TrialHomeAcp {
+    /// What the store of the trial home at `dir` records, for opening it
+    /// again.
+    fn recorded(dir: &Path) -> Result<Self> {
+        Ok(Self {
+            document_acp: recorded(&dir.join("data"))?,
+            ..Self::default()
+        })
+    }
+
+    async fn place_owner_key(&self, dir: &Path) -> Result<()> {
+        let Some(source) = self.owner_key.clone() else {
+            return Ok(());
+        };
+        let home = dir.to_path_buf();
+        let adopted = nuclei::task::spawn_blocking(move || adopt_home_owner_key(&source, &home))
+            .await
+            .with_context(|| format!("giving trial home {} its owner key", dir.display()))?;
+        ensure!(
+            adopted,
+            "trial home {} already has an owner key",
+            dir.display()
+        );
+        Ok(())
+    }
+}
 
 /// Trial homes are harness scratch. Their file-custodied store key and data
 /// live together; the key binds the fresh-store provenance, not host secrecy.
@@ -61,7 +104,8 @@ impl EmbeddedHome {
     }
 
     pub async fn in_tempdir(tempdir: TempDir, p2p: Option<P2PConfigForPath>) -> Result<Self> {
-        let mut home = Self::open_at(tempdir.path().to_path_buf(), p2p).await?;
+        let mut home =
+            Self::open_at(tempdir.path().to_path_buf(), p2p, TrialHomeAcp::default()).await?;
         home.home.hold_until_released(tempdir);
         Ok(home)
     }
@@ -74,9 +118,18 @@ impl EmbeddedHome {
         dir: &Path,
         p2p: Option<P2PConfigForPath>,
     ) -> Result<Self> {
+        Self::create_retained_with_acp(dir, p2p, TrialHomeAcp::default()).await
+    }
+
+    pub async fn create_retained_with_acp(
+        dir: &Path,
+        p2p: Option<P2PConfigForPath>,
+        acp: TrialHomeAcp,
+    ) -> Result<Self> {
         ensure!(!dir.exists(), "trial home {} already exists", dir.display());
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        Self::open_at(dir.to_path_buf(), p2p).await
+        acp.place_owner_key(dir).await?;
+        Self::open_at(dir.to_path_buf(), p2p, acp).await
     }
 
     pub async fn open_retained(dir: &Path) -> Result<Self> {
@@ -85,16 +138,24 @@ impl EmbeddedHome {
             "no trial home at {}",
             dir.display()
         );
-        Self::open_at(dir.to_path_buf(), None).await
+        Self::open_at(dir.to_path_buf(), None, TrialHomeAcp::recorded(dir)?).await
     }
 
-    async fn open_at(path: PathBuf, p2p: Option<P2PConfigForPath>) -> Result<Self> {
+    async fn open_at(
+        path: PathBuf,
+        p2p: Option<P2PConfigForPath>,
+        acp: TrialHomeAcp,
+    ) -> Result<Self> {
         let pack_router = p2p
             .as_ref()
             .map(|_| gents_pack::actor::PackStreamRouter::new());
         let (projection, _plugins) = trial_projection(&path, pack_router.clone()).await?;
-        let home =
-            ServedHome::open_at(path, trial_serving(p2p, pack_router.clone()), projection).await?;
+        let home = ServedHome::open_at(
+            path,
+            trial_serving(p2p, pack_router.clone(), acp),
+            projection,
+        )
+        .await?;
         ensure_runtime_schemas(&home.node)
             .await
             .context("runtime schemas")?;
@@ -126,7 +187,7 @@ impl EmbeddedHome {
             dir.to_path_buf(),
             identity,
             false,
-            trial_serving(None, None),
+            trial_serving(None, None, TrialHomeAcp::recorded(dir)?),
             projection,
         )
         .await?;
@@ -199,6 +260,10 @@ impl EmbeddedHome {
         Ok(gents_observe::lifecycle_hooks::compose_endpoint(
             gents_store::config_client::GraphqlEndpoint::as_principal(self.graphql_endpoint(), did)
                 .with_client_signing_capability(capability.clone())?
+                .with_reported_delegation_audience(status_reports(
+                    provider_of(&self.node),
+                    node_delegation_audience(&self.node),
+                ))?
                 .with_client_signed_agent_creates(),
         )?)
     }
@@ -242,6 +307,7 @@ async fn trial_projection(
 fn trial_serving(
     p2p: Option<P2PConfigForPath>,
     pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
+    acp: TrialHomeAcp,
 ) -> HomeServing {
     let edge = gents_protocol::graphql::process_edge().ok();
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -264,6 +330,8 @@ fn trial_serving(
             )
         }),
         edge,
+        document_acp: acp.document_acp,
+        connection: acp.connection,
         ..HomeServing::default()
     }
 }

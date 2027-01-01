@@ -157,20 +157,18 @@ pub async fn graphql_for_decision(
     graphql: &str,
     operation: &str,
 ) -> Result<QueryResponse, ConfigClientError> {
-    crate::config_client::decision_read::decided(
-        async {
-            let response = crate::config_client::ConfigAccess::read_local_response(
-                node,
-                graphql,
-                operation,
-                crate::config_client::ReadAccess::Strict,
-            )
-            .await?;
-            ensure_no_errors(&response, operation)?;
-            Ok(response)
-        }
-        .await,
-    )
+    crate::config_client::decision_read::run_decided(|| async {
+        let response = crate::config_client::ConfigAccess::read_local_response(
+            node,
+            graphql,
+            operation,
+            crate::config_client::ReadAccess::Strict,
+        )
+        .await?;
+        ensure_no_errors(&response, operation)?;
+        Ok(response)
+    })
+    .await
 }
 
 #[cfg(feature = "embedded-node")]

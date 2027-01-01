@@ -9,6 +9,95 @@ use super::{
 use crate::node_scope::ContextCalls as _;
 
 impl ConfigApplyTxn<'_> {
+    /// Whether this transaction's document ACP supports transaction-bound
+    /// relationship queries (`Local` Zanzibar). Remote providers (`Vera`) decide
+    /// permissions against their own verified state instead.
+    pub(crate) fn acp_supports_transactions(&self) -> bool {
+        match &self.backend {
+            TxnBackend::Embedded { node, .. } => node.document_acp().supports_transactions(),
+            TxnBackend::Http { .. } => false,
+        }
+    }
+
+    /// Whether the node's remote document ACP outbox still holds any unsettled
+    /// registration or relationship change.
+    pub(crate) async fn has_unsettled_acp_changes(&self) -> Result<bool> {
+        let TxnBackend::Embedded {
+            node,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported);
+        };
+        let node = Arc::clone(node);
+        execute_owned_native(
+            async move {
+                let count = node
+                    .owed_acp_count()
+                    .await
+                    .map_err(native_observation_error)?;
+                Ok(count.retryable_registrations
+                    + count.parked_registrations
+                    + count.retryable_changes
+                    + count.parked_changes
+                    > 0)
+            },
+            Arc::clone(native_operations),
+            self.operation,
+        )
+        .await?
+    }
+
+    /// Whether `subject` holds the named document policy permission `permission`
+    /// on `(collection, doc_id)` according to the node's document ACP provider.
+    pub(crate) async fn check_named_permission(
+        &self,
+        subject: &identity::Did,
+        permission: &str,
+        collection: &str,
+        doc_id: &str,
+    ) -> Result<bool> {
+        let TxnBackend::Embedded {
+            node,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported);
+        };
+        let policy = node
+            .get_collection(collection)?
+            .and_then(|schema| schema.policy)
+            .ok_or(ConfigClientError::PermissionObservationMissing)?;
+        let node = Arc::clone(node);
+        let subject = subject.clone();
+        let permission = permission.to_owned();
+        let doc = doc_id.to_owned();
+        execute_owned_native(
+            async move {
+                let provider = node.document_acp();
+                crate::node_scope::on_pool(&node, move || async move {
+                    provider
+                        .check_named_permission(
+                            &subject,
+                            &permission,
+                            &policy.id,
+                            &policy.resource_name,
+                            &doc,
+                        )
+                        .await
+                })
+                .await
+                .and_then(|ok| ok.map_err(defra_node::Error::from))
+                .map_err(native_observation_error)
+            },
+            Arc::clone(native_operations),
+            self.operation,
+        )
+        .await?
+    }
+
     /// The manager's view of a document in this transaction. The standalone
     /// relationship listing has its own snapshot and omits native ownership.
     pub(crate) async fn managed_relations(

@@ -11,11 +11,20 @@ a home on an external Vera cluster runs no node of its own (`external`), so
 it accepts only a start that hosts none, and only when the cluster's light
 client reports the deployment the record names (`sameDeployment`: the
 anchor's genesis and deployment for a device that joined, the trusted
-deployment for the one that bootstrapped the home). Every other device takes
+deployment for the one that bootstrapped the home). A client of the embedded
+home another node hosts is `external` in the same way: it hosts no node, and
+`sameDeployment` is the genesis of the home trust its record keeps and the
+deployment the home's endpoint itself reports. Every other device takes
 its part on the embedded node it hosts, so it accepts only a start that hosts
 one; its record names that node's deployment, so `sameDeployment` holds.
-External premise: the provider checks finality with the recorded consensus
-key before it reports a read. -/
+External premises: a provider checks finality before it reports a read, a
+device of an external cluster under the recorded consensus key, and a client
+of an embedded home under the committees of the recorded home trust from
+epoch 0, where the consensus key and the pinned genesis are not consulted.
+The deployment a provider's delegation audience names is the one it was
+configured with, so it proves nothing of the endpoint; `vera_nodeStatus`
+reports the chain identifier of the node that answers, and a client compares
+that with its record before its node is built. -/
 def acceptsDeployment (external hosted sameDeployment : Bool) : Bool :=
   external != hosted && sameDeployment
 
@@ -214,7 +223,8 @@ definition and the counter it is added under, which is 0 on every home
 (`counter`); vera.rs derives it from the definition, a nonce and the
 creator, and every embedded Vera deployment is seeded with the built-in
 policies under vera.rs' genesis creator and a fixed nonce per policy
-(`seeded`). The two sets differ, so the bundled SDL is rendered with the
+(`seeded`), so every node that verifies against one deployment, its host and
+its clients alike, names one ID per policy. The two sets differ, so the bundled SDL is rendered with the
 home's set wherever it is loaded, and every check of a binding compares
 against that set. -/
 inductive PolicyIds where
@@ -274,6 +284,137 @@ theorem no_device_administers_a_shared_home :
 
 theorem a_shared_home_lists_its_first_device :
     (initialAdministration true).listsOwnDevice = true := rfl
+
+/-- Who defines a home's built-in collections, and so owns the collection
+objects they have under the home's policies. -/
+inductive Definer where
+  /-- The home's own Node. -/
+  | node
+  /-- The User that owns the home (`Identity.NodeProvisioning.nacOwner`). -/
+  | owner
+  deriving DecidableEq, Repr
+
+/-- Decision: a client of the embedded home another node hosts
+(`VeraConnection::Client`) defines its built-in collections as its owner;
+every other home defines them as its Node.
+
+A home that hosts its own deployment, or shares one with its account's
+devices under the transport policy, keeps the definer it had. The clients of
+one embedded home share that home's ledger, and every home names one
+collection by one ID, so the collection objects of the built-in collections
+are the same objects for all of them. Each home has its own Node, so
+collections a Node defines admit one home per ledger
+(`node_defined_homes_never_share_a_ledger`); the homes of one User have one
+owner, so collections the owner defines admit all of them
+(`the_client_homes_of_one_owner_share_a_ledger`) and still refuse another
+User's home (`a_client_home_of_another_owner_is_refused`). A refused
+creation commits no deployment record and leaves the holder the ledger had;
+the keys the refused start wrote into its own fresh directory stay there and
+name no home.
+
+What the holder of a collection object gains is the read a branchable
+collection falls back to where the ledger holds no object for the document
+asked about: a genesis no one registered, or a collection-level commit that
+names no document. A document whose registration is pending or registered is
+decided on its own object, never on the collection's. The owner of a home
+already reads past document ACP on it
+(`Identity.NodeProvisioning.nacOwner`), and a client home's Node no longer
+holds that fallback. Nothing else moves: a document is registered to the
+actor that creates it, under the Node document of the home it is created in,
+so the homes of one ledger read each other's documents only where a
+relationship grants it.
+
+External premises: DefraDB registers a branchable collection under a policy
+as one object of the ledger, to the identity that defines it
+(`db::collection::acp::collection_to_register`). A provider sends a command
+as an actor only with that actor's key or its delegation, so the client that
+creates the home mints the owner's delegation for the home's node
+(`Identity.UserDelegation`) and hands it to that one installation; it is
+kept nowhere. A later start holds no delegation, so it defines nothing, only
+reads who holds the objects, and refuses to serve a home whose owner does
+not hold them.
+
+The model is sequential: `define` answers one definition at a time. DefraDB
+decides a first registration by checking the holder and then registering
+(`db::collection::acp::collection_to_register`), so two homes that first
+define one collection on one ledger at the same time meet at that boundary
+in DefraDB. Gents adds no retry over it: the home whose registration the
+ledger refuses fails its creation. -/
+def builtInDefiner (client : Bool) : Definer :=
+  if client then .owner else .node
+
+theorem only_a_client_home_is_defined_by_its_owner (client : Bool) :
+    (builtInDefiner client == .owner) = client := by
+  cases client <;> rfl
+
+/-- What a ledger answers a definition of a collection. -/
+inductive Definition where
+  /-- No one held the collection object: the definer holds it now. -/
+  | registered
+  /-- The definer held it already: nothing changes. -/
+  | kept
+  /-- Another identity holds it: the definition is refused and nothing of
+  the collection is kept. -/
+  | refused
+  deriving DecidableEq, Repr
+
+/-- External premise (`db::collection::acp::collection_to_register`): what
+the ledger answers `definer` for a collection object `holder` holds. -/
+def define (holder : Option Nat) (definer : Nat) : Definition :=
+  match holder with
+  | none => .registered
+  | some held => if held = definer then .kept else .refused
+
+/-- Who holds a collection object after `definer` defined its collection: the
+definer when no one held it (`.registered`), and the holder it found
+otherwise, whether that is the definer (`.kept`) or another identity
+(`.refused`). -/
+def holderAfter (holder : Option Nat) (definer : Nat) : Option Nat :=
+  match holder with
+  | none => some definer
+  | some held => some held
+
+/-- A home as its ledger sees it: the identity of its Node and of its owner. -/
+structure Home where
+  node : Nat
+  owner : Nat
+  deriving DecidableEq, Repr
+
+def Home.definer (client : Bool) (home : Home) : Nat :=
+  match builtInDefiner client with
+  | .node => home.node
+  | .owner => home.owner
+
+/-- What `second` is answered on the ledger `first` defined the built-in
+collections on. -/
+def joins (client : Bool) (first second : Home) : Definition :=
+  define (holderAfter none (first.definer client)) (second.definer client)
+
+theorem the_first_home_of_a_ledger_is_registered (client : Bool) (home : Home) :
+    define none (home.definer client) = .registered := rfl
+
+theorem the_client_homes_of_one_owner_share_a_ledger (first second : Home)
+    (sameOwner : first.owner = second.owner) : joins true first second = .kept := by
+  simp [joins, define, holderAfter, Home.definer, builtInDefiner, sameOwner]
+
+theorem a_client_home_of_another_owner_is_refused (first second : Home)
+    (otherOwner : first.owner ≠ second.owner) : joins true first second = .refused := by
+  simp [joins, define, holderAfter, Home.definer, builtInDefiner, otherOwner]
+
+theorem node_defined_homes_never_share_a_ledger (first second : Home)
+    (otherNode : first.node ≠ second.node) : joins false first second = .refused := by
+  simp [joins, define, holderAfter, Home.definer, builtInDefiner, otherNode]
+
+/-- A home that joins changes no holder, so every later home is answered as
+the second one is: however many homes of one owner join, each is kept. -/
+theorem a_joining_home_changes_no_holder (client : Bool) (first second : Home) :
+    holderAfter (holderAfter none (first.definer client)) (second.definer client)
+      = holderAfter none (first.definer client) := rfl
+
+theorem every_client_home_of_one_owner_is_kept (first : Home) (homes : List Home)
+    (sameOwner : ∀ home ∈ homes, home.owner = first.owner) :
+    ∀ home ∈ homes, joins true first home = .kept := fun home member =>
+  the_client_homes_of_one_owner_share_a_ledger first home (sameOwner home member).symm
 
 /-- The shape of an existing `.gents-embedded-vera-deployment` record read
 from disk. Earlier Gents versions wrote external cluster roles

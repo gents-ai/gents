@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use gents_store::database_timing::DatabaseTimingReport;
-use gents_store::local::document_acp::DocumentAcp;
+use gents_store::local::document_acp::{recorded, DocumentAcp};
 use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
 use gents_store::local::store_key::{home_key_file, StoreEncryption};
 use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -132,6 +132,14 @@ pub fn prepare_home_for_server_with_mount_paths(
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&key_dst, std::fs::Permissions::from_mode(0o600))?;
     }
+    let document_acp =
+        recorded(&host_home_dir.join("data")).map_err(|error| ClusterError::Control {
+            node_did: node_did.to_owned(),
+            detail: format!(
+                "reading the home's document access record: {}",
+                gents_protocol::error_chain::ErrorChain(&error)
+            ),
+        })?;
     let key_path = embedded_home_node_key(runtime_home_dir);
     let init = StoredInitConfig::<String, String> {
         home: runtime_home_dir.to_string_lossy().into_owned(),
@@ -145,7 +153,7 @@ pub fn prepare_home_for_server_with_mount_paths(
         tool_ceiling: "Readwrite".to_owned(),
         tool_root: Some(runtime_workspace.to_string_lossy().into_owned()),
         store_encryption: Some(encryption),
-        document_acp: DocumentAcp::Local,
+        document_acp,
         client_identity: None,
         registry: None,
     };
@@ -205,6 +213,7 @@ struct ContainerLaunch {
 /// drop-time cleanup guaranteeing zero orphan child processes.
 pub struct ChildProcessNodeControl {
     config: ChildProcessConfig,
+    document_acp: DocumentAcp,
     pinned_p2p_port: Option<u16>,
     pid: Arc<AtomicU32>,
     active_container: Arc<Mutex<Option<String>>>,
@@ -221,8 +230,19 @@ impl ChildProcessNodeControl {
             None
         };
         let (_, exited_rx) = watch::channel(false);
+        let data = config.home_dir.join("data");
+        let document_acp = nuclei::task::spawn_blocking(move || recorded(&data))
+            .await
+            .map_err(|error| ClusterError::Control {
+                node_did: config.node_did.clone(),
+                detail: format!(
+                    "reading the home's document access record: {}",
+                    gents_protocol::error_chain::ErrorChain(&error)
+                ),
+            })?;
         let control = Self {
             config,
+            document_acp,
             pinned_p2p_port,
             pid: Arc::new(AtomicU32::new(0)),
             active_container: Arc::new(Mutex::new(None)),
@@ -784,6 +804,10 @@ impl NodeControl for ChildProcessNodeControl {
             return None;
         }
         shared.database_ms
+    }
+
+    fn document_acp(&self) -> DocumentAcp {
+        self.document_acp
     }
 
     fn is_running(&self) -> bool {

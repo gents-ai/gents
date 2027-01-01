@@ -309,6 +309,23 @@ impl ConfigApplyTxn<'_> {
             .0)
     }
 
+    /// [`Self::run_configuration`] with strict access reads for authorization
+    /// decisions (fails closed when the ACP provider cannot decide).
+    pub async fn run_configuration_for_decision(
+        &self,
+        node_did: &str,
+        rendered: &gents_protocol::document_query::Rendered,
+        collections: &[&str],
+    ) -> Result<Value> {
+        let response = self
+            .execute_for_decision(&rendered.document, &rendered.variables)
+            .await?;
+        Ok(self
+            .admit_response(node_did, response, collections)
+            .await?
+            .0)
+    }
+
     /// [`Self::admitted_configuration`] of a rendered query.
     pub async fn admitted_rendered(
         &self,

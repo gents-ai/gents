@@ -68,6 +68,31 @@ theorem waits_only_when_the_provider_was_late (outcome : Outcome)
     (h : step outcome = .wait) : outcome = .unavailable := by
   cases outcome <;> simp_all [step]
 
+/-- Whether the decision-read owner retries an unanswered read before surfacing
+`Step.wait` to its caller.
+
+External premise (pinned `vera.rs` `NodeState::acquire` and `defradb.rs` strict
+read): Vera bounds concurrent proof RPCs with a non-blocking semaphore and
+returns retryable `-32002` (`ACCESS_CHECK_UNAVAILABLE`) without waiting when
+multiple homes share one embedded Vera host; pinned `defradb.rs` surfaces that
+code without a provider-side wait. Bounded retries inside the decision-read
+owner absorb transient proof-slot contention while staying strictly fail-closed
+once exhausted. -/
+def shouldRetryWait (outcome : Outcome) (attempt maxRetries : Nat) : Bool :=
+  step outcome == .wait && attempt < maxRetries
+
+/-- Only an unavailable outcome within the retry bound retries. -/
+theorem only_unavailable_retries (outcome : Outcome) (attempt maxRetries : Nat)
+    (h : shouldRetryWait outcome attempt maxRetries = true) :
+    outcome = .unavailable ∧ attempt < maxRetries := by
+  cases outcome <;> simp_all [shouldRetryWait, step]
+
+/-- Once the retry bound is reached, even an unavailable read stops retrying so
+the caller fails closed. -/
+theorem exhausted_wait_does_not_retry (outcome : Outcome) (maxRetries : Nat) :
+    shouldRetryWait outcome maxRetries maxRetries = false := by
+  simp [shouldRetryWait]
+
 /-- A denial is not an access check failure: its code decides nothing here. -/
 theorem a_denial_is_not_an_access_check : accessCheck "PERMISSION_DENIED" = none := rfl
 

@@ -47,6 +47,18 @@ pub(super) fn mint(
     )
 }
 
+/// The general delegation `capability`'s User presents to `audience` from
+/// the process that runs its node, which reads no home clock, so the
+/// lifetime is the same on every device clock
+/// (`Identity.UserDelegation.generalLifetime`).
+#[cfg(feature = "http-server")]
+pub(crate) fn mint_beside_node(
+    capability: &ClientSigningCapability,
+    audience: &DelegationAudience,
+) -> Result<String, DelegationError> {
+    mint(capability, audience, None, 0)
+}
+
 #[cfg(any(test, feature = "test-fixtures"))]
 #[doc(hidden)]
 pub fn mint_with_lifetime_for_test(

@@ -274,6 +274,8 @@ pub use txn::{count_statements, StatementCounts};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 
+#[cfg(feature = "http-server")]
+pub(crate) use delegation::mint_beside_node;
 #[cfg(any(test, feature = "test-fixtures"))]
 #[doc(hidden)]
 pub use delegation::{mint_expired_for_test, mint_with_lifetime_for_test};
@@ -1346,14 +1348,14 @@ impl ConfigAccess {
         operation: &'a gents_protocol::document_query::Rendered,
     ) -> BoxFuture<'a, Result<Value>> {
         Box::pin(async move {
-            decision_read::decided(
+            decision_read::run_decided(|| {
                 self.read_with_variables(
                     &operation.document,
                     &operation.variables,
                     txn::ReadAccess::Strict,
                 )
-                .await,
-            )
+            })
+            .await
         })
     }
 

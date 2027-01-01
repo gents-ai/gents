@@ -245,6 +245,26 @@ pub fn inspect_startup_admission(
     }
 }
 
+fn deployment_agreement(data: &Path, observed: &ObservedDeployment) -> Result<()> {
+    crate::local::document_acp::recorded_deployment(data)?;
+    if observed.home_deployment == HomeDeployment::UnknownOrCorrupt {
+        return Err(StoreMigrationError::UnsupportedDeployment {
+            reason: "deployment metadata is missing or inconsistent with manifest".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// The deployment of the store at `data`, refused when its manifest and its
+/// deployment record do not name one provider. Reads only; a refusal leaves
+/// the home untouched.
+pub fn agreed_home_deployment(data: &Path) -> Result<ObservedDeployment> {
+    let manifest = read_versioned_manifest(data)?;
+    let observed = inspect_home_deployment(data, manifest.map(|manifest| manifest.document_acp));
+    deployment_agreement(data, &observed)?;
+    Ok(observed)
+}
+
 pub fn home_admits_automatic_migration(home: &Path) -> bool {
     let data = crate::local::home::default_data_dir(home);
     let inspection = inspect_startup_admission(&data, InvocationMode::AutomaticOnStart, true);
@@ -289,14 +309,8 @@ pub fn startup_decision_error(
             if let Err(err) = crate::local::backend_protection::refuse_other_lineage(data) {
                 return Some(StoreMigrationError::Backend(err));
             }
-            if let Err(err) = crate::local::document_acp::recorded_deployment(data) {
-                return Some(StoreMigrationError::DocumentAcp(err));
-            }
-            if inspection.deployment.home_deployment == HomeDeployment::UnknownOrCorrupt {
-                return Some(StoreMigrationError::UnsupportedDeployment {
-                    reason: "deployment metadata is missing or inconsistent with manifest"
-                        .to_owned(),
-                });
+            if let Err(error) = deployment_agreement(data, &inspection.deployment) {
+                return Some(error);
             }
             Some(StoreMigrationError::InconsistentPaths {
                 data: data.to_path_buf(),
