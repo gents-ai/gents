@@ -2207,7 +2207,11 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
         .await;
     fake.chat_changed("AgentMessage");
     shell.until(is_item).await;
-    assert_eq!(searches(), 2 * found_none, "one more search, for its own call");
+    assert_eq!(
+        searches(),
+        2 * found_none,
+        "one more search, for its own call"
+    );
 }
 
 /// Calls made while their feed was down are told to nobody, so the read that opens it again
