@@ -45,8 +45,12 @@ function renderWizard(
     })),
     ...overrides,
   };
-  render(<InferenceSetupWizard {...props} />);
-  return props;
+  const view = render(<InferenceSetupWizard {...props} />);
+  return {
+    ...props,
+    changeNode: (next: typeof deployment) =>
+      view.rerender(<InferenceSetupWizard {...props} deployment={next} />),
+  };
 }
 
 describe("InferenceSetupWizard", () => {
@@ -96,6 +100,62 @@ describe("InferenceSetupWizard", () => {
       });
     });
     expect(props.onPatchConfigComponents).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves remote server settings manual without probing this computer", () => {
+    const props = renderWizard({ deployment: { ...deployment, local: false } });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    expect(props.onProbeInferenceEndpoint).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Detect" })).toBeNull();
+    expect(screen.getByTestId("inference-local-model").tagName).toBe("INPUT");
+  });
+
+  it("clears local discoveries on route changes and resets drafts only for another node", async () => {
+    const wizard = renderWizard({
+      onProbeInferenceEndpoint: vi.fn(async () => ({
+        reachable: true,
+        models: ["demo"],
+      })),
+    });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    await screen.findByDisplayValue("demo");
+    const remote = { ...deployment, local: false };
+    wizard.changeNode(remote);
+    expect(screen.getByTestId("inference-local-model")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("inference-local-model"), {
+      target: { value: "custom" },
+    });
+    wizard.changeNode(deployment);
+    await screen.findByRole("button", { name: "Detect" });
+    expect(screen.getByTestId("inference-local-model")).toHaveValue("custom");
+    fireEvent.click(screen.getByTestId("inference-local-save"));
+    await waitFor(() =>
+      expect(wizard.onPatchConfigComponents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patches: expect.arrayContaining([
+            expect.objectContaining({
+              changes: expect.objectContaining({ model_name: "custom" }),
+            }),
+          ]),
+        }),
+      ),
+    );
+    wizard.changeNode({ ...remote, nodeDid: "did:other" });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    expect(screen.getByTestId("inference-local-model")).toHaveValue("");
+  });
+
+  it("detects a server on a local deployment", async () => {
+    const props = renderWizard({
+      onProbeInferenceEndpoint: vi.fn(async () => ({
+        reachable: true,
+        models: ["demo"],
+      })),
+    });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    await screen.findByDisplayValue("demo");
+    expect(props.onProbeInferenceEndpoint).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Detect" })).toBeTruthy();
   });
 
   it("writes a chat-completions backend for a local server", async () => {

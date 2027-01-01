@@ -84,7 +84,7 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
           submitting={setup.submitting}
           url={setup.localUrl}
           onBackendNameChange={setup.setBackendName}
-          onDetect={() => void setup.reprobeLocal()}
+          onDetect={setup.reprobeLocal}
           onModelChange={setup.setLocalModel}
           onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.submitLocal()}
