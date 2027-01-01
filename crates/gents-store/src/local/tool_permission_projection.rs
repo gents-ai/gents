@@ -886,7 +886,7 @@ impl ToolPermissionProjection {
 
     async fn agent_is_tenant_bounded_acp(
         &self,
-        view: &db::DocumentMutationView,
+        ctx: &db::DocumentMutationContext<'_>,
         system: &db::DocumentMutationView,
         store: &acp::zanzibar::store::TransactionZanzibarStore,
         agent_doc: &str,
@@ -903,6 +903,11 @@ impl ToolPermissionProjection {
         let Some(policy) = agent_collection.schema().policy.as_ref() else {
             return Ok(true);
         };
+        if !ctx.document_acp.supports_transactions() {
+            return self
+                .agent_is_tenant_bounded_remote_acp(ctx, store, &policy.id, agent_doc, value)
+                .await;
+        }
         let tenant_parents = store
             .get_relation_subjects(&policy.id, "agents", agent_doc, "tenant_parent")
             .await
@@ -923,16 +928,7 @@ impl ToolPermissionProjection {
         {
             return Ok(false);
         }
-        let node_docs = documents(view, "Node").await?;
-        let mut hosting_node_doc = None;
-        for doc in node_docs {
-            let (doc_id, row_val) = row(doc)?;
-            if field(&row_val, "node_did") == Some(self.node.as_str()) {
-                hosting_node_doc = Some(doc_id);
-                break;
-            }
-        }
-        let Some(node_doc) = hosting_node_doc else {
+        let Some(node_doc) = self.hosting_node_doc_id(ctx.view).await? else {
             return Ok(true);
         };
         let mut node_admins = store
@@ -950,6 +946,50 @@ impl ToolPermissionProjection {
         }
         let owner_is_node_admin = owners.iter().any(|owner| node_admins.contains(owner));
         Ok(!owner_is_node_admin)
+    }
+
+    async fn hosting_node_doc_id(&self, view: &db::DocumentMutationView) -> Result<Option<String>> {
+        for doc in documents(view, "Node").await? {
+            let (doc_id, row_val) = row(doc)?;
+            if field(&row_val, "node_did") == Some(self.node.as_str()) {
+                return Ok(Some(doc_id));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn agent_is_tenant_bounded_remote_acp(
+        &self,
+        ctx: &db::DocumentMutationContext<'_>,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
+        policy_id: &str,
+        agent_doc: &str,
+        value: &serde_json::Value,
+    ) -> Result<bool> {
+        if !tenant_key(value).is_empty() {
+            return Ok(true);
+        }
+        let Some(owner) = ctx.projected_owner(policy_id, "agents", agent_doc).await? else {
+            return Ok(true);
+        };
+        let canonical_owner = ctx.document_acp.canonical_actor(&owner);
+        if canonical_owner == ctx.document_acp.canonical_actor(&self.node) {
+            return Ok(false);
+        }
+        let Some(node_doc) = self.hosting_node_doc_id(ctx.view).await? else {
+            return Ok(true);
+        };
+        if let Some(node_owner) = ctx.projected_owner(policy_id, "nodes", &node_doc).await? {
+            if canonical_owner == ctx.document_acp.canonical_actor(&node_owner) {
+                return Ok(false);
+            }
+        }
+        // Only the Node's own native owner or HouseholdOwner (`admin`) is
+        // unbounded on remote ACP when `reconcile_document_projector` runs
+        // actorless as `self.node`; `PolicyDelegate` (`NacRelationAdd`/
+        // `NacRelationDelete`) never lifts the tenant ceiling.
+        let native_admin = self.actor_is_native_node_admin(store, &owner).await?;
+        Ok(!native_admin)
     }
 
     async fn resolve_context_cached(
@@ -1049,6 +1089,64 @@ impl ToolPermissionProjection {
         Ok(surfaces)
     }
 
+    async fn actor_is_native_node_admin(
+        &self,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
+        actor: &identity::Did,
+    ) -> Result<bool> {
+        let subject = Subject::Entity(actor.clone());
+        for relation in [acp::nac::OWNER_RELATION, acp::nac::ADMIN_RELATION] {
+            if store
+                .has_relationship(
+                    acp::NODE_POLICY_ID,
+                    acp::NODE_RESOURCE_NAME,
+                    acp::NODE_OBJECT_ID,
+                    relation,
+                    &subject,
+                )
+                .await
+                .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn actor_has_nac_authority(
+        &self,
+        store: &acp::zanzibar::store::TransactionZanzibarStore,
+        actor: &identity::Did,
+    ) -> Result<bool> {
+        if self.actor_is_native_node_admin(store, actor).await? {
+            return Ok(true);
+        }
+        let subject = Subject::Entity(actor.clone());
+        let has_add = store
+            .has_relationship(
+                acp::NODE_POLICY_ID,
+                acp::NODE_RESOURCE_NAME,
+                acp::NODE_OBJECT_ID,
+                NodePermission::NacRelationAdd.as_str(),
+                &subject,
+            )
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
+        if !has_add {
+            return Ok(false);
+        }
+        store
+            .has_relationship(
+                acp::NODE_POLICY_ID,
+                acp::NODE_RESOURCE_NAME,
+                acp::NODE_OBJECT_ID,
+                NodePermission::NacRelationDelete.as_str(),
+                &subject,
+            )
+            .await
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))
+    }
+
     async fn projection_actor_authority(
         &self,
         ctx: &db::DocumentMutationContext<'_>,
@@ -1063,46 +1161,7 @@ impl ToolPermissionProjection {
         let Ok(actor_did) = identity::Did::new(actor_str) else {
             return Ok(ProjectionActorAuthority::UnauthorizedActor);
         };
-        let subject = Subject::Entity(actor_did);
-        for relation in [acp::nac::OWNER_RELATION, acp::nac::ADMIN_RELATION] {
-            if store
-                .has_relationship(
-                    acp::NODE_POLICY_ID,
-                    acp::NODE_RESOURCE_NAME,
-                    acp::NODE_OBJECT_ID,
-                    relation,
-                    &subject,
-                )
-                .await
-                .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
-            {
-                return Ok(ProjectionActorAuthority::NacAuthorizedActor);
-            }
-        }
-        let has_add = store
-            .has_relationship(
-                acp::NODE_POLICY_ID,
-                acp::NODE_RESOURCE_NAME,
-                acp::NODE_OBJECT_ID,
-                NodePermission::NacRelationAdd.as_str(),
-                &subject,
-            )
-            .await
-            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
-        if !has_add {
-            return Ok(ProjectionActorAuthority::UnauthorizedActor);
-        }
-        let has_delete = store
-            .has_relationship(
-                acp::NODE_POLICY_ID,
-                acp::NODE_RESOURCE_NAME,
-                acp::NODE_OBJECT_ID,
-                NodePermission::NacRelationDelete.as_str(),
-                &subject,
-            )
-            .await
-            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
-        Ok(if has_delete {
+        Ok(if self.actor_has_nac_authority(store, &actor_did).await? {
             ProjectionActorAuthority::NacAuthorizedActor
         } else {
             ProjectionActorAuthority::UnauthorizedActor
@@ -1111,18 +1170,19 @@ impl ToolPermissionProjection {
 
     async fn evaluate_agent_keyed(
         &self,
-        view: &db::DocumentMutationView,
+        ctx: &db::DocumentMutationContext<'_>,
         system: &db::DocumentMutationView,
         store: &acp::zanzibar::store::TransactionZanzibarStore,
         cache: &mut KeyedDocCache,
         agent_doc: &str,
     ) -> Result<(Option<EvaluatedAgent>, Option<bool>)> {
+        let view = ctx.view;
         let Some((_, value)) = load_document(view, system, "Agent", agent_doc).await? else {
             return Ok((None, None));
         };
         let tenant_scoped = is_tenant_bounded_agent_row(&value);
         let tenant_bounded = self
-            .agent_is_tenant_bounded_acp(view, system, store, agent_doc, &value)
+            .agent_is_tenant_bounded_acp(ctx, system, store, agent_doc, &value)
             .await?;
         let node = self.node.as_str();
         if !is_live_agent_on_node(&value, node) {
@@ -1223,7 +1283,7 @@ impl ToolPermissionProjection {
         for agent_doc in affected_agents {
             let prior = self.index.read_agent(system, agent_doc).await?;
             let (next_eval, doc_tenant_bounded) = self
-                .evaluate_agent_keyed(ctx.view, system, &store, &mut docs, agent_doc)
+                .evaluate_agent_keyed(ctx, system, &store, &mut docs, agent_doc)
                 .await?;
             let tenant_scoped = doc_tenant_bounded
                 .unwrap_or_else(|| prior.as_ref().is_some_and(|entry| entry.tenant_scoped));
@@ -1438,7 +1498,7 @@ impl ToolPermissionProjection {
                 continue;
             }
             let tenant_bounded = self
-                .agent_is_tenant_bounded_acp(view, &system, &store, &agent_doc, &value)
+                .agent_is_tenant_bounded_acp(ctx, &system, &store, &agent_doc, &value)
                 .await?;
             let empty_surfaces = Vec::new();
             let resolved_ids = field(&value, "context_id")

@@ -1102,3 +1102,316 @@ async fn a_client_home_publishes_its_enrollment_root_and_a_solo_vera_home_does_n
     host.shutdown().await?;
     Ok(())
 }
+
+#[nuclei::test]
+async fn a_client_vera_home_resolves_participant_agents_via_verified_permissions(
+) -> anyhow::Result<()> {
+    use crate::identity::{resolve_level, EnrollmentGrantTuple, EnrollmentLevelError, GrantSet};
+    use gents_protocol::operations::p2p::EnrollmentLevel;
+
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
+    let client = Client::create(&host).await?;
+    let node_did = client.home.did().to_owned();
+    let runtime = client.access()?;
+    let user = KeyIdentity::generate()?;
+    let user_did = identity::Did::new(user.did())?;
+    GrantSet::AgentBaseline.grant(&runtime, &user_did).await?;
+    let user_access = client.client(&user.client_signing_capability()?)?;
+
+    let node_doc = crate::graphql::created_doc_id(
+        &user_access
+            .write(
+                "test.shared_vera.participant.node",
+                &format!(
+                    r#"mutation {{ create_Node(input: {{ node_did: "{}" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&node_did)
+                ),
+            )
+            .await?,
+        "Node",
+    )?;
+    user_access
+        .add_actor_relationship("Node", &node_doc, "runtime_reader", &client.actor)
+        .await?;
+    let create_agent = |name: &str, agent_did: &str, admin: bool| {
+        let user_access = user_access.clone();
+        let node_did = node_did.clone();
+        let node_doc = node_doc.clone();
+        let name = name.to_owned();
+        let agent_did = agent_did.to_owned();
+        async move {
+            let created = user_access
+                .write(
+                    "test.shared_vera.participant.agent",
+                    &format!(
+                        r#"mutation {{ create_Agent(input: {{
+                            node_did: "{}",
+                            agent_did: "{}",
+                            display_name: "{}",
+                            enabled: true,
+                            provisioned_as_node_admin: {}
+                        }}) {{ _docID }} }}"#,
+                        escape_graphql_string(&node_did),
+                        escape_graphql_string(&agent_did),
+                        escape_graphql_string(&name),
+                        admin,
+                    ),
+                )
+                .await?;
+            let doc = crate::graphql::created_doc_id(&created, "Agent")?;
+            user_access
+                .add_resource_relationship("Agent", &doc, "parent", "nodes", &node_doc)
+                .await?;
+            Ok::<_, anyhow::Error>(doc)
+        }
+    };
+
+    let admin_agent = KeyIdentity::generate()?;
+    let clerk_agent = KeyIdentity::generate()?;
+    let helper_agent = KeyIdentity::generate()?;
+    let admin_doc = create_agent("Engineer", admin_agent.did(), true).await?;
+    let clerk_doc = create_agent("Desk clerk", clerk_agent.did(), false).await?;
+    let _helper_doc = create_agent("Helper", helper_agent.did(), false).await?;
+
+    let helper_did = identity::Did::new(helper_agent.did())?;
+    user_access
+        .add_actor_relationship("Agent", &admin_doc, "session_writer", &helper_did)
+        .await?;
+    let household = node_policy_ids(client.node()).id(BuiltInPolicy::Household);
+    let acp = client.node().document_acp();
+    let mut heights = client.node().subscribe(&[EventName::AcpHeightAdvanced]);
+    observe_until(
+        STALL_CEILING,
+        async || {
+            heights.recv().await.expect("ACP subscription closed");
+        },
+        async || {
+            let owed = client
+                .node()
+                .owed_acp_count()
+                .await
+                .map_err(|error| error.to_string())?;
+            if owed.total() != 0 {
+                return Err(format!("owed ACP changes still unsettled: {owed:?}"));
+            }
+            match acp
+                .check_named_permission(&helper_did, "invoke", household, "agents", &admin_doc)
+                .await
+            {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("invoke not yet true".to_owned()),
+                Err(error) => Err(format!("undecided: {error}")),
+            }
+        },
+    )
+    .await
+    .unwrap_or_else(|last| panic!("helper invoke on admin agent did not settle: {last}"));
+
+    let local_approver = ConfigAccess::local_as(client.node().clone(), user_did.clone());
+
+    let expected_clerk = EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
+        agents: vec![clerk_doc],
+    });
+    assert_eq!(
+        resolve_level(
+            &local_approver,
+            &node_did,
+            &node_doc,
+            &EnrollmentLevel::Participant {
+                agents: vec!["Desk clerk".to_owned()],
+            },
+        )
+        .await?,
+        expected_clerk
+    );
+
+    assert_eq!(
+        resolve_level(
+            &local_approver,
+            &node_did,
+            &node_doc,
+            &EnrollmentLevel::Participant { agents: Vec::new() },
+        )
+        .await?,
+        expected_clerk
+    );
+
+    assert!(matches!(
+        resolve_level(
+            &local_approver,
+            &node_did,
+            &node_doc,
+            &EnrollmentLevel::Participant {
+                agents: vec!["Engineer".to_owned()],
+            },
+        )
+        .await,
+        Err(EnrollmentLevelError::AgentAdministers(_))
+    ));
+
+    assert!(matches!(
+        resolve_level(
+            &local_approver,
+            &node_did,
+            &node_doc,
+            &EnrollmentLevel::Participant {
+                agents: vec!["Helper".to_owned()],
+            },
+        )
+        .await,
+        Err(EnrollmentLevelError::AgentAdministers(_))
+    ));
+
+    host.shutdown().await?;
+    let after_outage = resolve_level(
+        &local_approver,
+        &node_did,
+        &node_doc,
+        &EnrollmentLevel::Participant {
+            agents: vec!["Desk clerk".to_owned()],
+        },
+    )
+    .await;
+    assert!(
+        matches!(after_outage, Err(EnrollmentLevelError::Read(_))),
+        "participant resolution must fail closed when Vera is unavailable, got: {after_outage:?}"
+    );
+
+    close(client.home).await?;
+    Ok(())
+}
+
+#[cfg(feature = "p2p")]
+#[nuclei::test]
+async fn a_client_vera_home_merges_an_incoming_transport_document_from_a_peer() -> anyhow::Result<()>
+{
+    use crate::test_support::read_when_changed;
+    use crate::test_support::transport::{test_p2p_config, TestP2pAdmission};
+    use defra_p2p_adapter::P2pDocumentRequest;
+
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
+    let dir_a = tempfile::tempdir()?;
+    let dir_b = tempfile::tempdir()?;
+    let open_p2p = |dir: &Path| {
+        let connection = host.client();
+        let path = dir.to_path_buf();
+        async move {
+            let mut config = serving(DocumentAcp::Vera, connection);
+            config.configure = Some(Arc::new(|data_path, builder| {
+                builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), data_path))
+            }));
+            ServedHome::open_at(
+                path,
+                config,
+                NodeProjection {
+                    tool_policy: Arc::new(NoToolSources),
+                    plugins: Vec::new(),
+                    composition: Extensions::none(),
+                },
+            )
+            .await
+        }
+    };
+
+    let receiver = open_p2p(dir_a.path()).await?;
+    assert!(adopt_home_owner_key(
+        &home_owner_key_file(dir_a.path()),
+        dir_b.path()
+    )?);
+    let sender = open_p2p(dir_b.path()).await?;
+
+    let receiver_p2p = crate::node_access::operations(&receiver.node)
+        .ok_or_else(|| anyhow::anyhow!("receiver has no P2P transport"))?;
+    let sender_p2p = crate::node_access::operations(&sender.node)
+        .ok_or_else(|| anyhow::anyhow!("sender has no P2P transport"))?;
+    let receiver_peer = receiver_p2p.local_peer_id().await?;
+    let receiver_addr = receiver_p2p
+        .listen_addresses()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("receiver has no listen address"))?;
+    let mut peer_events = sender.node.subscribe(&[EventName::PeerConnection]);
+    sender_p2p.connect_peer(&receiver_addr).await?;
+    observe_until(
+        STALL_CEILING,
+        async || {
+            peer_events.recv().await.expect("peer event stream closed");
+        },
+        async || {
+            if sender_p2p
+                .connected_peers()
+                .await
+                .map_err(|error| error.to_string())?
+                .is_empty()
+            {
+                Err("sender not connected yet".to_owned())
+            } else {
+                Ok(())
+            }
+        },
+    )
+    .await
+    .unwrap_or_else(|last| panic!("sender never connected to receiver: {last}"));
+
+    let sender_access = ConfigAccess::local_as_served_node(&sender.node)?;
+    let receiver_access = ConfigAccess::local_as_served_node(&receiver.node)?;
+    let request_id = "req-shared-vera-merge-1";
+    let created = sender_access
+        .write_with_variables(
+            "test.shared_vera.create_enrollment_request",
+            "mutation($input: NetworkEnrollmentRequestMutationInputArg!) { create_NetworkEnrollmentRequest(input: $input) { _docID } }",
+            &serde_json::json!({
+                "input": {
+                    "request_id": request_id,
+                    "network_id": "net-shared-vera",
+                    "offer_id": "offer-1",
+                    "challenge": "challenge-1",
+                    "candidate_did": sender.did(),
+                    "candidate_peer": sender_p2p.local_peer_id().await?,
+                    "candidate_ticket": "ticket-1",
+                    "admin_did": receiver.did(),
+                    "server_peer": receiver_peer,
+                    "initial_reader_did": receiver.did(),
+                    "issued_at": "2027-01-01T00:00:00Z",
+                    "expires_at": "2027-01-02T00:00:00Z",
+                    "candidate_sig": "sig-placeholder",
+                }
+            }),
+        )
+        .await?;
+    let doc_id = crate::graphql::created_doc_id(&created, "NetworkEnrollmentRequest")?;
+    sender_p2p
+        .push_documents_to_peer(
+            &receiver_peer,
+            vec![P2pDocumentRequest {
+                doc_id: doc_id.clone(),
+                collection: "NetworkEnrollmentRequest".to_owned(),
+            }],
+        )
+        .await?;
+
+    let merged = read_when_changed(
+        &receiver.node,
+        "NetworkEnrollmentRequest",
+        "incoming transport document merge on client Vera home",
+        async || {
+            let rows = receiver_access
+                .execute("{ NetworkEnrollmentRequest { _docID request_id } }")
+                .await
+                .map_err(|error| error.to_string())?;
+            rows["data"]["NetworkEnrollmentRequest"]
+                .as_array()
+                .and_then(|list| list.iter().find(|row| row["request_id"] == request_id))
+                .cloned()
+                .ok_or_else(|| rows.to_string())
+        },
+    )
+    .await;
+    assert_eq!(merged["_docID"], doc_id);
+
+    close(sender).await?;
+    close(receiver).await?;
+    host.shutdown().await?;
+    Ok(())
+}

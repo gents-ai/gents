@@ -159,13 +159,24 @@ pub async fn project_transport_document(
         return Ok(false);
     }
     // Defra registers incoming genesis and stages its grants before replaying
-    // the row. Only a local create starts a Gents publication.
+    // the row. A device-group-managed home publishes only from a local actor
+    // write with a pending registration; a remote ACP provider (Vera) skips
+    // rows without a pending registration so incoming P2P merges do not
+    // request prepared ACP projection inputs.
     if group_manager.is_some()
         && state.is_none()
         && (view.projection_actor().is_none()
             || !context
                 .registration_pending(ids.id(BuiltInPolicy::Household), resource, doc_id)
                 .await?)
+    {
+        return Ok(false);
+    }
+    if !provider.supports_transactions()
+        && state.is_none()
+        && !context
+            .registration_pending(ids.id(BuiltInPolicy::Household), resource, doc_id)
+            .await?
     {
         return Ok(false);
     }
@@ -211,13 +222,6 @@ pub async fn project_transport_document(
                 return Ok(true);
             }
         } else {
-            if !provider.supports_transactions()
-                && !context
-                    .registration_pending(policy, resource, doc_id)
-                    .await?
-            {
-                return Ok(false);
-            }
             if let Some(manager) = group_manager {
                 grant
                     .change("reader_manager", manager.clone(), false)

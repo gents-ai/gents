@@ -1348,14 +1348,14 @@ impl ConfigAccess {
         operation: &'a gents_protocol::document_query::Rendered,
     ) -> BoxFuture<'a, Result<Value>> {
         Box::pin(async move {
-            decision_read::decided(
+            decision_read::run_decided(|| {
                 self.read_with_variables(
                     &operation.document,
                     &operation.variables,
                     txn::ReadAccess::Strict,
                 )
-                .await,
-            )
+            })
+            .await
         })
     }
 
