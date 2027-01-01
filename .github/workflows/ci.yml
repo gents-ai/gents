@@ -344,6 +344,7 @@ jobs:
           python3 scripts/evals/test_suites.py
           python3 scripts/evals/test_ladder_batch.py
           python3 scripts/evals/test_live_engineer_eval.py
+          python3 scripts/evals/test_memory_benchmark.py
           python3 scripts/evals/test_release_evidence.py
           python3 scripts/evals/test_training_evidence.py
           bash -n scripts/evals/run-container.sh
