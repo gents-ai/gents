@@ -264,10 +264,35 @@ impl SharedChild {
         }
     }
 
+    fn reap_with_try_wait(&self) {
+        loop {
+            let done = {
+                let mut guard = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(_)) | Err(_) => {
+                            *guard = None;
+                            true
+                        }
+                        Ok(None) => false,
+                    },
+                    None => true,
+                }
+            };
+            if done {
+                return;
+            }
+            std::thread::park_timeout(Duration::from_millis(10));
+        }
+    }
+
     fn wait_and_reap(&self) {
         #[cfg(unix)]
         {
-            loop {
+            let waitid_ok = loop {
                 // SAFETY: plain POSIX struct filled by the kernel.
                 let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
                 // SAFETY: `WNOWAIT` observes child exit without reaping, so
@@ -282,45 +307,28 @@ impl SharedChild {
                     )
                 };
                 if rc == 0 {
-                    break;
+                    break true;
                 }
                 if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                    break;
+                    break false;
                 }
+            };
+            if waitid_ok {
+                let mut guard = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(child) = guard.as_mut() {
+                    let _ = child.wait();
+                }
+                *guard = None;
+            } else {
+                self.reap_with_try_wait();
             }
-            let mut guard = self
-                .child
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(child) = guard.as_mut() {
-                let _ = child.wait();
-            }
-            *guard = None;
         }
         #[cfg(not(unix))]
         {
-            loop {
-                let done = {
-                    let mut guard = self
-                        .child
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    match guard.as_mut() {
-                        Some(child) => match child.try_wait() {
-                            Ok(Some(_)) | Err(_) => {
-                                *guard = None;
-                                true
-                            }
-                            Ok(None) => false,
-                        },
-                        None => true,
-                    }
-                };
-                if done {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            self.reap_with_try_wait();
         }
     }
 }
@@ -360,19 +368,28 @@ impl SupervisedChild {
 
         let (reaped_tx, mut reaped_rx) = oneshot::channel::<()>();
         let waiter_child = Arc::clone(&shared_child);
-        // Detached so even if the supervisor task is dropped/aborted,
-        // `KillOnDropGuard` kills the child and this thread still reaps it.
-        nuclei::spawn_blocking(move || {
-            waiter_child.wait_and_reap();
-            let _ = reaped_tx.send(());
-        })
-        .detach();
+        if let Err(err) = std::thread::Builder::new()
+            .name("eval-child-reap".to_owned())
+            .spawn(move || {
+                waiter_child.wait_and_reap();
+                let _ = reaped_tx.send(());
+            })
+        {
+            shared_child.signal_kill();
+            shared_child.reap_with_try_wait();
+            if let Some((pid_cell, running_cell)) = on_exit {
+                pid_cell.store(0, Ordering::Release);
+                running_cell.store(false, Ordering::Release);
+            }
+            return Err(err);
+        }
 
         let (exited_tx, exited_rx) = watch::channel(false);
         let (kill_tx, mut kill_rx) = oneshot::channel::<KillMode>();
         let sup_child = Arc::clone(&shared_child);
+        let kill_on_drop = KillOnDropGuard(Arc::clone(&shared_child));
         let supervisor = nuclei::spawn(async move {
-            let _kill_on_drop = KillOnDropGuard(Arc::clone(&sup_child));
+            let _kill_on_drop = kill_on_drop;
             nuclei::select! {
                 _ = &mut reaped_rx => {}
                 mode = &mut kill_rx => {
@@ -1040,12 +1057,16 @@ impl Drop for ChildProcessNodeControl {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(name) = container_name {
-            let _ = Command::new("docker")
-                .args(["rm", "-f", &name])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
+            let _ = std::thread::Builder::new()
+                .name("eval-docker-rm".to_owned())
+                .spawn(move || {
+                    let _ = Command::new("docker")
+                        .args(["rm", "-f", &name])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                });
         }
         self.pid.store(0, Ordering::Release);
         self.running.store(false, Ordering::Release);
@@ -1324,20 +1345,20 @@ mod tests {
                     1 => {
                         cmd.args([
                             "-c",
-                            "trap 'exit 0' TERM; echo ready; while :; do sleep 1; done",
+                            "trap 'kill $child 2>/dev/null; exit 0' TERM; echo ready; sleep 30 & child=$!; wait $child",
                         ]);
                     }
                     2 => {
                         cmd.args([
                             "-c",
-                            "trap '' TERM; echo stubborn; while :; do sleep 1; done",
+                            "trap '' TERM; echo stubborn; while :; do sleep 0.05; done",
                         ]);
                     }
                     3 => {
-                        cmd.args(["-c", "echo kill-me; sleep 30"]);
+                        cmd.args(["-c", "echo kill-me; exec sleep 30"]);
                     }
                     _ => {
-                        cmd.args(["-c", "echo drop-me; sleep 30"]);
+                        cmd.args(["-c", "echo drop-me; exec sleep 30"]);
                     }
                 }
                 let graceful_timeout = Duration::from_millis(80);
@@ -1347,7 +1368,14 @@ mod tests {
                 if let Some(stdout) = child.stdout.take() {
                     let pipe = AsyncPipe::from_fd(OwnedFd::from(stdout)).expect("async stdout");
                     let mut lines = BufReader::new(pipe).lines();
-                    let _ = nuclei::time::timeout(Duration::from_secs(5), lines.next_line()).await;
+                    let line = nuclei::time::timeout(Duration::from_secs(5), lines.next_line())
+                        .await
+                        .expect("timed out waiting for readiness line")
+                        .expect("failed to read readiness line");
+                    assert!(
+                        line.is_some(),
+                        "expected readiness line from child mode {mode}"
+                    );
                 }
                 match mode {
                     0 => {
@@ -1363,7 +1391,6 @@ mod tests {
                         let _ = child.supervisor.join().await;
                     }
                     _ => {
-                        // Drop kill_tx so the supervisor kills and reaps the child.
                         drop(child.kill_tx);
                         let _ = child.supervisor.join().await;
                     }
@@ -1373,6 +1400,35 @@ mod tests {
         }
         for task in tasks {
             task.join().await.expect("stress task completed cleanly");
+        }
+    }
+
+    #[cfg(unix)]
+    #[nuclei::test]
+    async fn supervised_child_aborting_supervisor_kills_and_reaps_child() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .args(["-c", "echo alive; exec sleep 30"]);
+        let child = SupervisedChild::spawn(cmd, Duration::from_secs(5), None).expect("spawn child");
+        let pid = child.shared_child.pid;
+        child.supervisor.abort();
+        drop(child);
+
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut status = 0;
+            // SAFETY: non-blocking probe checking our former child is reaped.
+            let rc = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
+            if rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+                break;
+            }
+            assert!(
+                nuclei::time::Instant::now() < deadline,
+                "aborted supervisor must kill and reap child {pid} (waitpid returned {rc})"
+            );
+            nuclei::time::sleep(Duration::from_millis(10)).await;
         }
     }
 }

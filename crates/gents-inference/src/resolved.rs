@@ -197,6 +197,7 @@ impl SelectedConfiguration {
                         gents_store::collection::Collection::Agent
                             | gents_store::collection::Collection::AgentContext
                             | gents_store::collection::Collection::Tools
+                            | gents_store::collection::Collection::Skill
                     )
                 })
                 .map(|doc| (doc.collection, doc.doc_id.as_str()))
