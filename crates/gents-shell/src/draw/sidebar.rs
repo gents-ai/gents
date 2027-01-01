@@ -227,7 +227,8 @@ pub fn diff_view(text: &str, tone: Tone, x: usize, width: u16) -> DiffView {
     }
 }
 
-/// Its first prompt's panel at the top, then its conversation, drawn as the tab draws one.
+/// Its first prompt's panel at the top, then its conversation, drawn as the tab draws one, but
+/// for its changed files: they open nothing here, so their paths draw plain.
 fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) -> Option<String> {
     let mut drawn_prompt = None;
     let (asked, below) = app.subagent_panel(area);
@@ -237,7 +238,12 @@ fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) -> Option
             drawn_prompt = shown.prompts.first().map(|p| p.item.clone());
         }
     }
-    let (rows, marks, tools) = shown.marked_rows(below.width);
+    let (rows, mut marks, tools) = shown.marked_rows(below.width);
+    for ((_, tone), marks) in rows.iter().zip(&mut marks) {
+        if matches!(tone, Tone::File(_)) {
+            marks.clear();
+        }
+    }
     agent::chat(&rows, &marks, shown.scroll, below, buf);
     let first = agent::first_line(rows.len(), below.height, shown.scroll);
     agent::running_tools(app, &tools, None, first, below, buf);

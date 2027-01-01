@@ -11,6 +11,7 @@ use ratatui::text::Span;
 use super::bang::ShellRun;
 use super::history::Walk;
 use super::input::{expand_tabs, Lines};
+use super::links;
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
 use super::strip::Unsent;
@@ -142,7 +143,9 @@ impl Tool {
             };
             marks.push((at..at + cells(&reason), Look::toned(tone)));
         }
-        (format!("{left}{:pad$}{right}", ""), marks)
+        let row = format!("{left}{:pad$}{right}", "");
+        marks.extend(links::column_marks(&row));
+        (row, marks)
     }
 
     /// Why it failed, or that it waits for you.
@@ -592,7 +595,7 @@ impl Tab {
         if let Some(recap) = &self.recap {
             let shown = joined_rows(recap, usize::from(width)).into_iter();
             rows.extend(
-                shown.map(|(row, join)| (row, Tone::Faint, None, Marks::new(), join, None)),
+                shown.map(|(row, marks, join)| (row, Tone::Faint, None, marks, join, None)),
             );
         }
         rows
@@ -756,8 +759,8 @@ fn keyed(line: &ChatLine, key: &str) -> bool {
             .is_some_and(|request| own_item(request) == key)
 }
 
-fn card_row<'a>((row, tone): (String, Tone)) -> LineRow<'a> {
-    (row, tone, None, Marks::new(), "\n", None)
+fn card_row<'a>((row, tone, marks): (String, Tone, Marks)) -> LineRow<'a> {
+    (row, tone, None, marks, "\n", None)
 }
 
 /// Each of `runs`' rows, then a blank row.
@@ -767,7 +770,7 @@ fn run_rows<'a>(runs: Vec<&'a ShellRun>, width: u16, rows: &mut Vec<LineRow<'a>>
         rows.extend(shown.map(|(at, (row, tone, marks))| {
             (row, tone, None, marks, "\n", (at == 0).then_some(run))
         }));
-        rows.push(card_row((String::new(), Tone::Plain)));
+        rows.push(card_row((String::new(), Tone::Plain, Marks::new())));
     }
 }
 
@@ -789,15 +792,15 @@ pub(super) fn line_rows(line: &ChatLine, mark: Option<&str>, width: usize) -> Ve
         Tone::You => bubble(&text, width),
         _ => joined_rows(&text, width),
     };
-    let failed = says_not_sent(line).then(|| rows.iter().rposition(|(_, join)| *join == "\n"));
+    let failed = says_not_sent(line).then(|| rows.iter().rposition(|(.., join)| *join == "\n"));
     let failed = failed.flatten().unwrap_or(rows.len());
     let rows = rows.into_iter().enumerate();
-    rows.map(|(at, (row, join))| {
-        let mut marks = Marks::new();
+    rows.map(|(at, (row, mut marks, join))| {
         if at >= failed {
             let indent = row.len() - row.trim_start().len();
             let cells = indent..Span::raw(row.as_str()).width();
-            marks.push((cells, Look::toned(Tone::Del)));
+            // Marks apply in order, so a link in the reason keeps its colour.
+            marks.insert(0, (cells, Look::toned(Tone::Del)));
         }
         (row, line.tone, marks, join)
     })
@@ -885,13 +888,16 @@ pub(crate) fn drawn(text: &str) -> Cow<'_, str> {
 /// `line`, as [`drawn`], at byte `start` of the text `marks` are ranges of, wrapped in `width`
 /// columns: each row with its marks as display columns of the row, and what joins it to the row
 /// before in a copy, a newline for the first, a space where the wrap took spaces out and nothing
-/// where it broke a word.
+/// where it broke a word. The URLs of `line` are marked as links after `marks`, found before the
+/// wrap so that each row of a broken one is marked.
 pub(super) fn marked_rows(
     line: &str,
     start: usize,
     marks: &Marks,
     width: usize,
 ) -> Vec<(String, Marks, &'static str)> {
+    let links = links::marks(line).map(|(url, look)| (start + url.start..start + url.end, look));
+    let links: Marks = links.collect();
     let mut rows = Vec::new();
     let mut end = 0;
     for row in wrap(line, width) {
@@ -906,6 +912,7 @@ pub(super) fn marked_rows(
         let cells = |at: usize| Span::raw(&row[..at - from]).width();
         let marked = marks
             .iter()
+            .chain(&links)
             .filter(|(range, _)| range.start < to && range.end > from)
             .map(|(range, look)| {
                 (
@@ -919,16 +926,25 @@ pub(super) fn marked_rows(
     rows
 }
 
-/// `text`'s lines wrapped in `width` columns, each row with what joins it to the row before.
-pub(super) fn joined_rows(text: &str, width: usize) -> Vec<(String, &'static str)> {
-    let lines = text.split('\n');
-    let rows = lines.flat_map(|line| marked_rows(&drawn(line), 0, &Marks::new(), width));
-    rows.map(|(row, _, join)| (row, join)).collect()
+/// `text`'s lines wrapped in `width` columns, each row with its links' marks and what joins it to
+/// the row before.
+pub(super) fn joined_rows(text: &str, width: usize) -> Vec<(String, Marks, &'static str)> {
+    marked_lines(text, &Marks::new(), width)
 }
 
-pub(super) fn wrap_lines(text: &str, width: usize) -> Vec<String> {
-    let rows = joined_rows(text, width).into_iter();
-    rows.map(|(row, _)| row).collect()
+/// [`marked_rows`] of each of `text`'s lines, `marks` being ranges of `text` as [`drawn`].
+pub(super) fn marked_lines(
+    text: &str,
+    marks: &Marks,
+    width: usize,
+) -> Vec<(String, Marks, &'static str)> {
+    let mut start = 0;
+    let lines = text.split('\n').flat_map(|line| {
+        let line = drawn(line);
+        start += line.len();
+        marked_rows(&line, start - line.len(), marks, width)
+    });
+    lines.collect()
 }
 
 /// `text` within `room` columns, ending in `…` where it is cut.
@@ -1007,17 +1023,20 @@ pub(super) fn bubble_room(width: usize) -> usize {
 
 /// Padded on the left so one block of text ends at the right edge, with a blank row above and
 /// below for its tint, which a copy leaves out. Padding in the text keeps search columns right.
-pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, &'static str)> {
+pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, Marks, &'static str)> {
     let rows = joined_rows(text, bubble_room(width));
     let widest = rows
         .iter()
-        .map(|(row, _)| Span::raw(row.as_str()).width())
+        .map(|(row, ..)| Span::raw(row.as_str()).width())
         .max();
     let left = width.saturating_sub(widest.unwrap_or(0));
-    let padding = || (String::new(), "");
-    let rows = rows
-        .into_iter()
-        .map(|(row, join)| (format!("{:left$}{row}", ""), join));
+    let padding = || (String::new(), Marks::new(), "");
+    let rows = rows.into_iter().map(|(row, mut marks, join)| {
+        for (cells, _) in &mut marks {
+            *cells = cells.start + left..cells.end + left;
+        }
+        (format!("{:left$}{row}", ""), marks, join)
+    });
     std::iter::once(padding())
         .chain(rows)
         .chain([padding()])
@@ -1069,7 +1088,10 @@ mod tests {
         let rows = joined_rows("\tbcé d\u{7}", 7);
         assert_eq!(
             rows,
-            [("    bcé".to_string(), "\n"), ("d".to_string(), " ")]
+            [
+                ("    bcé".to_string(), Vec::new(), "\n"),
+                ("d".to_string(), Vec::new(), " ")
+            ]
         );
     }
 

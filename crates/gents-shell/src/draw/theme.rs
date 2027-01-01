@@ -42,9 +42,10 @@ pub enum Token {
     DelBg,
     Marker,
     MarkerInk,
+    Link,
 }
 
-pub const TOKENS: [Token; 18] = [
+pub const TOKENS: [Token; 19] = [
     Token::Bg,
     Token::Panel,
     Token::Field,
@@ -63,6 +64,7 @@ pub const TOKENS: [Token; 18] = [
     Token::DelBg,
     Token::Marker,
     Token::MarkerInk,
+    Token::Link,
 ];
 
 const fn token(token: Token) -> Color {
@@ -87,6 +89,7 @@ pub const ADD_BG: Color = token(Token::AddBg);
 pub const DEL_BG: Color = token(Token::DelBg);
 pub const MARKER: Color = token(Token::Marker);
 pub const MARKER_INK: Color = token(Token::MarkerInk);
+pub const LINK: Color = token(Token::Link);
 
 const fn rgb(token: Token) -> (u32, u32) {
     match token {
@@ -108,6 +111,7 @@ const fn rgb(token: Token) -> (u32, u32) {
         Token::DelBg => (0x3a1d19, 0xfbe3e0),
         Token::Marker => (0xf3f4a9, 0xf3f4a9),
         Token::MarkerInk => (0x0b110c, 0x0b110c),
+        Token::Link => (0x8ab4f8, 0x1a5fb4),
     }
 }
 
@@ -158,6 +162,7 @@ pub fn tone(tone: Tone) -> Style {
         Tone::Faint => FAINT,
         Tone::Code => DEFAULT,
         Tone::File(_) => DEFAULT,
+        Tone::Link => LINK,
     };
     Style::new().fg(color)
 }
@@ -194,5 +199,33 @@ mod tests {
         assert_eq!(buf[(0, 0)].fg, Color::from_u32(0x283f2d));
         assert_eq!(buf[(0, 0)].bg, Color::from_u32(0xebebeb));
         assert_eq!(buf[(1, 0)].fg, Color::Magenta);
+    }
+
+    #[test]
+    fn a_link_reads_on_every_ground_it_stands_on() {
+        let luminance = |colour: Color| {
+            let Color::Rgb(red, green, blue) = colour else {
+                panic!("{colour:?} is not resolved");
+            };
+            let linear = |channel: u8| match f64::from(channel) / 255.0 {
+                low if low <= 0.04045 => low / 12.92,
+                high => ((high + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        };
+        let selected = SELECTED.bg.expect("the selected row's ground");
+        for theme in [Theme::Dark, Theme::Light] {
+            let link = paint(LINK, theme);
+            // A text selection reverses a cell, which swaps the pair and keeps its ratio.
+            for ground in [BG, PANEL, FIELD, CODE, INLINE_CODE, selected] {
+                let ground = paint(ground, theme);
+                let (one, other) = (luminance(link), luminance(ground));
+                let ratio = (one.max(other) + 0.05) / (one.min(other) + 0.05);
+                assert!(ratio >= 4.5, "{theme:?} on {ground:?}: {ratio:.2}");
+            }
+            for other in [DEFAULT, HEADING, BRAND, ADD, DEL] {
+                assert_ne!(link, paint(other, theme), "{theme:?}");
+            }
+        }
     }
 }

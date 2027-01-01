@@ -18,6 +18,7 @@ pub(crate) use output::clean;
 pub use output::Output;
 
 use super::input::Lines;
+use super::links;
 use super::markdown::{Look, Marks};
 use super::transcript::{clip, elapsed, Tab, Tool, ToolState};
 use super::{App, Pane};
@@ -98,6 +99,9 @@ impl ShellRun {
         }
         if let Some((end, ms)) = &self.ended {
             rows.push(status_row(end, *ms, width));
+        }
+        for (row, _, marks) in &mut rows {
+            marks.extend(links::column_marks(row));
         }
         rows
     }
