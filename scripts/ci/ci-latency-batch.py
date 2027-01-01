@@ -43,18 +43,34 @@ def sample(record_path, timestamp):
 def gate_timing(path, created):
     arrival = datetime.fromisoformat(created.replace("Z", "+00:00"))
     delays = []
-    finishes = []
+    gates = []
+    jobs = []
     for line in path.read_text().splitlines():
         name, queued, started, completed = line.split("\t")
         ready, start, end = (datetime.fromisoformat(t.replace("Z", "+00:00"))
                              for t in (queued, started, completed))
         if not arrival <= ready <= start <= end:
             raise ValueError("invalid job timestamps")
+        wait = (start - ready).total_seconds()
+        delays.append({"job": name, "seconds": wait})
         if name == "gate":
-            finishes.append(end)
-        delays.append({"job": name, "seconds": (start - ready).total_seconds()})
-    finish, = finishes
-    return (finish - arrival).total_seconds(), delays
+            gates.append((start, end))
+        else:
+            jobs.append((end, {
+                "job": name,
+                "before_creation": (ready - arrival).total_seconds(),
+                "wait": wait,
+                "execution": (end - start).total_seconds(),
+            }))
+    (gate_started, finish), = gates
+    timing = {"total_seconds": (finish - arrival).total_seconds(), "start_delays": delays}
+    if jobs:
+        latest = max(end for end, _ in jobs)
+        if latest > gate_started:
+            raise ValueError("job completed after gate start")
+        timing["last_jobs"] = [job for end, job in jobs if end == latest]
+        timing["after_jobs"] = (finish - latest).total_seconds()
+    return timing
 
 
 def append(root, data):
@@ -98,12 +114,12 @@ def append(root, data):
             continue
         created = dates[gate.stem]
         try:
-            seconds, delays = gate_timing(gate, created)
+            timing = gate_timing(gate, created)
         except (ValueError, TypeError):
             print(f"ci-latency: skipping invalid timing for {gate.name}", file=sys.stderr)
             continue
         added.append(json.dumps({"timestamp": created, "run_id": gate.stem, "job": key[1],
-                                 "steps": [], "total_seconds": seconds, "start_delays": delays}) + "\n")
+                                 "steps": [], **timing}) + "\n")
     if added:
         with data.open("a") as output:
             if previous and not previous.endswith("\n"):
