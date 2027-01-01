@@ -32,6 +32,7 @@ use gents_protocol::row::AgentRequest;
 #[cfg(feature = "embedded-node")]
 use gents_store::graphql::{escape_graphql_string, response_has_documents};
 
+pub mod authorship;
 pub mod backend_wait;
 pub mod presentation_origin;
 #[cfg(feature = "embedded-node")]

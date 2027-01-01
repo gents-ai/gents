@@ -154,6 +154,7 @@ mod tests {
             block_indices: Vec::new(),
             sequence: 1,
             message,
+            user_request_doc_id: None,
         }
     }
 

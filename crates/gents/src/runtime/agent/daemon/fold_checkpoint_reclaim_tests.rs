@@ -225,6 +225,7 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
                     current_request_context: false,
                     is_runtime_context: false,
                     covered_by_prune_cursor: false,
+                    user_request_doc_id: None,
                 };
             let signer = agent_config.agent_identity.managed_agent_signer().unwrap();
             gents_session::session::provider_context_reduction::persist(
@@ -245,11 +246,13 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
                     source_boundary: &boundary,
                     compacted_prefix: &prefix,
                     retained_suffix: &suffix,
+                    kept_messages: &[],
                     checkpoint_messages: &suffix,
                     replay_associations:
                         &gents_session::session::provider_context_reduction::ReplayAssociations {
                             required: Vec::new(),
                             prefix_rows: prefix.iter().map(row).collect(),
+                            kept_rows: Vec::new(),
                             retained_rows: suffix.iter().map(row).collect(),
                         },
                     summary: "",

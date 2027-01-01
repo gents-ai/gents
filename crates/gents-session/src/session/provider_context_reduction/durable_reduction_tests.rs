@@ -20,7 +20,7 @@ fn unassociated(prefix: &[Message], suffix: &[Message]) -> ReplayAssociations {
             .map(gents_loop::loop_stream::TaggedMessage::unassociated)
             .collect::<Vec<_>>()
     };
-    ReplayAssociations::from_tagged_split(vec![], &tagged(prefix), &tagged(suffix))
+    ReplayAssociations::from_tagged_split(vec![], &tagged(prefix), &tagged(suffix), &[])
 }
 
 fn checkpoint(value: u64) -> Vec<Message> {
@@ -194,6 +194,7 @@ async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
                     source_boundary: &predecessor_boundary,
                     compacted_prefix: &[Message::user("older")],
                     retained_suffix: &predecessor_checkpoint,
+                    kept_messages: &[],
                     checkpoint_messages: &predecessor_checkpoint,
                     replay_associations: &predecessor_associations,
                     summary: "",
@@ -233,6 +234,7 @@ async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
                     source_boundary: &prior_boundary,
                     compacted_prefix: &[Message::user("old")],
                     retained_suffix: &prior_messages,
+                    kept_messages: &[],
                     checkpoint_messages: &prior_messages,
                     replay_associations: &prior_associations,
                     summary: "",
@@ -277,6 +279,7 @@ async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
                 source_boundary: &intended_boundary,
                 compacted_prefix: &prefix,
                 retained_suffix: &suffix,
+                kept_messages: &[],
                 checkpoint_messages: &intended_checkpoint,
                 replay_associations: &associations,
                 summary: "",
@@ -399,6 +402,7 @@ async fn resolve_prior_reduction_keys_adopts_landed_uncertain_row_and_preserves_
             source_boundary: &first_boundary,
             compacted_prefix: &[Message::user("first")],
             retained_suffix: &first_checkpoint,
+            kept_messages: &[],
             checkpoint_messages: &first_checkpoint,
             replay_associations: &first_associations,
             summary: "",
@@ -443,6 +447,7 @@ async fn resolve_prior_reduction_keys_adopts_landed_uncertain_row_and_preserves_
             source_boundary: &second_boundary,
             compacted_prefix: &[Message::user("second")],
             retained_suffix: &second_checkpoint,
+            kept_messages: &[],
             checkpoint_messages: &second_checkpoint,
             replay_associations: &second_associations,
             summary: "",

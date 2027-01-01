@@ -78,6 +78,38 @@ pub fn compaction_retention_target(
     )
 }
 
+/// The kept-message ceiling, whatever the model's budget.
+pub const KEPT_MESSAGES_CEILING: usize = 20_000;
+
+/// Kept user messages take at most a quarter of `effective_input_budget` and
+/// never more than [`KEPT_MESSAGES_CEILING`]. Modelled by
+/// `PromptAssembly.Budget.keptMessagesCap`.
+pub fn kept_messages_cap(effective_input_budget: usize) -> usize {
+    KEPT_MESSAGES_CEILING.min(effective_input_budget / 4)
+}
+
+/// The whole reserve the checkpoint costs the request it replaces: the rolling
+/// summary's output cap plus the tokens of the user messages kept verbatim.
+/// Modelled by `PromptAssembly.Budget.checkpointReserve`.
+pub fn checkpoint_reserve(summary_reserve: usize, kept_reserve: usize) -> usize {
+    summary_reserve.saturating_add(kept_reserve)
+}
+
+/// Kept messages only take what the rest leaves free, so they never make a request fail that fits without them.
+pub fn kept_messages_room(
+    effective_input_budget: usize,
+    fixed_input_tokens: usize,
+    summary_reserve_tokens: usize,
+    retained_tokens: usize,
+) -> usize {
+    kept_messages_cap(effective_input_budget).min(
+        recovery_band_budget(effective_input_budget)
+            .saturating_sub(fixed_input_tokens)
+            .saturating_sub(summary_reserve_tokens)
+            .saturating_sub(retained_tokens),
+    )
+}
+
 pub fn summary_output_ceiling(configured_max_output_tokens: usize, context_window: usize) -> usize {
     configured_max_output_tokens.min(context_window.div_ceil(4).max(1))
 }

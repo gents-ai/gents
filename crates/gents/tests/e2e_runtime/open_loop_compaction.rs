@@ -327,6 +327,14 @@ impl Run {
         }
     }
 
+    /// A second copy behind the summary would read as a newer instruction.
+    fn assert_no_call_repeats_the_task(&self) {
+        for (call, body) in self.turns.iter().enumerate() {
+            let stated = body["messages"].to_string().matches(TASK).count();
+            assert_eq!(stated, 1, "call {call} states the task {stated} times");
+        }
+    }
+
     fn assert_completed(&self) {
         assert_eq!(
             self.state,
@@ -539,6 +547,7 @@ async fn a_thinking_tool_loop_over_the_threshold_compacts_and_completes() {
     .await;
     run.assert_completed();
     run.assert_every_call_states_the_request();
+    run.assert_no_call_repeats_the_task();
     assert!(run.summaries >= 1, "compacted");
     assert!(run.reductions() >= 1);
 }
@@ -553,6 +562,7 @@ async fn one_request_reduces_its_open_loop_three_times() {
     .await;
     run.assert_completed();
     run.assert_every_call_states_the_request();
+    run.assert_no_call_repeats_the_task();
     assert!(run.reductions() >= 3, "{}", run.reductions());
 }
 

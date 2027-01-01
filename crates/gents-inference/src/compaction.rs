@@ -76,6 +76,25 @@ impl ReductionEngine for BackendScopedReductionEngine {
         )
     }
 
+    fn message_tokens(
+        &self,
+        message: &gents_protocol::message::Message,
+    ) -> Result<usize, CompactionError> {
+        self.inner.message_tokens(message)
+    }
+
+    fn kept_messages_room(
+        &self,
+        compactable: &[gents_protocol::message::Message],
+        retained: &[gents_protocol::message::Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize, CompactionError> {
+        self.inner
+            .kept_messages_room(compactable, retained, admission, options, context_window)
+    }
+
     fn admission_for_view(
         &self,
         admission: ReductionAdmission,

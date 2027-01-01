@@ -52,6 +52,7 @@ fn tagged_provider_view_uses_emitted_source_index_for_equal_assistant_rows() {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
         TaggedMessage::unassociated(Message::user("between")),
         TaggedMessage {
@@ -64,6 +65,7 @@ fn tagged_provider_view_uses_emitted_source_index_for_equal_assistant_rows() {
             current_request_context: false,
             is_runtime_context: false,
             covered_by_prune_cursor: false,
+            user_request_doc_id: None,
         },
     ])
     .expect("source-indexed projection");
