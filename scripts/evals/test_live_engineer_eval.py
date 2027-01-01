@@ -833,6 +833,15 @@ class LiveEngineerEvalTests(unittest.TestCase):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
                           "--stagger", "0", *arguments, **environment)
 
+    def test_expired_ladder_budget_never_starts_a_shard(self):
+        result = self.run_full("--eval-timeout", "0", "--shards", "2")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.record.exists())
+        verdict = self.result()
+        self.assertEqual(verdict["launcher_exits"], [None, None])
+        self.assertEqual(verdict["stopped_at_deadline"], 2)
+        self.assertTrue(verdict["missing_trials"])
+
     def test_ladder_respects_a_budget_smaller_than_the_shard_count(self):
         result = self.run_full("--concurrency", "2")
         self.assertEqual(result.returncode, 0, result.stderr)
