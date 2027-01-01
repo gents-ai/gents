@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+use gents_protocol::background_completion::CompletionNotice;
+use gents_protocol::message::Message;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde_json::Value;
 
@@ -13,6 +15,15 @@ mod notice;
 
 pub(in crate::runtime::agent::daemon) use notice::project_history;
 
+/// A notification the current wake claimed and no request has consumed.
+#[derive(Debug)]
+pub(in crate::runtime::agent::daemon) struct CurrentNotice {
+    /// The canonical header of its publication.
+    pub(super) header: String,
+    pub(super) notice: Option<CompletionNotice>,
+    publication: Message,
+}
+
 fn current_keys(claimed: &[String], acknowledged: &[String]) -> Vec<String> {
     let acknowledged = acknowledged.iter().collect::<BTreeSet<_>>();
     claimed
@@ -22,25 +33,45 @@ fn current_keys(claimed: &[String], acknowledged: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Lean `CurrentInput.wakeEntry`. The caller persists only its authored
-/// prompt; these notification rows already have their canonical publications.
-pub(super) fn project(
-    history: Vec<TaggedMessage>,
-    notifications: &[TaggedMessage],
-) -> Vec<TaggedMessage> {
-    let headers = notifications
-        .iter()
-        .filter_map(|row| row.physical_header.as_deref())
-        .collect::<BTreeSet<_>>();
-    history
-        .into_iter()
-        .filter(|row| {
-            !row.physical_header
-                .as_deref()
-                .is_some_and(|header| headers.contains(header))
-        })
-        .chain(notifications.iter().cloned())
-        .collect()
+/// The wake's context: the live state of its notifications, and in full each
+/// one `history` no longer carries because a compaction covered it.
+pub(super) fn restate_covered(
+    context: Option<Message>,
+    current: &[CurrentNotice],
+    history: &[TaggedMessage],
+) -> Result<Option<Message>> {
+    let mut context = context;
+    for row in current {
+        if history
+            .iter()
+            .any(|sent| sent.physical_header.as_deref() == Some(row.header.as_str()))
+        {
+            continue;
+        }
+        let message = match &row.notice {
+            Some(notice) => notice::render(notice, &row.publication)?,
+            None => row.publication.clone(),
+        };
+        let text = message
+            .rag_text()
+            .context("wake notification has no text")?;
+        context = Some(gents_tools::memory::merge_context(context, text));
+    }
+    Ok(context)
+}
+
+/// The request context with the live state of the notifications the wake
+/// answers.
+pub(super) async fn with_status(
+    access: &ConfigAccess,
+    request: &crate::AgentRequest,
+    context: Option<Message>,
+    current: &[CurrentNotice],
+) -> Option<Message> {
+    match notice::status_section(access, request, current).await {
+        Some(section) => Some(gents_tools::memory::merge_context(context, section)),
+        None => context,
+    }
 }
 
 fn rows<'a>(response: &'a Value, collection: &str) -> Result<&'a [Value]> {
@@ -62,7 +93,7 @@ pub(super) async fn load(
     access: &ConfigAccess,
     request: &crate::AgentRequest,
     cutoff: Option<u32>,
-) -> Result<Vec<TaggedMessage>> {
+) -> Result<Vec<CurrentNotice>> {
     gents_store::config_client::ensure_access_for_runtime_path(
         access,
         &request.node_did,
@@ -71,7 +102,7 @@ pub(super) async fn load(
     let Some(cutoff) = cutoff else {
         return Ok(Vec::new());
     };
-    let notifications = access
+    let notifications: Vec<CurrentNotice> = access
         .transact_readonly("request.wake_input", |txn| {
             Box::pin(async move {
                 let mut assignments = gents_observe::goal::load_request_assignment_scopes(
@@ -272,22 +303,17 @@ pub(super) async fn load(
                         matches!(message, gents_inference::llm::message::Message::User { .. }),
                         "wake notification is not user input"
                     );
-                    let mut row = TaggedMessage::unassociated(message);
-                    row.physical_header = Some(header.doc_id);
-                    notifications.push((header.message.completion_notice(), row));
+                    notifications.push(CurrentNotice {
+                        notice: header.message.completion_notice(),
+                        header: header.doc_id,
+                        publication: message,
+                    });
                 }
                 Ok(notifications)
             })
         })
         .await?;
-    let mut projected = Vec::with_capacity(notifications.len());
-    for (notice, mut row) in notifications {
-        if let Some(notice) = notice {
-            row.message = notice::project(access, request, &notice, &row.message, false).await?;
-        }
-        projected.push(row);
-    }
-    Ok(projected)
+    Ok(notifications)
 }
 
 #[cfg(test)]
@@ -297,26 +323,7 @@ mod tests {
     #[test]
     fn current_wake_input_matches_lean_owner() {
         gents_lean_vocab::families::contracts_wake_input_projection::replay(|case| {
-            let current = current_keys(&case.claimed, &case.acknowledged);
-            let native = |row: &gents_lean_vocab::families::contracts_wake_input_projection::WakeInputRow| {
-                if let Some(key) = &row.notification_key {
-                    assert!(case.claimed.contains(key) || !current.contains(key));
-                }
-                let mut native = TaggedMessage::unassociated(
-                    gents_inference::llm::message::Message::user("equal content"),
-                );
-                native.physical_header = Some(row.header.clone());
-                native
-            };
-            let history = case.rows.iter().map(native).collect();
-            let notifications = case.notifications.iter().map(native).collect::<Vec<_>>();
-            gents_lean_vocab::families::contracts_wake_input_projection::WakeInputOutput {
-                expected_order: project(history, &notifications)
-                    .into_iter()
-                    .map(|row| row.physical_header.unwrap())
-                    .collect(),
-                current_keys: current,
-            }
+            current_keys(&case.claimed, &case.acknowledged)
         });
     }
 }

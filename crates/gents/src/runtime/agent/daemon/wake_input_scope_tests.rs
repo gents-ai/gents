@@ -897,7 +897,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                 let current = rows
                     .iter()
                     .map(|row| {
-                        let text = row.message.rag_text().expect("notification user text");
+                        let text = row.publication.rag_text().expect("notification user text");
                         text.strip_prefix("Notification ")
                             .and_then(|id| id.parse::<u64>().ok())
                             .unwrap_or_else(|| {
@@ -966,10 +966,10 @@ async fn claimed_background_wake_reads_user_session_as_selected_agent() {
     let actual = load(&agent_access, request, cutoff).await.unwrap();
     assert_eq!(actual.len(), 1);
     assert_eq!(
-        actual[0].message.rag_text().as_deref(),
+        actual[0].publication.rag_text().as_deref(),
         Some("background result")
     );
-    assert!(actual[0].physical_header.is_some());
+    assert!(!actual[0].header.is_empty());
 
     let (_other, other_access) = installed_agent(&fixture, "Other Agent").await;
     let runtime_access = ConfigAccess::local_as(

@@ -197,7 +197,7 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         "default",
         vec![
             StreamPlan::new(
-                "Review the background execution results above",
+                gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
                 vec![StreamResponse::completes(
                     "wake-after-resume",
                     ["processed resumed child"],
@@ -465,7 +465,7 @@ async fn redrivable_failed_wake_parent_does_not_drop_child_completions() {
             // W1 spawns child 2 then fails (holding retry budget); W2 completes
             // and delivers both C1 and C2.
             StreamPlan::new(
-                "Review the background execution results above",
+                gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
                 vec![
                     StreamResponse::streams("w1", vec![spawn_bash_chunk("spawn-c2", &child_2)]),
                     StreamResponse::bad_request("provider error on wake 1"),
@@ -989,7 +989,7 @@ async fn multiple_background_children_coalesce_into_timely_wake_without_duplicat
             // First wake delegates the verifier child; subsequent wakes (for
             // remaining children and the verifier) complete cleanly.
             StreamPlan::new(
-                "Review the background execution results above",
+                gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
                 vec![
                     StreamResponse::streams(
                         "delegate-verifier",

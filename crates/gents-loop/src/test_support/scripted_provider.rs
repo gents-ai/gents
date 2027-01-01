@@ -157,6 +157,9 @@ enum Capture {
     /// Sends the request's OpenAI wire body for this model through the
     /// capturing transport.
     OpenAi(String),
+    /// Sends the request's Claude Messages body for this model through the
+    /// capturing transport.
+    Claude(String),
 }
 
 struct Shared {
@@ -218,31 +221,42 @@ impl ScriptedProvider {
                 let _ = crate::rendered_request::scope::claim_pending(call.capture.as_ref());
                 Ok(None)
             }
-            Capture::OpenAi(model) => openai_capture(call, request, model).await.map(Some),
+            Capture::OpenAi(model) => {
+                let body = crate::openai_chat_wire::request_body(
+                    model,
+                    request,
+                    None,
+                    crate::openai_chat_wire::ChatDestination::Compatible,
+                )
+                .map_err(provider_error)?;
+                captured_send(call, "/v1/chat/completions", body)
+                    .await
+                    .map(Some)
+            }
+            Capture::Claude(model) => {
+                let body = crate::claude_messages_body::build_messages_body(model, request)
+                    .map_err(provider_error)?;
+                captured_send(call, "/v1/messages", body).await.map(Some)
+            }
         }
     }
 }
 
-async fn openai_capture(
+fn provider_error(error: impl fmt::Display) -> CompletionError {
+    CompletionError::ProviderError(error.to_string())
+}
+
+async fn captured_send(
     call: &ProviderCall,
-    request: &CompletionRequest,
-    model: &str,
+    path: &str,
+    body: serde_json::Value,
 ) -> Result<serde_json::Value, CompletionError> {
-    let provider_error =
-        |error: &dyn fmt::Display| CompletionError::ProviderError(error.to_string());
-    let body = crate::openai_chat_wire::request_body(
-        model,
-        request,
-        None,
-        crate::openai_chat_wire::ChatDestination::Compatible,
-    )
-    .map_err(|error| provider_error(&error))?;
     let inner = crate::test_support::counting_transport::CountingInner::default();
     let transport =
         crate::rendered_request::transport::RenderedRequestCapturingHttpClient::new(inner.clone());
     let outbound = crate::provider::http::Request::builder()
         .method("POST")
-        .uri("https://scripted-provider.invalid/v1/chat/completions")
+        .uri(format!("https://scripted-provider.invalid{path}"))
         .header("content-type", "application/json")
         .body(bytes::Bytes::from(
             serde_json::to_vec(&body).map_err(|error| provider_error(&error))?,
@@ -442,6 +456,13 @@ impl ScriptedProvider {
     pub fn capturing_openai(self, model: &str) -> Self {
         let model = model.to_owned();
         self.configure(|shared| shared.capture = Capture::OpenAi(model))
+    }
+
+    /// As [`Self::capturing_openai`], with the Claude Messages body, which is
+    /// what lets later requests replay signed thinking.
+    pub fn capturing_claude(self, model: &str) -> Self {
+        let model = model.to_owned();
+        self.configure(|shared| shared.capture = Capture::Claude(model))
     }
 
     pub fn gated(self, gate: Arc<DispatchGate>) -> Self {

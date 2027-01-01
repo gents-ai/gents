@@ -69,6 +69,9 @@ pub(crate) async fn load_history_through_sequence(
     .collect())
 }
 
+/// The history a request's provider input starts from, in provider order.
+/// `after_sequence` is the compaction cursor: rows it covers are left out,
+/// except notices that follow rows published after it.
 #[cfg(feature = "embedded-node")]
 pub async fn load_sequenced_history_for_request(
     node: &std::sync::Arc<EmbeddedNode>,
@@ -83,20 +86,35 @@ pub async fn load_sequenced_history_for_request(
         identity::Did::new(request.agent_did.clone())?,
     );
     let started = std::time::Instant::now();
-    let history = super::output::sequenced::load_sequenced_messages_using(
+    let floor = match after_sequence {
+        Some(cursor) => {
+            let scope = gents_protocol::session::filed_session_scope_filter(
+                &request.node_did,
+                &request.session_id,
+                request.requester_did.as_deref(),
+            );
+            super::notice_placement::held_floor(&access, &scope, cursor).await?
+        }
+        None => None,
+    };
+    let mut history = super::output::sequenced::load_sequenced_messages_using(
         super::output::access::ReadAccess::Config(&access),
         &request.session_id,
         &request.node_did,
         request.requester_did.as_deref(),
         super::output::sequenced::SequencedMessageFilter {
             through_sequence,
-            after_sequence,
+            after_sequence: floor.map_or(after_sequence, |floor| floor.checked_sub(1)),
             exclude_request_doc_id: (!include_request_input).then_some(request.doc_id.as_str()),
             replay_profile: Some(provider_profile),
             output_reads: super::output::sequenced::OutputReads::default(),
         },
     )
     .await?;
+    history = super::notice_placement::place_history(&access, &request.doc_id, history).await?;
+    if let Some(cursor) = after_sequence {
+        history.retain(|row| super::kept_after(row.sequence, row.held.as_ref(), cursor));
+    }
     tracing::info!(
         request_doc_id = %request.doc_id,
         elapsed_ms = started.elapsed().as_millis() as u64,

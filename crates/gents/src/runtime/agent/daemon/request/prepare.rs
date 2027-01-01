@@ -57,14 +57,14 @@ pub(in crate::runtime::agent::daemon) struct PreparedRequestInput {
     pub(in crate::runtime::agent::daemon) prior_file_activity: compaction::FileActivity,
     pub(in crate::runtime::agent::daemon) consumed_prompts: Vec<FoldedPrompt>,
     pub(in crate::runtime::agent::daemon) folded_prompts: Vec<FoldedPrompt>,
-    pub(in crate::runtime::agent::daemon) wake_notifications: Vec<TaggedMessage>,
+    pub(in crate::runtime::agent::daemon) current_notices:
+        Vec<super::super::wake_input::CurrentNotice>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct PromptAssembly<'a> {
     pub(super) request_context_message: &'a Option<Message>,
     pub(super) folded_prompts: &'a [FoldedPrompt],
-    pub(super) wake_notifications: &'a [TaggedMessage],
     pub(super) message_times:
         &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
 }
@@ -78,6 +78,7 @@ struct SessionReduction<'a> {
     compaction_access: &'a gents_store::config_client::ConfigAccess,
     compaction_generation: &'a str,
     compaction_generation_is_latest: bool,
+    prior_cursor: Option<u32>,
     assembly_attempt: i32,
     prior_file_activity: &'a compaction::FileActivity,
 }
@@ -187,6 +188,7 @@ impl AgentDaemon {
             agent_name,
             trace_attrs,
             resume_from_history,
+            resume_same_request,
             ..
         } = inputs;
         self.spawn_conversation_title_generation(request);
@@ -258,8 +260,10 @@ impl AgentDaemon {
         let timed = self.agent_config.message_time_mode
             != gents_protocol::message_time::MessageTimeMode::None;
         let mut message_times = rapidhash::RapidHashMap::default();
-        let mut wake_notifications = Vec::new();
-        if timed || !resume_from_history {
+        let mut current_notices = Vec::new();
+        let mut request_context_message = request_context_message;
+        // A resumed request stored its context on its first attempt.
+        if timed || !resume_same_request {
             let access = managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
             let through = lifecycle.background_completion_input_through_sequence();
             if timed {
@@ -274,15 +278,15 @@ impl AgentDaemon {
                 )
                 .await?;
             }
-            if !resume_from_history {
-                wake_notifications =
-                    super::super::wake_input::load(&access, request, through).await?;
-                for row in &mut wake_notifications {
-                    row.message_time = row
-                        .physical_header
-                        .as_deref()
-                        .and_then(|doc| message_times.get(doc).copied());
-                }
+            if !resume_same_request {
+                current_notices = super::super::wake_input::load(&access, request, through).await?;
+                request_context_message = super::super::wake_input::with_status(
+                    &access,
+                    request,
+                    request_context_message,
+                    &current_notices,
+                )
+                .await;
             }
         }
         let (built, replay, prior_file_activity) = self
@@ -292,7 +296,6 @@ impl AgentDaemon {
                 PromptAssembly {
                     request_context_message: &request_context_message,
                     folded_prompts: &folded_prompts,
-                    wake_notifications: &wake_notifications,
                     message_times: &message_times,
                 },
             )
@@ -318,7 +321,7 @@ impl AgentDaemon {
             prior_file_activity,
             consumed_prompts,
             folded_prompts,
-            wake_notifications,
+            current_notices,
         })
     }
 
@@ -423,14 +426,7 @@ impl AgentDaemon {
                 history_message_count = tracing::field::Empty,
             ))
             .await?;
-            super::super::wake_input::project_history(
-                &compaction_access,
-                request,
-                background_cutoff,
-                assembly.wake_notifications,
-                &mut sequenced_history,
-            )
-            .await?;
+            super::super::wake_input::project_history(&mut sequenced_history)?;
             let protected_call_ids =
                 load_protected_plugin_call_ids(&compaction_access, request, &sequenced_history)
                     .await;
@@ -667,6 +663,7 @@ impl AgentDaemon {
                             compaction_access: &compaction_access,
                             compaction_generation: &compaction_generation,
                             compaction_generation_is_latest,
+                            prior_cursor,
                             assembly_attempt,
                             prior_file_activity: &prior_file_activity,
                         },
@@ -715,6 +712,7 @@ impl AgentDaemon {
             compaction_access,
             compaction_generation,
             compaction_generation_is_latest,
+            prior_cursor,
             assembly_attempt,
             prior_file_activity,
         } = reduction;
@@ -833,9 +831,15 @@ impl AgentDaemon {
             let compacted_through_sequence = compaction::session_cursor_for_reduction(
                 provider_profile,
                 &sequence_rows,
+                |index, cursor| {
+                    let row = &sequenced_history[index];
+                    session::kept_after(row.sequence, row.held.as_ref(), cursor)
+                },
                 prior_provider_prefix,
                 exact,
-            )?;
+            )?
+            // A prefix of held notices alone advances nothing.
+            .filter(|cursor| prior_cursor.is_none_or(|prior| *cursor > prior));
             // A digest is rebuilt from the history when next needed, so it
             // never becomes the session's checkpoint.
             if result.digest {
@@ -1182,6 +1186,7 @@ mod tests {
                 .zip(1..)
                 .map(|(message, sequence)| session::SequencedMessage {
                     completion_notice: None,
+                    held: None,
                     document_id: format!("header-{sequence}"),
                     provider_source: None,
                     canonical_header_doc_id: None,

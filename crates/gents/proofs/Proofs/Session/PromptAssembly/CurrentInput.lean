@@ -82,6 +82,17 @@ theorem resume_with_stored_context_after_assistant_appends_continuation
     entryWithContext true history authored continuation context true true =
       history ++ [continuation] := rfl
 
+/-- The context a retry appends at the frontier is sent, so it is published as
+the request's own context row and later turns replay it where it was sent. -/
+def publishedFrontierContext (resume hasStoredContext : Bool) (context : Option α) : Option α :=
+  if resume && !hasStoredContext then context else none
+
+theorem appended_context_is_published (history : List α) (authored continuation c : α)
+    (assistantTail : Bool) :
+    publishedFrontierContext true false (some c) = some c ∧
+      entryWithContext true history authored continuation (some c) false assistantTail =
+        history ++ [c] := ⟨rfl, rfl⟩
+
 def publishesAuthoredInput (resume : Bool) : Bool := !resume
 
 theorem retry_does_not_republish_input : publishesAuthoredInput true = false := rfl
@@ -184,35 +195,7 @@ theorem acknowledged_notification_is_not_current (claimed acknowledged : List St
 
 
 
-def wakeHistory (current : α → Bool) (rows : List α) : List α :=
-  rows.filter (fun row => !current row) ++ rows.filter current
-
-
-
-def wakeEntry (current : α → Bool) (history notifications : List α) : List α :=
-  history.filter (fun row => !current row) ++ notifications
-
-theorem retained_wake_entry_is_stable_partition (current : α → Bool) (rows : List α) :
-    wakeEntry current rows (rows.filter current) = wakeHistory current rows := rfl
-
-theorem wake_history_preserves_length (current : α → Bool) (rows : List α) :
-    (wakeHistory current rows).length = rows.length := by
-  induction rows with
-  | nil => simp [wakeHistory]
-  | cons row rows ih =>
-    cases h : current row <;> simp_all [wakeHistory, List.filter_cons, ← Nat.add_assoc]
-
-theorem wake_history_preserves_membership (current : α → Bool) (rows : List α) (row : α) :
-    row ∈ wakeHistory current rows ↔ row ∈ rows := by
-  cases h : current row <;> simp [wakeHistory, h]
-
-theorem wake_history_preserves_prior_order (current : α → Bool) (rows : List α) :
-    (wakeHistory current rows).filter (fun row => !current row) =
-      rows.filter (fun row => !current row) := by
-  simp [wakeHistory, List.filter_filter]
-
-structure Notice where
-  acknowledged : Bool
+structure LiveNotice where
   delegated : Bool
   completed : Bool
   assignment : String
@@ -224,32 +207,27 @@ structure NoticeView where
   action : String
   basis : String
   stale : String
-  showAnswer : Bool
   deriving Lean.ToJson
 
-/-- A verified retry or supersession can overtake a terminal result. A receipt
-acknowledges only its own event. A completed delegated turn can carry a useful
-answer, but an ordinary tool's raw output is available only by explicit lookup.
-An assignment's status alone cannot establish that a parent must intervene. -/
-def noticeView (n : Notice) : NoticeView :=
+/-- What a wake's own context says about one of its notices as of its claim. A
+verified retry or supersession can overtake a terminal result, and an
+assignment's status alone cannot establish that a parent must intervene. Later
+turns replay the context as it was sent. -/
+def noticeView (n : LiveNotice) : NoticeView :=
   let stale := if n.superseded || n.recovering then "yes" else "unknown"
-  let showAnswer := n.delegated && n.completed && !n.acknowledged && !n.superseded && !n.recovering
-  if n.acknowledged then ⟨"none_indicated", "acknowledged", stale, showAnswer⟩
-  else if n.superseded then ⟨"none_indicated", "superseded", stale, showAnswer⟩
-  else if n.recovering then ⟨"none_indicated", "retry", stale, showAnswer⟩
-  else if n.delegated && n.assignment == "blocked" then ⟨"required", "goal_blocked", stale, showAnswer⟩
+  if n.superseded then ⟨"none_indicated", "superseded", stale⟩
+  else if n.recovering then ⟨"none_indicated", "retry", stale⟩
+  else if n.delegated && n.assignment == "blocked" then ⟨"required", "goal_blocked", stale⟩
   else if n.completed && n.delegated && n.assignment == "complete" then
-    ⟨"none_indicated", "goal_complete", stale, showAnswer⟩
-  else ⟨"unknown", "terminal", stale, showAnswer⟩
+    ⟨"none_indicated", "goal_complete", stale⟩
+  else ⟨"unknown", "terminal", stale⟩
 
-theorem handled_notice_does_not_repeat_output (n : Notice) (h : n.acknowledged = true) :
-    (noticeView n).showAnswer = false := by simp [noticeView, h]
+/-- Whether a notice's own text carries the bounded answer. It is part of the
+publication, so it depends on nothing that changes afterwards: a completed
+delegated turn can carry a useful answer, while an ordinary tool's raw output
+is available only by explicit lookup. -/
+def showsAnswer (delegated completed : Bool) : Bool := delegated && completed
 
-theorem no_raw_tool_output (n : Notice) (h : n.delegated = false) :
-    (noticeView n).showAnswer = false := by
-  simp [noticeView, h]
-  split <;> simp_all
-  split <;> simp_all
-  split <;> simp_all
+theorem no_raw_tool_output (completed : Bool) : showsAnswer false completed = false := rfl
 
 end PromptAssembly.CurrentInput

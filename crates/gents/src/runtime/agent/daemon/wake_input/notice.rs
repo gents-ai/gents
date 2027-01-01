@@ -14,17 +14,16 @@ use gents_toolcalls::{
 };
 use serde_json::json;
 
-use super::TaggedMessage;
+use super::CurrentNotice;
 
 struct View {
     action: &'static str,
     basis: &'static str,
     stale: &'static str,
-    show_answer: bool,
 }
 
+/// Lean `CurrentInput.noticeView`.
 fn view(
-    acknowledged: bool,
     delegated: bool,
     completed: bool,
     assignment: &str,
@@ -36,10 +35,7 @@ fn view(
     } else {
         "unknown"
     };
-    let show_answer = delegated && completed && !acknowledged && !superseded && !recovering;
-    let (action, basis) = if acknowledged {
-        ("none_indicated", "acknowledged")
-    } else if superseded {
+    let (action, basis) = if superseded {
         ("none_indicated", "superseded")
     } else if recovering {
         ("none_indicated", "retry")
@@ -54,51 +50,133 @@ fn view(
         action,
         basis,
         stale,
-        show_answer,
     }
 }
 
-pub(in crate::runtime::agent::daemon) async fn project_history(
-    access: &ConfigAccess,
-    request: &AgentRequest,
-    cutoff: Option<u32>,
-    current: &[TaggedMessage],
+/// Lean `CurrentInput.showsAnswer`.
+fn shows_answer(delegated: bool, completed: bool) -> bool {
+    delegated && completed
+}
+
+/// A notice's provider text, from its publication alone: every turn after the
+/// one it was published in sends these same bytes.
+pub(super) fn render(notice: &CompletionNotice, publication: &Message) -> Result<Message> {
+    let meta = &notice.metadata;
+    let mut evidence = json!({
+        "event": notice.key,
+        "tool_call_doc_id": notice.tool_call_doc_id,
+        "reason": meta.reason,
+    });
+    let result = if shows_answer(
+        meta.tool_name == AGENT_TOOL_NAME,
+        meta.status == "completed",
+    ) {
+        let text = publication
+            .rag_text()
+            .context("completion notice has no text")?;
+        let answer = meta
+            .result_text(&text)
+            .context("completion notice has invalid result boundaries")?;
+        let (answer, truncated) = provider_answer(&answer, NOTIFICATION_SUMMARY_BYTES);
+        evidence["answer"] = json!(answer);
+        if notice.truncated || truncated {
+            "truncated"
+        } else {
+            "summary"
+        }
+    } else {
+        "omitted"
+    };
+    evidence["result"] = json!(result);
+    Ok(Message::user(meta.provider_notice(&evidence)))
+}
+
+pub(in crate::runtime::agent::daemon) fn project_history(
     rows: &mut [SequencedMessage],
 ) -> Result<()> {
-    if !rows.iter().any(|row| row.completion_notice.is_some()) {
-        return Ok(());
-    }
-    let wake_created_at = cutoff.map(|_| request.created_at.as_str());
-    let acknowledged = access
-        .transact_readonly("request.completion_history", |txn| {
-            Box::pin(
-                gents_session::request::lifecycle::wake_eligibility::load_acknowledged_notifications_in_txn(
-                    txn,
-                    &request.node_did,
-                    &request.session_id,
-                    request.requester_did.as_deref(),
-                    Some(&request.doc_id),
-                    wake_created_at,
-                    cutoff,
-                ),
-            )
-        })
-        .await?;
     for row in rows {
-        let Some(notice) = row.completion_notice.as_ref() else {
-            continue;
-        };
-        if let Some(fresh) = current
-            .iter()
-            .find(|fresh| fresh.physical_header.as_deref() == Some(row.document_id.as_str()))
-        {
-            row.message = fresh.message.clone();
-            continue;
+        if let Some(notice) = row.completion_notice.as_ref() {
+            row.message = render(notice, &row.message)?;
         }
-        let consumed = acknowledged.is_consumed(&notice.key, u64::from(row.sequence));
-        row.message = project(access, request, notice, &row.message, consumed).await?;
     }
     Ok(())
+}
+
+/// What a wake's own context says about the notices it answers, as of its
+/// claim.
+pub(super) async fn status_section(
+    access: &ConfigAccess,
+    request: &AgentRequest,
+    current: &[CurrentNotice],
+) -> Option<String> {
+    let mut lines = Vec::with_capacity(current.len());
+    for notice in current.iter().filter_map(|row| row.notice.as_ref()) {
+        lines.push(status(access, request, notice).await.to_string());
+    }
+    (!lines.is_empty()).then(|| {
+        format!(
+            "<background-results>\n{FRAMING}\n{}\n</background-results>",
+            lines.join("\n")
+        )
+    })
+}
+
+const FRAMING: &str = "State of the background execution results this turn answers. Their status describes a turn/tool result, not assignment completion.";
+
+async fn status(
+    access: &ConfigAccess,
+    request: &AgentRequest,
+    notice: &CompletionNotice,
+) -> serde_json::Value {
+    let meta = &notice.metadata;
+    let delegated = meta.tool_name == AGENT_TOOL_NAME;
+    let mut assignment = "unknown";
+    let mut recovery = None;
+    let mut superseded = false;
+    let mut evidence = json!({
+        "event": notice.key,
+        "tool_call_id": meta.tool_call_id,
+    });
+    if delegated {
+        if let Some(context) = current_context(access, request, notice).await {
+            let child = context.child;
+            evidence["request_id"] = json!(child.request_id);
+            evidence["child_session_id"] = json!(child.session_id);
+            if let Some(correlation) = child.caused_by_correlation.as_deref() {
+                evidence["correlation"] = json!(correlation);
+            }
+            superseded = child.lifecycle_state
+                == Some(gents_protocol::request_lifecycle::RequestLifecycleState::Superseded)
+                && gents_session::request::lifecycle::folded_into(&child).is_none();
+            if superseded {
+                evidence["superseded_by"] = json!(child.superseded_by_request);
+            }
+            recovery = context.recovery;
+            if let Some(next) = &recovery {
+                evidence["recovery"] = json!({"request_id":next.request_id, "status":next.lifecycle_state, "owner":next.agent_did});
+            }
+            if let gents_observe::goal::RequestAssignmentObservation::Assigned(goal) =
+                context.assignment
+            {
+                assignment = goal
+                    .parsed_status()
+                    .map_or("unknown", |status| status.as_str());
+                evidence["goal_id"] = json!(goal.goal_id);
+            }
+        }
+    }
+    let view = view(
+        delegated,
+        meta.status == "completed",
+        assignment,
+        superseded,
+        recovery.is_some(),
+    );
+    evidence["assignment"] = json!(assignment);
+    evidence["stale"] = json!(view.stale);
+    evidence["action"] = json!(view.action);
+    evidence["basis"] = json!(view.basis);
+    evidence
 }
 
 async fn child(
@@ -153,85 +231,6 @@ async fn current_context(
         tracing::warn!(tool_call_doc_id = %notice.tool_call_doc_id, %error, "completion context is unavailable");
         None
     })
-}
-
-pub(super) async fn project(
-    access: &ConfigAccess,
-    request: &AgentRequest,
-    notice: &CompletionNotice,
-    publication: &Message,
-    acknowledged: bool,
-) -> Result<Message> {
-    let meta = &notice.metadata;
-    let delegated = meta.tool_name == AGENT_TOOL_NAME;
-    let mut assignment = "unknown";
-    let mut recovery = None;
-    let mut superseded = false;
-    let mut evidence = json!({
-        "event": notice.key,
-        "session_id": request.session_id,
-        "tool_call_doc_id": notice.tool_call_doc_id,
-        "reason": meta.reason,
-    });
-    if delegated && !acknowledged {
-        if let Some(context) = current_context(access, request, notice).await {
-            let child = context.child;
-            evidence["request_id"] = json!(child.request_id);
-            evidence["child_session_id"] = json!(child.session_id);
-            if let Some(correlation) = child.caused_by_correlation.as_deref() {
-                evidence["correlation"] = json!(correlation);
-            }
-            superseded = child.lifecycle_state
-                == Some(gents_protocol::request_lifecycle::RequestLifecycleState::Superseded)
-                && gents_session::request::lifecycle::folded_into(&child).is_none();
-            if superseded {
-                evidence["superseded_by"] = json!(child.superseded_by_request);
-            }
-            recovery = context.recovery;
-            if let Some(next) = &recovery {
-                evidence["recovery"] = json!({"request_id":next.request_id, "status":next.lifecycle_state, "owner":next.agent_did});
-            }
-            if let gents_observe::goal::RequestAssignmentObservation::Assigned(goal) =
-                context.assignment
-            {
-                assignment = goal
-                    .parsed_status()
-                    .map_or("unknown", |status| status.as_str());
-                evidence["goal_id"] = json!(goal.goal_id);
-            }
-        }
-    }
-    let view = view(
-        acknowledged,
-        delegated,
-        meta.status == "completed",
-        assignment,
-        superseded,
-        recovery.is_some(),
-    );
-    evidence["assignment"] = json!(assignment);
-    evidence["stale"] = json!(view.stale);
-    evidence["action"] = json!(view.action);
-    evidence["basis"] = json!(view.basis);
-    let result = if view.show_answer {
-        let text = publication
-            .rag_text()
-            .context("completion notice has no text")?;
-        let answer = meta
-            .result_text(&text)
-            .context("completion notice has invalid result boundaries")?;
-        let (answer, truncated) = provider_answer(&answer, NOTIFICATION_SUMMARY_BYTES);
-        evidence["answer"] = json!(answer);
-        if notice.truncated || truncated {
-            "truncated"
-        } else {
-            "summary"
-        }
-    } else {
-        "omitted"
-    };
-    evidence["result"] = json!(result);
-    Ok(Message::user(meta.provider_notice(&evidence)))
 }
 
 #[cfg(test)]

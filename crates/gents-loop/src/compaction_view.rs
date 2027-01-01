@@ -128,15 +128,18 @@ pub fn compacted_through_sequence(
         .map(|item| &item.message)
         .collect::<Vec<_>>();
     if prefix_view.iter().chain(suffix_view.iter()).eq(full_view) {
-        Some(rows[split - 1].0)
+        rows[..split].iter().map(|(sequence, _)| *sequence).max()
     } else {
         None
     }
 }
 
+/// `rows` are in provider order and `kept` says whether a history loaded past
+/// a cursor still holds the row at an index.
 pub fn session_cursor_for_reduction(
     profile: ProviderInputProfile,
     rows: &[(u32, Message)],
+    kept: impl Fn(usize, u32) -> bool,
     prior_provider_prefix: usize,
     reduction: ExactReduction<'_>,
 ) -> Result<Option<u32>, CompactionError> {
@@ -169,8 +172,9 @@ pub fn session_cursor_for_reduction(
     Ok(candidate.filter(|cursor| {
         let suffix = rows
             .iter()
-            .filter(|(sequence, _)| sequence > cursor)
-            .map(|(_, message)| message.clone())
+            .enumerate()
+            .filter(|(index, _)| kept(*index, *cursor))
+            .map(|(_, (_, message))| message.clone())
             .collect::<Vec<_>>();
         let suffix_canonical = sanitize_history_for_provider(profile, suffix);
         let suffix_stripped = history::strip_tool_results(suffix_canonical.clone()).0;

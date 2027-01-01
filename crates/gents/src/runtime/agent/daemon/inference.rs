@@ -31,53 +31,21 @@ pub(super) struct RequestSignals<'a> {
 
 const RETRY_CONTINUATION: &str = "Continue the failed request from the recorded progress. Use recorded tool outcomes; do not repeat completed actions.";
 
-/// Provider-frontier-only framing for background-completion wakes. Applied
-/// before the frontier prompt when nonempty wake notifications follow; the
-/// durable wake prompt carries no `status` attribute (the XML notifications
-/// do), so it is swapped for that exact prompt only; all else passes verbatim.
-const BACKGROUND_WAKE_RESULT_FRAMING: &str = "Review the background execution results above. Their status describes a turn/tool result, not assignment completion. Continue the task if needed.";
-
-/// Only the exact plain wake prompt (no captured context) is reframed; any
-/// authored message carrying captures or other content passes through
-/// unchanged, preserving its provenance.
-fn wake_frontier_message(authored: &Message, wake_notifications: &[TaggedMessage]) -> Message {
-    if !wake_notifications.is_empty()
-        && *authored
-            == Message::user(
-                gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT,
-            )
-    {
-        Message::user(BACKGROUND_WAKE_RESULT_FRAMING)
-    } else {
-        authored.clone()
-    }
-}
-
+/// A request's history and prompt, and the context appended at a retry's
+/// frontier, which the request publishes so later turns replay it there. Lean
+/// `CurrentInput.entryWithContext` and `publishedFrontierContext`.
 pub(super) fn request_entry(
     mut history: Vec<TaggedMessage>,
     authored: &Message,
     resume: bool,
     context: Option<&Message>,
     has_stored_context: bool,
-    wake_notifications: &[TaggedMessage],
-) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
+) -> Result<(Vec<TaggedMessage>, TaggedMessage, Option<Message>)> {
+    let appended = context.filter(|_| resume && !has_stored_context);
     if !resume {
-        history = super::wake_input::project(history, wake_notifications);
-        history.push(TaggedMessage::unassociated(wake_frontier_message(
-            authored,
-            wake_notifications,
-        )));
-    } else if !has_stored_context {
-        if let Some(context) = context {
-            history.push(TaggedMessage::unassociated(context.clone()));
-        } else if history
-            .last()
-            .is_some_and(|row| matches!(row.message, Message::Assistant { .. }))
-        {
-            history.push(TaggedMessage::unassociated(Message::user(
-                RETRY_CONTINUATION.to_owned(),
-            )));
-        }
+        history.push(TaggedMessage::unassociated(authored.clone()));
+    } else if let Some(context) = appended {
+        history.push(TaggedMessage::unassociated(context.clone()));
     } else if history
         .last()
         .is_some_and(|row| matches!(row.message, Message::Assistant { .. }))
@@ -89,7 +57,7 @@ pub(super) fn request_entry(
     let prompt = history
         .pop()
         .context("retry has no durable provider frontier")?;
-    Ok((history, prompt))
+    Ok((history, prompt, appended.cloned()))
 }
 
 fn terminal_response_has_visible_output(streamed_text: &str, final_text: Option<&str>) -> bool {
@@ -244,6 +212,7 @@ impl AgentDaemon {
             context_calibration,
             effective_seed,
             resume_from_history,
+            resume_same_request,
             admission,
             capture,
             files,
@@ -259,7 +228,7 @@ impl AgentDaemon {
             prior_file_activity,
             consumed_prompts,
             folded_prompts,
-            wake_notifications,
+            current_notices,
         } = prepared;
         let doc_id = lifecycle.request().doc_id.clone();
         workspace.runtime_home = self.approval_home.clone();
@@ -382,11 +351,12 @@ impl AgentDaemon {
                         context_calibration,
                         request_context_message: &request_context_message,
                         resume_from_history,
+                        resume_same_request,
                         consumed_prompts: &consumed_prompts,
                         folded_prompts: &folded_prompts,
                         history: &built.messages,
                         prior_file_activity: &prior_file_activity,
-                        wake_notifications: &wake_notifications,
+                        current_notices: &current_notices,
                         in_flight_selection,
                         worker,
                     },
@@ -418,7 +388,13 @@ impl AgentDaemon {
                     loop_config,
                     loop_history,
                     loop_prompt,
+                    frontier_context,
                 } = prepared?;
+                if let Some(context) = frontier_context {
+                    stream_writer
+                        .publish_authored_message(lifecycle, "context", &context)
+                        .await?;
+                }
                 let mut loop_config = loop_config;
                 loop_config.configuration_guard = in_flight_selection.configuration_guard();
                 loop_config.turn_selection_refresh = in_flight_selection.turn_selection_refresh();
@@ -651,7 +627,9 @@ pub(super) mod tests {
 
     /// Whether a wake-fixture request has the title request's shape, and
     /// whether it carries the title owner's preamble.
-    fn wake_request_shape(request: &CompletionRequest) -> (bool, bool) {
+    pub(in crate::runtime::agent::daemon) fn wake_request_shape(
+        request: &CompletionRequest,
+    ) -> (bool, bool) {
         let history =
             serde_json::to_value(&request.chat_history).expect("serialize provider input");
         let title_preamble = super::super::title::title_generation_preamble();
@@ -783,7 +761,7 @@ pub(super) mod tests {
         ScriptedProvider::responding(|_| Reply::text("admitted reply")).capturing_openai("scripted")
     }
 
-    fn test_agent_with_binding(
+    pub(in crate::runtime::agent::daemon) fn test_agent_with_binding(
         identity: Arc<dyn NodeIdentity>,
         binding: gents_protocol::agent_identity::AgentIdentityBinding,
     ) -> Arc<ResolvedAgent> {
@@ -984,104 +962,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn wake_frontier_prompt_framing_scopes() {
-        use super::{
-            request_entry, wake_frontier_message, TaggedMessage, BACKGROUND_WAKE_RESULT_FRAMING,
-        };
-        use gents_inference::llm::message::Message;
-        use gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT;
-
-        let notification = TaggedMessage::unassociated(Message::user(
-            "<tool-completion tool_call_id=\"c1\" status=\"completed\">".to_owned(),
-        ));
-        let notifications = [notification.clone()];
-
-        for (content, wake_notifications, expected) in [
-            (
-                BACKGROUND_COMPLETION_WAKE_PROMPT,
-                notifications.as_slice(),
-                BACKGROUND_WAKE_RESULT_FRAMING,
-            ),
-            (
-                BACKGROUND_COMPLETION_WAKE_PROMPT,
-                &[],
-                BACKGROUND_COMPLETION_WAKE_PROMPT,
-            ),
-            (
-                "Summarize the repo layout.",
-                notifications.as_slice(),
-                "Summarize the repo layout.",
-            ),
-        ] {
-            assert_eq!(
-                wake_frontier_message(&Message::user(content), wake_notifications),
-                Message::user(expected)
-            );
-        }
-
-        // A wake prompt carrying captured editor context is authored input with
-        // provenance; it is never reframed and its document parts survive.
-        let captured = Message::User {
-            content: vec![
-                gents_inference::llm::message::UserContent::text(BACKGROUND_COMPLETION_WAKE_PROMPT),
-                gents_inference::llm::message::UserContent::Document(
-                    gents_inference::llm::message::Document {
-                        data: gents_inference::llm::message::DocumentSourceKind::String(
-                            "fn main() {}".into(),
-                        ),
-                        media_type: Some(gents_inference::llm::message::DocumentMediaType::Txt),
-                        additional_params: Some(
-                            serde_json::json!({ "captured_context": { "kind": "selection" } }),
-                        ),
-                    },
-                ),
-            ],
-        };
-        assert_eq!(wake_frontier_message(&captured, &notifications), captured);
-        let (_, frontier) =
-            request_entry(Vec::new(), &captured, false, None, false, &notifications).unwrap();
-        assert_eq!(
-            frontier.message, captured,
-            "captured provenance reaches provider"
-        );
-
-        let (history, frontier) = request_entry(
-            Vec::new(),
-            &Message::user(BACKGROUND_COMPLETION_WAKE_PROMPT),
-            false,
-            None,
-            false,
-            &notifications,
-        )
-        .unwrap();
-        assert_eq!(
-            frontier.message,
-            Message::user(BACKGROUND_WAKE_RESULT_FRAMING)
-        );
-        assert_eq!(
-            history.first().map(|row| row.message.clone()),
-            Some(notification.message.clone()),
-            "projected notification reaches provider input verbatim"
-        );
-
-        // Resume pops the existing final row instead of appending content: the
-        // recorded frontier is returned unchanged and the notification row is
-        // not re-projected.
-        let recorded = TaggedMessage::unassociated(Message::user("recorded frontier".to_owned()));
-        let (history, frontier) = request_entry(
-            vec![notification.clone(), recorded.clone()],
-            &Message::user(BACKGROUND_COMPLETION_WAKE_PROMPT),
-            true,
-            None,
-            true,
-            &notifications,
-        )
-        .unwrap();
-        assert_eq!(frontier, recorded);
-        assert_eq!(history, vec![notification], "resume is byte-identical");
-    }
-
-    #[test]
     fn retry_entry_matches_lean_frontier() {
         gents_lean_vocab::families::contracts_retry_entry_frontier::replay(|case| {
             let message = |value: &u64| {
@@ -1122,13 +1002,12 @@ pub(super) mod tests {
             };
             let history = case.history.iter().map(message).collect();
             let context = case.context.as_ref().map(|value| message(value).message);
-            let (mut actual, prompt) = super::request_entry(
+            let (mut actual, prompt, appended) = super::request_entry(
                 history,
                 &gents_inference::llm::message::Message::user(case.authored.to_string()),
                 case.resume,
                 context.as_ref(),
                 case.has_stored_context,
-                &[],
             )
             .unwrap();
             actual.push(prompt);
@@ -1139,16 +1018,18 @@ pub(super) mod tests {
                 .chain([case.authored, 10])
                 .chain(case.context)
                 .collect::<Vec<_>>();
-            actual
-                .iter()
-                .map(|row| {
-                    candidates
-                        .iter()
-                        .copied()
-                        .find(|value| message(value) == *row)
-                        .unwrap_or_else(|| panic!("{case:?}: unmodeled entry row {row:?}"))
-                })
-                .collect::<Vec<u64>>()
+            let modeled = |row: &super::TaggedMessage| {
+                candidates
+                    .iter()
+                    .copied()
+                    .find(|value| message(value) == *row)
+                    .unwrap_or_else(|| panic!("{case:?}: unmodeled entry row {row:?}"))
+            };
+            gents_lean_vocab::families::contracts_retry_entry_frontier::RetryEntryFrontierOutput {
+                messages: actual.iter().map(modeled).collect(),
+                published: appended
+                    .map(|context| modeled(&super::TaggedMessage::unassociated(context))),
+            }
         });
     }
 
@@ -1259,7 +1140,7 @@ pub(super) mod tests {
     }
 
     #[nuclei::test]
-    async fn successor_background_wake_moves_notification_after_previous_answer() {
+    async fn successor_background_wake_keeps_notifications_where_they_were_first_sent() {
         use gents_protocol::request_lifecycle::RequestLifecycleState;
 
         let (selected, successor) =
@@ -1436,8 +1317,15 @@ pub(super) mod tests {
             .try_into()
             .unwrap_or_else(|_| panic!("the successor wake scenario replays one modeled wake"));
         let labels = ["notification-a", "notification-b", "answer-0"];
+        let modeled = contract
+            .input
+            .labels
+            .iter()
+            .map(String::as_str)
+            .filter(|label| !label.is_empty())
+            .collect::<Vec<_>>();
         assert_eq!(
-            contract.input.observable, labels,
+            modeled, labels,
             "the scenario locates these headers in the provider input"
         );
         {
@@ -1458,8 +1346,16 @@ pub(super) mod tests {
             observed.sort_by_key(|(_, position)| *position);
             contract.check(observed.map(|(header, _)| header.to_owned()).to_vec());
             assert_eq!(input.matches("successor native output").count(), 1);
-            assert!(!input.contains("durable native output"));
-            assert_eq!(input.matches(&notification_key).count(), 1);
+            assert_eq!(
+                input.matches("durable native output").count(),
+                1,
+                "the first notification is replayed with the answer it was sent with"
+            );
+            assert_eq!(
+                input.matches(&notification_key).count(),
+                2,
+                "the replayed notice and the first wake's stored state of it"
+            );
         }
         let history = gents_session::session::load_history_with_access(
             &admission.client,
@@ -1493,18 +1389,10 @@ pub(super) mod tests {
             ("answer-0", answer),
         ];
         durable.sort_by_key(|(_, position)| *position);
-        let expected = contract
-            .input
-            .wake
-            .rows
-            .iter()
-            .map(|row| row.header.as_str())
-            .filter(|header| labels.contains(header))
-            .collect::<Vec<_>>();
         assert_eq!(
             durable.map(|(header, _)| header).as_slice(),
-            expected,
-            "provider projection must preserve durable append order"
+            labels,
+            "the transcript keeps publication order"
         );
         drop(watcher);
 
