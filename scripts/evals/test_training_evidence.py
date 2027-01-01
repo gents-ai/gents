@@ -27,7 +27,7 @@ class TrainingEvidenceTests(unittest.TestCase):
     def row(self, **overrides):
         return json.dumps({"run_id": "run", "definition_id": "one-def", "comparability_version": 2,
                            "case_id": "learn", "split": "train", "cell_id": "baseline",
-                           "trial_id": "a", "stages": [], **overrides}) + "\n"
+                           "trial_id": "a", "trial_index": 0, "attempt": 1, "stages": [], **overrides}) + "\n"
 
     def check(self, *paths):
         script = pathlib.Path(__file__).with_name("training_evidence.py")
@@ -59,7 +59,7 @@ class TrainingEvidenceTests(unittest.TestCase):
         for case, split in [("check", "validation"), ("secret", "held_out")]:
             for row in [self.row(case_id=case), self.row(split=split)]:
                 with self.subTest(case=case, row=row):
-                    self.second.write_text(self.row(trial_id="b") + row)
+                    self.second.write_text(self.row(trial_id="b", trial_index=1) + row)
                     self.refused("second.jsonl line 2", self.first, self.second)
 
     def test_unregistered_stale_or_ambiguous_rows_are_refused(self):
@@ -70,6 +70,23 @@ class TrainingEvidenceTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.first.write_text(row)
                 self.refused("first.jsonl", self.first)
+
+    def test_two_exports_of_the_same_slot_cannot_count_both_attempts(self):
+        self.first.write_text(self.row())
+        self.second.write_text(self.row(trial_id="retry", attempt=2))
+        self.refused("duplicate slot", self.first, self.second)
+        for change in ({"trial_index": 1}, {"cell_id": "variant"}, {"run_id": "other"}):
+            with self.subTest(change=change):
+                self.second.write_text(self.row(trial_id="next", **change))
+                result = self.check(self.first, self.second)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["trial_count"], 2)
+
+    def test_invalid_slot_indices_are_refused(self):
+        for index in (True, -1, "0", 2**32):
+            with self.subTest(index=index):
+                self.first.write_text(self.row(trial_index=index))
+                self.refused("trial_index", self.first)
 
     def test_duplicate_trial_across_files_is_refused(self):
         self.first.write_text(self.row())
