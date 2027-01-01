@@ -100,6 +100,26 @@ class ExternalHome(unittest.TestCase):
         self.assertEqual([call.args[1] for call in command.call_args_list],
                          ["__vera-cluster-trust", "init", "config"])
 
+    def test_external_home_is_readable_before_the_last_validator_returns(self):
+        live = self.network.children
+        self.network.initialize = Mock()
+        self.network.start = lambda index: live.update({index: True})
+        self.network.stop = live.pop
+        self.network.observe_all = Mock()
+        self.network.observe_quorum_loss = Mock(return_value={"stable_head": 4})
+        self.network.check_recovery = Mock()
+        self.network.client = Mock(side_effect=[
+            {"private_key": "key"}, {"did": "reader"}, ["policy"],
+            {"allowed": False}, {"allowed": True}, {"allowed": True},
+        ])
+        self.network.write = Mock(side_effect=[(1, {"policyId": "policy"}), (2, {}), (3, {}), (5, {})])
+        home = Mock()
+        snapshots = []
+        home.reopen.side_effect = lambda network: snapshots.append(sorted(network.children))
+        with patch.object(cluster, "report"):
+            cluster.qualify(self.network, False, home)
+        self.assertEqual(snapshots, [[1, 2, 3], [0, 2, 3], [0, 1, 2, 3]])
+
     def test_connect_stops_before_init_on_invalid_genesis(self):
         failure = CompletedProcess([], 1, "", "invalid genesis")
         with patch.object(cluster, "command", return_value=failure) as command:
