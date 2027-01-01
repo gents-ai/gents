@@ -31,7 +31,6 @@ fn app() -> (App, Receiver<Intent>) {
     (app, intended)
 }
 
-/// The status bar as drawn.
 fn bar(app: &App) -> String {
     let area = Rect::new(0, 0, 132, 1);
     let mut row = Buffer::empty(area);
@@ -46,7 +45,6 @@ fn every(command: &str, every: Duration) -> StatusCommand {
     }
 }
 
-/// What the next run to end tells.
 async fn next(inputs: Receiver<Input>) -> (Option<String>, Receiver<Input>) {
     let (told, inputs) =
         nuclei::task::spawn_blocking(move || (inputs.recv_timeout(STALL_CEILING), inputs)).await;
@@ -56,7 +54,6 @@ async fn next(inputs: Receiver<Input>) -> (Option<String>, Receiver<Input>) {
     }
 }
 
-/// What `command`'s first run tells.
 async fn first_run(command: &str) -> Option<String> {
     let (updates, inputs) = channel();
     let stop = CancellationToken::new();
@@ -190,7 +187,6 @@ async fn a_hung_run_is_ended_with_everything_it_started() {
         out_of_time.cancelled().await;
         anyhow!("its time ran out")
     };
-    // Its time runs out once all it starts is running.
     let running_out = async {
         let (started, held) = held.line().await;
         assert!(started.is_some(), "the command opened the pipe");
@@ -252,9 +248,8 @@ async fn what_a_finished_run_left_running_is_ended() {
 
 #[nuclei::test]
 async fn a_run_cut_while_it_is_forking_leaves_nothing() {
-    // Eight loops that fork one short-lived process after another, so that one of them is
-    // forking when the run is cut. The last to start says so.
-    // A loop left behind forks on past `STALL_CEILING`, so the test fails, and then ends.
+    // One of the eight loops is forking whenever the run is cut. A loop left behind forks on past
+    // `STALL_CEILING`, so the test fails, and still ends.
     let churn = "for loop in 1 2 3 4 5 6 7 8; do i=0; \
                  while [ $i -lt 4000000 ]; do sleep 1009 & kill $!; wait $!; \
                  [ $loop$i = 80 ] && echo go >&3; i=$((i+1)); done & done; wait";
@@ -399,7 +394,6 @@ async fn closing_the_shell_ends_a_running_command_which_had_no_terminal() {
 #[nuclei::test]
 async fn a_hangup_ends_a_running_command_before_it_ends_the_shell() {
     const PIPE: &str = "GENTS_TEST_STATUS_HANGUP_PIPE";
-    // The test binary run again stands for the shell the terminal hangs up.
     if let Some(pipe) = std::env::var_os(PIPE) {
         // It starts ignoring both, as under `nohup`, and the run listens for neither then.
         for signal in [libc::SIGHUP, libc::SIGTERM] {
@@ -443,7 +437,6 @@ async fn a_hangup_ends_a_running_command_before_it_ends_the_shell() {
     }
 }
 
-/// The test binary run again as `test`, for what only a process of its own shows.
 fn run_again(test: &str) -> nuclei::process::Command {
     let module = module_path!().split_once("::").unwrap().1;
     let mut shell = nuclei::process::Command::new(std::env::current_exe().unwrap());
@@ -455,7 +448,6 @@ fn run_again(test: &str) -> nuclei::process::Command {
     shell
 }
 
-/// The targets of the warnings and errors this crate logs.
 #[derive(Clone, Default)]
 struct Warned(Arc<Mutex<Vec<&'static str>>>);
 
@@ -479,7 +471,7 @@ impl tracing::Subscriber for Warned {
 #[nuclei::test]
 async fn the_system_log_is_given_the_targets_the_status_warnings_carry() {
     const CHILD: &str = "GENTS_TEST_STATUS_LOG_CHILD";
-    /// The exit of a run that got through its assertions.
+    /// External premise: a filter that matches no test exits 0.
     const PASSED: i32 = 7;
     // A process of its own, whose one subscriber no other test's records reach.
     if std::env::var_os(CHILD).is_some() {

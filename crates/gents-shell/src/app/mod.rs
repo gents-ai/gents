@@ -181,7 +181,6 @@ pub struct App {
     pub motion: bool,
     pub mode: Mode,
     pub sessions_wanted: bool,
-    /// The saved sidebar choice, which `ctrl-b` leaves alone.
     sessions_start: bool,
     pub view: View,
     pub scope: Scope,
@@ -251,7 +250,6 @@ pub struct App {
     switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
-    /// What the status command of `shell.json` last showed.
     pub command_status: Option<String>,
     /// The shell's folder, with the home folder as `~`.
     pub folder: Option<String>,
@@ -1788,7 +1786,7 @@ impl App {
         self.emit(Intent::SavePrefs(self.prefs()));
     }
 
-    /// The saved choices a starting shell takes; its key set is chosen as it is built.
+    /// The key set is not among them: the shell takes it as it is built.
     pub fn apply_prefs(&mut self, prefs: Prefs) {
         self.theme = prefs.theme;
         self.motion = prefs.motion;

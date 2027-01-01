@@ -3,8 +3,7 @@ use std::future::Future;
 #[cfg(unix)]
 use crate::commands::chat::signal::signal_is_ignored;
 
-/// Resolves with the signal about to end the shell: its terminal hanging up, or a request to
-/// terminate. It listens from the call on.
+/// Ordering: listens from the call on, not from the first poll.
 #[cfg(unix)]
 pub(super) fn ending_signal() -> impl Future<Output = i32> {
     use nuclei::signal::unix::{signal, Signal, SignalKind};
@@ -56,7 +55,6 @@ pub(super) fn restore_default(signal: i32) {
     }
 }
 
-/// Ends the shell as `signal` would have, had nothing listened for it.
 pub(super) fn end_by(signal: i32) {
     #[cfg(unix)]
     {

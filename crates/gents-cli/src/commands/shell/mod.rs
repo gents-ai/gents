@@ -32,8 +32,7 @@ pub(crate) use setup::connect_first_sign_in;
 use anyhow::Context;
 use edge::Edge as Handle;
 
-/// What the system log takes from the shell. No record of these holds a `!` command or its
-/// output.
+/// Safety: no record of these targets may hold a `!` command or its output.
 const SYSTEM_LOG_TARGETS: [&str; 3] = [status::LOG_TARGET, prefs::LOG_TARGET, bang::LOG_TARGET];
 
 /// Runs the shell on `home`'s runtime, over its GraphQL, until the user quits. Its first tab
@@ -183,7 +182,6 @@ pub(crate) async fn open(
     ui.context("running the shell")
 }
 
-/// Waits for the status run to end while it ends the `!` commands, so neither waits for the other.
 async fn end_commands(status: impl Future<Output = ()>, groups: &bang::Groups) {
     nuclei::join!(status, groups.end_all());
 }

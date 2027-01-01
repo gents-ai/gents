@@ -1,10 +1,9 @@
 use gents_desktop_core::ansi::strip_ansi;
 use nuclei::io::{AsyncRead, AsyncReadExt};
 
-/// How much of the first line is kept: the bar shows far less, and escapes take the rest.
 pub(super) const LINE_BYTES: usize = 4096;
 
-/// Reads `stream` to its end, so its writer never blocks, keeping the start of its first line.
+/// Reads to the end even once the line is whole, so the writer never blocks on a full pipe.
 pub(super) async fn first_line(stream: &mut (impl AsyncRead + Unpin), line: &mut Vec<u8>) {
     let mut buf = [0; 1024];
     let mut whole = false;
@@ -19,7 +18,6 @@ pub(super) async fn first_line(stream: &mut (impl AsyncRead + Unpin), line: &mut
     }
 }
 
-/// `line` as the bar shows it, if anything is left to show.
 pub(super) fn shown(line: &[u8]) -> Option<String> {
     let text = strip_ansi(&String::from_utf8_lossy(line)).replace('\t', " ");
     let text: String = text.chars().filter(|c| !c.is_control()).collect();

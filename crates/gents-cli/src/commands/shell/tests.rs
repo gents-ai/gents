@@ -6647,8 +6647,6 @@ fn saving_drops_a_status_command_stored_under_another_spelling() {
     assert_eq!(saved.get("status"), None);
 }
 
-/// A workspace with the runtime home `runtime`, whose `shell.json` leads through the link `via`
-/// to `real.json`, which names a status command.
 #[cfg(unix)]
 fn chained_settings() -> (tempfile::TempDir, std::path::PathBuf) {
     use std::os::unix::fs::symlink;
@@ -6699,7 +6697,6 @@ fn a_status_command_is_read_through_no_link() {
     std::fs::write(&settings, written.to_string()).unwrap();
     assert!(read_status(&home, || {}).is_some());
 
-    // The home is a link, or lies below one. Saving leaves the person's file its command.
     symlink(&home, root.join("alias")).unwrap();
     symlink(&root, root.join("above")).unwrap();
     for linked in [root.join("alias"), root.join("above/runtime")] {
@@ -6708,7 +6705,6 @@ fn a_status_command_is_read_through_no_link() {
         assert!(read_status(&home, || {}).is_some(), "{linked:?}");
     }
 
-    // The file is a link. Saving puts a plain file there, without what the link led to.
     std::fs::rename(&settings, root.join("kept.json")).unwrap();
     symlink(root.join("kept.json"), &settings).unwrap();
     assert_eq!(read_status(&home, || {}), None);
@@ -7475,10 +7471,8 @@ async fn voice_off_with_voice_off_says_it_is_already_off() {
     );
 }
 
-/// Runs the perl `script` as a `!` command of a shell, on a node and then on a lost one, and
-/// closes the shell as `open` does: the source ends as the UI's intents go, beside `end_all`. The
-/// script writes a line and then `go` to the pipe its argument names, and after that what reaches
-/// it, which is to be one hang-up before its kill.
+/// Ordering: closes the shell as `open` does, the source ending as the intents go, beside
+/// `end_all`.
 #[cfg(unix)]
 async fn closing_sends_one_hang_up_then_kills(script: &str) {
     let node = ChatNode::new().await;
@@ -7522,7 +7516,7 @@ async fn closing_the_shell_hangs_a_running_command_up_and_never_interrupts_it() 
     .await;
 }
 
-/// The leader dies of the hang-up. Its job ignores the interrupt, as a shell's `&` job does.
+/// External premise: a shell's `&` job ignores the interrupt.
 #[cfg(unix)]
 #[nuclei::test]
 async fn closing_the_shell_kills_a_job_that_outlives_its_leader_s_hang_up() {

@@ -308,7 +308,6 @@ fn narrow_hints(
     hints
 }
 
-/// The most columns the status command's output takes.
 const COMMAND_STATUS_W: usize = 40;
 
 struct Bar<'a> {
@@ -321,7 +320,6 @@ struct Bar<'a> {
     hints: Vec<(String, &'static str)>,
     /// Absent in a narrow window, and when a message takes the whole row.
     right: Option<(u16, String)>,
-    /// The columns of the node's name, none while the right side is absent.
     node: Range<u16>,
 }
 
@@ -383,7 +381,6 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
         false => right_x..right_x.saturating_add(node_width),
     };
     let mut right = (!wide).then_some((right_x, right));
-    // The command's output takes only columns the hints or the message leave free.
     if let (Some(shown), Some((x, right))) = (app.command_status.as_deref(), &mut right) {
         let shown = format!("{} · ", clip(shown, COMMAND_STATUS_W));
         let width = Span::raw(&shown).width();

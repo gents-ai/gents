@@ -1,6 +1,3 @@
-//! The status command of `shell.json`: the person's own, run as them and outside any agent's
-//! tools.
-
 use std::future::Future;
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -22,24 +19,18 @@ mod signals;
 mod tests;
 mod text;
 
-/// The target of this module's records, which the system log takes.
 pub(super) const LOG_TARGET: &str = module_path!();
 
-/// How long a run has before it and all it started are ended.
 pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the line is still read once the command ended, from what left its process group.
+/// What left the command's process group can hold its output open.
 const DRAIN_GRACE: Duration = Duration::from_millis(200);
 
-/// The command `shell.json` names for the status bar, and how long after a run ends the next
-/// starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StatusCommand {
     pub(super) command: String,
     pub(super) every: Duration,
 }
 
-/// Runs `status` now and again `every` after each run ends, telling what each run shows, until
-/// `stop` is cancelled. A signal that ends the shell ends a running command first.
 pub(super) async fn follow(
     status: StatusCommand,
     timeout: Duration,
@@ -66,10 +57,8 @@ pub(super) async fn follow(
     }
 }
 
-/// Tells what each run shows as it ends, then waits for the killed leader of a cut one, and
-/// `every` after that, before it starts the next, until `close` is cancelled. A leader in
-/// uninterruptible sleep, as `df` on a dead network mount, does not die of its kill: no other run
-/// starts while it lives, and `close` does not wait for it.
+/// External premise: a process in uninterruptible sleep, as `df` on a dead network mount, does
+/// not die of its kill. Ordering: no other run starts while such a leader lives.
 async fn repeat<R, L>(
     mut run: impl FnMut() -> R,
     every: Duration,
@@ -103,13 +92,11 @@ async fn repeat<R, L>(
     }
 }
 
-/// Resolves once a run has had `timeout`, with why it shows nothing.
 async fn ran_past(timeout: Duration) -> anyhow::Error {
     nuclei::time::sleep(timeout).await;
     anyhow!("it ran past {timeout:?}")
 }
 
-/// What `finishing` gives, unless `limit` resolves first, with why.
 async fn within<T>(
     limit: impl Future<Output = anyhow::Error>,
     finishing: impl Future<Output = T>,
@@ -123,10 +110,7 @@ async fn within<T>(
     }
 }
 
-/// The first line `command` prints, without escapes, if it succeeds before `limit` resolves and
-/// `close` is cancelled. Either way everything it started is ended with it. A run cut short also
-/// returns the reap of its killed leader, which is not waited for here; dropped, it leaves the
-/// reap to nuclei.
+/// The returned reap may be dropped unawaited: that leaves the reap to nuclei.
 async fn run(
     command: &str,
     limit: impl Future<Output = anyhow::Error>,
@@ -176,8 +160,8 @@ fn spawn(command: &str) -> io::Result<Child> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // A session of its own is a process group to end whole, with no terminal through which a
-        // prompt could draw over the shell.
+        // A session of its own: a process group to end whole, with no terminal, so no prompt
+        // draws over the shell and the terminal's hang-up does not reach the command.
         // SAFETY: the closure only calls `setsid`, which is async-signal-safe.
         unsafe {
             spawned.as_std_mut().pre_exec(|| match libc::setsid() {
@@ -189,7 +173,6 @@ fn spawn(command: &str) -> io::Result<Child> {
     gents_store::native_spawn::spawn_nuclei(&mut spawned)
 }
 
-/// Waits for the command and ends what it left running, keeping its first line meanwhile.
 async fn finish(
     child: &mut Child,
     group: &mut Group,

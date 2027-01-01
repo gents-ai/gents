@@ -9,7 +9,6 @@ use serde_json::{json, Map, Value};
 
 use super::status::StatusCommand;
 
-/// The target of this module's records, which the system log takes.
 pub(super) const LOG_TARGET: &str = module_path!();
 
 /// The shell's own client-local choices.
@@ -55,9 +54,8 @@ pub(super) fn read_prefs(home: &Path) -> Prefs {
     }
 }
 
-/// Whether the file is `home`'s own: not a link, which can lead where nothing guards what it
-/// reads, and stored under exactly its name, since a case-insensitive volume also opens one
-/// stored as `Shell.json`, which nothing keeps an agent from writing.
+/// Safety: a link can lead where nothing guards what it reads, and a case-insensitive volume also
+/// opens `Shell.json`, which nothing keeps an agent from writing.
 fn is_own_file(home: &Path) -> bool {
     !keys_path(home).is_symlink()
         && std::fs::read_dir(home)
@@ -67,17 +65,16 @@ fn is_own_file(home: &Path) -> bool {
             .any(|entry| entry.file_name() == SHELL_CONFIG_FILE_NAME)
 }
 
-/// A link on the way to `home`, which whoever writes the folder holding it can repoint. One in the
-/// filesystem root, as `/var` on macOS, is the system's.
+/// Safety: whoever writes the folder holding a link on the way to `home` can repoint it. One in
+/// the filesystem root, as `/var` on macOS, is the system's.
 fn linked_folder(home: &Path) -> Option<&Path> {
     home.ancestors()
         .filter(|folder| folder.parent().and_then(Path::parent).is_some())
         .find(|folder| folder.is_symlink())
 }
 
-/// The status command the file names, if any. Only `home`'s own file, reached through no link, may
-/// name one. `configured` runs once the file names a command, before anything about it
-/// is logged.
+/// Safety: the command runs as the person, outside every agent's tools, so only their own file
+/// may name it. Ordering: `configured` runs before anything about a command is logged.
 pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<StatusCommand> {
     let saved = read_file(home)?;
     let status = &saved["status"];
@@ -103,9 +100,8 @@ pub(super) fn read_status(home: &Path, configured: impl FnOnce()) -> Option<Stat
     })
 }
 
-/// Writes the choices over their own fields, keeping every other field of the file. A file that
-/// is unreadable or not an object is replaced. A status command is kept only from `home`'s own
-/// file: saving puts a plain file where a link was, which would name what the link led to.
+/// Safety: saving puts a plain file where a link was, so a status command is kept only from
+/// `home`'s own file.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
     let mut contents = match read_file(home) {
         Some(Value::Object(saved)) => saved,
