@@ -5,6 +5,7 @@ use gents::test_support::running_runtime::AgentRuntimeHome;
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
 use gents_loop::compaction::summary::{compaction_request_prompt, ContinuationCheckpoint};
 use gents_protocol::background_completion::background_completion_notification_message_key;
+use gents_session::request::lifecycle::notification_receipt_keys;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
@@ -22,6 +23,13 @@ use crate::support::snapshots::{
 };
 
 const WAKE: &str = "Review the background execution results above";
+
+fn is_wake(body: &Value) -> bool {
+    body["input"]
+        .as_array()
+        .and_then(|items| items.last())
+        .is_some_and(|message| message.to_string().contains(WAKE))
+}
 
 fn process(call_id: &str, argv: Value) -> StreamResponse {
     StreamResponse::tool_call(call_id, "process", json!({ "argv": argv }).to_string())
@@ -81,7 +89,7 @@ async fn home(name: &str, backend: &ScriptedBackend) -> AgentRuntimeHome {
 /// The first request matching `filter` to end, which must have completed.
 async fn completed(access: &ConfigAccess, filter: &str) -> Value {
     let query = format!(
-        "{{ AgentRequest(filter: {{ purpose: {{ _eq: \"normal\" }}, {filter} }}) {{ request_id session_id execution_origin admission_kind requester_did lifecycle_state failure_reason }} }}"
+        "{{ AgentRequest(filter: {{ purpose: {{ _eq: \"normal\" }}, {filter} }}) {{ request_id session_id execution_origin admission_kind requester_did lifecycle_state failure_reason background_completion_notification_keys_json }} }}"
     );
     let ended = |data: &Value| {
         data["AgentRequest"]
@@ -101,13 +109,28 @@ async fn completed(access: &ConfigAccess, filter: &str) -> Value {
     request
 }
 
+async fn completed_wake(access: &ConfigAccess, session: &str) -> Value {
+    completed(
+        access,
+        &format!(
+            r#"session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }}"#,
+            escape_graphql_string(session)
+        ),
+    )
+    .await
+}
+
 async fn process_state(access: &ConfigAccess, handle: &str, state: &str) {
     let query = format!(
-        r#"{{ AgentToolCall(filter: {{ tool_call_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+        r#"{{ AgentToolCall(filter: {{ tool_call_id: {{ _eq: "{}" }} }}) {{ lifecycle_state status completion_notification_delivered_at }} }}"#,
         escape_graphql_string(handle)
     );
     rows_when(access, "AgentToolCall", &query, |data| {
-        data["AgentToolCall"][0]["lifecycle_state"] == state
+        let call = &data["AgentToolCall"][0];
+        call["lifecycle_state"] == state
+            && (state != "completed"
+                || (call["status"] == "completed"
+                    && call["completion_notification_delivered_at"].is_string()))
     })
     .await;
 }
@@ -203,11 +226,7 @@ async fn a_wake_controls_the_processes_its_users_request_started() {
     process_state(access, runs, "running").await;
 
     held[0].release_line().await;
-    let wake = completed(
-        access,
-        r#"session_id: { _eq: "owning-session" }, execution_origin: { _eq: "scheduled" }"#,
-    )
-    .await;
+    let wake = completed_wake(access, "owning-session").await;
     assert_eq!(wake["requester_did"], home.home.user.did(), "{wake}");
     assert_ne!(wake["admission_kind"], "client", "{wake}");
     let read = observed(&backend, "wake-read");
@@ -270,6 +289,8 @@ async fn process_list_recovers_the_running_handle_after_two_compactions() {
                 }
             } else if text.contains("inspect-other") {
                 next_call(body, [("list-other", json!(["list"]))])
+            } else if is_wake(body) {
+                StreamResponse::text("sibling finished")
             } else if text.contains("launch-other") {
                 if answered(body, "spawn-other").is_some() {
                     StreamResponse::text("started")
@@ -299,12 +320,12 @@ async fn process_list_recovers_the_running_handle_after_two_compactions() {
     let sibling = observed(&backend, "spawn-sibling")["tool_call_id"].clone();
     let foreign = observed(&backend, "spawn-other")["tool_call_id"].clone();
 
-    let mut sibling_finished = false;
+    let mut sibling_wake = None;
     for turn in 1..=10 {
         let prompt = format!("continue-{turn}");
         let doc = home.submit_request(agent, &prompt, SESSION, &prompt).await;
         let completed = wait_for_request_lifecycle_state(access, &doc, "completed");
-        if sibling_finished {
+        if sibling_wake.is_some() {
             completed.await;
         } else {
             let entered = summary.entered();
@@ -314,9 +335,9 @@ async fn process_list_recovers_the_running_handle_after_two_compactions() {
             {
                 held[1].release_line().await;
                 process_state(access, sibling.as_str().unwrap(), "completed").await;
-                sibling_finished = true;
                 summary.release();
                 completed.await;
+                sibling_wake = Some(completed_wake(access, SESSION).await);
             }
         }
         if fetch_compaction_entry_snapshots_for_session(access, SESSION)
@@ -346,6 +367,8 @@ async fn process_list_recovers_the_running_handle_after_two_compactions() {
         assert!(!entry.summary.contains("settled"));
     }
     let bodies = backend.observed_turn_completion_bodies();
+    let wake = bodies.iter().find(|body| is_wake(body)).unwrap();
+    assert!(wake.to_string().contains(sibling.as_str().unwrap()));
     let first = bodies
         .iter()
         .find(|body| body.to_string().contains("inspect-compacted"))
@@ -373,6 +396,11 @@ async fn process_list_recovers_the_running_handle_after_two_compactions() {
         .find(|call| call.tool_call_id == sibling.as_str().unwrap())
         .unwrap();
     let key = background_completion_notification_message_key(&finished.doc_id, "tool");
+    let wake = sibling_wake.unwrap();
+    let receipt = wake["background_completion_notification_keys_json"]
+        .as_str()
+        .unwrap();
+    assert_eq!(notification_receipt_keys(receipt).unwrap(), [key.as_str()]);
     let query = format!(
         r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
         escape_graphql_string(&key)
