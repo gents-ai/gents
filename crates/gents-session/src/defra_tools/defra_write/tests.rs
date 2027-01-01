@@ -2353,8 +2353,36 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
         };
 
         let key_value = format!("ticket-del-{index}");
+        let sibling_key = format!("ticket-sibling-{index}");
         let mut seeded_ids = Vec::new();
+        let mut sibling_doc_id = None;
         if input.collection == "Ticket" {
+            let sibling_created = owner
+                .access
+                .write(
+                    "test.delete.seed_sibling",
+                    &format!(
+                        r#"mutation {{ create_Ticket(input: {{ ticket_id: "{sibling_key}", status: "keep", run_id: "keep" }}) {{ _docID }} }}"#
+                    ),
+                )
+                .await
+                .unwrap();
+            let sib_id = gents_store::graphql::created_doc_id(&sibling_created, "Ticket")
+                .unwrap()
+                .to_owned();
+            store
+                .node
+                .add_dac_actor_relationship_by(
+                    &owner.did,
+                    "Ticket",
+                    &sib_id,
+                    "deleter",
+                    &deleter.did,
+                )
+                .await
+                .unwrap();
+            sibling_doc_id = Some(sib_id);
+
             let count = match input.match_count.as_str() {
                 "none" => 0,
                 "one" => 1,
@@ -2418,11 +2446,18 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
                 .unwrap()["data"]["Ticket"]
                 .clone()
         };
+        let count_all_tickets = |owner_access: ConfigAccess| async move {
+            owner_access.execute("{ Ticket { _docID } }").await.unwrap()["data"]["Ticket"]
+                .as_array()
+                .map(Vec::len)
+                .unwrap_or(0)
+        };
         let before = if input.collection == "Ticket" {
             Some(snapshot_rows(owner.access.clone(), key_value.clone()).await)
         } else {
             None
         };
+        let before_total = count_all_tickets(owner.access.clone()).await;
 
         let tool = super::BoundedDeleteTool::new(deleter.access.clone(), decl.clone());
         let exposed = if input.collection == "Ticket" {
@@ -2524,6 +2559,23 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
         .call();
 
         let result = Tool::call(&tool, super::BoundedDeleteParams(args), &scope_call).await;
+        let after_total = count_all_tickets(owner.access.clone()).await;
+        let deleted_count = before_total
+            .checked_sub(after_total)
+            .expect("delete call must never create rows") as u64;
+        if let Some(sib_id) = &sibling_doc_id {
+            let sibling_rows = owner
+                .access
+                .execute(&format!(r#"{{ Ticket(docID: "{sib_id}") {{ _docID }} }}"#))
+                .await
+                .unwrap()["data"]["Ticket"]
+                .clone();
+            assert_eq!(
+                sibling_rows.as_array().map(Vec::len),
+                Some(1),
+                "case {index}: non-matching sibling document must survive"
+            );
+        }
         let outcome = match &result {
             Ok(receipt) => {
                 let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
@@ -2549,6 +2601,8 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
                 let text = error.to_string();
                 if text.contains("is protected") {
                     "refused_protected"
+                } else if text.contains("is managed by Gents") {
+                    "refused_invalid"
                 } else if text.contains("is runtime-filled")
                     || text.contains("is fixed by the surface")
                 {
@@ -2581,7 +2635,6 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
             }
         };
 
-        let deleted_count = if outcome == "deleted" { 1 } else { 0 };
         case.check(
             gents_lean_vocab::families::datastore_write_delete_tool_call::DeleteCallOutput {
                 exposed,
@@ -2593,4 +2646,63 @@ async fn bounded_deletes_follow_the_datastore_delete_model() {
 
     drop(agents);
     store.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn bounded_delete_rejects_empty_array_key_that_normalizes_to_null() {
+    use gents_documents::DeleteToolDecl;
+
+    let store = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
+    store
+        .add_collection("type TaggedItem { name: String tags: [String] }")
+        .await
+        .unwrap();
+    let access = ConfigAccess::local(store.clone());
+    access
+        .write(
+            "test.delete.seed_null_tags",
+            r#"mutation { create_TaggedItem(input: { name: "untagged" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let tool = super::BoundedDeleteTool::new(
+        access.clone(),
+        DeleteToolDecl {
+            tool_name: "delete_by_tags".into(),
+            collection: "TaggedItem".into(),
+            description: "Delete by tags".into(),
+            key_fields: Some(vec!["tags".into()]),
+            fields: Vec::new(),
+        },
+    );
+    let err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({"tags": []})).unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("empty array key normalizing to null must be refused");
+    assert!(
+        err.to_string()
+            .contains("key values cannot be empty or null"),
+        "unexpected error: {err}"
+    );
+    let remaining = access
+        .execute("{ TaggedItem { _docID name } }")
+        .await
+        .unwrap()["data"]["TaggedItem"]
+        .clone();
+    assert_eq!(
+        remaining.as_array().map(Vec::len),
+        Some(1),
+        "untagged row must not be deleted: {remaining}"
+    );
+    drop(tool);
+    store.shutdown().await.unwrap();
 }

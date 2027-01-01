@@ -51,6 +51,10 @@ structure SurfaceView where
   writeScopeKind : String
   writeGrants : List WriteGrantView
   writeFields : List String
+  deleteProbe : String × String
+  deleteScopeKind : String
+  deleteGrants : List WriteGrantView
+  deleteFields : List String
   queryProbe : String × String
   queryScopeKind : String
   queryGrants : List WriteGrantView
@@ -89,6 +93,11 @@ def knownReadOnlyCmds : List String :=
 
 def knownWriteKeys : List (String × String) :=
   [("wt", "coll"), ("wt", "coll1"), ("wt", "coll2"), ("write", "Shipment"), ("write", "Other")]
+
+def knownDeleteKeys : List (String × String) :=
+  [("dt", "coll")]
+
+def probeDelete : String × String := ("dt", "coll")
 
 def knownQueryKeys : List (String × String) :=
   [("qt", "coll")]
@@ -153,6 +162,7 @@ def grantViews (known : List (String × String)) :
   | .none => []
 
 def writeGrantViews := grantViews knownWriteKeys
+def deleteGrantViews := grantViews knownDeleteKeys
 def queryGrantViews := grantViews knownQueryKeys
 
 def unitOnly {K : Type} (keys : Finset K) : EndpointScope K Unit :=
@@ -227,6 +237,7 @@ def surface (file : FileCap) (bash : BashPolicy)
   , agentTargets := .all
   , backgroundTools := .all
   , writeTools := write
+  , deleteTools := if ordinary then .all else .none
   , queryTools := .all
   , pluginTools := .none }
 
@@ -271,6 +282,12 @@ def view (s : Surface) (mcpProbe : String) (writeProbe : String × String) : Sur
   , writeScopeKind := scopeKind s.writeTools
   , writeGrants := writeGrantViews s.writeTools
   , writeFields := match s.writeTools.lookup writeProbe with
+      | some fields => fieldList fields
+      | none => []
+  , deleteProbe := probeDelete
+  , deleteScopeKind := scopeKind s.deleteTools
+  , deleteGrants := deleteGrantViews s.deleteTools
+  , deleteFields := match s.deleteTools.lookup probeDelete with
       | some fields => fieldList fields
       | none => []
   , queryProbe := probeQuery
@@ -431,6 +448,24 @@ def writeAllNoQuery : Surface :=
     writeTools := .all
     queryTools := .none }
 
+def deleteA : EndpointScope (String × String) (Finset String) :=
+  writeOnly probeDelete ["field_a"]
+
+def deleteB : EndpointScope (String × String) (Finset String) :=
+  writeOnly probeDelete ["field_b"]
+
+def agentDeleteA : Surface :=
+  { wideOpen with deleteTools := deleteA }
+
+def agentDeleteB : Surface :=
+  { wideOpen with deleteTools := deleteB }
+
+def ceilingDeleteA : Surface :=
+  { wideOpen with deleteTools := deleteA }
+
+def writeAllNoDelete : Surface :=
+  { wideOpen with writeTools := .all, deleteTools := .none }
+
 def agentPluginsAX : Surface :=
   { wideOpen with pluginTools := toolsOnly ["svc-a", "svc-x"] }
 
@@ -485,6 +520,10 @@ def cases : List Case :=
       agentQueryB ceilingQueryA wideOpen "svc-a" probeWrite
   , mkCase "write_all_does_not_grant_query"
       agentQueryA writeAllNoQuery wideOpen "svc-a" probeWrite
+  , mkCase "delete_fields_narrowed_by_ceiling"
+      agentDeleteB ceilingDeleteA wideOpen "svc-a" probeWrite
+  , mkCase "write_all_does_not_grant_delete"
+      agentDeleteA writeAllNoDelete wideOpen "svc-a" probeWrite
   , mkCase "plugin_tools_intersect"
       agentPluginsAX ceilingPluginsXY runtimePluginsAll "svc-a" probeWrite
   , mkCase "plugin_tools_absent_from_runtime_are_denied"

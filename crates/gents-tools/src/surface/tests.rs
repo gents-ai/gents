@@ -3084,4 +3084,67 @@ fn delete_surface_entries_advertise_collect_source_fills_and_narrow_fail_closed(
         exact_policy.delete_decls_for_runtime(std::slice::from_ref(&delete_decl)),
         vec![delete_decl]
     );
+
+    let doc_id_decl = DeleteToolDecl {
+        tool_name: "delete_ticket_by_id".into(),
+        collection: "Ticket".into(),
+        description: "Delete by _docID".into(),
+        key_fields: None,
+        fields: Vec::new(),
+    };
+    let mut missing_doc_id_policy = ToolPolicySurface::runtime_all();
+    missing_doc_id_policy.delete_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("delete_ticket_by_id".into(), "Ticket".into()),
+        std::collections::BTreeSet::new(),
+    )]));
+    assert!(missing_doc_id_policy
+        .delete_decls_for_runtime(std::slice::from_ref(&doc_id_decl))
+        .is_empty());
+
+    let mut exact_doc_id_policy = ToolPolicySurface::runtime_all();
+    exact_doc_id_policy.delete_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("delete_ticket_by_id".into(), "Ticket".into()),
+        std::collections::BTreeSet::from([gents_documents::DOC_ID_ARG.to_owned()]),
+    )]));
+    assert_eq!(
+        exact_doc_id_policy.delete_decls_for_runtime(std::slice::from_ref(&doc_id_decl)),
+        vec![doc_id_decl]
+    );
+
+    // When a ceiling narrows delete_tools such that no declaration is admitted,
+    // configured_node_operation_sources must NOT project DocumentDelete.
+    let tools_doc: gents_documents::Tools = serde_json::from_value(serde_json::json!({
+        "node_did": "did:key:zNode",
+        "tools_id": "t-del",
+        "datastore": { "datastore_tool_surface_ids": ["s-del"] }
+    }))
+    .unwrap();
+    let surface_doc = gents_documents::DatastoreToolSurfaceDocument {
+        node_did: "did:key:zNode".into(),
+        surface_id: "s-del".into(),
+        display_name: None,
+        enabled: true,
+        entries: Some(vec![SurfaceToolDecl::Delete(DeleteToolDecl {
+            tool_name: "delete_ticket_by_id".into(),
+            collection: "Ticket".into(),
+            description: "Delete by _docID".into(),
+            key_fields: None,
+            fields: Vec::new(),
+        })]),
+        created_at: None,
+        tags: Vec::new(),
+    };
+    let narrowed_ceiling = ToolCeiling::meta_only().with_policy(missing_doc_id_policy);
+    let projected = super::configured_node_operation_sources(
+        &tools_doc,
+        std::slice::from_ref(&surface_doc),
+        &narrowed_ceiling,
+    )
+    .unwrap();
+    assert!(
+        !projected
+            .iter()
+            .any(|s| s.permission == gents_store::config_client::NodePermission::DocumentDelete),
+        "narrowed ceiling that drops every delete declaration must not project DocumentDelete: {projected:?}"
+    );
 }

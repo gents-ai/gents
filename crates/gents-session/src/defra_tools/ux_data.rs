@@ -168,9 +168,12 @@ pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
                 .with_context(|| format!("tool {tool:?} answered something other than JSON"))?
         }
         SurfaceToolDecl::Delete(decl) => {
+            let page_id = ux_page::page_id(&ux)
+                .with_context(|| format!("{ux:?} is not a page document listing"))?
+                .to_owned();
             let mut delete = BoundedDeleteTool::new(access.clone(), decl.clone())
                 .declared_by(Some(surface.clone()))
-                .with_visible_surface_owner(node_did.clone());
+                .with_visible_page_owner(node_did.clone(), page_id);
             if matches!(access, ConfigAccess::Graphql(_)) {
                 let schema = page_create_schema(access, &decl.collection).await?;
                 delete = delete.with_ux_client_schema(schema);

@@ -12,13 +12,11 @@ use crate::write_tool::{
 /// or by a unique `key_fields` match with optional runtime/literal fills in
 /// `fields`), and defers authorization strictly to DefraDB ACP.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct DeleteToolDecl {
     pub tool_name: String,
     pub collection: String,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional))]
-    #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub description: String,
     /// Optional lookup key fields; when absent or empty, the tool exposes a
     /// required `_docID` string argument instead.
@@ -32,8 +30,52 @@ pub struct DeleteToolDecl {
         feature = "typescript",
         ts(as = "Option<Vec<WriteToolField>>", optional)
     )]
-    #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub fields: Vec<WriteToolField>,
+}
+
+#[cfg(feature = "schema-gen")]
+impl schemars::JsonSchema for DeleteToolDecl {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "DeleteToolDecl".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let field = generator.subschema_for::<WriteToolField>();
+        schemars::json_schema!({
+            "type": "object",
+            "description": "A declarative, schema-bounded, ACP-governed document-delete tool. Each declaration becomes one runtime `BoundedDeleteTool` that deletes at most one existing document (found by `_docID` when `key_fields` is absent/empty, or by a unique `key_fields` match with optional runtime/literal fills in `fields`), and defers authorization strictly to DefraDB ACP.",
+            "properties": {
+                "kind": {
+                    "type": ["string", "null"]
+                },
+                "tool_name": {
+                    "type": "string"
+                },
+                "collection": {
+                    "type": "string"
+                },
+                "description": {
+                    "default": "",
+                    "type": "string"
+                },
+                "key_fields": {
+                    "description": "Optional lookup key fields; when absent or empty, the tool exposes a required `_docID` string argument instead.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "fields": {
+                    "default": [],
+                    "description": "Optional fill declarations configuring runtime (`correlation`, `source_field`) or `literal` fills for declared `key_fields`.",
+                    "type": "array",
+                    "items": field
+                }
+            },
+            "required": ["tool_name", "collection"],
+            "additionalProperties": false
+        })
+    }
 }
 
 impl<'de> serde::Deserialize<'de> for DeleteToolDecl {

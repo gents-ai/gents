@@ -715,14 +715,17 @@ impl ToolPolicySurface {
                     EndpointScope::None => None,
                     EndpointScope::All => Some(decl.clone()),
                     EndpointScope::Only(grants) => grants.get(&key).and_then(|fields| {
-                        let all_granted = decl
-                            .effective_key_fields()
-                            .iter()
-                            .all(|key| fields.contains(key.trim()))
-                            && decl
-                                .fields
+                        let all_granted = if decl.targets_by_doc_id() {
+                            fields.contains(gents_documents::DOC_ID_ARG)
+                        } else {
+                            decl.effective_key_fields()
                                 .iter()
-                                .all(|field| fields.contains(field.name.trim()));
+                                .all(|key| fields.contains(key.trim()))
+                                && decl
+                                    .fields
+                                    .iter()
+                                    .all(|field| fields.contains(field.name.trim()))
+                        };
                         (all_granted && decl.is_well_formed()).then(|| decl.clone())
                     }),
                 }
@@ -876,12 +879,16 @@ fn delete_scope_from_decls(
             .map(|field| field.name.trim().to_string())
             .filter(|field| !field.is_empty())
             .collect::<BTreeSet<_>>();
-        fields.extend(
-            decl.effective_key_fields()
-                .iter()
-                .map(|key| key.trim().to_string())
-                .filter(|key| !key.is_empty()),
-        );
+        if decl.targets_by_doc_id() {
+            fields.insert(gents_documents::DOC_ID_ARG.to_owned());
+        } else {
+            fields.extend(
+                decl.effective_key_fields()
+                    .iter()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty()),
+            );
+        }
         grants.insert(
             (
                 decl.tool_name.trim().to_string(),

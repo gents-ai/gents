@@ -2767,3 +2767,262 @@ async fn tenant_datastore_tool_surface_executes_delete_tool_without_write_collec
 
     home.store.node.shutdown().await.expect("shutdown home");
 }
+
+#[nuclei::test]
+async fn tenant_a_delete_surface_cannot_delete_tenant_b_document() {
+    use gents_documents::{
+        apply_desired_state_plan, DeleteToolDecl, DesiredStateApplyDocument, DesiredStateApplyPlan,
+        SurfaceToolDecl, WriteToolDecl, WriteToolField,
+    };
+    use gents_loop::tool::Tool as _;
+    use gents_session::defra_tools::defra_write::{BoundedDeleteTool, BoundedWriteTool};
+    use gents_store::collection::Collection;
+    use gents_store::node_scope::ContextCalls as _;
+    use serde_json::json;
+
+    let store = gents_store::test_support::TestStore::start_with_tool_policy(
+        "mt-datastore-surface-delete-cross-tenant",
+        Extensions::none(),
+        std::sync::Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
+    )
+    .await;
+    let home = SignedHome::enroll(store, "mt-datastore-surface-delete-cross-tenant").await;
+    let node_did = home.node_did().to_owned();
+    let (_owner_a, _owner_a_access, _tenant_a) = home
+        .create_tenant_with_shared_backend(
+            "tenant-a",
+            "shared-backend",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .expect("create tenant-a");
+    let (_owner_b, _owner_b_access, _tenant_b) = home
+        .create_tenant_with_shared_backend(
+            "tenant-b",
+            "shared-backend",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .expect("create tenant-b");
+
+    let policy = home
+        .store
+        .node
+        .add_dac_policy_as(
+            &defra_core::RequestContext::default().with_identity(Some(node_did.clone())),
+            "name: PooledNote ACP\nresources:\n  - name: pooled_notes\n    relations:\n      - name: reader\n    permissions:\n      - name: read\n        expr: reader\n      - name: update\n      - name: delete\n",
+        )
+        .await
+        .expect("add PooledNote DAC policy");
+    home.node_access()
+        .add_collection(&format!(
+            "type PooledNote @policy(id: \"{}\", resource: \"pooled_notes\") {{ slug: String title: String }}",
+            gents_store::graphql::escape_graphql_string(&policy)
+        ))
+        .await
+        .expect("add ACP-protected PooledNote schema");
+
+    let agent_a = home.provision_agent().await;
+    let agent_b = home.provision_agent().await;
+    let write_decl = WriteToolDecl {
+        tool_name: "create_pooled_note".into(),
+        description: "Create a pooled note".into(),
+        collection: "PooledNote".into(),
+        fields: vec![
+            WriteToolField {
+                name: "slug".into(),
+                required: true,
+                fill: None,
+            },
+            WriteToolField {
+                name: "title".into(),
+                required: true,
+                fill: None,
+            },
+        ],
+        key_fields: None,
+        output_obligation: None,
+    };
+    let delete_by_id_decl = DeleteToolDecl {
+        tool_name: "delete_pooled_note_by_id".into(),
+        description: "Delete a pooled note by _docID".into(),
+        collection: "PooledNote".into(),
+        key_fields: None,
+        fields: Vec::new(),
+    };
+    let delete_by_slug_decl = DeleteToolDecl {
+        tool_name: "delete_pooled_note_by_slug".into(),
+        description: "Delete a pooled note by slug".into(),
+        collection: "PooledNote".into(),
+        key_fields: Some(vec!["slug".into()]),
+        fields: Vec::new(),
+    };
+
+    let mut docs = Vec::new();
+    for (tenant_id, binding) in [("tenant-a", &agent_a), ("tenant-b", &agent_b)] {
+        docs.extend([
+            (
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": tenant_id,
+                    "profile_id": "tenant-profile",
+                    "backend_id": "shared-backend",
+                    "model_name": "gpt-tenant"
+                }),
+            ),
+            (
+                Collection::DatastoreToolSurface,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": tenant_id,
+                    "surface_id": "tenant-notes-surface",
+                    "enabled": true,
+                    "entries": [
+                        SurfaceToolDecl::Create(write_decl.clone()),
+                        SurfaceToolDecl::Delete(delete_by_id_decl.clone()),
+                        SurfaceToolDecl::Delete(delete_by_slug_decl.clone()),
+                    ]
+                }),
+            ),
+            (
+                Collection::Tools,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": tenant_id,
+                    "tools_id": "tenant-tools",
+                    "datastore": {
+                        "write_collections": [],
+                        "datastore_tool_surface_ids": ["tenant-notes-surface"]
+                    }
+                }),
+            ),
+            (
+                Collection::AgentContext,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": tenant_id,
+                    "context_id": "tenant-context",
+                    "tools_id": "tenant-tools"
+                }),
+            ),
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": tenant_id,
+                    "agent_did": binding.agent_did,
+                    "creation_nonce": binding.creation_nonce,
+                    "context_id": "tenant-context",
+                    "inference_profile_id": "tenant-profile"
+                }),
+            ),
+        ]);
+    }
+    let plan = DesiredStateApplyPlan::new(
+        docs.into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )
+    .expect("cross-tenant plan");
+    home.node_access()
+        .transact_write("test.mt_surface_delete_cross_tenant.seed", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant-a and tenant-b agents");
+
+    gents_store::config_client::reconcile_tool_permissions_as_node(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+    )
+    .await
+    .expect("reconcile tenant tool permissions");
+
+    let agent_b_access = home.agent_access(&agent_b);
+    let write_b = BoundedWriteTool::new(agent_b_access.clone(), write_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let created_b: serde_json::Value = serde_json::from_str(
+        &write_b
+            .call(
+                serde_json::from_value(json!({"slug": "tenant-b-secret", "title": "B only"}))
+                    .unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("tenant-b creates its note"),
+    )
+    .unwrap();
+    let doc_b_id = created_b["document_id"]
+        .as_str()
+        .expect("tenant-b doc id")
+        .to_owned();
+
+    let agent_a_access = home.agent_access(&agent_a);
+    let delete_a_by_id = BoundedDeleteTool::new(agent_a_access.clone(), delete_by_id_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let err_by_id = delete_a_by_id
+        .call(
+            serde_json::from_value(json!({"_docID": doc_b_id})).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-a must not delete tenant-b's document by _docID");
+    assert!(
+        err_by_id.to_string().contains("found no")
+            || err_by_id.to_string().to_lowercase().contains("permission")
+            || err_by_id.to_string().to_lowercase().contains("authorized"),
+        "unexpected cross-tenant _docID delete error: {err_by_id}"
+    );
+
+    let delete_a_by_slug = BoundedDeleteTool::new(agent_a_access, delete_by_slug_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did);
+    let err_by_slug = delete_a_by_slug
+        .call(
+            serde_json::from_value(json!({"slug": "tenant-b-secret"})).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-a must not delete tenant-b's document by key_fields");
+    assert!(
+        err_by_slug.to_string().contains("found no")
+            || err_by_slug
+                .to_string()
+                .to_lowercase()
+                .contains("permission")
+            || err_by_slug
+                .to_string()
+                .to_lowercase()
+                .contains("authorized"),
+        "unexpected cross-tenant key_fields delete error: {err_by_slug}"
+    );
+
+    let surviving_b = agent_b_access
+        .execute(&format!(
+            r#"{{ PooledNote(docID: "{doc_b_id}") {{ _docID slug title }} }}"#
+        ))
+        .await
+        .expect("tenant-b reads back its note");
+    assert_eq!(
+        surviving_b["data"]["PooledNote"].as_array().map(Vec::len),
+        Some(1),
+        "tenant-b document must remain intact: {surviving_b}"
+    );
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}

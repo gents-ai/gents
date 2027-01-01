@@ -61,8 +61,14 @@ pub(crate) fn configured_node_operation_sources(
 ) -> anyhow::Result<Vec<ProjectedOperationSource>> {
     let selection = configured_tool_selection(tools, surfaces)?;
     let agents = AgentToolConfig::from_document(tools)?;
-    let policy =
+    let mut policy =
         policy::ToolPolicySurface::from_selection(&selection, &agents).meet(ceiling.policy());
+    if policy
+        .delete_decls_for_runtime(&selection.delete_tools)
+        .is_empty()
+    {
+        policy.delete_tools = EndpointScope::none();
+    }
     Ok(policy.covered_node_operation_sources(selection.enable_pack_install))
 }
 pub(crate) fn configured_plugin_refs(

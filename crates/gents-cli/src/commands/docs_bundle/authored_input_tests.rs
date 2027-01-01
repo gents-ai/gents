@@ -898,6 +898,17 @@ fn surface_entry_key_fields_validate_exactly_as_the_deserializer_reads_them() {
             );
         }
     }
+    let mut unknown_delete_prop = surface_entry(json!("delete"));
+    unknown_delete_prop["datastore_tool_surfaces"][0]["entries"][0]["fields"] = json!([]);
+    unknown_delete_prop["datastore_tool_surfaces"][0]["entries"][0]["filter_fields"] = json!([]);
+    assert!(
+        !decodes(&unknown_delete_prop, dir, None),
+        "the loader must reject unknown properties on delete entries"
+    );
+    assert!(
+        !validator.is_valid(&unknown_delete_prop),
+        "the schema must reject unknown properties on delete entries"
+    );
 }
 
 /// schemars generates no `pattern` of its own, so every patterned member of

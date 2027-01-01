@@ -151,15 +151,19 @@ def datastoreScopeEnabled : ToolPolicy.EndpointScope (String × String) (Finset 
 after its stable ceiling, independently of transient service availability.
 These source-specific node permissions do not confer document ACP, bypass,
 or the ability to grant permissions. Native authorization remains decisive.
-Datastore write declarations create documents only. Self-configuration cleanup
-requires the node category for Agent and Context deletion; the agent category
-alone does not authorize cleanup. Goal creation also carries `delete-document`
-(decision): an Agent that creates Goals may retire and delete
-the Goals it created, for example once one completes. Node permissions are
+Datastore write declarations create or update documents only; scoped datastore
+delete declarations (`datastore-delete`) separately carry `get-collection` and
+`delete-document`, confined to non-protected application collections and per-document
+ACP. Self-configuration cleanup requires the node category for Agent and Context
+deletion; the agent category alone does not authorize cleanup. Goal creation also
+carries `delete-document` (decision): an Agent that creates Goals may retire and
+delete the Goals it created, for example once one completes. Node permissions are
 node-wide, so document ACP decides which documents that reaches: the native
 owner, which is the creating Agent, holds delete on its own Goal rows
-(`goal_creator_deletes_its_goal`), while another session Agent does not. The
-goal-create source is the only grant, so disabling goal creation withdraws it.
+(`goal_creator_deletes_its_goal`), while another session Agent does not. Each
+`delete-document` source (`goal-create`, `datastore-delete`, `self-config:*`,
+`pack-install`, `p2p-pairing`) is independent, so disabling a tool withdraws its
+source.
 The memory tool carries no node operation (decision, operator;
 `memory_adds_no_operation_source`). `forget` is a tombstone: the Agent sets
 `forgotten_at` on a fact it owns, an update its baseline `update-document` and

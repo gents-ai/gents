@@ -47,8 +47,9 @@ impl BoundedDeleteTool {
         self
     }
 
-    pub(crate) fn with_visible_surface_owner(mut self, owner: String) -> Self {
-        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::VisibleCaller(owner));
+    pub(crate) fn with_visible_page_owner(mut self, owner: String, page_id: String) -> Self {
+        self.surface_scope =
+            Some(gents_documents::DatastoreSurfaceScope::VisiblePage { owner, page_id });
         self
     }
 
@@ -167,20 +168,25 @@ impl BoundedDeleteTool {
             if self.key_fill(key).is_some() {
                 continue;
             }
-            let value = args.get(key).filter(|value| !value.is_null());
-            if value.is_none() {
+            let Some(value) = args.get(key).filter(|value| !value.is_null()) else {
                 bail!(
                     "tool `{}` finds its document by {}; give `{key}` a value",
                     self.decl.tool_name,
                     keys.join(", ")
                 );
-            }
-            input::validate_input(&types[key], true, false, value).with_context(|| {
+            };
+            let normalized = input::normalize_value(&types[key], value).with_context(|| {
                 format!(
                     "invalid key field `{key}` for tool `{}`",
                     self.decl.tool_name
                 )
             })?;
+            if normalized.is_null() {
+                bail!(
+                    "invalid key field `{key}` for tool `{}`: key values cannot be empty or null",
+                    self.decl.tool_name
+                );
+            }
         }
         Ok(())
     }
@@ -213,8 +219,12 @@ impl BoundedDeleteTool {
                 Some(fill) => resolve_fill_to_value(call, key, fill, &types[key], true)?
                     .expect("required fill returns a value"),
             };
-            let literal = input::literal(&types[key], &value)
+            let (literal, normalized) = input::normalize_and_render(&types[key], &value)
                 .with_context(|| format!("invalid key field `{key}`"))?;
+            anyhow::ensure!(
+                !normalized.is_null(),
+                "invalid key field `{key}`: key values cannot be empty or null"
+            );
             parts.push(format!("{key}: {{_eq: {literal}}}"));
         }
         Ok(DeleteTarget::KeyFilter(format!(

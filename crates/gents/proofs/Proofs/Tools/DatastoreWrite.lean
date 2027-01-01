@@ -547,14 +547,15 @@ def missingRuntimeContext (fields : List Field) (keys : List String) (request : 
       !hasNonEmptySource request f.name)
 
 /-- Decision for one bounded delete call. Check order matches the runtime
-execution pipeline: collection/declaration validity, filled-key override
-refusal, undeclared argument refusal, caller target presence, runtime fill
-context resolution, single-target lookup, and DefraDB ACP (`acpAllowsDelete`). -/
-def call (collection : String) (fields : List Field) (keys : List String)
+execution pipeline: collection/declaration validity (including managed
+collections), filled-key override refusal, undeclared argument refusal, caller
+target presence, runtime fill context resolution, single-target lookup, and
+DefraDB ACP (`acpAllowsDelete`). -/
+def call (collection : String) (managed : Bool) (fields : List Field) (keys : List String)
     (supplied : List String) (request : Request) (matchCount : Update.MatchCount)
     (acpAllowsDelete : Bool) : Outcome :=
   if !DatastoreWrite.wellFormed collection then .refusedProtected
-  else if !wellFormedDeclaration collection false fields keys then .refusedInvalid
+  else if !wellFormedDeclaration collection managed fields keys then .refusedInvalid
   else if fields.any (fun f => f.fill != .caller && supplied.contains f.name) then
     .refusedRuntimeFilled
   else if !noUndeclaredArgs fields keys supplied then .refusedInvalid
@@ -566,17 +567,12 @@ def call (collection : String) (fields : List Field) (keys : List String)
     | .several => .refusedAmbiguous
     | .one => if acpAllowsDelete then .deleted else .refusedAcp
 
-/-- Number of documents removed by a bounded delete outcome (0 or 1). -/
-def deletedCount : Outcome → Nat
-  | .deleted => 1
-  | _ => 0
-
-theorem call_eq_deleted_iff (collection : String) (fields : List Field)
+theorem call_eq_deleted_iff (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
     (acpAllowsDelete : Bool) :
-    call collection fields keys supplied request matchCount acpAllowsDelete = .deleted ↔
+    call collection managed fields keys supplied request matchCount acpAllowsDelete = .deleted ↔
       DatastoreWrite.wellFormed collection = true ∧
-      wellFormedDeclaration collection false fields keys = true ∧
+      wellFormedDeclaration collection managed fields keys = true ∧
       fields.any (fun f => f.fill != .caller && supplied.contains f.name) = false ∧
       noUndeclaredArgs fields keys supplied = true ∧
       targetSupplied fields keys supplied = true ∧
@@ -586,7 +582,7 @@ theorem call_eq_deleted_iff (collection : String) (fields : List Field)
   unfold call
   cases DatastoreWrite.wellFormed collection <;>
     simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
-  cases wellFormedDeclaration collection false fields keys <;>
+  cases wellFormedDeclaration collection managed fields keys <;>
     simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
   cases fields.any (fun f => f.fill != .caller && supplied.contains f.name) <;>
     simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
@@ -603,40 +599,47 @@ theorem rejects_protected_collection (collection : String) (managed : Bool)
     (matchCount : Update.MatchCount) (acpAllowsDelete : Bool)
     (guarded : protectedCollections.contains collection = true) :
     wellFormedDeclaration collection managed fields keys = false ∧
-      call collection fields keys supplied request matchCount acpAllowsDelete = .refusedProtected := by
+      call collection managed fields keys supplied request matchCount acpAllowsDelete = .refusedProtected := by
   refine ⟨?_, ?_⟩
   · simp only [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused,
       guarded, Bool.true_or, Bool.not_true, Bool.false_and]
   · simp only [call, DatastoreWrite.wellFormed, guarded, Bool.not_true, Bool.not_false, ↓reduceIte]
 
-theorem only_deletes_single_match (collection : String) (fields : List Field)
+theorem rejects_managed_collection (collection : String)
+    (fields : List Field) (keys supplied : List String) (request : Request)
+    (matchCount : Update.MatchCount) (acpAllowsDelete : Bool) :
+    wellFormedDeclaration collection true fields keys = false ∧
+      call collection true fields keys supplied request matchCount acpAllowsDelete ≠ .deleted := by
+  have hwf : wellFormedDeclaration collection true fields keys = false := by
+    simp [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused]
+  refine ⟨hwf, ?_⟩
+  intro hok
+  have h := ((call_eq_deleted_iff ..).mp hok).2.1
+  rw [hwf] at h
+  cases h
+
+theorem only_deletes_single_match (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
     (acpAllowsDelete : Bool)
-    (ok : call collection fields keys supplied request matchCount acpAllowsDelete = .deleted) :
+    (ok : call collection managed fields keys supplied request matchCount acpAllowsDelete = .deleted) :
     matchCount = .one :=
   ((call_eq_deleted_iff ..).mp ok).2.2.2.2.2.2.1
 
-theorem never_deletes_missing (collection : String) (fields : List Field)
+theorem never_deletes_missing (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (acpAllowsDelete : Bool) :
-    call collection fields keys supplied request .none acpAllowsDelete ≠ .deleted := by
+    call collection managed fields keys supplied request .none acpAllowsDelete ≠ .deleted := by
   intro h
-  exact absurd (only_deletes_single_match collection fields keys supplied request .none acpAllowsDelete h) (by decide)
+  exact absurd (only_deletes_single_match collection managed fields keys supplied request .none acpAllowsDelete h) (by decide)
 
-theorem never_deletes_ambiguous (collection : String) (fields : List Field)
+theorem never_deletes_ambiguous (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (acpAllowsDelete : Bool) :
-    call collection fields keys supplied request .several acpAllowsDelete ≠ .deleted := by
+    call collection managed fields keys supplied request .several acpAllowsDelete ≠ .deleted := by
   intro h
-  exact absurd (only_deletes_single_match collection fields keys supplied request .several acpAllowsDelete h) (by decide)
+  exact absurd (only_deletes_single_match collection managed fields keys supplied request .several acpAllowsDelete h) (by decide)
 
-theorem deletes_at_most_one_document (collection : String) (fields : List Field)
-    (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
-    (acpAllowsDelete : Bool) :
-    deletedCount (call collection fields keys supplied request matchCount acpAllowsDelete) ≤ 1 := by
-  cases call collection fields keys supplied request matchCount acpAllowsDelete <;> decide
-
-theorem acp_denial_blocks_delete (collection : String) (fields : List Field)
+theorem acp_denial_blocks_delete (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount) :
-    call collection fields keys supplied request matchCount false ≠ .deleted := by
+    call collection managed fields keys supplied request matchCount false ≠ .deleted := by
   intro ok
   have hacp := ((call_eq_deleted_iff ..).mp ok).2.2.2.2.2.2.2
   exact absurd hacp (by decide)
@@ -669,13 +672,13 @@ theorem fills_are_never_exposed (fields : List Field) (keys : List String) (f : 
       rw [hfind, hgf] at hcond
       simp [filled] at hcond
 
-theorem caller_cannot_override_filled_key (collection : String) (fields : List Field)
+theorem caller_cannot_override_filled_key (collection : String) (managed : Bool) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : Update.MatchCount)
     (acpAllowsDelete : Bool) (f : Field) (mem : f ∈ fields) (filled : f.fill ≠ .caller)
     (wf : DatastoreWrite.wellFormed collection = true)
-    (declWf : wellFormedDeclaration collection false fields keys = true)
+    (declWf : wellFormedDeclaration collection managed fields keys = true)
     (callerSupplied : supplied.contains f.name = true) :
-    call collection fields keys supplied request matchCount acpAllowsDelete = .refusedRuntimeFilled := by
+    call collection managed fields keys supplied request matchCount acpAllowsDelete = .refusedRuntimeFilled := by
   have hne : (f.fill != .caller) = true := by
     cases hf : f.fill with
     | caller => exact absurd hf filled

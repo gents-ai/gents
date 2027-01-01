@@ -151,6 +151,45 @@ pub(crate) async fn revalidate_visible_datastore_tool_in_txn(
     confirm_visible_datastore_tool_for(surface.as_ref(), surface_id, expected)
 }
 
+pub(crate) async fn revalidate_visible_page_datastore_tool_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    owner: &str,
+    page_id: &str,
+    surface_id: &str,
+    expected: &SurfaceToolDecl,
+) -> Result<()> {
+    anyhow::ensure!(
+        txn.actor_did().is_some(),
+        "datastore tool actor is required"
+    );
+    let page = crate::read_desired_state_typed_in_txn::<crate::PageDocument>(
+        txn,
+        gents_store::collection::Collection::Page,
+        owner,
+        page_id,
+    )
+    .await?
+    .ok_or_else(|| anyhow!("no page {page_id:?} on node {owner}"))?;
+    let declared = crate::declares_data_tool(page.data(), surface_id, expected.tool_name());
+    anyhow::ensure!(
+        page.enabled || !declared,
+        "page {:?} is disabled; a disabled page has no data access",
+        crate::ux_page::listing_id(page_id)
+    );
+    anyhow::ensure!(
+        crate::page_data_call_allowed(declared, page.enabled),
+        "page {:?} may not call tool {:?} of surface {surface_id:?}: not declared in its data grants",
+        crate::ux_page::listing_id(page_id),
+        expected.tool_name()
+    );
+    anyhow::ensure!(
+        !expected.has_runtime_fill(),
+        "tool {:?} has runtime-filled fields and is not callable from a page",
+        expected.tool_name()
+    );
+    revalidate_visible_datastore_tool_in_txn(txn, owner, surface_id, expected).await
+}
+
 #[async_trait::async_trait]
 pub trait InstalledDataAuthority: Send + Sync {
     fn surface(&self) -> &str;
@@ -165,6 +204,7 @@ pub enum DatastoreSurfaceScope {
     InstalledPack(std::sync::Arc<dyn InstalledDataAuthority>),
     SelectedAgent(String),
     VisibleCaller(String),
+    VisiblePage { owner: String, page_id: String },
 }
 
 impl DatastoreSurfaceScope {
@@ -188,6 +228,12 @@ impl DatastoreSurfaceScope {
             }
             Self::VisibleCaller(owner) => {
                 revalidate_visible_datastore_tool_in_txn(txn, owner, surface_id, expected).await
+            }
+            Self::VisiblePage { owner, page_id } => {
+                revalidate_visible_page_datastore_tool_in_txn(
+                    txn, owner, page_id, surface_id, expected,
+                )
+                .await
             }
         }
     }

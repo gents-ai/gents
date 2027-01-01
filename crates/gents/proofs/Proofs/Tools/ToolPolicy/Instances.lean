@@ -357,6 +357,38 @@ theorem effective_write_fields_narrow
   exact EndpointScope.meet_lookup_vle_right fieldsVM
     agent.writeTools ceiling.writeTools k ve vc hek' hck
 
+theorem effective_delete_keys_subset_ceiling (k : String × String) :
+    (effective agent ceiling runtime).deleteTools.permits k →
+      ceiling.deleteTools.permits k := by
+  unfold effective Surface.meet
+  intro h
+  have hin := EndpointScope.meet_permits_left fieldsVM
+    (agent.deleteTools.meet fieldsVM ceiling.deleteTools) runtime.deleteTools k h
+  exact EndpointScope.meet_permits_right fieldsVM agent.deleteTools ceiling.deleteTools k hin
+
+theorem effective_delete_keys_subset_agent (k : String × String) :
+    (effective agent ceiling runtime).deleteTools.permits k →
+      agent.deleteTools.permits k := by
+  unfold effective Surface.meet
+  intro h
+  have hin := EndpointScope.meet_permits_left fieldsVM
+    (agent.deleteTools.meet fieldsVM ceiling.deleteTools) runtime.deleteTools k h
+  exact EndpointScope.meet_permits_left fieldsVM agent.deleteTools ceiling.deleteTools k hin
+
+theorem effective_delete_fields_narrow
+    (agent ceiling : Surface) (runtime : Avail)
+    (hrt : runtime.deleteTools = .all)
+    (k : String × String) (vc ve : Finset String)
+    (hck : ceiling.deleteTools.lookup k = some vc)
+    (hek : (effective agent ceiling runtime).deleteTools.lookup k = some ve) :
+    ve ⊆ vc := by
+  unfold effective Surface.meet at hek
+  rw [hrt] at hek
+  have hek' : (agent.deleteTools.meet fieldsVM ceiling.deleteTools).lookup k = some ve := by
+    simpa using hek
+  exact EndpointScope.meet_lookup_vle_right fieldsVM
+    agent.deleteTools ceiling.deleteTools k ve vc hek' hck
+
 @[simp] theorem FileCap.meet_idem (a : FileCap) : a.meet a = a := by
   cases a <;> simp [FileCap.meet, FileCap.rank]
 

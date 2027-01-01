@@ -207,6 +207,7 @@ def deleteDeclaration : Family DeleteDeclarationInput Bool where
 
 structure DeleteCallInput where
   collection : String
+  managed : Bool
   fields : List Field
   keys : List String
   supplied : List String
@@ -222,42 +223,43 @@ structure DeleteCallOutput where
   deletedCount : Nat
   deriving ToJson
 
-private def deleteKeyedSource : List Field :=
+private def deleteKeyedSourceFill : List Field :=
   [⟨"ticket_id", false, .sourceField⟩]
 
-private def deleteKeyedCorrAndCaller : List Field :=
+private def deleteKeyedCorrFill : List Field :=
   [⟨"run_id", false, .correlation⟩]
 
-private def deleteKeyedLitAndCaller : List Field :=
+private def deleteKeyedLitFill : List Field :=
   [⟨"status", false, .literal⟩]
 
 @[conformance_family]
 def deleteToolCall : Family DeleteCallInput DeleteCallOutput where
   inputs :=
-    [ ⟨"EvalRun", [], [], ["_docID"], false, [], .one, true⟩
-    , ⟨"Ticket", [], [], [], false, [], .one, true⟩
-    , ⟨"Ticket", [], [], ["_docID", "bogus"], false, [], .one, true⟩
-    , ⟨"Ticket", [], [], ["_docID"], false, [], .none, true⟩
-    , ⟨"Ticket", [], [], ["_docID"], false, [], .one, true⟩
-    , ⟨"Ticket", [], [], ["_docID"], false, [], .one, false⟩
-    , ⟨"Ticket", [], ["ticket_id"], [], false, [], .one, true⟩
-    , ⟨"Ticket", [], ["ticket_id"], ["ticket_id"], false, [], .none, true⟩
-    , ⟨"Ticket", [], ["ticket_id"], ["ticket_id"], false, [], .several, true⟩
-    , ⟨"Ticket", [], ["ticket_id"], ["ticket_id"], false, [], .one, true⟩
-    , ⟨"Ticket", [], ["ticket_id"], ["ticket_id"], false, [], .one, false⟩
-    , ⟨"Ticket", deleteKeyedSource, ["ticket_id"], [], false, [nonEmpty "ticket_id"], .one, true⟩
-    , ⟨"Ticket", deleteKeyedSource, ["ticket_id"], [], false, [], .one, true⟩
-    , ⟨"Ticket", deleteKeyedSource, ["ticket_id"], ["ticket_id"], false, [nonEmpty "ticket_id"], .one, true⟩
-    , ⟨"Ticket", deleteKeyedCorrAndCaller, ["ticket_id", "run_id"], ["ticket_id"], true, [], .one, true⟩
-    , ⟨"Ticket", deleteKeyedCorrAndCaller, ["ticket_id", "run_id"], ["ticket_id"], false, [], .one, true⟩
-    , ⟨"Ticket", deleteKeyedCorrAndCaller, ["ticket_id", "run_id"], ["ticket_id", "run_id"], true, [], .one, true⟩
-    , ⟨"Ticket", deleteKeyedLitAndCaller, ["ticket_id", "status"], ["ticket_id"], false, [], .one, true⟩
-    , ⟨"Ticket", deleteKeyedLitAndCaller, ["ticket_id", "status"], ["ticket_id", "status"], false, [], .one, true⟩ ]
+    [ ⟨"EvalRun", false, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Agent", true, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID", "bogus"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .none, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], [], ["_docID"], false, [], .one, false⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .none, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .several, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, [], ["ticket_id"], ["ticket_id"], false, [], .one, false⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], [], false, [nonEmpty "ticket_id"], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], [], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedSourceFill, ["ticket_id"], ["ticket_id"], false, [nonEmpty "ticket_id"], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id"], true, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedCorrFill, ["ticket_id", "run_id"], ["ticket_id", "run_id"], true, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedLitFill, ["ticket_id", "status"], ["ticket_id"], false, [], .one, true⟩
+    , ⟨"Ticket", false, deleteKeyedLitFill, ["ticket_id", "status"], ["ticket_id", "status"], false, [], .one, true⟩ ]
   model := fun i =>
     let request : Request := ⟨i.correlation, i.captured⟩
-    let outcome := Delete.call i.collection i.fields i.keys i.supplied request i.matchCount i.acpAllowsDelete
+    let outcome := Delete.call i.collection i.managed i.fields i.keys i.supplied request i.matchCount i.acpAllowsDelete
     { exposed := Delete.exposed i.fields i.keys
       outcome := outcome
-      deletedCount := Delete.deletedCount outcome }
+      deletedCount := if outcome == .deleted then 1 else 0 }
 
 end Conformance.DatastoreWrite
