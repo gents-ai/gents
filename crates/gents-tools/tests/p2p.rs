@@ -476,6 +476,74 @@ async fn schema_sync_answers_with_the_versions_this_node_holds() {
         whole["next_call"],
         json!({"argv":["schema","collection","list"]})
     );
+
+    let (_, elsewhere_addr) = wait_for_peer_identity(&elsewhere.node).await;
+    let admin = gents_p2p::p2p_reconcile::EmbeddedRemoteP2pAdmin::new(db.node.clone());
+    let mut peer_changes = db.node.subscribe(&[defra_node::EventName::PeerConnection]);
+    gents_p2p::p2p_reconcile::RemoteP2pAdmin::connect(&admin, &[elsewhere_addr])
+        .await
+        .unwrap();
+    let deadline = nuclei::time::Instant::now() + gents_store::test_support::STALL_CEILING;
+    while gents_p2p::p2p_reconcile::RemoteP2pAdmin::active_peers(&admin)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        nuclei::time::timeout_at(deadline, peer_changes.recv())
+            .await
+            .expect("peer did not connect before schema sync")
+            .expect("peer connection subscription closed");
+    }
+    let synced_inactive = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[unheld]}}),
+    )
+    .await;
+    assert_eq!(
+        synced_inactive["outcome"]["confirmed_version_ids"],
+        json!([unheld])
+    );
+    assert_eq!(
+        synced_inactive["outcome"]["inactive_version_ids"],
+        json!([unheld])
+    );
+    assert_eq!(synced_inactive["outcome"]["missing_version_ids"], json!([]));
+    assert_eq!(
+        synced_inactive["next_call"],
+        json!({"argv":["schema","version","get",unheld]})
+    );
+    assert!(
+        synced_inactive["observations"]["activation"]
+            .as_str()
+            .unwrap()
+            .contains("next_call.args"),
+        "{synced_inactive}"
+    );
+    let resynced = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[unheld]}}),
+    )
+    .await;
+    assert_eq!(
+        resynced["outcome"]["inactive_version_ids"],
+        json!([]),
+        "already-held inactive version must not be reported as newly synced: {resynced}"
+    );
+    let schema_help = call(&tool, json!({"argv":["help","schema"]})).await;
+    let schema_help_text = schema_help["outcome"]["help"].as_str().unwrap();
+    assert!(
+        schema_help_text.contains("inactive_version_ids")
+            && schema_help_text.contains("next_call.args"),
+        "{schema_help}"
+    );
+    let collections_help = call(&tool, json!({"argv":["help","collections"]})).await;
+    assert!(
+        collections_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("every receiving node's node DID"),
+        "{collections_help}"
+    );
 }
 
 #[nuclei::test]
