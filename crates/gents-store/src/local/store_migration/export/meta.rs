@@ -188,7 +188,11 @@ fn collect_embedded_phase1_refs(
         }
         Collection::AgentMessage => {
             if let Some(pub_val) = fields.get("publication") {
-                collect_json_str_keys(pub_val, &["tool_call_doc_id", "close_doc_id"], refs);
+                collect_json_str_keys(
+                    pub_val,
+                    &["tool_call_doc_id", "close_doc_id", "origin_message_doc_id"],
+                    refs,
+                );
             }
             if let Some(blocks) = fields.get("blocks") {
                 if let Some(closing) = blocks.get("closing_documents").and_then(Value::as_array) {

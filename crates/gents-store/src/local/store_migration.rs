@@ -23,10 +23,13 @@ pub use admission::{
 };
 pub use attachments::{AttachmentExtractor, ExtractedAttachment};
 pub use catalog::{
-    check_migrated_create, collection_binding, collection_disposition, collection_tier,
-    edges_for_collection, gated_resource_spec, parent_field_precedes_stage, resource_stage,
-    Collection, CollectionBinding, CollectionDisposition, CreateGateVerdict, FkEdge,
-    GatedResourceSpec, MigrationStage, ParentField, ReplayPhase, FK_EDGES,
+    backfill_node_key_relations, check_migrated_create, collection_binding, collection_disposition,
+    collection_tier, edges_for_collection, field_reference_kind, gated_resource_spec,
+    is_import_coord, migrate_household_relation, parent_field_precedes_stage,
+    resolve_field_reference, resource_stage, subject_policy_type, AcpRelationDisposition,
+    Collection, CollectionBinding, CollectionDisposition, CreateGateVerdict, FieldReferenceKind,
+    FieldReferenceResolution, FkEdge, GatedResourceSpec, MigrationStage, ParentField, ReplayPhase,
+    FK_EDGES,
 };
 pub use deployment::{
     admit_deployment_migration, classify_promoted_journal, deployment_mode_of,

@@ -52,7 +52,7 @@ fn build_aad(collection_index: u32, offset: u64) -> [u8; 12] {
 }
 
 fn encrypt_record(
-    key: &[u8; 32],
+    cipher: &Aes256Gcm,
     nonce_prefix: [u8; 4],
     seq: u64,
     collection_index: u32,
@@ -63,16 +63,13 @@ fn encrypt_record(
     nonce_bytes[..4].copy_from_slice(&nonce_prefix);
     nonce_bytes[4..].copy_from_slice(&seq.to_le_bytes());
     let aad = build_aad(collection_index, offset);
-    let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key));
     let nonce = Nonce::from(nonce_bytes);
+    let payload = Payload {
+        msg: plaintext,
+        aad: &aad,
+    };
     let ciphertext = cipher
-        .encrypt(
-            &nonce,
-            Payload {
-                msg: plaintext,
-                aad: &aad,
-            },
-        )
+        .encrypt(&nonce, payload)
         .map_err(|_| StoreMigrationError::Export("encrypting spill record".to_owned()))?;
     let mut frame = Vec::with_capacity(NONCE_LEN + ciphertext.len());
     frame.extend_from_slice(&nonce_bytes);
@@ -80,7 +77,7 @@ fn encrypt_record(
     Ok(frame)
 }
 
-fn decrypt_record(key: &[u8; 32], handle: SpillHandle, frame: &[u8]) -> Result<Vec<u8>> {
+fn decrypt_record(cipher: &Aes256Gcm, handle: SpillHandle, frame: &[u8]) -> Result<Vec<u8>> {
     if frame.len() < NONCE_LEN + TAG_LEN {
         return Err(StoreMigrationError::Export(
             "truncated encrypted spill record".to_owned(),
@@ -91,16 +88,13 @@ fn decrypt_record(key: &[u8; 32], handle: SpillHandle, frame: &[u8]) -> Result<V
         .try_into()
         .map_err(|_| StoreMigrationError::Export("invalid spill nonce length".to_owned()))?;
     let aad = build_aad(handle.collection_index, handle.offset);
-    let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key));
     let nonce = Nonce::from(nonce_arr);
+    let payload = Payload {
+        msg: ciphertext,
+        aad: &aad,
+    };
     cipher
-        .decrypt(
-            &nonce,
-            Payload {
-                msg: ciphertext,
-                aad: &aad,
-            },
-        )
+        .decrypt(&nonce, payload)
         .map_err(|_| StoreMigrationError::Export("decrypting spill record".to_owned()))
 }
 
@@ -156,7 +150,7 @@ pub struct SpillWriter {
     dir: PathBuf,
     path: PathBuf,
     writer: Option<BufWriter<File>>,
-    key: Zeroizing<[u8; 32]>,
+    cipher: Option<Aes256Gcm>,
     nonce_prefix: [u8; 4],
     next_seq: u64,
     offset: u64,
@@ -165,6 +159,8 @@ pub struct SpillWriter {
 impl SpillWriter {
     pub fn create(dir: PathBuf, store_key: &StoreKey) -> Result<Self> {
         let key = derive_spill_key(store_key)?;
+        let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key));
+        drop(key);
         prepare_spill_dir(&dir)?;
         let mut suffix = [0u8; 16];
         let mut nonce_prefix = [0u8; 4];
@@ -178,7 +174,7 @@ impl SpillWriter {
             dir,
             path,
             writer: Some(BufWriter::with_capacity(256 * 1024, file)),
-            key,
+            cipher: Some(cipher),
             nonce_prefix,
             next_seq: 0,
             offset: 0,
@@ -192,6 +188,14 @@ impl SpillWriter {
     ) -> Result<SpillHandle> {
         let bytes = serde_json::to_vec(fields)?;
         self.append_bytes(collection_index, &bytes)
+    }
+
+    pub fn append_serialized_fields(
+        &mut self,
+        collection_index: u32,
+        json_bytes: &[u8],
+    ) -> Result<SpillHandle> {
+        self.append_bytes(collection_index, json_bytes)
     }
 
     pub fn append_tool_file_version(
@@ -211,8 +215,12 @@ impl SpillWriter {
             .checked_add(1)
             .ok_or_else(|| StoreMigrationError::Export("spill nonce sequence exhausted".into()))?;
         let offset = self.offset;
+        let cipher = self
+            .cipher
+            .as_ref()
+            .ok_or_else(|| StoreMigrationError::Export("spill writer already closed".to_owned()))?;
         let frame = encrypt_record(
-            &self.key,
+            cipher,
             self.nonce_prefix,
             seq,
             collection_index,
@@ -238,6 +246,10 @@ impl SpillWriter {
             .writer
             .take()
             .ok_or_else(|| StoreMigrationError::Export("spill writer already closed".to_owned()))?;
+        let cipher = self
+            .cipher
+            .take()
+            .ok_or_else(|| StoreMigrationError::Export("spill writer already closed".to_owned()))?;
         writer.flush()?;
         let file = writer
             .into_inner()
@@ -246,7 +258,7 @@ impl SpillWriter {
             dir: std::mem::take(&mut self.dir),
             path: std::mem::take(&mut self.path),
             file: Some(file),
-            key: self.key.clone(),
+            cipher,
             nonce_prefix: self.nonce_prefix,
             next_seq: self.next_seq,
             write_pos: self.offset,
@@ -270,7 +282,7 @@ pub struct SpillStore {
     dir: PathBuf,
     path: PathBuf,
     file: Option<File>,
-    key: Zeroizing<[u8; 32]>,
+    cipher: Aes256Gcm,
     nonce_prefix: [u8; 4],
     next_seq: u64,
     write_pos: u64,
@@ -308,7 +320,7 @@ impl SpillStore {
             .ok_or_else(|| StoreMigrationError::Export("spill nonce sequence exhausted".into()))?;
         let offset = self.write_pos;
         let frame = encrypt_record(
-            &self.key,
+            &self.cipher,
             self.nonce_prefix,
             seq,
             collection_index,
@@ -339,7 +351,7 @@ impl SpillStore {
             .ok_or_else(|| StoreMigrationError::Export("spill store already closed".to_owned()))?;
         let mut buf = vec![0u8; len];
         read_exact_at(file, &mut buf, handle.offset)?;
-        decrypt_record(&self.key, handle, &buf)
+        decrypt_record(&self.cipher, handle, &buf)
     }
 }
 

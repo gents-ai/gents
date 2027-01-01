@@ -11,7 +11,9 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use serde_json::json;
 
 use super::super::*;
-use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::legacy_fixtures::{
+    create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
+};
 use super::{create_as, exec_as, grant_agent_nac, open_encrypted_node, TestResult};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::{ProtectedBackendStore, LINEAGE_VERSION};
@@ -41,8 +43,9 @@ async fn real_pre_governed_lineage_3_home_extracts_both_media_formats_and_preser
     let fixture = create_legacy_pre_governed_home(83, 3).await?;
     let agent_binding = provision_agent_identity(fixture.node.as_ref())?;
     let agent_did = identity::Did::new(&agent_binding.agent_did)?;
-    let ids = HomePolicyIds::node_store();
-    let household_id = ids.id(BuiltInPolicy::Household);
+    let legacy_household_id = legacy_rc8_household_policy_id();
+    let household_id = legacy_household_id.as_str();
+    let node_did = identity::Did::new(fixture.node.did())?;
 
     let payload_a = b"rc8-persisted-media-payload-bytes";
     let payload_b = b"rc8-document-source-kind-bytes";
@@ -78,6 +81,50 @@ async fn real_pre_governed_lineage_3_home_extracts_both_media_formats_and_preser
     .await?;
 
     let acp = src.document_acp();
+    for rel in ["runtime_reader", "attestor"] {
+        acp.add_actor_relationship(
+            &fixture.owner,
+            &node_did,
+            household_id,
+            "nodes",
+            &old_node_doc,
+            rel,
+            &[],
+        )
+        .await?;
+    }
+    let old_tenant_doc = create_as(
+        &src,
+        &node_did,
+        "Tenant",
+        &format!(
+            r#"mutation {{ create_Tenant(input: {{ tenant_id: "default", node_did: "{}", display_name: "Default", default_tenant: true, created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
+            fixture.node.did()
+        ),
+    )
+    .await?;
+    acp.add_relationship(
+        &node_did,
+        acp::Subject::entity_set("nodes", &old_node_doc, ""),
+        household_id,
+        "tenants",
+        &old_tenant_doc,
+        "parent",
+        &[],
+    )
+    .await?;
+    for rel in ["tenant_owner", "mailbox_recipient"] {
+        acp.add_actor_relationship(
+            &node_did,
+            &fixture.owner,
+            household_id,
+            "tenants",
+            &old_tenant_doc,
+            rel,
+            &[],
+        )
+        .await?;
+    }
     acp.add_relationship(
         &fixture.owner,
         acp::Subject::entity_set("nodes", &old_node_doc, ""),
@@ -288,6 +335,41 @@ async fn real_pre_governed_lineage_3_home_extracts_both_media_formats_and_preser
     drop(preflight);
 
     let promoted = open_encrypted_node(&fixture.data, &fixture.key, fixture.node.did()).await?;
+    let target_household = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let nodes = exec_as(&promoted, &fixture.owner, "{ Node { _docID } }").await?;
+    let new_node_id = gents_protocol::graphql::graphql_rows_from_response(&nodes, "Node")[0]
+        ["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let promoted_acp = promoted.document_acp();
+    assert!(
+        promoted_acp
+            .check_named_permission(
+                &node_did,
+                "create_tenant",
+                target_household,
+                "nodes",
+                &new_node_id
+            )
+            .await?
+    );
+    assert!(
+        !promoted_acp
+            .check_named_permission(&node_did, "update", target_household, "nodes", &new_node_id)
+            .await?
+    );
+    let tenants = exec_as(&promoted, &fixture.owner, "{ Tenant { _docID _nodeID } }").await?;
+    let tenant_rows = gents_protocol::graphql::graphql_rows_from_response(&tenants, "Tenant");
+    assert_eq!(tenant_rows.len(), 1);
+    assert_eq!(tenant_rows[0]["_nodeID"], new_node_id);
+    let new_tenant_id = tenant_rows[0]["_docID"].as_str().unwrap();
+    let tenant_rels = promoted_acp
+        .list_relationships(&node_did, target_household, "tenants", new_tenant_id)
+        .await?;
+    assert!(!tenant_rels
+        .iter()
+        .any(|r| r.relation == "mailbox_recipient"));
     let atts = exec_as(
         &promoted,
         &fixture.owner,

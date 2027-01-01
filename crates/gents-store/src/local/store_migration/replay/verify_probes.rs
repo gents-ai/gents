@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
+use futures::stream::{self, StreamExt as _};
 use gents_protocol::schemas::HomePolicyIds;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
@@ -13,25 +14,28 @@ use super::verify_acp::{
     verify_acp_relationship_parity, verify_external_owner_nac_posture,
     verify_projection_acp_bindings,
 };
-use super::{ResolvedCustomCollection, ResolvedDoc};
+use super::{AcpVerifyEntry, ResolvedCustomCollection};
 use crate::config_client::ConfigAccess;
-use crate::local::backend_protection::{require_runtime_may_start, validate_policy_binding};
-use crate::local::store_migration::catalog::Collection;
+use crate::local::backend_protection::{
+    migration_worker_count, require_runtime_may_start, validate_policy_binding,
+};
 use crate::local::store_migration::verify::VerifyChecks;
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
 
 pub(super) struct VerificationInput<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
+    pub(super) from_lineage: u64,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_did: &'a str,
-    pub(super) ordered_docs: &'a [ResolvedDoc],
+    pub(super) acp_verify_entries: &'a Arc<Vec<AcpVerifyEntry>>,
+    pub(super) expected_agents: &'a RapidHashSet<String>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) expected_counts: &'a BTreeMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
     pub(super) external_owners: &'a BTreeSet<String>,
-    pub(super) remap: &'a RemapTable,
-    pub(super) target_schemas: &'a RapidHashMap<String, CollectionVersion>,
+    pub(super) remap: &'a Arc<RemapTable>,
+    pub(super) target_schemas: &'a Arc<RapidHashMap<String, CollectionVersion>>,
     pub(super) target_ids: &'a HomePolicyIds,
 }
 
@@ -54,7 +58,7 @@ pub(super) async fn run_pre_seal_verification(
         input.staged,
         input.nac_owner,
         input.node_did,
-        input.ordered_docs,
+        input.expected_agents,
     )
     .await;
     let write_ok = verify_nac_write_posture(input.staged, input.nac_owner, input.node_did).await;
@@ -91,21 +95,39 @@ async fn verify_doc_counts(
     nac_owner: &identity::Did,
     expected_counts: &BTreeMap<String, usize>,
 ) -> bool {
-    for (collection_name, &expected) in expected_counts {
-        let query = format!("{{ {collection_name} {{ _docID }} }}");
-        let Ok(val) = ConfigAccess::read_local_as_nac_owner(
-            staged,
-            nac_owner,
-            &query,
-            "store_migration.verify_count",
-        )
-        .await
-        else {
-            return false;
-        };
-        let actual =
-            gents_protocol::graphql::graphql_rows_from_response(&val, collection_name).len();
-        if actual != expected {
+    let concurrency = migration_worker_count();
+    let entries: Vec<(String, usize)> = expected_counts
+        .iter()
+        .map(|(name, &expected)| (name.clone(), expected))
+        .collect();
+    let mut checks = stream::iter(entries)
+        .map(|(collection_name, expected)| {
+            let staged = Arc::clone(staged);
+            let nac_owner = nac_owner.clone();
+            nuclei::spawn(async move {
+                let query = format!("{{ COUNT({collection_name}: {{}}) }}");
+                let Ok(val) = ConfigAccess::read_local_as_nac_owner(
+                    &staged,
+                    &nac_owner,
+                    &query,
+                    "store_migration.verify_count",
+                )
+                .await
+                else {
+                    return false;
+                };
+                let actual = val
+                    .pointer("/data/COUNT")
+                    .and_then(Value::as_u64)
+                    .and_then(|count| usize::try_from(count).ok());
+                actual == Some(expected)
+            })
+            .join()
+        })
+        .buffer_unordered(concurrency);
+
+    while let Some(joined) = checks.next().await {
+        if !matches!(joined, Ok(true)) {
             return false;
         }
     }
@@ -116,13 +138,8 @@ async fn verify_identity_parity(
     staged: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
     node_did: &str,
-    ordered_docs: &[ResolvedDoc],
+    expected_agents: &RapidHashSet<String>,
 ) -> bool {
-    let expected_agents: RapidHashSet<String> = ordered_docs
-        .iter()
-        .filter(|entry| entry.doc.collection == Collection::Agent)
-        .filter_map(|entry| entry.doc.meta.get("agent_did").map(str::to_owned))
-        .collect();
     let observed_agents = ConfigAccess::read_local_as_nac_owner(
         staged,
         nac_owner,
@@ -143,7 +160,7 @@ async fn verify_identity_parity(
     .unwrap_or_default();
     staged.nac_manager().owner().await.as_ref() == Some(nac_owner)
         && staged.node_identity_did() == Some(node_did)
-        && observed_agents == expected_agents
+        && &observed_agents == expected_agents
 }
 
 async fn verify_acp_read_probe(

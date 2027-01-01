@@ -3,6 +3,7 @@ import Proofs.Store.StoreMigration.ManifestContract
 import Proofs.Store.StoreMigration.Deployment
 import Proofs.Store.StoreMigration.Ownership
 import Proofs.Store.StoreMigration.CreateGates
+import Proofs.Store.StoreMigration.AcpRelationMigration
 import Proofs.Store.StoreMigration.CollectionCatalog
 import Proofs.Store.StoreMigration.RemapReplay
 import Proofs.Store.StoreMigration.Snapshot
@@ -80,5 +81,27 @@ def rc9CreateGatesFamily :
     Conformance.Family CreateGates.Rc9CreateGateCase CreateGates.CreateGateVerdict :=
   { inputs := CreateGates.rc9AuthorizedMigrationCases ++ CreateGates.rc9RefusedMigrationCases
     model := CreateGates.evaluateRc9CreateGateCase }
+
+@[conformance_family]
+def acpRelationMigrationFamily :
+    Conformance.Family AcpRelationMigration.AcpRelationMigrationCase
+      AcpRelationMigration.AcpRelationDisposition :=
+  { inputs := AcpRelationMigration.acpRelationMigrationCases
+    model := fun i =>
+      AcpRelationMigration.migrateHouseholdRelation i.targetResource i.relation i.subjectType }
+
+@[conformance_family]
+def nodeKeyBackfillFamily :
+    Conformance.Family AcpRelationMigration.NodeKeyBackfillCase (List String) :=
+  { inputs := AcpRelationMigration.nodeKeyBackfillCases
+    model := fun i =>
+      AcpRelationMigration.backfillNodeKeyRelations i.fromLineage i.existingNodeKeyRels }
+
+@[conformance_family]
+def fieldReferenceResolutionFamily :
+    Conformance.Family FieldReferenceCase FieldReferenceResolution :=
+  { inputs := fieldReferenceResolutionCases
+    model := fun i =>
+      resolveFieldReference i.collection i.field i.value i.mappedCollection }
 
 end StoreMigration

@@ -4,7 +4,9 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use serde_json::json;
 
 use super::super::*;
-use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::legacy_fixtures::{
+    create_legacy_pre_governed_home, legacy_rc8_household_policy_id, open_legacy_node,
+};
 use super::{create_actor_did, create_as, exec_as, open_encrypted_node, TestResult};
 use crate::identity::{provision_agent_identity, GrantSet};
 use crate::local::home;
@@ -16,7 +18,8 @@ async fn participant_enrollment_grant_rewrites_agent_invoker_tuples_and_preserve
     let fixture = create_legacy_pre_governed_home(95, 4).await?;
     let participant = create_actor_did(&fixture.home, "participant").await?;
     let agent_binding = provision_agent_identity(fixture.node.as_ref())?;
-    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    let household_id = legacy_rc8_household_policy_id();
+    let household_id = household_id.as_str();
     let owner_ctx =
         defra_core::RequestContext::default().with_identity(Some(fixture.owner.to_string()));
     let nd = fixture.node.did();
@@ -123,9 +126,10 @@ async fn participant_enrollment_grant_rewrites_agent_invoker_tuples_and_preserve
                 .await?
         );
     }
+    let target_household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
     let rels = promoted
         .document_acp()
-        .list_relationships(&fixture.owner, household_id, "agents", &new_agent)
+        .list_relationships(&fixture.owner, target_household_id, "agents", &new_agent)
         .await?;
     assert!(rels
         .iter()
