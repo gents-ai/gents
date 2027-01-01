@@ -3,7 +3,9 @@ use super::ControlUpdateOutcome;
 use super::DocumentRuntimeView;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
-use gents_documents::{config_projection, InferenceBackendObservation, Trigger};
+use gents_documents::{
+    config_projection, BackendModelCatalog, InferenceBackendObservation, Trigger,
+};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -158,33 +160,39 @@ pub(crate) async fn trigger_config_changed(
     Ok(false)
 }
 
-/// Observations without the probe times, which no resolution reads.
-fn without_probe_times(
-    observations: &RapidHashMap<String, InferenceBackendObservation>,
-) -> RapidHashMap<&str, InferenceBackendObservation> {
-    observations
-        .iter()
-        .map(|(backend_id, observation)| {
-            let mut observation = observation.clone();
-            observation.last_probe = None;
-            for catalog in &mut observation.catalogs {
-                catalog.observed_at.clear();
-            }
-            (backend_id.as_str(), observation)
+/// Whether two observations of a backend differ at most in their probe times,
+/// which no resolution reads.
+fn observation_config_eq(
+    left: &InferenceBackendObservation,
+    right: &InferenceBackendObservation,
+) -> bool {
+    let InferenceBackendObservation {
+        metadata_doc_id,
+        backend_id,
+        catalogs,
+        probe_status,
+        last_probe: _,
+    } = left;
+    *metadata_doc_id == right.metadata_doc_id
+        && *backend_id == right.backend_id
+        && *probe_status == right.probe_status
+        && catalogs.len() == right.catalogs.len()
+        && catalogs.iter().zip(&right.catalogs).all(|(left, right)| {
+            let BackendModelCatalog {
+                node_did,
+                observed_at: _,
+                models,
+            } = left;
+            *node_did == right.node_did && *models == right.models
         })
-        .collect()
 }
 
 pub(crate) async fn observation_config_changed(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
     reader_did: &str,
-    doc_ids: &RapidHashSet<String>,
     view: &DocumentRuntimeView,
 ) -> Result<bool> {
-    if doc_ids.is_empty() {
-        return Ok(false);
-    }
     anyhow::ensure!(
         view.node.value.node_did == node_did,
         "runtime view owner mismatch"
@@ -197,7 +205,7 @@ pub(crate) async fn observation_config_changed(
     );
     let owner = node_did.to_owned();
     let node_doc_id = view.node.doc_id.clone();
-    let (data, contained) = ConfigAccess::transact_local_readonly(
+    let (data, mut contained) = ConfigAccess::transact_local_readonly(
         node,
         Some(reader),
         "check_backend_observation_changes",
@@ -220,23 +228,20 @@ pub(crate) async fn observation_config_changed(
         },
     )
     .await?;
+    contained.extend(view.contained_backends.iter().cloned());
     let mut backends = view.backends.clone();
-    // A backend the view left out has nothing to compare with.
-    let changes_unloaded_backend = data[name].as_array().into_iter().flatten().any(|row| {
-        row["_docID"]
-            .as_str()
-            .is_some_and(|id| doc_ids.contains(id))
-            && !row["backend_id"]
-                .as_str()
-                .is_some_and(|id| backends.contains_key(id))
-    });
-    if changes_unloaded_backend {
-        return Ok(true);
-    }
-    let current =
+    backends.extend(view.unobservable_backends.clone());
+    let (observations, _) =
         super::load::backend_observations(Some(&data), node_did, &contained, &mut backends)?;
-    Ok(backends.len() != view.backends.len()
-        || without_probe_times(&current) != without_probe_times(&view.backend_observations))
+    let same_backends = backends.len() == view.backends.len()
+        && backends.keys().all(|id| view.backends.contains_key(id));
+    let same_observations = observations.len() == view.backend_observations.len()
+        && observations.iter().all(|(id, observation)| {
+            view.backend_observations
+                .get(id)
+                .is_some_and(|loaded| observation_config_eq(observation, loaded))
+        });
+    Ok(!same_backends || !same_observations)
 }
 
 #[cfg(test)]

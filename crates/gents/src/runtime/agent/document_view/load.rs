@@ -120,6 +120,8 @@ pub(crate) async fn load_document_runtime_view_as(
                     event_sources: decode.scoped_records(Collection::EventSource)?,
                     tool_services: decode.records(Collection::ToolServiceRegistry)?,
                     backend_observations: RapidHashMap::new(),
+                    unobservable_backends: RapidHashMap::new(),
+                    contained_backends: RapidHashSet::new(),
                     unknown_kind_backends: decode.unknown_kind_backends,
                     oauth_accounts: gents_inference::auth::credential::NodeOAuthAccounts::default(),
                     has_oauth_broker: gents_inference::auth::credential::node_oauth_broker(node)
@@ -151,7 +153,14 @@ pub(crate) async fn load_document_runtime_view_as(
                     event_sources,
                     tool_services,
                 );
-                view.backend_observations =
+                view.contained_backends = view
+                    .backends
+                    .values()
+                    .map(|record| &record.doc_id)
+                    .filter(|doc_id| contained.contains(*doc_id))
+                    .cloned()
+                    .collect();
+                (view.backend_observations, view.unobservable_backends) =
                     backend_observations(decode.data, &owner, &contained, &mut view.backends)?;
                 let agents = view
                     .agents
@@ -186,14 +195,19 @@ where
     T::deserialize(canonical).with_context(|| format!("decoding {name} {id:?}"))
 }
 
+type BackendRecords = RapidHashMap<String, DocumentRecord<InferenceBackend>>;
+
 /// The observation of each backend, and the backends left out because of
 /// theirs (Lean `Identity.ConfigurationAdmission.observationFault`).
 pub(super) fn backend_observations(
     data: Option<&serde_json::Value>,
     owner: &str,
     contained: &RapidHashSet<String>,
-    backends: &mut RapidHashMap<String, DocumentRecord<InferenceBackend>>,
-) -> Result<RapidHashMap<String, InferenceBackendObservation>> {
+    backends: &mut BackendRecords,
+) -> Result<(
+    RapidHashMap<String, InferenceBackendObservation>,
+    BackendRecords,
+)> {
     let name = gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME;
     let rows = data
         .and_then(|data| data.get(name))
@@ -245,10 +259,11 @@ pub(super) fn backend_observations(
             Err(error) => return Err(error),
         }
     }
-    for backend_id in unreadable {
-        backends.remove(&backend_id);
-    }
-    Ok(observations)
+    let left_out = unreadable
+        .into_iter()
+        .filter_map(|backend_id| backends.remove_entry(&backend_id))
+        .collect();
+    Ok((observations, left_out))
 }
 
 struct ViewDecoder<'a> {

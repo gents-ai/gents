@@ -653,23 +653,21 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
 
                 if !batch_relevant && !observations.is_empty() {
-                    batch_relevant = observations.force_reload
-                        || document_view::observation_config_changed(
-                            &node,
-                            &node_did,
-                            resolve_context.identity.did(),
-                            &observations.doc_ids,
-                            &document_view,
-                        )
-                        .await
-                        .unwrap_or_else(|error| {
-                            tracing::error!(
-                                node_did = %node_did,
-                                error = %error,
-                                "runtime control watcher failed to inspect backend observation updates; forcing full resync"
-                            );
-                            true
-                        });
+                    batch_relevant = document_view::observation_config_changed(
+                        &node,
+                        &node_did,
+                        resolve_context.identity.did(),
+                        &document_view,
+                    )
+                    .await
+                    .unwrap_or_else(|error| {
+                        tracing::error!(
+                            node_did = %node_did,
+                            error = %error,
+                            "runtime control watcher failed to inspect backend observation updates; forcing full resync"
+                        );
+                        true
+                    });
                     batch_has_remote |= batch_relevant && observations.has_remote;
                 }
 
