@@ -2288,6 +2288,46 @@ async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
         .await;
 }
 
+/// A change to a session that is not open, told during a read, reads nothing, so no rest may
+/// hold back the change to an open one that follows.
+#[nuclei::test]
+async fn a_change_to_an_unopened_session_during_a_read_arms_no_rest() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+    open(&shell, "s1");
+    shell.until(|update| is_opened(update, "s1")).await;
+
+    let mut held = fake.hold_answer("AgentMessage");
+    let node = &fake.node;
+    node.text(&request, 1, MessageRole::Assistant, "first reply")
+        .await;
+    fake.scope_changed("AgentMessage", "s1", OWNER);
+    held.answered().await;
+    fake.scope_changed("AgentMessage", "another", OWNER);
+    // A read held this long would rest the longest after it, 2 s.
+    nuclei::time::sleep(Duration::from_secs(2)).await;
+    drop(held);
+    shell
+        .until(|update| format!("{update:?}").contains("first reply"))
+        .await;
+
+    node.text(&request, 2, MessageRole::Assistant, "second reply")
+        .await;
+    let told = std::time::Instant::now();
+    fake.scope_changed("AgentMessage", "s1", OWNER);
+    shell
+        .until(|update| format!("{update:?}").contains("second reply"))
+        .await;
+    assert!(told.elapsed() < Duration::from_millis(1500));
+}
+
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);

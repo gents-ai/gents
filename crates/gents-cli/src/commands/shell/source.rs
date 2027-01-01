@@ -444,13 +444,15 @@ impl Stale {
         self.all_touched || self.touched.contains(session)
     }
 
+    /// Whether `session`, or a subagent of it in `children`, is among what changed.
+    fn names(&self, session: &str, children: &[SessionScope]) -> bool {
+        let child_touched = || children.iter().any(|child| self.touches(&child.session_id));
+        self.touches(session) || self.activities && child_touched()
+    }
+
     /// Whether anything read for the open session `asked` may have changed.
     fn concerns(&self, asked: &Asking) -> bool {
-        let child_touched = || {
-            let mut children = asked.children.iter();
-            children.any(|child| self.touches(&child.session_id))
-        };
-        self.sessions() || self.touches(&asked.session) || self.activities && child_touched()
+        self.sessions() || self.names(&asked.session, &asked.children)
     }
 
     /// Whether the sessions, the running turns and the subagents are read.
@@ -2796,7 +2798,11 @@ impl Source {
                 self.owe(again);
             }
         }
-        if self.chat_again.is_some() {
+        let runnable = self
+            .chat_again
+            .as_ref()
+            .is_some_and(|owed| self.runnable(owed));
+        if runnable {
             self.chat_resting = true;
             let rest = self.chat_began.elapsed().clamp(CHAT_REST, CHAT_REST_MAX);
             let due = self.watching.clone();
@@ -2808,7 +2814,22 @@ impl Source {
                     () = due.closed() => {}
                 }
             });
+        } else if !self.node_waiting {
+            self.chat_again = None;
         }
+    }
+
+    /// Whether `reread_chat` would read anything of `owed` now, so that it is worth a rest.
+    fn runnable(&self, owed: &Stale) -> bool {
+        self.feed_failed
+            || CHAT
+                .into_iter()
+                .any(|collection| !self.chat_live.contains(collection))
+            || !self.node_waiting && owed.sessions()
+            || self
+                .chats
+                .keys()
+                .any(|session| owed.names(session, &self.child_scopes(session)))
     }
 
     /// Counts a model call change for the open sessions `change` names, or for every one when
