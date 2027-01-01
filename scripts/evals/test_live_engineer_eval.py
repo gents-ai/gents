@@ -823,6 +823,19 @@ class LiveEngineerEvalTests(unittest.TestCase):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
                           "--stagger", "0", *arguments, **environment)
 
+    def test_ladder_respects_a_budget_smaller_than_the_shard_count(self):
+        result = self.run_full("--concurrency", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.result()["shards"], 2)
+        self.assertEqual(sorted((r["GENTS_EVAL_SHARD"], r["argv"][2]) for r in self.records()),
+                         [("1/2", "1"), ("2/2", "1")])
+
+    def test_ladder_distributes_the_remaining_trial_slots(self):
+        result = self.run_full("--concurrency", "7", "--shards", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted((r["GENTS_EVAL_SHARD"], r["argv"][2]) for r in self.records()),
+                         [("1/3", "3"), ("2/3", "2"), ("3/3", "2")])
+
     def test_ladder_passes_when_every_rung_meets_its_floor(self):
         result = self.run_full("--seed-base", "2000", GENTS_EVAL_AGENT_MEMORY="off")
         self.assertEqual(result.returncode, 0, result.stderr)
