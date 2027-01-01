@@ -2,6 +2,10 @@
 #[path = "cli_bulletin_operator.rs"]
 mod cli_bulletin_operator;
 
+#[cfg(feature = "vera")]
+#[path = "cli_interrupt_grant.rs"]
+mod cli_interrupt_grant;
+
 use crate::support::*;
 
 #[cfg(feature = "vera")]

@@ -260,6 +260,27 @@ enum ClaimRefused {
     Drained,
 }
 
+enum InterruptClaim {
+    Defer,
+    Uncovered,
+    Record(i64),
+}
+
+fn interrupt_claim(
+    parent_owed: bool,
+    marker: &crate::session::interrupt_marker::SessionMarker,
+    creates_session: bool,
+) -> InterruptClaim {
+    use crate::session::interrupt_marker::{claim_record, SessionMarker};
+    if parent_owed && *marker == SessionMarker::Unreadable {
+        return InterruptClaim::Defer;
+    }
+    match claim_record(marker, creates_session) {
+        Some(generation) => InterruptClaim::Record(generation),
+        None => InterruptClaim::Uncovered,
+    }
+}
+
 /// The claim reads the session's interrupt marker by id and records its
 /// generation on the claimed row, so an interrupt that commits first aborts
 /// the claim and one that commits later passes what it recorded
@@ -350,19 +371,18 @@ where
                     .await?;
                     return Ok(None);
                 }
+                let parent_owed = match (access.local_node(), rows[0]["_filed_underID"].as_str()) {
+                    (Some(node), Some(session)) => {
+                        crate::session::interrupt_marker::parent_owed(txn, node, session).await?
+                    }
+                    _ => false,
+                };
                 let marker = crate::session::interrupt_marker::session_marker_in_txn(
                     txn,
                     &request.node_did,
                     &request.session_id,
                 )
                 .await?;
-                if marker == crate::session::interrupt_marker::SessionMarker::Unreadable {
-                    if let (Some(node), Some(session)) = (access.local_node(), rows[0]["_filed_underID"].as_str()) {
-                        if crate::session::interrupt_marker::parent_owed(txn, node, session).await? {
-                            return Ok(None);
-                        }
-                    }
-                }
                 let creates_session = request.purpose
                     == gents_protocol::request_admission::RequestPurpose::Normal
                     && !capture_background_snapshot;
@@ -407,13 +427,15 @@ where
                         return Ok(None);
                     }
                 }
-                let Some(recorded_at_claim) =
-                    crate::session::interrupt_marker::claim_record(&marker, creates_session)
-                else {
-                    return Err(super::ClaimAdmissionError::Uncovered {
-                        session_id: request.session_id.clone(),
+                let recorded_at_claim = match interrupt_claim(parent_owed, &marker, creates_session) {
+                    InterruptClaim::Defer => return Ok(None),
+                    InterruptClaim::Uncovered => {
+                        return Err(super::ClaimAdmissionError::Uncovered {
+                            session_id: request.session_id.clone(),
+                        }
+                        .into());
                     }
-                    .into());
+                    InterruptClaim::Record(generation) => generation,
                 };
                 if let crate::session::interrupt_marker::SessionMarker::Found(marker) = &marker {
                     if super::queue::is_scheduled_automated_wake(request)
@@ -1413,6 +1435,46 @@ impl RequestLifecycle {
             folded_selection,
         }))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn interrupt_claim_admission_matches_the_lean_decision() {
+    use crate::session::interrupt_marker::{InterruptMarker, SessionMarker};
+    use gents_lean_vocab::families::event_delivery_watcher_interrupt_claim as family;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum MarkerObservation {
+        Found,
+        NoSession,
+        Unreadable,
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum InterruptAdmission {
+        Defer,
+        Uncovered,
+        Record,
+    }
+
+    family::replay::<InterruptAdmission, MarkerObservation>(|input| {
+        let marker = match input.read {
+            MarkerObservation::Found => SessionMarker::Found(InterruptMarker {
+                doc_id: "marker".into(),
+                generation: 3,
+                interrupted_at: None,
+            }),
+            MarkerObservation::NoSession => SessionMarker::NoSession,
+            MarkerObservation::Unreadable => SessionMarker::Unreadable,
+        };
+        match interrupt_claim(input.parent_owed, &marker, input.creates_session) {
+            InterruptClaim::Defer => InterruptAdmission::Defer,
+            InterruptClaim::Uncovered => InterruptAdmission::Uncovered,
+            InterruptClaim::Record(_) => InterruptAdmission::Record,
+        }
+    });
 }
 
 #[cfg(test)]

@@ -29,7 +29,10 @@ pub async fn interrupt_parent_owed(
         .await
         .map_err(OwedPassError::Report)?;
     Ok(entries.iter().any(|entry| {
-        matches!(standing_of(entry), OwedStanding::Sending | OwedStanding::HeldBehind) && entry.resource == "session_interrupts"
+        matches!(
+            standing_of(entry),
+            OwedStanding::Sending | OwedStanding::HeldBehind
+        ) && entry.resource == "session_interrupts"
             && matches!(&entry.what, acp::OwedWhat::Change {
                 op: acp::OwedOp::Add,
                 relation,

@@ -235,6 +235,15 @@ impl DeviceHome {
         &self,
         pinc: Option<defra_node::PincConfig>,
     ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
+        self.serve_with_extensions(pinc, gents_store::node_extension::Extensions::none())
+            .await
+    }
+
+    pub async fn serve_with_extensions(
+        &self,
+        pinc: Option<defra_node::PincConfig>,
+        mut extensions: gents_store::node_extension::Extensions,
+    ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
         let desk = if pinc.is_some() {
             crate::HomeDesk::open_async(self.data.clone(), self.key.duplicate())
                 .await?
@@ -247,7 +256,6 @@ impl DeviceHome {
                 desk.clone(),
             ))
         });
-        let mut extensions = gents_store::node_extension::Extensions::default();
         if let Some(desk) = &desk {
             extensions.attach(desk.clone())?;
         }

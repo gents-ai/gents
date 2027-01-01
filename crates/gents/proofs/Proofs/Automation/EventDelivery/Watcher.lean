@@ -182,18 +182,42 @@ the ordinary refusal. -/
 def waitsForInterruptGrant (expired parentOwed markerVisible : Bool) : Bool :=
   !offersPending expired (if parentOwed && !markerVisible then .awaited else .published)
 
+inductive MarkerObservation where
+  | found | noSession | unreadable
+  deriving DecidableEq, Repr, Lean.ToJson
+
+inductive InterruptAdmission where
+  | defer | uncovered | record
+  deriving DecidableEq, Repr, Lean.ToJson
+
 open SessionQueue.InterruptGeneration in
-/-- Waiting precedes claim admission. No unreadable marker can supply a generation,
-including while the grant is being delivered. -/
-def interruptClaim (expired parentOwed : Bool) (read : MarkerRead) (createsSession : Bool) :
-    Option (Option Generation) :=
-  if waitsForInterruptGrant expired parentOwed (match read with | .unreadable => false | _ => true)
-  then none else some (claimRecord read createsSession)
+/-- A live claim samples the session owner's outstanding grant before reading
+the marker. Expiry has already been settled. The generation is recorded by
+`claimRecord`; its value does not affect admission. External premise: once
+the provider drops the owed entry for a settled grant, a subsequent marker
+read reflects the grant. -/
+def interruptClaim (parentOwed : Bool) (read : MarkerObservation) (createsSession : Bool) :
+    InterruptAdmission :=
+  if waitsForInterruptGrant false parentOwed (read != .unreadable) then .defer
+  else
+    let marker := match read with
+      | .found => MarkerRead.found 0
+      | .noSession => MarkerRead.noSession
+      | .unreadable => MarkerRead.unreadable
+    if (claimRecord marker createsSession).isSome then .record else .uncovered
 
 theorem only_owed_unreadable_waits (owed createsSession : Bool) :
-    interruptClaim false owed .unreadable createsSession =
-      (if owed then none else some none) := by
+    interruptClaim owed .unreadable createsSession =
+      (if owed then .defer else .uncovered) := by
   cases owed <;> rfl
+
+open SessionQueue.InterruptGeneration in
+theorem recording_requires_a_generation (owed createsSession : Bool) (read : MarkerRead) :
+    interruptClaim owed (match read with
+      | .found _ => .found | .noSession => .noSession | .unreadable => .unreadable)
+      createsSession = .record ↔ (claimRecord read createsSession).isSome = true := by
+  cases read <;> cases owed <;> cases createsSession <;>
+    simp [interruptClaim, waitsForInterruptGrant, offersPending, claimRecord]
 
 theorem awaiting_marker_withholds_live_request :
     waitsForInterruptGrant false true false = true := rfl
