@@ -120,13 +120,7 @@ export function LocalStep({
         submitting={submitting}
         onChange={onBackendNameChange}
       />
-      {onDetect ? (
-        <LocalDetectionHint detection={detection} />
-      ) : (
-        <p className="muted small">
-          Enter the server URL and model as seen from the remote node.
-        </p>
-      )}
+      <LocalDetectionHint detection={onDetect ? detection : undefined} />
       {detection.status === "found" && detection.models.length > 0 ? (
         <label className="field">
           <span>Model</span>
@@ -384,21 +378,14 @@ export function GrokStep({
   );
 }
 
-function LocalDetectionHint({ detection }: { detection: Detection }) {
-  if (detection.status === "found") {
-    return (
-      <p className="muted small">
-        Detected a running server at {detection.url}.
-      </p>
-    );
+function LocalDetectionHint({ detection }: { detection: Detection | undefined }) {
+  let hint;
+  if (!detection) {
+    hint = "Enter the server URL and model as seen from the remote node.";
+  } else if (detection.status === "found") {
+    hint = `Detected a running server at ${detection.url}.`;
+  } else if (detection.status === "none") {
+    hint = "No local server detected. Start one (Ollama or llama-server), then Detect.";
   }
-  if (detection.status === "none") {
-    return (
-      <p className="muted small">
-        No local server detected. Start one (Ollama or llama-server), then
-        Detect.
-      </p>
-    );
-  }
-  return null;
+  return hint ? <p className="muted small">{hint}</p> : null;
 }
