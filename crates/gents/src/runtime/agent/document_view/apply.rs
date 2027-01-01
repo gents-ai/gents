@@ -3,7 +3,7 @@ use super::ControlUpdateOutcome;
 use super::DocumentRuntimeView;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
-use gents_documents::{config_projection, Trigger};
+use gents_documents::{config_projection, InferenceBackendObservation, Trigger};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -156,6 +156,87 @@ pub(crate) async fn trigger_config_changed(
     }
 
     Ok(false)
+}
+
+/// Observations without the probe times, which no resolution reads.
+fn without_probe_times(
+    observations: &RapidHashMap<String, InferenceBackendObservation>,
+) -> RapidHashMap<&str, InferenceBackendObservation> {
+    observations
+        .iter()
+        .map(|(backend_id, observation)| {
+            let mut observation = observation.clone();
+            observation.last_probe = None;
+            for catalog in &mut observation.catalogs {
+                catalog.observed_at.clear();
+            }
+            (backend_id.as_str(), observation)
+        })
+        .collect()
+}
+
+pub(crate) async fn observation_config_changed(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    reader_did: &str,
+    doc_ids: &RapidHashSet<String>,
+    view: &DocumentRuntimeView,
+) -> Result<bool> {
+    if doc_ids.is_empty() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        view.node.value.node_did == node_did,
+        "runtime view owner mismatch"
+    );
+    let reader = identity::Did::new(reader_did.to_owned()).context("invalid runtime reader DID")?;
+    let name = gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME;
+    let query = format!(
+        "{{ {} }}",
+        gents_inference::backends::registry::backend_observations_query_root(node_did)?
+    );
+    let owner = node_did.to_owned();
+    let node_doc_id = view.node.doc_id.clone();
+    let (data, contained) = ConfigAccess::transact_local_readonly(
+        node,
+        Some(reader),
+        "check_backend_observation_changes",
+        move |txn| {
+            let query = query.clone();
+            let owner = owner.clone();
+            let node_doc_id = node_doc_id.clone();
+            Box::pin(async move {
+                let mut admission =
+                    gents_store::config_client::ConfigurationRows::begin(txn, &owner, &node_doc_id)
+                        .await?;
+                let mut response = txn.execute(&query).await?;
+                let mut data = response
+                    .get_mut("data")
+                    .map(serde_json::Value::take)
+                    .context("backend observation query returned no data")?;
+                let contained = admission.admit(name, &mut data).await?;
+                Ok::<_, anyhow::Error>((data, contained))
+            })
+        },
+    )
+    .await?;
+    let mut backends = view.backends.clone();
+    // A backend the view left out has nothing to compare with.
+    let changes_unloaded_backend = data[name].as_array().into_iter().flatten().any(|row| {
+        row["_docID"]
+            .as_str()
+            .is_some_and(|id| doc_ids.contains(id))
+            && !row["backend_id"]
+                .as_str()
+                .is_some_and(|id| backends.contains_key(id))
+    });
+    if changes_unloaded_backend {
+        return Ok(true);
+    }
+    let current =
+        super::load::backend_observations(Some(&data), node_did, &contained, &mut backends)?;
+    Ok(backends.len() != view.backends.len()
+        || without_probe_times(&current) != without_probe_times(&view.backend_observations))
 }
 
 #[cfg(test)]

@@ -188,7 +188,7 @@ where
 
 /// The observation of each backend, and the backends left out because of
 /// theirs (Lean `Identity.ConfigurationAdmission.observationFault`).
-fn backend_observations(
+pub(super) fn backend_observations(
     data: Option<&serde_json::Value>,
     owner: &str,
     contained: &RapidHashSet<String>,

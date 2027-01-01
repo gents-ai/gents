@@ -2240,6 +2240,171 @@ async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_o
 }
 
 #[nuclei::test]
+async fn observation_config_changed_ignores_probe_times_and_detects_models_status_or_unloaded_backend(
+) {
+    let env = DocumentViewEnv::new("observation-config-filter").await;
+    let backend_id = format!("{}:backend", env.agent_did);
+    let response = env
+        .access
+        .execute("{ InferenceBackendObservation { _docID backend_id } }")
+        .await
+        .expect("query backend observations");
+    let observation_doc_id = response["data"]["InferenceBackendObservation"]
+        .as_array()
+        .expect("backend observation rows")
+        .iter()
+        .find(|row| row["backend_id"].as_str() == Some(backend_id.as_str()))
+        .and_then(|row| row["_docID"].as_str())
+        .expect("observation row of this backend")
+        .to_owned();
+    let doc_ids = rapidhash::RapidHashSet::from_iter([observation_doc_id]);
+    let backend = env.load_view().await.backends[&backend_id].value.clone();
+    let model = |name: &str| gents_documents::AdvertisedModel {
+        model_name: name.into(),
+        display_name: None,
+        context_window: None,
+        max_context_window: None,
+        max_output_tokens: None,
+        reasoning_efforts: None,
+    };
+
+    gents_inference::backends::registry::record_discovered_catalog_on(
+        &env.access,
+        &backend,
+        vec![model("one")],
+    )
+    .await
+    .expect("record first catalog");
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "healthy",
+        chrono::Utc::now(),
+    )
+    .await
+    .expect("record healthy probe");
+    let view = env.load_view().await;
+    assert!(
+        !super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &doc_ids,
+            &view,
+        )
+        .await
+        .unwrap(),
+        "a freshly loaded view must report no observation change"
+    );
+
+    gents_inference::backends::registry::record_discovered_catalog_on(
+        &env.access,
+        &backend,
+        vec![model("one")],
+    )
+    .await
+    .expect("record the same catalog again");
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "healthy",
+        chrono::Utc::now() + chrono::Duration::minutes(1),
+    )
+    .await
+    .expect("record a later healthy probe");
+    let newer = env.load_view().await;
+    let old_observed_at = view.backend_observations[&backend_id]
+        .catalogs
+        .first()
+        .expect("catalog of the old view")
+        .observed_at
+        .clone();
+    let new_observed_at = newer.backend_observations[&backend_id]
+        .catalogs
+        .first()
+        .expect("catalog of the new view")
+        .observed_at
+        .clone();
+    assert_ne!(
+        new_observed_at, old_observed_at,
+        "the later catalog write must move observed_at"
+    );
+    assert!(
+        !super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &doc_ids,
+            &view,
+        )
+        .await
+        .unwrap(),
+        "probe times alone must not trigger configuration reload"
+    );
+
+    let mut without_backend = view.clone();
+    without_backend.backends.remove(&backend_id);
+    without_backend.backend_observations.remove(&backend_id);
+    assert!(
+        super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &doc_ids,
+            &without_backend,
+        )
+        .await
+        .unwrap(),
+        "an observation of a backend the view left out must trigger reload"
+    );
+
+    gents_inference::backends::registry::record_discovered_catalog_on(
+        &env.access,
+        &backend,
+        vec![model("two")],
+    )
+    .await
+    .expect("record a changed catalog");
+    assert!(
+        super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &doc_ids,
+            &view,
+        )
+        .await
+        .unwrap(),
+        "a changed model list must trigger configuration reload"
+    );
+
+    let before_status = env.load_view().await;
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "unhealthy",
+        chrono::Utc::now(),
+    )
+    .await
+    .expect("record an unhealthy probe");
+    assert!(
+        super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &doc_ids,
+            &before_status,
+        )
+        .await
+        .unwrap(),
+        "a probe status change must trigger configuration reload"
+    );
+}
+
+#[nuclei::test]
 async fn document_view_resolves_and_executes_update_surface_entries() {
     use gents_documents::{
         apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,

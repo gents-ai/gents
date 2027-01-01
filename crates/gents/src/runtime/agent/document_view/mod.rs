@@ -9,7 +9,8 @@ mod snapshot;
 #[cfg(test)]
 pub(crate) use apply::apply_control_update;
 pub(crate) use apply::{
-    control_collection_names, is_relevant_control_collection, trigger_config_changed,
+    control_collection_names, is_relevant_control_collection, observation_config_changed,
+    trigger_config_changed,
 };
 #[cfg(test)]
 pub(crate) use load::load_document_runtime_view;
