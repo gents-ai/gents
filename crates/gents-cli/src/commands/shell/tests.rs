@@ -875,7 +875,8 @@ impl FakeGraphql {
         // A replaced subscription's stream stays listed after the shell closed it.
         let open = |(query, stream): &&(String, Chunks)| query == document && !stream.is_closed();
         for (_, stream) in streams.iter().filter(open) {
-            stream.send(Ok(Bytes::from(event.clone()))).unwrap();
+            // The shell may close it between the filter and the send.
+            let _ = stream.send(Ok(Bytes::from(event.clone())));
         }
     }
 
@@ -2288,6 +2289,32 @@ async fn a_rename_missed_by_a_failed_session_feed_is_listed_once_it_is_back() {
             matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
         })
         .await;
+}
+
+/// A feed that failed to open is tried again at the next renewal of another, with no change
+/// to ask for it and long before the renewal that reads.
+#[nuclei::test]
+async fn a_failed_feed_is_opened_again_at_the_next_renewal() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    fake.refuse_chat("AgentSession");
+    let mut work = fake.work();
+    work.endpoint = work.endpoint.with_bearer_lifetime(Duration::from_secs(2));
+    let shell = open_shell(work);
+    shell
+        .until(|update| matches!(update, Update::Sessions(_)))
+        .await;
+
+    fake.node
+        .run(r#"mutation { update_AgentSession(filter: { session_id: { _eq: "s1" } }, input: { title: { text: "new name", source: "generated" } }) { _docID } }"#)
+        .await;
+    shell
+        .until(|update| {
+            matches!(update, Update::Sessions(listed) if listed.iter().any(|session| session.name == "new name"))
+        })
+        .await;
+    assert!(fake.subscribed(&change_subscription("AgentRequest", Some(OWNER))) < 10);
 }
 
 /// A renewal opens the new subscription before it drops the old, so it reads nothing: the node's
