@@ -189,20 +189,10 @@ impl Tool for ReadFileTool {
         gents_loop::tool::ToolFootprint::Read
     }
 
-    async fn definition(&self, prompt: String) -> ToolDefinition {
-        self.definition_for(prompt, &gents_loop::tool::ToolCallEnvelope::default())
-            .await
-    }
-
-    async fn definition_for(
-        &self,
-        _prompt: String,
-        call: &gents_loop::tool::ToolCallEnvelope,
-    ) -> ToolDefinition {
-        let base = self.context.for_call(call).base();
+    async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: format!("Read a UTF-8 file with line numbers and content_hash. Relative paths start at {} for file tools and bash. A shell cd affects only that command.", base.display()),
+            description: "Read a UTF-8 file with line numbers and content_hash. Relative paths start at the working folder; when the latest <context> names one, that was it as the request began. A shell cd affects only that command.".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

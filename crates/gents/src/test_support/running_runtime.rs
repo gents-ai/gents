@@ -506,34 +506,72 @@ impl AgentRuntimeHome {
         >,
         valid_until: Option<String>,
     ) -> String {
+        self.submit_shaped_request(agent_did, request_id, session_id, content, input, |spec| {
+            spec.valid_until = valid_until
+        })
+        .await
+    }
+
+    /// [`Self::submit_request`] bound to `workspace`.
+    pub async fn submit_workspace_request(
+        &self,
+        agent_did: &str,
+        request_id: &str,
+        session_id: &str,
+        content: &str,
+        workspace: gents_session::request::lifecycle::WorkspaceLineage,
+    ) -> String {
+        self.submit_shaped_request(
+            agent_did,
+            request_id,
+            session_id,
+            content,
+            Default::default(),
+            |spec| spec.workspace = Some(workspace),
+        )
+        .await
+    }
+
+    async fn submit_shaped_request(
+        &self,
+        agent_did: &str,
+        request_id: &str,
+        session_id: &str,
+        content: &str,
+        input: gents_protocol::request_input::RequestInput<
+            gents_protocol::request_input::RequestAttachment,
+        >,
+        shape: impl FnOnce(&mut gents_session::request::lifecycle::RequestSpec),
+    ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{RequestIdentity, RequestSigner, RequestSpec};
         let access = &self.home.user_access;
         let user_did = self.home.user.did();
         let node_did = self.home.node_did();
         let (input, files) = input.freeze().unwrap();
+        let mut spec = RequestSpec {
+            input,
+            ..RequestSpec::new(
+                RequestPurpose::Normal,
+                RequestIdentity {
+                    request_id: request_id.to_owned(),
+                    node_did: node_did.to_owned(),
+                    requester_did: Some(user_did.to_owned()),
+                    agent_did: agent_did.to_owned(),
+                    session_id: session_id.to_owned(),
+                    content: content.to_owned(),
+                    execution_origin:
+                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                    created_at: chrono::Utc::now()
+                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                },
+                AgentRequestAdmissionRecord::client(user_did),
+            )
+        };
+        shape(&mut spec);
         let create = gents_session::request::lifecycle::build_signed_reserved_client_request(
             access,
-            RequestSpec {
-                input,
-                valid_until,
-                ..RequestSpec::new(
-                    RequestPurpose::Normal,
-                    RequestIdentity {
-                        request_id: request_id.to_owned(),
-                        node_did: node_did.to_owned(),
-                        requester_did: Some(user_did.to_owned()),
-                        agent_did: agent_did.to_owned(),
-                        session_id: session_id.to_owned(),
-                        content: content.to_owned(),
-                        execution_origin:
-                            gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                        created_at: chrono::Utc::now()
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                    },
-                    AgentRequestAdmissionRecord::client(user_did),
-                )
-            },
+            spec,
             RequestSigner::Identity(&self.home.user),
         )
         .await

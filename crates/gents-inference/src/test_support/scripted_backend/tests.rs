@@ -300,3 +300,16 @@ async fn a_disconnect_ends_the_request_without_a_response() {
         .expect_err("no response");
     assert!(!error.is_timeout(), "{error}");
 }
+
+#[test]
+fn a_recap_that_lists_no_tools_is_not_a_turn() {
+    let body = |tools: Value| {
+        json!({
+            "system": [{ "type": "text", "text": SESSION_RECAP_PROMPT }],
+            "messages": [],
+            "tools": tools,
+        })
+    };
+    assert!(session_label(&body(json!([]))) == Some(SessionLabel::Recap));
+    assert!(session_label(&body(json!([{ "name": "read" }]))).is_none());
+}

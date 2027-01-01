@@ -87,6 +87,8 @@ mod queued_user_turns;
 mod session_head_observation;
 #[path = "e2e_runtime/session_search_indexing.rs"]
 mod session_search_indexing;
+#[path = "e2e_runtime/working_folder_context.rs"]
+mod working_folder_context;
 #[cfg(unix)]
 #[path = "e2e_runtime/yolo_is_engineer.rs"]
 mod yolo_is_engineer;

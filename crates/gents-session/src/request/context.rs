@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use gents_protocol::row::AgentRequest;
 use gents_protocol::session::{SessionCreationCause, SessionScope};
 use gents_store::config_client::ConfigAccess;
@@ -10,6 +12,7 @@ pub const DELEGATED_ASSIGNMENT: &str = "This opening turn is an authorized assig
 #[serde(rename_all = "snake_case")]
 pub enum RequestContextSection {
     Instructions,
+    WorkingFolder,
     WorkflowReturn,
     DelegatedAssignment,
     SkillReminders,
@@ -32,15 +35,19 @@ pub enum RequestContextError {
 /// Lean `PromptAssembly.RequestContext.sections`.
 pub fn request_context_sections(
     instructions: bool,
+    working_folder: bool,
     creation: Option<SessionCreationCause>,
     opening: bool,
     skill_reminders: bool,
     session_id: bool,
     current_time: bool,
 ) -> Vec<RequestContextSection> {
-    let mut sections = Vec::with_capacity(6);
+    let mut sections = Vec::with_capacity(7);
     if instructions {
         sections.push(RequestContextSection::Instructions);
+    }
+    if working_folder {
+        sections.push(RequestContextSection::WorkingFolder);
     }
     if creation == Some(SessionCreationCause::PluginJob) {
         sections.push(RequestContextSection::WorkflowReturn);
@@ -87,6 +94,7 @@ pub async fn request_creation_context(
 
 pub fn request_context_body(
     instructions: Option<String>,
+    working_folder: Option<&Path>,
     creation: Option<SessionCreationCause>,
     opening: bool,
     skill_reminders: Option<String>,
@@ -98,6 +106,7 @@ pub fn request_context_body(
     let session_id = session_id.map(str::trim).filter(|id| !id.is_empty());
     let parts = request_context_sections(
         instructions.is_some(),
+        working_folder.is_some(),
         creation,
         opening,
         skill_reminders.is_some(),
@@ -107,6 +116,9 @@ pub fn request_context_body(
     .into_iter()
     .filter_map(|section| match section {
         RequestContextSection::Instructions => instructions.take(),
+        RequestContextSection::WorkingFolder => {
+            working_folder.map(|folder| format!("Working folder: {}", folder.display()))
+        }
         RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
         RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
         RequestContextSection::SkillReminders => skill_reminders.take(),
@@ -135,6 +147,7 @@ mod tests {
             };
             request_context_sections(
                 i.instructions,
+                i.working_folder,
                 creation,
                 i.opening,
                 i.skill_reminders,
@@ -148,6 +161,7 @@ mod tests {
     fn a_workflow_child_reads_its_instructions_then_where_its_answer_returns_then_current_time() {
         let child = request_context_body(
             Some("# Live workspace instructions".to_owned()),
+            Some(Path::new("/repo/crate")),
             Some(SessionCreationCause::PluginJob),
             false,
             Some("<system-reminder>skill</system-reminder>".to_owned()),
@@ -158,13 +172,14 @@ mod tests {
             child.as_deref(),
             Some(
                 format!(
-                    "# Live workspace instructions\n\n{WORKFLOW_RETURN}\n\n<system-reminder>skill</system-reminder>\n\nSession ID: sess-42\n\nCurrent time: 2026-12-08T21:30:00Z."
+                    "# Live workspace instructions\n\nWorking folder: /repo/crate\n\n{WORKFLOW_RETURN}\n\n<system-reminder>skill</system-reminder>\n\nSession ID: sess-42\n\nCurrent time: 2026-12-08T21:30:00Z."
                 )
                 .as_str()
             )
         );
         assert_eq!(
             request_context_body(
+                None,
                 None,
                 Some(SessionCreationCause::AgentNew),
                 true,
@@ -178,6 +193,7 @@ mod tests {
         assert_eq!(
             request_context_body(
                 None,
+                None,
                 Some(SessionCreationCause::AgentNew),
                 false,
                 None,
@@ -190,6 +206,7 @@ mod tests {
             request_context_body(
                 None,
                 None,
+                None,
                 false,
                 None,
                 Some("  "),
@@ -199,7 +216,7 @@ mod tests {
             Some("Current time: 2026-12-08T21:30:00Z.")
         );
         assert_eq!(
-            request_context_body(None, None, false, None, Some("sess-99"), None).as_deref(),
+            request_context_body(None, None, None, false, None, Some("sess-99"), None).as_deref(),
             Some("Session ID: sess-99")
         );
     }

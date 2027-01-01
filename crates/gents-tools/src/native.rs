@@ -217,6 +217,26 @@ impl ToolSet {
         self.read_root.as_deref()
     }
 
+    /// The folder relative paths of this set's file and shell tools start at
+    /// for a request with `workspace`, or none when it has no such tool.
+    pub fn working_folder(
+        &self,
+        workspace: &crate::runtime_context::ToolWorkspaceScope,
+    ) -> Option<PathBuf> {
+        if self
+            .tools
+            .iter()
+            .all(|tool| matches!(tool, NativeTool::Cli(_)))
+        {
+            return None;
+        }
+        let context = self.read_context(false).ok()?;
+        Some(context.base_in(
+            workspace.workspace_root.clone(),
+            workspace.workspace_cwd.clone(),
+        ))
+    }
+
     /// The one root this set's file-writing tools write, or none when it has
     /// no file-writing tool or its writers name different roots.
     pub fn write_root(&self) -> Option<&std::path::Path> {
@@ -259,6 +279,13 @@ impl ToolSet {
             .flatten()
     }
 
+    fn read_context(&self, create_missing: bool) -> Result<ToolContext> {
+        match &self.read_root {
+            Some(root) => ToolContext::new(root.clone(), create_missing),
+            None => ToolContext::from_default_read_root(),
+        }
+    }
+
     pub fn build_native_tools(&self) -> Result<Vec<Box<dyn ToolDyn>>> {
         self.build_native_tools_with_writethrough(None, &NativeExecutables::default())
     }
@@ -268,11 +295,9 @@ impl ToolSet {
         writethrough: Option<lsp::LspWritethrough>,
         executables: &NativeExecutables,
     ) -> Result<Vec<Box<dyn ToolDyn>>> {
-        let read_context = match &self.read_root {
-            Some(root) => ToolContext::new(root.clone(), read_root_requires_create(&self.tools))?,
-            None => ToolContext::from_default_read_root()?,
-        }
-        .with_native_executables(executables.clone());
+        let read_context = self
+            .read_context(read_root_requires_create(&self.tools))?
+            .with_native_executables(executables.clone());
 
         let mut built: Vec<Box<dyn ToolDyn>> = Vec::new();
         for tool in &self.tools {

@@ -13,6 +13,7 @@ open PromptAssembly.ClaudeOrigin (Cause)
 
 inductive Section where
   | instructions
+  | workingFolder
   | workflowReturn
   | delegatedAssignment
   | skillReminders
@@ -23,6 +24,8 @@ inductive Section where
 /-- `creation` is the cause named by the session's verified creation receipt,
 `client` when the session has none (a client opened it). `opening` is whether
 the current request is the verified opening request named by that receipt.
+`workingFolder` is whether the request's Agent has file or shell tools, whose
+relative paths start at a folder the request chooses.
 `skillReminders` is whether the request selected skills whose reminders belong
 in Turn-0 `<context>`. `sessionId` is whether the current session's canonical
 `session_id` is supplied for the request. `currentTime` is whether the current
@@ -57,11 +60,16 @@ Decision (maintainer, 2026-12-28): `<context>` also supplies the current
 session's canonical `session_id` (`Session ID: <session_id>`) when present so
 the agent knows its own session identifier without issuing a `sessions list`
 discovery call, while keeping the Turn-0 `<context>` cache-stable across warm
-follow-up requests. -/
-def sections (instructions : Bool) (creation : Cause) (opening : Bool)
-    (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
+follow-up requests.
+
+Decision: tool definitions head the provider's cached prefix and are compared
+when kept reasoning is replayed, so none names the working folder, which two
+requests of one session may choose differently; `<context>` names it. -/
+def sections (instructions : Bool) (workingFolder : Bool) (creation : Cause)
+    (opening : Bool) (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     List Section :=
   (if instructions then [.instructions] else []) ++
+    (if workingFolder then [.workingFolder] else []) ++
     (if creation = .pluginJob then [.workflowReturn] else []) ++
     (if creation = .agentNew && opening then [.delegatedAssignment] else []) ++
     (if skillReminders then [.skillReminders] else []) ++
@@ -69,69 +77,78 @@ def sections (instructions : Bool) (creation : Cause) (opening : Bool)
     (if currentTime then [.currentTime] else [])
 
 theorem only_a_plugin_job_child_is_told_where_its_answer_returns
-    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     Section.workflowReturn ∈
-        sections instructions creation opening skillReminders sessionId currentTime ↔
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
       creation = .pluginJob := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    cases sessionId <;> cases currentTime <;> simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
 
 theorem delegated_assignment_requires_verified_agent_new_opening
-    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     Section.delegatedAssignment ∈
-        sections instructions creation opening skillReminders sessionId currentTime ↔
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
       creation = .agentNew ∧ opening = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    cases sessionId <;> cases currentTime <;> simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
 
 theorem skill_reminders_only_when_selected
-    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     Section.skillReminders ∈
-        sections instructions creation opening skillReminders sessionId currentTime ↔
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
       skillReminders = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    cases sessionId <;> cases currentTime <;> simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
 
 theorem session_id_only_when_supplied
-    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     Section.sessionId ∈
-        sections instructions creation opening skillReminders sessionId currentTime ↔
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
       sessionId = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    cases sessionId <;> cases currentTime <;> simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
 
 theorem current_time_only_when_supplied
-    (instructions : Bool) (creation : Cause) (opening : Bool)
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
     Section.currentTime ∈
-        sections instructions creation opening skillReminders sessionId currentTime ↔
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
       currentTime = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    cases sessionId <;> cases currentTime <;> simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
+
+theorem working_folder_only_when_supplied
+    (instructions workingFolder : Bool) (creation : Cause) (opening : Bool)
+    (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
+    Section.workingFolder ∈
+        sections instructions workingFolder creation opening skillReminders sessionId currentTime ↔
+      workingFolder = true := by
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> cases sessionId <;> cases currentTime <;> simp [sections]
 
 theorem other_sessions_keep_their_instructions_only
     (instructions : Bool) (creation : Cause) (opening : Bool)
     (h : creation ≠ .pluginJob) (hd : ¬(creation = .agentNew ∧ opening = true)) :
-    sections instructions creation opening false false false =
+    sections instructions false creation opening false false false =
       if instructions then [.instructions] else [] := by
   cases creation <;> cases opening <;> simp_all [sections]
 
-theorem instructions_come_first (creation : Cause) (opening : Bool)
+theorem instructions_come_first (workingFolder : Bool) (creation : Cause) (opening : Bool)
     (skillReminders : Bool) (sessionId : Bool) (currentTime : Bool) :
-    (sections true creation opening skillReminders sessionId currentTime).head? =
+    (sections true workingFolder creation opening skillReminders sessionId currentTime).head? =
       some .instructions := by
   simp [sections]
 
-theorem session_id_precedes_current_time (instructions : Bool) (creation : Cause)
-    (opening : Bool) (skillReminders : Bool) :
-    (sections instructions creation opening skillReminders true true).reverse.take 2 =
+theorem session_id_precedes_current_time (instructions workingFolder : Bool)
+    (creation : Cause) (opening : Bool) (skillReminders : Bool) :
+    (sections instructions workingFolder creation opening skillReminders true true).reverse.take 2 =
       [.currentTime, .sessionId] := by
-  cases instructions <;> cases creation <;> cases opening <;> cases skillReminders <;>
-    simp [sections]
+  cases instructions <;> cases workingFolder <;> cases creation <;> cases opening <;>
+    cases skillReminders <;> simp [sections]
 
 /-- What reads a request's stored history. -/
 inductive HistoryReader where

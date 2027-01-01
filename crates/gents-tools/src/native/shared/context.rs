@@ -255,11 +255,20 @@ impl ToolContext {
     }
 
     fn effective_base(&self) -> PathBuf {
-        let root = self.effective_root();
-        let runtime_base = crate::runtime_context::tool_runtime_context(&self.call)
-            .and_then(|runtime| runtime.workspace_cwd.or(runtime.workspace_root))
-            .and_then(|base| resolve_base_dir(&root, Some(base)).ok());
+        let runtime = crate::runtime_context::tool_runtime_context(&self.call);
+        let (root, cwd) = runtime.map_or((None, None), |runtime| {
+            (runtime.workspace_root, runtime.workspace_cwd)
+        });
+        self.base_in(root, cwd)
+    }
+
+    /// Where relative paths start for a call whose workspace has `root` and
+    /// `cwd`.
+    pub(crate) fn base_in(&self, root: Option<PathBuf>, cwd: Option<PathBuf>) -> PathBuf {
+        let runtime_base = cwd.or_else(|| root.clone());
+        let root = root.unwrap_or_else(|| (*self.root).clone());
         runtime_base
+            .and_then(|base| resolve_base_dir(&root, Some(base)).ok())
             .unwrap_or_else(|| resolve_base_dir(&root, Some((*self.base).clone())).unwrap_or(root))
     }
 

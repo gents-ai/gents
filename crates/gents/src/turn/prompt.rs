@@ -233,6 +233,11 @@ impl PromptBuilder for LayeredPromptBuilder {
     }
 }
 
+/// The per-request message holding `body`.
+pub(crate) fn request_context_message(body: String) -> Message {
+    Message::user(format!("<context>\n{body}\n</context>"))
+}
+
 pub use gents_loop::prompt::{
     compaction_summary_message, continuation_checkpoint_reminder, join_compaction_summaries,
 };

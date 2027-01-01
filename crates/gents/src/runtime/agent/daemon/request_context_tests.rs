@@ -122,6 +122,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
                 &access,
                 &tool_config,
                 &request(session_id, doc_id),
+                &gents_tools::runtime_context::ToolWorkspaceScope::cwd_only(None),
                 None,
                 None,
             )

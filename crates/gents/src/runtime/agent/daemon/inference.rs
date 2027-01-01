@@ -161,6 +161,7 @@ pub(super) async fn render_request_context_message(
     access: &gents_store::config_client::ConfigAccess,
     tool_config: &gents_tools::surface::AgentToolSurfaceConfig,
     request: &AgentRequest,
+    workspace: &gents_tools::runtime_context::ToolWorkspaceScope,
     frozen_instruction_manifest: Option<&str>,
     skill_reminders: Option<String>,
 ) -> Result<Option<Message>> {
@@ -178,13 +179,17 @@ pub(super) async fn render_request_context_message(
             .then_some(request.session_id.as_str());
     Ok(gents_session::request::context::request_context_body(
         instructions,
+        tool_config
+            .host_tools()
+            .working_folder(workspace)
+            .as_deref(),
         creation.cause,
         creation.opening,
         skill_reminders,
         context_session_id,
         Some(&current_time),
     )
-    .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
+    .map(crate::turn::prompt::request_context_message))
 }
 
 async fn await_with_request_deadline<F, T>(
