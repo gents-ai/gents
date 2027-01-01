@@ -1154,3 +1154,80 @@ async fn a_removal_takes_only_closed_sessions_and_everything_filed_under_them() 
         .unwrap();
     assert!(again.removed.is_empty(), "{again:?}");
 }
+
+#[nuclei::test(threads = 2)]
+async fn an_interrupted_removal_is_finished_by_the_next_run() {
+    let home = AgentHome::start("retention-removal-interrupted").await;
+    let node = ConfigAccess::local_as(
+        home.store.node.clone(),
+        home.node_did().parse().expect("node DID"),
+    );
+    let input = input(&home);
+    let node_did = home.node_did();
+    create_session(&home, "half", &old()).await;
+    let doc = session_doc_id(&home, "half").await;
+    let doc = doc.as_str();
+    home.agent_access
+        .transact_write("test.retention.marker", |txn| {
+            Box::pin(async move {
+                crate::session::interrupt_marker::create_in_txn(txn, doc, node_did, "half").await
+            })
+        })
+        .await
+        .expect("create interrupt marker");
+    let mut requests = Vec::new();
+    for request in 0..2 {
+        requests.push(
+            file(
+                &home,
+                "half",
+                ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+                json!({
+                    "request_id": format!("half-{request}"),
+                    "purpose": "normal",
+                    "requester_did": home.user.did(),
+                    "content": "done",
+                    "lifecycle_state": "completed",
+                    "created_at": "2026-01-01T00:00:00Z",
+                }),
+            )
+            .await,
+        );
+    }
+    let named = ["half".to_owned()];
+    super::close_finished(&home.user_access, &input, &named)
+        .await
+        .unwrap();
+    // What a stopped run leaves behind: closed, its guard and one request gone.
+    node.purge_documents("AgentRequest", &requests[..1])
+        .await
+        .unwrap();
+    let guards = home
+        .user_access
+        .execute("{ AgentSessionInterrupt { _docID } }")
+        .await
+        .unwrap();
+    let guard = guards["data"]["AgentSessionInterrupt"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    node.purge_documents("AgentSessionInterrupt", &[guard])
+        .await
+        .unwrap();
+
+    let listed = planned(&home).await;
+    assert!(listed
+        .iter()
+        .any(|row| row.session_id == "half" && row.delete));
+    super::close_finished(&home.user_access, &input, &named)
+        .await
+        .unwrap();
+    let removal =
+        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
+            .await
+            .unwrap();
+    assert_eq!(removal.removed, ["half"]);
+    for collection in ["AgentSession", "AgentRequest", "AgentSessionInterrupt"] {
+        assert_eq!(count(&home, collection).await, 0, "{collection}");
+    }
+}

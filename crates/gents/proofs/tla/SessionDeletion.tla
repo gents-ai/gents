@@ -3,14 +3,14 @@
 \* crates: none
 \* models: SessionRetention.retentionDecision
 (***************************************************************************
-One session is deleted by listing it, deleting its guard document (the mark),
+One session is deleted by listing it, closing its guard document (the mark),
 checking again, then removing every child row and request row, and the session
 last. Requests arrive, claim, write children and finish concurrently, and the
 deleter may crash and restart. MayGo stands for the Lean retention decision.
 A request reads the guard document by id, so a mark that commits first aborts
 it (TransactionFence.pointRead). The mark reads the requests by a filter, so a
 request that commits first does not abort the mark: only the check after the
-mark sees it, and puts the guard document back. The switches are the bugs the
+mark sees it, and opens the guard document again. The switches are the bugs the
 properties must reject.
 ***************************************************************************)
 
