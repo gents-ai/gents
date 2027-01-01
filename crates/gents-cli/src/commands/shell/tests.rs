@@ -6674,6 +6674,45 @@ fn a_save_keeps_a_shell_json_it_cannot_read_and_replaces_a_link_to_nowhere() {
     assert_eq!(read_prefs(home.path()), prefs);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_a_status_command_in_a_folder_it_cannot_list() {
+    use super::prefs::{read_prefs, save_prefs};
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path();
+    let file = home.join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home)
+    };
+    let mode = |mode| std::fs::set_permissions(home, std::fs::Permissions::from_mode(mode));
+    // The mode is given back before anything is asserted. External premise: root lists a folder
+    // whatever its mode says.
+    let save_unlisted = || {
+        mode(0o300).unwrap();
+        let saved = std::fs::read_dir(home)
+            .is_err()
+            .then(|| save_prefs(home, prefs));
+        mode(0o700).unwrap();
+        saved
+    };
+
+    let written = json!({ "status": { "command": "date" } }).to_string();
+    std::fs::write(&file, &written).unwrap();
+    let Some(saved) = save_unlisted() else {
+        return;
+    };
+    let refused = saved.unwrap_err().to_string();
+    assert!(refused.contains("cannot be listed"), "{refused}");
+    assert!(refused.contains(&file.display().to_string()), "{refused}");
+    assert_eq!(std::fs::read(&file).unwrap(), written.as_bytes());
+
+    std::fs::write(&file, "{}").unwrap();
+    save_unlisted().unwrap().unwrap();
+    assert_eq!(read_prefs(home), prefs);
+}
+
 #[test]
 fn saving_drops_a_status_command_stored_under_another_spelling() {
     use super::prefs::{read_prefs, save_prefs};

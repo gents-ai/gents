@@ -69,21 +69,28 @@ pub(super) fn read_prefs(home: &Path) -> Prefs {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+enum NotOwn {
+    #[error("{0}")]
+    NotOurs(&'static str),
+    #[error("the folder holding shell.json cannot be listed ({0})")]
+    CannotTell(#[from] std::io::Error),
+}
+
 /// Safety: a link can lead where nothing guards what it reads, and a case-insensitive volume also
 /// opens `Shell.json`, which nothing keeps an agent from writing.
-fn not_own_file(home: &Path) -> Option<String> {
+fn own_file(home: &Path) -> Result<(), NotOwn> {
     if keys_path(home).is_symlink() {
-        return Some("shell.json is a link".to_string());
+        return Err(NotOwn::NotOurs("shell.json is a link"));
     }
-    match std::fs::read_dir(home) {
-        Ok(entries) => (!entries
-            .flatten()
-            .any(|entry| entry.file_name() == SHELL_CONFIG_FILE_NAME))
-        .then(|| "its name is stored as another spelling of shell.json".to_string()),
-        Err(error) => Some(format!(
-            "the folder holding shell.json cannot be listed ({error})"
-        )),
+    for entry in std::fs::read_dir(home)? {
+        if entry?.file_name() == SHELL_CONFIG_FILE_NAME {
+            return Ok(());
+        }
     }
+    Err(NotOwn::NotOurs(
+        "its name is stored as another spelling of shell.json",
+    ))
 }
 
 /// Safety: whoever writes the folder holding a link on the way to `home` can repoint it. One in
@@ -110,7 +117,7 @@ pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<Statu
         .as_str()
         .filter(|command| !command.trim().is_empty())?;
     start_log();
-    if let Some(why) = not_own_file(home) {
+    if let Err(why) = own_file(home) {
         tracing::warn!("the status command is not read: {why}");
         return None;
     }
@@ -129,11 +136,21 @@ pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<Statu
 }
 
 /// Safety: saving puts a plain file where a link was, so a status command is kept only from
-/// `home`'s own file.
+/// `home`'s own file; where that cannot be told, the file is left as it is.
 pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
     let mut contents = read_file(home)?.unwrap_or_default();
-    if contents.contains_key("status") && not_own_file(home).is_some() {
-        contents.remove("status");
+    if contents.contains_key("status") {
+        match own_file(home) {
+            Ok(()) => {}
+            Err(NotOwn::NotOurs(_)) => {
+                contents.remove("status");
+            }
+            Err(why @ NotOwn::CannotTell(_)) => {
+                let path = keys_path(home);
+                let refused = format!("{why}: {}", path.display());
+                return Err(std::io::Error::other(refused));
+            }
+        }
     }
     for (field, value) in [
         ("keys", json!(prefs.keys.name())),
