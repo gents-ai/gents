@@ -145,4 +145,33 @@ theorem broken_continuation_asks_no_one :
 theorem unobservable_owner_leaves_automation_without_addressee :
     addressee none [⟨.automatedTrigger, "agent"⟩] none = none := rfl
 
+/-! ## Whom a request can have asked -/
+
+/-- Decision (gents#5256): only the person asked can read a question, so a
+reader who finds none cannot tell "nothing was asked" from "someone else was".
+The reader has seen every question of a request that can ask no one else. A
+lineage that cannot be read to its root proves nothing. -/
+def asksOnly (reader : String) (lineage : List Hop) (nodeOwner : Option String) : Bool :=
+  match lineageRoot lineage with
+  | .signed signer => signer == reader
+  | .automatedTrigger => nodeOwner == some reader
+  | .other => false
+
+/-- A claimed signer signed the asking request itself, so it is the lineage's
+root. -/
+theorem asksOnly_hides_no_question (reader : String) (claimedSigner : Option String)
+    (lineage : List Hop) (nodeOwner : Option String) (recipient : String)
+    (claimed : ∀ signer, claimedSigner = some signer → lineageRoot lineage = .signed signer)
+    (only : asksOnly reader lineage nodeOwner = true)
+    (asked : addressee claimedSigner lineage nodeOwner = some recipient) :
+    recipient = reader := by
+  rcases addressee_is_observed claimedSigner lineage nodeOwner recipient asked with
+    signed | ⟨root, _⟩ | ⟨root, owner⟩
+  · simpa [asksOnly, claimed recipient signed] using only
+  · simpa [asksOnly, root] using only
+  · simpa [asksOnly, root, owner] using only
+
+theorem unread_lineage_proves_nothing (reader : String) (nodeOwner : Option String) :
+    asksOnly reader [⟨.localControl, "agent"⟩] nodeOwner = false := rfl
+
 end Question.Addressee

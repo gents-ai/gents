@@ -1,17 +1,7 @@
 //! Which finished sessions may be deleted. Lean `Proofs.Session.Retention`.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum KeepReason {
-    NoLimit,
-    Unknown,
-    LiveRequest,
-    OpenWork,
-    ActiveGoal,
-    NamedBy,
-    KeptParent,
-    RecentActivity,
-}
+use gents_protocol::operations::session::KeepReason;
+use rapidhash::{HashMapExt, RapidHashMap};
 
 /// What was observed about one session. `None` means unknown, for `limit` it means off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -94,6 +84,58 @@ pub fn retention_decision(facts: &Facts) -> Decision {
     ERASE
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionFacts {
+    pub session_id: String,
+    pub started_by: Option<String>,
+    pub facts: Facts,
+}
+
+/// A kept session keeps its whole ancestry; every other session is decided alone.
+#[must_use]
+pub fn retention_plan(sessions: &[SessionFacts]) -> Vec<(String, Decision)> {
+    let mut index: RapidHashMap<&str, usize> = RapidHashMap::new();
+    for (position, session) in sessions.iter().enumerate() {
+        index.insert(session.session_id.as_str(), position);
+    }
+    let mut stack: Vec<usize> = Vec::new();
+    let mut decisions: Vec<Decision> = sessions
+        .iter()
+        .enumerate()
+        .map(|(position, session)| {
+            let decision = retention_decision(&Facts {
+                kept_parent: Some(false),
+                ..session.facts
+            });
+            if !decision.delete {
+                stack.push(position);
+            }
+            decision
+        })
+        .collect();
+    while let Some(current) = stack.pop() {
+        let parent = sessions[current]
+            .started_by
+            .as_deref()
+            .and_then(|parent| index.get(parent).copied());
+        let Some(parent) = parent else {
+            continue;
+        };
+        if decisions[parent].delete {
+            decisions[parent] = retention_decision(&Facts {
+                kept_parent: Some(true),
+                ..sessions[parent].facts
+            });
+            stack.push(parent);
+        }
+    }
+    sessions
+        .iter()
+        .zip(decisions)
+        .map(|(session, decision)| (session.session_id.clone(), decision))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +159,41 @@ mod tests {
                 delete: decision.delete,
                 reason: decision.reason,
             }
+        });
+    }
+
+    #[test]
+    fn retention_plan_matches_the_lean_owner() {
+        use gents_lean_vocab::families::session_retention_plan as family;
+
+        family::replay(|input: &Vec<family::SessionFacts>| {
+            let sessions: Vec<SessionFacts> = input
+                .iter()
+                .map(|row| SessionFacts {
+                    session_id: row.id.to_string(),
+                    started_by: row.started_by.map(|id| id.to_string()),
+                    facts: Facts {
+                        limit: row.facts.limit,
+                        live_request: row.facts.live_request,
+                        open_work: row.facts.open_work,
+                        active_goal: row.facts.active_goal,
+                        named_by: row.facts.named_by,
+                        kept_parent: row.facts.kept_parent,
+                        last_activity: row.facts.last_activity,
+                        now: row.facts.now,
+                    },
+                })
+                .collect();
+            retention_plan(&sessions)
+                .into_iter()
+                .map(|(session_id, decision)| family::PlanRow {
+                    session_id: session_id.parse().unwrap(),
+                    decision: family::Decision {
+                        delete: decision.delete,
+                        reason: decision.reason,
+                    },
+                })
+                .collect()
         });
     }
 }

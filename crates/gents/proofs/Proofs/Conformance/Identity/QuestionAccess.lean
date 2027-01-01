@@ -73,4 +73,35 @@ def filing : Family FilingInput (Option String) where
      { claimedSigner := none, lineage := [], nodeOwner := some "owner" }]
   model := fun i => addressee i.claimedSigner i.lineage i.nodeOwner
 
+structure SightInput where
+  reader : String
+  lineage : List Hop
+  nodeOwner : Option String
+  deriving ToJson
+
+/-- The reader's own request and its continuation, another client's and its
+continuation, a trigger's run with the Node owned by the reader, by someone
+else or by no one observed, and the lineages that prove nothing: a peer's, a
+broken and an unread one. -/
+@[conformance_family]
+def sight : Family SightInput Bool where
+  inputs :=
+    [{ reader := "user", lineage := [⟨.client, "user"⟩], nodeOwner := some "owner" },
+     { reader := "user", lineage := [⟨.localControl, "agent"⟩, ⟨.client, "user"⟩],
+       nodeOwner := some "owner" },
+     { reader := "user", lineage := [⟨.client, "other"⟩], nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.localControl, "agent"⟩, ⟨.client, "other"⟩],
+       nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.automatedTrigger, "agent"⟩], nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.localControl, "agent"⟩, ⟨.automatedTrigger, "agent"⟩],
+       nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.automatedTrigger, "agent"⟩], nodeOwner := some "owner" },
+     { reader := "user", lineage := [⟨.automatedTrigger, "agent"⟩], nodeOwner := none },
+     { reader := "user", lineage := [⟨.other, "user"⟩], nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.localControl, "user"⟩, ⟨.other, "user"⟩],
+       nodeOwner := some "user" },
+     { reader := "user", lineage := [⟨.localControl, "user"⟩], nodeOwner := some "user" },
+     { reader := "user", lineage := [], nodeOwner := some "user" }]
+  model := fun i => asksOnly i.reader i.lineage i.nodeOwner
+
 end Conformance.QuestionAccess

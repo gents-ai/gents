@@ -6,6 +6,7 @@ pub mod document;
 pub mod mcp_service;
 pub mod question;
 pub mod request;
+pub mod retention;
 pub mod session;
 pub mod session_access;
 pub mod skill;

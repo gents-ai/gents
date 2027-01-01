@@ -247,6 +247,65 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
     Ok(())
 }
 
+#[nuclei::test(threads = 2)]
+async fn sessions_prune_lists_and_never_deletes() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    let (_mock_endpoint, _node_did) = init_fork_home(&home_dir)?;
+
+    let stderr = run_cli_failure_stderr(&home_dir, &["sessions", "prune", "--older-than", "7d"])?;
+    assert!(
+        stderr.contains("--dry-run"),
+        "prune without --dry-run names the flag: {stderr}"
+    );
+
+    let before = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
+    let all = run_cli_json(
+        &home_dir,
+        &[
+            "sessions",
+            "prune",
+            "--older-than",
+            "7d",
+            "--dry-run",
+            "--all",
+        ],
+    )?;
+    assert_eq!(
+        all.get("would_delete").and_then(Value::as_u64),
+        Some(0),
+        "{all}"
+    );
+    let sessions = all
+        .get("sessions")
+        .and_then(Value::as_array)
+        .with_context(|| format!("prune plan has no sessions: {all}"))?;
+    assert!(sessions.is_empty(), "{all}");
+    let kept = all
+        .get("kept")
+        .and_then(Value::as_object)
+        .with_context(|| format!("prune plan has no kept counts: {all}"))?;
+    assert!(kept.is_empty(), "{all}");
+
+    let deletable = run_cli_json(
+        &home_dir,
+        &["sessions", "prune", "--older-than", "7d", "--dry-run"],
+    )?;
+    let deletable_sessions = deletable
+        .get("sessions")
+        .and_then(Value::as_array)
+        .with_context(|| format!("prune plan has no sessions: {deletable}"))?;
+    assert!(deletable_sessions.is_empty(), "{deletable}");
+
+    let after = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
+    assert_eq!(
+        before, after,
+        "prune --dry-run leaves the sessions list unchanged"
+    );
+
+    Ok(())
+}
+
 fn init_fork_home(
     home_dir: &std::path::Path,
 ) -> Result<(

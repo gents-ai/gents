@@ -243,6 +243,8 @@ pub(crate) enum SessionCommand {
     Fork(SessionForkArgs),
     #[command(about = "Build or backfill hybrid BM25 + vector search chunks for native sessions")]
     Reindex(SessionReindexArgs),
+    #[command(about = "List finished sessions that could be deleted; deletes nothing")]
+    Prune(SessionPruneArgs),
     #[command(about = "Grant, revoke, or list access to one session")]
     Access {
         #[command(subcommand)]
@@ -317,6 +319,23 @@ pub(crate) struct SessionListArgs {
         help = "Maximum sessions to list; 0 for all"
     )]
     pub(crate) limit: u32,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionPruneArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    /// Only sessions without activity for at least this long (`7d`, `36h`).
+    #[arg(long, value_parser = super::eval::parse_age)]
+    pub(crate) older_than: std::time::Duration,
+    /// Show the list. Required, because deleting is not available yet.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Also list the sessions that stay, each with its reason.
+    #[arg(long)]
+    pub(crate) all: bool,
 }
 
 #[derive(clap::Args)]
