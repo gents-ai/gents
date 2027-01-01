@@ -25,6 +25,15 @@ const editorWith = (models: string[]) => {
 };
 
 describe("a backend's advertised models", () => {
+  it("identifies the computer making a remote backend probe", () => {
+    const remote = { ...deployment, local: false, nodeDid: "did:remote" };
+    renderIn(
+      testApp({ deployments: [remote] }),
+      <BackendEditor deployment={remote} backend={remote.inferenceBackends[0]!} accounts={[]} />,
+    );
+    expect(screen.getByRole("button", { name: "Probe from this computer" })).toBeInTheDocument();
+  });
+
   it("lists a long catalog in a bounded box, with its count and a filter", async () => {
     editorWith(Array.from({ length: 20 }, (_, i) => `model-${i + 1}`));
     expect(screen.getByText(/^20 models\./)).toBeInTheDocument();

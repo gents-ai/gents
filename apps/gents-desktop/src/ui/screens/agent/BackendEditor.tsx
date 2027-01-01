@@ -291,6 +291,7 @@ export function BackendEditor({
       )}
     </FactRow>
   );
+  const probeOrigin = deployment.local ? "" : " from this computer";
   const probeButton = (
     <Button
       size="sm"
@@ -316,7 +317,7 @@ export function BackendEditor({
             setDiscoveredModels(
               result.models.map((option) => option.advertised.model_name),
             );
-            setProbe(`Authenticated · ${result.models.length} models`);
+            setProbe(`Authenticated${probeOrigin} · ${result.models.length} models`);
             return;
           }
           const endpoint = requiredHttpUrl("Endpoint", d.draft.endpoint);
@@ -324,17 +325,19 @@ export function BackendEditor({
           const r = await probeInferenceEndpoint(endpoint);
           if (!current()) return;
           setProbe(
-            r.reachable ? `reachable · ${r.models.length} models` : "unreachable",
+            r.reachable
+              ? `reachable${probeOrigin} · ${r.models.length} models`
+              : `unreachable${probeOrigin}`,
           );
-          toast(r.reachable ? "Endpoint reachable" : "Endpoint unreachable");
+          toast(`Endpoint ${r.reachable ? "reachable" : "unreachable"}${probeOrigin}`);
         } catch (error) {
           if (!current()) return;
-          setProbe("probe failed");
-          toast(`Probe failed: ${errorText(error)}`);
+          setProbe(`probe failed${probeOrigin}`);
+          toast(`Probe failed${probeOrigin}: ${errorText(error)}`);
         }
       }}
     >
-      {subscription ? "Refresh models" : "Probe"}
+      {subscription ? "Refresh models" : "Probe"}{probeOrigin}
     </Button>
   );
   const kindLabel =

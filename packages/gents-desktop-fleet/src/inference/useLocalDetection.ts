@@ -8,7 +8,7 @@ import {
 import type { InferenceSetupOptions } from "./types.js";
 
 export function useLocalDetection(
-  onProbeInferenceEndpoint: InferenceSetupOptions["onProbeInferenceEndpoint"],
+  onProbeInferenceEndpoint: undefined | InferenceSetupOptions["onProbeInferenceEndpoint"],
 ) {
   const [localUrl, setLocalUrl] = useState(OLLAMA_DEFAULT_URL);
   const [localModel, setLocalModel] = useState("");
@@ -19,6 +19,7 @@ export function useLocalDetection(
   });
 
   useEffect(() => {
+    if (!onProbeInferenceEndpoint) return;
     let cancelled = false;
     (async () => {
       setDetection({ status: "probing", url: "", models: [] });
@@ -32,7 +33,9 @@ export function useLocalDetection(
             setLocalModel(result.models[0]);
             return;
           }
-        } catch {}
+        } catch {
+          if (cancelled) return;
+        }
       }
       if (!cancelled) setDetection({ status: "none", url: "", models: [] });
     })();
@@ -44,7 +47,7 @@ export function useLocalDetection(
 
   async function reprobeLocal() {
     const url = localUrl.trim();
-    if (!url) return;
+    if (!url || !onProbeInferenceEndpoint) return;
     setDetection({ status: "probing", url, models: [] });
     try {
       const result = await onProbeInferenceEndpoint(url);
@@ -63,7 +66,7 @@ export function useLocalDetection(
     detection,
     localModel,
     localUrl,
-    reprobeLocal,
+    reprobeLocal: onProbeInferenceEndpoint ? reprobeLocal : undefined,
     setLocalModel,
     setLocalUrl,
   };

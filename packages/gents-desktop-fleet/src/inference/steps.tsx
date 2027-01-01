@@ -87,7 +87,7 @@ export function LocalStep({
   submitting: boolean;
   url: string;
   onBackendNameChange: (value: string) => void;
-  onDetect: () => void;
+  onDetect: (() => void) | undefined;
   onModelChange: (value: string) => void;
   onProfileNameChange: (value: string) => void;
   onSubmit: () => void;
@@ -103,14 +103,16 @@ export function LocalStep({
             value={url}
             onChange={(event) => onUrlChange(event.currentTarget.value)}
           />
-          <button
-            className="ghost-button"
-            disabled={submitting || detection.status === "probing"}
-            onClick={onDetect}
-            type="button"
-          >
-            {detection.status === "probing" ? "Detecting…" : "Detect"}
-          </button>
+          {onDetect && (
+            <button
+              className="ghost-button"
+              disabled={submitting || detection.status === "probing"}
+              onClick={onDetect}
+              type="button"
+            >
+              {detection.status === "probing" ? "Detecting…" : "Detect"}
+            </button>
+          )}
         </div>
       </label>
       <BackendNameField
@@ -118,7 +120,13 @@ export function LocalStep({
         submitting={submitting}
         onChange={onBackendNameChange}
       />
-      <LocalDetectionHint detection={detection} />
+      {onDetect ? (
+        <LocalDetectionHint detection={detection} />
+      ) : (
+        <p className="muted small">
+          Enter the server URL and model as seen from the remote node.
+        </p>
+      )}
       {detection.status === "found" && detection.models.length > 0 ? (
         <label className="field">
           <span>Model</span>

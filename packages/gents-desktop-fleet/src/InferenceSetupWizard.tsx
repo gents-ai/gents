@@ -7,6 +7,15 @@ import {
 export type InferenceSetupWizardProps = InferenceSetupOptions;
 
 export function InferenceSetupWizard(props: InferenceSetupWizardProps) {
+  return (
+    <DeploymentWizard
+      key={JSON.stringify([props.deployment.nodeDid, props.deployment.local])}
+      {...props}
+    />
+  );
+}
+
+function DeploymentWizard(props: InferenceSetupWizardProps) {
   const setup = useInferenceSetup(props);
 
   return (

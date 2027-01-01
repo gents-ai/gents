@@ -39,7 +39,7 @@ export function useInferenceSetup({
     reprobeLocal,
     setLocalModel,
     setLocalUrl,
-  } = useLocalDetection(onProbeInferenceEndpoint);
+  } = useLocalDetection(deployment.local ? onProbeInferenceEndpoint : undefined);
   const [step, setStep] = useState<WizardStep>("choose");
   const [submitting, setSubmitting] = useState(false);
   const [signingIn, setSigningIn] = useState(false);

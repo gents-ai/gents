@@ -98,6 +98,24 @@ describe("InferenceSetupWizard", () => {
     expect(props.onPatchConfigComponents).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves remote server settings manual without probing this computer", () => {
+    const props = renderWizard({ deployment: { ...deployment, local: false } });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    expect(props.onProbeInferenceEndpoint).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Detect" })).toBeNull();
+    expect(screen.getByTestId("inference-local-model").tagName).toBe("INPUT");
+  });
+
+  it("detects a server on a local deployment", async () => {
+    const props = renderWizard({
+      onProbeInferenceEndpoint: vi.fn(async () => ({ reachable: true, models: ["demo"] })),
+    });
+    fireEvent.click(screen.getByTestId("inference-option-local"));
+    await screen.findByDisplayValue("demo");
+    expect(props.onProbeInferenceEndpoint).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Detect" })).toBeTruthy();
+  });
+
   it("writes a chat-completions backend for a local server", async () => {
     const props = renderWizard({ onOpenProfile: vi.fn() });
 
