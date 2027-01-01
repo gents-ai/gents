@@ -270,9 +270,10 @@ class ReleaseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "deadline"):
             accepted(scope="smoke", smoke_runs=[{**self.configuration, **stopped, "divergences": []}])
 
-    def test_smoke_runs_must_match_the_report_revisions(self):
+    def test_smoke_runs_must_match_the_report_revisions_and_graded_cases(self):
         case = ("first", "case-a", "train")
-        run = {**self.configuration, "divergences": []}
+        run = {**self.configuration, "divergences": [], "suite": case[0], "case_id": case[1],
+               "target_sampling": True, "stopped_at_deadline": False}
         report = self.report((*case, 3, 3), scope="smoke", divergences=None, smoke_runs=[run])
         expected = {"first": {case}}
         self.assertTrue(check(expected, [report], self.configuration, 3, Decimal("1"))["passed"])
@@ -280,6 +281,12 @@ class ReleaseEvidenceTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, f"smoke run {field}"):
                 check(expected, [dict(report, smoke_runs=[run, dict(run, **{field: "other"})])],
                       self.configuration, 3, Decimal("1"))
+
+        for runs in ([run, run], [dict(run, case_id="case-b")], [dict(run, target_sampling=False)],
+                     [dict(run, stopped_at_deadline=None)]):
+            report = self.report((*case, 3, 3), scope="smoke", divergences=None, smoke_runs=runs)
+            with self.subTest(runs=runs), self.assertRaisesRegex(ValueError, "completed launch"):
+                check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
 
     def test_contained_rows_cannot_be_silently_dropped_from_another_report(self):
         case = ("first", "case-a", "train")

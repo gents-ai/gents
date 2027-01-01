@@ -2,6 +2,7 @@
 """Check retained Engineer eval results against an explicit release bar."""
 
 import argparse
+from collections import Counter
 import re
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -132,6 +133,15 @@ def validate_launch(report):
             raise ValueError(f"unverified launch evidence: {', '.join(sorted(unverified))}")
         if ("agent_memory_off" in kinds) != (report["agent_memory"] == "off"):
             raise ValueError("agent_memory_off divergence disagrees with recorded agent_memory")
+
+    if report.get("scope") == "smoke":
+        launched = Counter((run["suite"], run["case_id"]) for run in smoke_runs)
+        cases = {(row["suite"], row["case_id"]) for row in report["cases"].values()}
+        if (len(cases) != len(report["cases"]) or launched != Counter(cases)
+                or any(key != f"{row['suite']}/{row['case_id']}" for key, row in report["cases"].items())
+                or any(run.get("stopped_at_deadline") is not False or run.get("target_sampling") is not True
+                       for run in smoke_runs)):
+            raise ValueError("expected one completed launch per smoke case with target sampling")
 
 
 def check(expected, reports, configuration, trials, minimum):
