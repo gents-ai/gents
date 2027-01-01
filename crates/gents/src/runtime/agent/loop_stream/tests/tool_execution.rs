@@ -229,11 +229,12 @@ async fn policy_rejection_settles_pending_call_without_dispatch_election() {
     }
 }
 
-#[nuclei::test]
+#[nuclei::test(threads = 2)]
 async fn generated_child_admission_cases_drive_real_dispatcher() {
-    let cases =
-        gents_lean_vocab::families::tool_policy_plugin_calls_child_admissible::cases::<String>();
-    let hook_owned = hook_owned_children();
+    let cases = Arc::new(
+        gents_lean_vocab::families::tool_policy_plugin_calls_child_admissible::cases::<String>(),
+    );
+    let hook_owned = Arc::new(hook_owned_children());
     let mut driven: Vec<&str> = hook_owned.iter().map(|(name, ..)| *name).collect();
     let mut routes: Vec<&str> = gents_toolcalls::call::hook::persistence::HookOwnedTool::ROUTES
         .iter()
@@ -250,125 +251,149 @@ async fn generated_child_admission_cases_drive_real_dispatcher() {
     for (index, case) in cases.iter().enumerate() {
         scenarios[usize::from(case.input.selected)].push(index);
     }
-    let mut dispatched: Vec<Vec<bool>> = vec![Vec::new(); cases.len()];
-    for (selected, members) in [false, true].into_iter().zip(scenarios) {
-        let mut children = Vec::new();
-        let mut owners = std::collections::BTreeMap::new();
-        for index in members {
-            let case = &cases[index];
-            let admitted = case.input.admitted;
-            let refused = |ordinal: u32| serde_json::json!({"admit": false, "ordinal": ordinal});
-            let calls: Vec<(&'static str, serde_json::Value, &'static str)> =
-                match case.input.route.as_str() {
-                    "ordinary" => {
-                        vec![("child", serde_json::json!({"admit": admitted}), "completed")]
+    let [unselected, selected] = scenarios;
+    let spawn_scenario = |selected: bool, members: Vec<usize>| {
+        let cases = Arc::clone(&cases);
+        let hook_owned = Arc::clone(&hook_owned);
+        nuclei::spawn(async move {
+            let mut children = Vec::new();
+            let mut owners = std::collections::BTreeMap::new();
+            for index in members {
+                let case = &cases[index];
+                let admitted = case.input.admitted;
+                let refused =
+                    |ordinal: u32| serde_json::json!({"admit": false, "ordinal": ordinal});
+                let calls: Vec<(&'static str, serde_json::Value, &'static str)> =
+                    match case.input.route.as_str() {
+                        "ordinary" => {
+                            vec![("child", serde_json::json!({"admit": admitted}), "completed")]
+                        }
+                        "hook_owned" => hook_owned.as_ref().clone(),
+                        route => panic!("unknown route {route}"),
+                    };
+                for (name, mut arguments, settled) in calls {
+                    let ordinal = children.len() as u32 + 1;
+                    if !admitted {
+                        arguments = refused(ordinal);
+                    } else if name == "child" {
+                        arguments["ordinal"] = ordinal.into();
                     }
-                    "hook_owned" => hook_owned.clone(),
-                    route => panic!("unknown route {route}"),
-                };
-            for (name, mut arguments, settled) in calls {
-                let ordinal = children.len() as u32 + 1;
-                if !admitted {
-                    arguments = refused(ordinal);
-                } else if name == "child" {
-                    arguments["ordinal"] = ordinal.into();
+                    children.push((ordinal, name, arguments.to_string()));
+                    owners.insert(ordinal, (index, name, settled));
                 }
-                children.push((ordinal, name, arguments.to_string()));
-                owners.insert(ordinal, (index, name, settled));
             }
-        }
-        let completed = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let invoked = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(ComposingParent {
-            children,
-            completed: completed.clone(),
-        })];
-        if selected {
-            for name in std::iter::once("child").chain(hook_owned.iter().map(|(name, ..)| *name)) {
-                tools.push(Box::new(AdmissionChild {
-                    name,
-                    invoked: invoked.clone(),
-                }));
-            }
-        }
-        let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
-        let node = db.node.clone();
-        let hook = hook
-            .with_goal_tool_authority(true, true)
-            .with_goal_tools(std::sync::Arc::new(
-                gents_observe::goal::goal_tools::GoalToolAnswers,
-            ))
-            .with_background_tool_registry(
-                gents_toolcalls::call::hook::BackgroundToolRegistry::from_tools(
-                    vec![Box::new(AdmissionChild {
-                        name: "child",
+            let completed = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let invoked = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(ComposingParent {
+                children,
+                completed: completed.clone(),
+            })];
+            if selected {
+                for name in
+                    std::iter::once("child").chain(hook_owned.iter().map(|(name, ..)| *name))
+                {
+                    tools.push(Box::new(AdmissionChild {
+                        name,
                         invoked: invoked.clone(),
-                    })],
-                    &["child".into()],
-                ),
+                    }));
+                }
+            }
+            let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
+            let node = db.node.clone();
+            let hook = hook
+                .with_goal_tool_authority(true, true)
+                .with_goal_tools(std::sync::Arc::new(
+                    gents_observe::goal::goal_tools::GoalToolAnswers,
+                ))
+                .with_background_tool_registry(
+                    gents_toolcalls::call::hook::BackgroundToolRegistry::from_tools(
+                        vec![Box::new(AdmissionChild {
+                            name: "child",
+                            invoked: invoked.clone(),
+                        })],
+                        &["child".into()],
+                    ),
+                );
+            allow_general_agent_target(&node, lifecycle.request()).await;
+            let mut config = owned_config(4);
+            config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                Some(gents_store::test_support::unreached_deadline_at()),
+                nuclei::sync::CancellationToken::new(),
+            )
+            .call();
+            let stream = run_loop_stream(
+                scripted(plugin_call_then_text_turns()),
+                Some(hook.clone()),
+                TaggedMessage::unassociated(Message::user("compose")),
+                Vec::new(),
+                Arc::new(tools),
+                config,
             );
-        allow_general_agent_target(&node, lifecycle.request()).await;
-        let mut config = owned_config(4);
-        config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(Some(gents_store::test_support::unreached_deadline_at()), nuclei::sync::CancellationToken::new()).call();
-        let stream = run_loop_stream(
-            scripted(plugin_call_then_text_turns()),
-            Some(hook.clone()),
-            TaggedMessage::unassociated(Message::user("compose")),
-            Vec::new(),
-            Arc::new(tools),
-            config,
-        );
-        let collected = Box::pin(collect_owned_scripted_stream(
+            let collected = Box::pin(collect_owned_scripted_stream(
                 stream,
                 &hook,
                 &writer,
                 &mut lifecycle,
                 gents_loop::provider_input::ProviderInputProfile::OpenAiChatCompletions,
             ))
-        .await;
-        assert!(collected.error.is_none(), "{:?}", collected.error);
-        let completed = completed.lock().unwrap().clone();
-        let invoked = invoked.lock().unwrap().clone();
-        assert_eq!(completed.len(), owners.len());
-        let rows = lifecycle
-            .access()
-            .unwrap()
-            .execute("query { AgentToolCall { plugin_effect_ordinal lifecycle_state } }")
-            .await
-            .unwrap();
-        let states: std::collections::BTreeMap<u64, String> = rows["data"]["AgentToolCall"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|row| {
-                Some((
-                    row["plugin_effect_ordinal"].as_u64()?,
-                    row["lifecycle_state"].as_str()?.to_owned(),
-                ))
-            })
-            .collect();
-        let mut mismatches = Vec::new();
-        for (ordinal, observed) in completed {
-            let (index, name, settled) = &owners[&ordinal];
-            let case = &cases[*index];
-            dispatched[*index].push(observed);
-            if invoked.contains(&u64::from(ordinal)) != (observed && case.input.route == "ordinary")
-            {
-                mismatches.push(format!("invocation of {name} {:?}", case.input));
+            .await;
+            assert!(collected.error.is_none(), "{:?}", collected.error);
+            let completed = completed.lock().unwrap().clone();
+            let invoked = invoked.lock().unwrap().clone();
+            assert_eq!(completed.len(), owners.len());
+            let rows = lifecycle
+                .access()
+                .unwrap()
+                .execute("query { AgentToolCall { plugin_effect_ordinal lifecycle_state } }")
+                .await
+                .unwrap();
+            let states: std::collections::BTreeMap<u64, String> = rows["data"]["AgentToolCall"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|row| {
+                    Some((
+                        row["plugin_effect_ordinal"].as_u64()?,
+                        row["lifecycle_state"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect();
+            let mut mismatches = Vec::new();
+            let mut observed_by_case = Vec::with_capacity(completed.len());
+            for (ordinal, observed) in completed {
+                let (index, name, settled) = &owners[&ordinal];
+                let case = &cases[*index];
+                observed_by_case.push((*index, observed));
+                if invoked.contains(&u64::from(ordinal))
+                    != (observed && case.input.route == "ordinary")
+                {
+                    mismatches.push(format!("invocation of {name} {:?}", case.input));
+                }
+                let state = &states[&u64::from(ordinal)];
+                if state != if observed { *settled } else { "failed" } {
+                    mismatches.push(format!("durable child {name} is {state} {:?}", case.input));
+                }
             }
-            let state = &states[&u64::from(ordinal)];
-            if state != if observed { *settled } else { "failed" } {
-                mismatches.push(format!("durable child {name} is {state} {:?}", case.input));
+            assert!(mismatches.is_empty(), "{mismatches:#?}");
+            if selected {
+                assert!(
+                    invoked.contains(&SPAWNED_ORDINAL),
+                    "process spawn ran the process it admitted"
+                );
             }
-        }
-        assert!(mismatches.is_empty(), "{mismatches:#?}");
-        if selected {
-            assert!(
-                invoked.contains(&SPAWNED_ORDINAL),
-                "process spawn ran the process it admitted"
-            );
-        }
-        node.shutdown().await.expect("node shutdown");
+            node.shutdown().await.expect("node shutdown");
+            observed_by_case
+        })
+    };
+    let unselected_task = spawn_scenario(false, unselected);
+    let selected_task = spawn_scenario(true, selected);
+    let (unselected_results, selected_results) =
+        futures::future::join(unselected_task.join(), selected_task.join()).await;
+    let unselected_results = unselected_results.expect("unselected scenario task");
+    let selected_results = selected_results.expect("selected scenario task");
+    let mut dispatched: Vec<Vec<bool>> = vec![Vec::new(); cases.len()];
+    for (index, observed) in unselected_results.into_iter().chain(selected_results) {
+        dispatched[index].push(observed);
     }
     for (case, results) in cases.iter().zip(dispatched) {
         let admissible = *results
