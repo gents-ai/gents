@@ -2346,9 +2346,14 @@ async fn observation_config_changed_ignores_probe_times_and_detects_models_or_st
     .await
     .expect("record an unhealthy probe");
     assert!(
-        super::observation_config_changed(&env.node, env.node_did(), env.node_did(), &before_status)
-            .await
-            .unwrap(),
+        super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &before_status
+        )
+        .await
+        .unwrap(),
         "a probe status change must trigger configuration reload"
     );
 }
