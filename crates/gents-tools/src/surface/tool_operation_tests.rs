@@ -34,6 +34,12 @@ fn covered_tool_operations_follow_executable_identity_model() {
                 Default::default(),
             )]));
         }
+        if case.delete {
+            surface.delete_tools = EndpointScope::only_map(std::collections::BTreeMap::from([(
+                ("tool".to_owned(), "collection".to_owned()),
+                Default::default(),
+            )]));
+        }
         surface.self_config_categories = match case.category.as_str() {
             "all" => EndpointScope::all(),
             "none" => EndpointScope::none(),

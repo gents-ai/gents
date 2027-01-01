@@ -190,6 +190,7 @@ def toolOperationSources (surface : ToolPolicy.Surface) (packInstall : Bool) : L
   emit "schema" surface.schemaManagement schemaToolPermissions ++
   emit "datastore-query" (datastoreScopeEnabled surface.queryTools) ["get-collection"] ++
   emit "datastore-write" (datastoreScopeEnabled surface.writeTools) ["get-collection"] ++
+  emit "datastore-delete" (datastoreScopeEnabled surface.deleteTools) ["get-collection", "delete-document"] ++
   emit "session-history" surface.sessionHistory ["read-document"] ++
   emit "goal" surface.goalTools ["read-document", "update-document"] ++
   emit "goal-create" (surface.goalTools && surface.goalCreate)
@@ -347,6 +348,16 @@ theorem memory_adds_no_operation_source (surface : ToolPolicy.Surface) (packInst
 theorem p2p_pairing_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
     (permitted : (surface.p2pRead && surface.p2pMutate) = true) :
     ("p2p-pairing", "delete-document") ∈ toolOperationSources surface packInstall := by
+  simp [toolOperationSources, permitted]
+
+theorem datastore_delete_requires_delete_tools (surface : ToolPolicy.Surface) (packInstall : Bool)
+    (permission : String) (denied : datastoreScopeEnabled surface.deleteTools = false) :
+    ("datastore-delete", permission) ∉ toolOperationSources surface packInstall := by
+  simp [toolOperationSources, denied]
+
+theorem datastore_delete_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
+    (permitted : datastoreScopeEnabled surface.deleteTools = true) :
+    ("datastore-delete", "delete-document") ∈ toolOperationSources surface packInstall := by
   simp [toolOperationSources, permitted]
 
 /-- A session tool's node-operation grant does not expand document visibility.

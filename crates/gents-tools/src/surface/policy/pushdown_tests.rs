@@ -210,6 +210,7 @@ fn surface_from_view(view: &View) -> ToolPolicySurface {
             &view.background_tools_keys,
         ),
         write_tools: write_scope_from_grants(&view.write_scope_kind, &view.write_grants),
+        delete_tools: EndpointScope::none(),
         query_tools: write_scope_from_grants(&view.query_scope_kind, &view.query_grants),
         plugin_tools: unit_scope_from_strings(&view.plugin_tools_kind, &view.plugin_tools_keys),
     }

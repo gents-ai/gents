@@ -2288,3 +2288,309 @@ async fn the_asking_agent_has_no_datastore_tool_onto_its_questions() {
         "{stored}"
     );
 }
+
+#[nuclei::test]
+async fn bounded_deletes_follow_the_datastore_delete_model() {
+    use gents_documents::DeleteToolDecl;
+    use gents_store::config_client::NodePermission;
+    use gents_store::node_scope::ContextCalls as _;
+
+    const CORRELATION: &str = "run-delete-42";
+    let (store, agents) = start_acp_fixture(
+        "datastore-delete-conformance",
+        2,
+        "name: Ticket delete conformance\nresources:\n  - name: tickets\n    relations:\n      - name: reader\n      - name: deleter\n    permissions:\n      - name: read\n        expr: reader + deleter\n      - name: update\n        expr: deleter\n      - name: delete\n        expr: deleter\n",
+        "type Ticket @policy(id: \"{POLICY}\", resource: \"tickets\") { ticket_id: String status: String run_id: String }",
+    )
+    .await;
+    let owner = &agents[0];
+    let deleter = &agents[1];
+    let node_access = ConfigAccess::local_as(
+        store.node.clone(),
+        identity::Did::new(store.node_identity.did()).unwrap(),
+    );
+    node_access
+        .grant_node_permission(
+            &identity::Did::new(&deleter.did).unwrap(),
+            NodePermission::DocumentDelete,
+        )
+        .await
+        .unwrap();
+
+    for (index, case) in gents_lean_vocab::families::datastore_write_delete_tool_call::cases::<
+        String,
+        String,
+        String,
+    >()
+    .into_iter()
+    .enumerate()
+    {
+        let input = &case.input;
+        let fields = input
+            .fields
+            .iter()
+            .map(|field| WriteToolField {
+                name: field.name.clone(),
+                required: field.required,
+                fill: match field.fill.as_str() {
+                    "caller" => None,
+                    "correlation" => Some(WriteToolFieldFill::Correlation),
+                    "source_field" => Some(WriteToolFieldFill::SourceField(field.name.clone())),
+                    "literal" => Some(WriteToolFieldFill::Literal(json!(format!(
+                        "literal-{}",
+                        field.name
+                    )))),
+                    other => panic!("unknown fill {other}"),
+                },
+            })
+            .collect::<Vec<_>>();
+        let decl = DeleteToolDecl {
+            tool_name: "delete_ticket".into(),
+            collection: input.collection.clone(),
+            description: "Delete a ticket".into(),
+            key_fields: (!input.keys.is_empty()).then(|| input.keys.clone()),
+            fields: fields.clone(),
+        };
+
+        let key_value = format!("ticket-del-{index}");
+        let mut seeded_ids = Vec::new();
+        if input.collection == "Ticket" {
+            let count = match input.match_count.as_str() {
+                "none" => 0,
+                "one" => 1,
+                "several" => 2,
+                other => panic!("unknown match_count {other}"),
+            };
+            for copy in 0..count {
+                let status = if fields.iter().any(|f| {
+                    f.name == "status" && matches!(f.fill, Some(WriteToolFieldFill::Literal(_)))
+                }) {
+                    "literal-status".to_owned()
+                } else {
+                    format!("open-{copy}")
+                };
+                let run_id = if fields.iter().any(|f| {
+                    f.name == "run_id" && matches!(f.fill, Some(WriteToolFieldFill::Correlation))
+                }) {
+                    CORRELATION.to_owned()
+                } else {
+                    format!("run-{copy}")
+                };
+                let created = owner
+                    .access
+                    .write(
+                        "test.delete.seed",
+                        &format!(
+                            r#"mutation {{ create_Ticket(input: {{ ticket_id: "{key_value}", status: "{status}", run_id: "{run_id}" }}) {{ _docID }} }}"#
+                        ),
+                    )
+                    .await
+                    .unwrap();
+                let doc_id = gents_store::graphql::created_doc_id(&created, "Ticket")
+                    .unwrap()
+                    .to_owned();
+                let relation = if input.acp_allows_delete {
+                    "deleter"
+                } else {
+                    "reader"
+                };
+                store
+                    .node
+                    .add_dac_actor_relationship_by(
+                        &owner.did,
+                        "Ticket",
+                        &doc_id,
+                        relation,
+                        &deleter.did,
+                    )
+                    .await
+                    .unwrap();
+                seeded_ids.push(doc_id);
+            }
+        }
+
+        let snapshot_rows = |owner_access: ConfigAccess, key_value: String| async move {
+            owner_access
+                .execute(&format!(
+                    r#"{{ Ticket(filter: {{ ticket_id: {{ _eq: "{key_value}" }} }}) {{ _docID ticket_id status run_id }} }}"#
+                ))
+                .await
+                .unwrap()["data"]["Ticket"]
+                .clone()
+        };
+        let before = if input.collection == "Ticket" {
+            Some(snapshot_rows(owner.access.clone(), key_value.clone()).await)
+        } else {
+            None
+        };
+
+        let tool = super::BoundedDeleteTool::new(deleter.access.clone(), decl.clone());
+        let exposed = if input.collection == "Ticket" {
+            let definition = Tool::definition(&tool, String::new()).await;
+            let properties = definition.parameters["properties"].as_object().unwrap();
+            let actual_keys: std::collections::BTreeSet<&str> =
+                properties.keys().map(String::as_str).collect();
+            let mut ordered = Vec::new();
+            if input.keys.is_empty() {
+                if properties.contains_key("_docID") {
+                    ordered.push("_docID".to_owned());
+                }
+            } else {
+                for key in &input.keys {
+                    if properties.contains_key(key) {
+                        ordered.push(key.clone());
+                    }
+                }
+            }
+            let expected_keys: std::collections::BTreeSet<&str> =
+                ordered.iter().map(String::as_str).collect();
+            assert_eq!(
+                actual_keys, expected_keys,
+                "case {index}: unexpected properties leaked into schema"
+            );
+            ordered
+        } else {
+            let mirror = Arc::new(
+                gents_store::test_support::node_builder()
+                    .build()
+                    .await
+                    .unwrap(),
+            );
+            mirror
+                .add_collection(
+                    &gents_protocol::schemas::HomePolicyIds::node_store().render(&format!(
+                        "type {} {{ ticket_id: String status: String run_id: String }}",
+                        input.collection
+                    )),
+                )
+                .await
+                .unwrap();
+            let mirror_tool =
+                super::BoundedDeleteTool::new(ConfigAccess::local(mirror.clone()), decl.clone());
+            let mirror_def = Tool::definition(&mirror_tool, String::new()).await;
+            let mirror_props = mirror_def.parameters["properties"].as_object().unwrap();
+            let mut ordered = Vec::new();
+            if input.keys.is_empty() && mirror_props.contains_key("_docID") {
+                ordered.push("_docID".to_owned());
+            }
+            assert_eq!(
+                mirror_props.len(),
+                ordered.len(),
+                "case {index}: unexpected properties leaked into protected mirror schema"
+            );
+            drop(mirror_tool);
+            mirror.shutdown().await.unwrap();
+            ordered
+        };
+
+        let mut args = serde_json::Map::new();
+        for key in &input.supplied {
+            let value = if key == "_docID" {
+                seeded_ids
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "bae-00000000-0000-0000-0000-000000000000".to_owned())
+            } else if key == "ticket_id" {
+                key_value.clone()
+            } else {
+                format!("{key}-value")
+            };
+            args.insert(key.clone(), json!(value));
+        }
+        let captured = input
+            .captured
+            .iter()
+            .map(|entry| {
+                let value = if entry.non_empty {
+                    if entry.name == "ticket_id" {
+                        key_value.clone()
+                    } else {
+                        format!("captured-{}", entry.name)
+                    }
+                } else {
+                    "   ".to_owned()
+                };
+                (entry.name.clone(), value)
+            })
+            .collect();
+        let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            correlation: input.correlation.then(|| CORRELATION.to_string()),
+            source_fields: captured,
+            ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                None,
+                nuclei::sync::CancellationToken::new(),
+            )
+        }
+        .call();
+
+        let result = Tool::call(&tool, super::BoundedDeleteParams(args), &scope_call).await;
+        let outcome = match &result {
+            Ok(receipt) => {
+                let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
+                assert_eq!(receipt["deleted"], true);
+                assert_eq!(receipt["document_id"], seeded_ids[0]);
+                assert_eq!(receipt["collection"], "Ticket");
+                let remaining = snapshot_rows(owner.access.clone(), key_value.clone()).await;
+                assert_eq!(
+                    remaining.as_array().map(Vec::len),
+                    Some(0),
+                    "case {index}: deleted ticket must be removed"
+                );
+                "deleted"
+            }
+            Err(error) => {
+                if let Some(expected_before) = &before {
+                    let after = snapshot_rows(owner.access.clone(), key_value.clone()).await;
+                    assert_eq!(
+                        &after, expected_before,
+                        "case {index}: refused delete mutated persisted rows"
+                    );
+                }
+                let text = error.to_string();
+                if text.contains("is protected") {
+                    "refused_protected"
+                } else if text.contains("is runtime-filled")
+                    || text.contains("is fixed by the surface")
+                {
+                    "refused_runtime_filled"
+                } else if text.contains("requires a non-empty `_docID`")
+                    || text.contains("finds its document by")
+                {
+                    "refused_missing_target"
+                } else if text.contains("is not permitted by tool")
+                    || text.contains("invalid key field")
+                {
+                    "refused_invalid"
+                } else if text.contains("requires a non-empty correlation")
+                    || text.contains("requires source field")
+                    || text.contains("requires non-empty source field")
+                {
+                    "refused_uncorrelated"
+                } else if text.contains("found no") {
+                    "refused_not_found"
+                } else if text.contains("documents have these key values") {
+                    "refused_ambiguous"
+                } else if text.to_lowercase().contains("permission")
+                    || text.to_lowercase().contains("authorized")
+                    || text.to_lowercase().contains("not allowed")
+                {
+                    "refused_acp"
+                } else {
+                    panic!("case {index} ({input:?}): unexpected error: {text}")
+                }
+            }
+        };
+
+        let deleted_count = if outcome == "deleted" { 1 } else { 0 };
+        case.check(
+            gents_lean_vocab::families::datastore_write_delete_tool_call::DeleteCallOutput {
+                exposed,
+                outcome: outcome.to_string(),
+                deleted_count,
+            },
+        );
+    }
+
+    drop(agents);
+    store.node.shutdown().await.unwrap();
+}

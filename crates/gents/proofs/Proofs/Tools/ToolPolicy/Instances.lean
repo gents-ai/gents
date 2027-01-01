@@ -34,6 +34,7 @@ def Surface.meet (a b : Surface) : Surface :=
   , agentTargets := a.agentTargets.meet unitVM b.agentTargets
   , backgroundTools := a.backgroundTools.meet unitVM b.backgroundTools
   , writeTools := a.writeTools.meet fieldsVM b.writeTools
+  , deleteTools := a.deleteTools.meet fieldsVM b.deleteTools
   , queryTools := a.queryTools.meet fieldsVM b.queryTools
   , pluginTools := a.pluginTools.meet unitVM b.pluginTools }
 

@@ -2518,3 +2518,252 @@ async fn tenant_datastore_tool_surface_executes_create_and_query_tools_end_to_en
 
     home.store.node.shutdown().await.expect("shutdown home");
 }
+
+#[nuclei::test]
+async fn tenant_datastore_tool_surface_executes_delete_tool_without_write_collections() {
+    use gents_documents::{
+        apply_desired_state_plan, DeleteToolDecl, DesiredStateApplyDocument, DesiredStateApplyPlan,
+        QueryToolDecl, SurfaceToolDecl, WriteToolDecl, WriteToolField,
+    };
+    use gents_loop::tool::Tool as _;
+    use gents_session::defra_tools::defra_query::BoundedQueryTool;
+    use gents_session::defra_tools::defra_write::{BoundedDeleteTool, BoundedWriteTool};
+    use gents_store::collection::Collection;
+    use serde_json::json;
+
+    let store = gents_store::test_support::TestStore::start_with_tool_policy(
+        "mt-datastore-surface-delete-e2e",
+        Extensions::none(),
+        std::sync::Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
+    )
+    .await;
+    let home = SignedHome::enroll(store, "mt-datastore-surface-delete-e2e").await;
+    let node_did = home.node_did().to_owned();
+    let (_owner_a, _owner_a_access, _tenant_a) = home
+        .create_tenant_with_shared_backend(
+            "tenant-a",
+            "shared-backend",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .expect("create tenant-a with shared backend");
+
+    home.node_access()
+        .add_collection("type PooledNote { slug: String title: String }")
+        .await
+        .expect("add PooledNote schema");
+
+    let agent_binding = home.provision_agent().await;
+    let agent_did = ::identity::Did::new(&agent_binding.agent_did).expect("valid agent DID");
+    let write_decl = WriteToolDecl {
+        tool_name: "create_pooled_note".into(),
+        description: "Create a pooled note".into(),
+        collection: "PooledNote".into(),
+        fields: vec![
+            WriteToolField {
+                name: "slug".into(),
+                required: true,
+                fill: None,
+            },
+            WriteToolField {
+                name: "title".into(),
+                required: true,
+                fill: None,
+            },
+        ],
+        key_fields: None,
+        output_obligation: None,
+    };
+    let query_decl = QueryToolDecl {
+        tool_name: "query_pooled_note".into(),
+        description: "Query pooled notes".into(),
+        collection: "PooledNote".into(),
+        fields: vec!["slug".into(), "title".into()],
+        filter_fields: Vec::new(),
+    };
+    let delete_by_id_decl = DeleteToolDecl {
+        tool_name: "delete_pooled_note_by_id".into(),
+        description: "Delete a pooled note by _docID".into(),
+        collection: "PooledNote".into(),
+        key_fields: None,
+        fields: Vec::new(),
+    };
+    let delete_by_slug_decl = DeleteToolDecl {
+        tool_name: "delete_pooled_note_by_slug".into(),
+        description: "Delete a pooled note by slug".into(),
+        collection: "PooledNote".into(),
+        key_fields: Some(vec!["slug".into()]),
+        fields: Vec::new(),
+    };
+
+    let tenant_docs = vec![
+        (
+            Collection::InferenceProfile,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "profile_id": "tenant-profile",
+                "backend_id": "shared-backend",
+                "model_name": "gpt-tenant"
+            }),
+        ),
+        (
+            Collection::DatastoreToolSurface,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "surface_id": "tenant-notes-surface",
+                "enabled": true,
+                "entries": [
+                    SurfaceToolDecl::Create(write_decl.clone()),
+                    SurfaceToolDecl::Query(query_decl.clone()),
+                    SurfaceToolDecl::Delete(delete_by_id_decl.clone()),
+                    SurfaceToolDecl::Delete(delete_by_slug_decl.clone()),
+                ]
+            }),
+        ),
+        (
+            Collection::Tools,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "tools_id": "tenant-tools",
+                "datastore": {
+                    "write_collections": [],
+                    "datastore_tool_surface_ids": ["tenant-notes-surface"]
+                }
+            }),
+        ),
+        (
+            Collection::AgentContext,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "context_id": "tenant-context",
+                "tools_id": "tenant-tools"
+            }),
+        ),
+        (
+            Collection::Agent,
+            json!({
+                "node_did": node_did,
+                "tenant_id": "tenant-a",
+                "agent_did": agent_binding.agent_did,
+                "creation_nonce": agent_binding.creation_nonce,
+                "context_id": "tenant-context",
+                "inference_profile_id": "tenant-profile"
+            }),
+        ),
+    ];
+    let tenant_plan = DesiredStateApplyPlan::new(
+        tenant_docs
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )
+    .expect("tenant plan");
+    home.node_access()
+        .transact_write("test.mt_surface_delete_e2e.seed", |txn| {
+            let plan = &tenant_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("seed tenant agent and delete DatastoreToolSurface");
+
+    gents_store::config_client::reconcile_tool_permissions_as_node(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+    )
+    .await
+    .expect("reconcile tenant tool permissions");
+
+    let agent_access = home.agent_access(&agent_binding);
+    let write_tool = BoundedWriteTool::new(agent_access.clone(), write_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let first_written: serde_json::Value = serde_json::from_str(
+        &write_tool
+            .call(
+                serde_json::from_value(json!({"slug": "note-1", "title": "first"})).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("create first pooled note"),
+    )
+    .unwrap();
+    let first_doc_id = first_written["document_id"]
+        .as_str()
+        .expect("first doc id")
+        .to_owned();
+
+    write_tool
+        .call(
+            serde_json::from_value(json!({"slug": "note-2", "title": "second"})).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("create second pooled note");
+
+    let delete_by_id = BoundedDeleteTool::new(agent_access.clone(), delete_by_id_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let deleted_first: serde_json::Value = serde_json::from_str(
+        &delete_by_id
+            .call(
+                serde_json::from_value(json!({"_docID": first_doc_id})).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("pooled tenant agent with empty write_collections must delete by _docID"),
+    )
+    .unwrap();
+    assert_eq!(deleted_first["deleted"], true);
+    assert_eq!(deleted_first["document_id"], first_doc_id);
+
+    let delete_by_slug = BoundedDeleteTool::new(agent_access.clone(), delete_by_slug_decl)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did.clone());
+    let deleted_second: serde_json::Value = serde_json::from_str(
+        &delete_by_slug
+            .call(
+                serde_json::from_value(json!({"slug": "note-2"})).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("pooled tenant agent with empty write_collections must delete by key_fields"),
+    )
+    .unwrap();
+    assert_eq!(deleted_second["deleted"], true);
+
+    let query_tool = BoundedQueryTool::new(agent_access, query_decl)
+        .with_actor(agent_did)
+        .declared_by(Some("tenant-notes-surface".into()))
+        .with_surface_owner(node_did);
+    let queried: serde_json::Value = serde_json::from_str(
+        &query_tool
+            .call(
+                serde_json::from_value(json!({})).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("query remaining pooled notes"),
+    )
+    .unwrap();
+    assert_eq!(
+        queried["count"], 0,
+        "all deleted notes should be gone: {queried}"
+    );
+
+    home.store.node.shutdown().await.expect("shutdown home");
+}

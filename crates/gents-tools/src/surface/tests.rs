@@ -3027,3 +3027,61 @@ fn update_surface_entries_advertise_collect_source_fills_and_narrow_fail_closed(
         vec![update_decl]
     );
 }
+
+#[test]
+fn delete_surface_entries_advertise_collect_source_fills_and_narrow_fail_closed() {
+    use gents_documents::{DeleteToolDecl, SurfaceToolDecl, WriteToolField, WriteToolFieldFill};
+
+    let delete_decl = DeleteToolDecl {
+        tool_name: "delete_ticket".into(),
+        collection: "Ticket".into(),
+        description: "Delete a ticket".into(),
+        key_fields: Some(vec!["ticket_id".into(), "tenant_scope".into()]),
+        fields: vec![WriteToolField {
+            name: "tenant_scope".into(),
+            required: false,
+            fill: Some(WriteToolFieldFill::SourceField("actor_scope".into())),
+        }],
+    };
+    let cfg = config_for_selected_surface(
+        "did:key:zNode",
+        vec![SurfaceToolDecl::Delete(delete_decl.clone())],
+    );
+    let resolved = cfg.resolve_with_agent_tools_for_runtime_availability(
+        RuntimeToolAvailability::from_online_mcp_services(Vec::<String>::new()),
+        gents_documents::AgentToolConfig::default(),
+    );
+    assert!(resolved.tool_names().contains(&"delete_ticket".to_owned()));
+    assert!(resolved.source_fill_fields().contains("actor_scope"));
+    let explanation =
+        cfg.explain_with_runtime(true, "did:key:zNode", &rapidhash::RapidHashSet::default());
+    assert_eq!(
+        explanation.included.get("delete_tools"),
+        Some(&vec!["delete_ticket".to_owned()])
+    );
+
+    let sources = cfg.static_policy().covered_node_operation_sources(false);
+    assert!(sources.iter().any(|s| {
+        s.purpose == "datastore-delete"
+            && s.permission == gents_store::config_client::NodePermission::DocumentDelete
+    }));
+
+    let mut dropped_key_policy = ToolPolicySurface::runtime_all();
+    dropped_key_policy.delete_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("delete_ticket".into(), "Ticket".into()),
+        std::collections::BTreeSet::from(["tenant_scope".into()]),
+    )]));
+    assert!(dropped_key_policy
+        .delete_decls_for_runtime(std::slice::from_ref(&delete_decl))
+        .is_empty());
+
+    let mut exact_policy = ToolPolicySurface::runtime_all();
+    exact_policy.delete_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("delete_ticket".into(), "Ticket".into()),
+        std::collections::BTreeSet::from(["ticket_id".into(), "tenant_scope".into()]),
+    )]));
+    assert_eq!(
+        exact_policy.delete_decls_for_runtime(std::slice::from_ref(&delete_decl)),
+        vec![delete_decl]
+    );
+}

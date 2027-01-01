@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use gents_documents::{WriteToolDecl, WriteToolField, WriteToolFieldFill};
 use gents_store::config_client::ConfigAccess;
 
+mod delete;
 mod input;
 mod update;
 
+pub use delete::{BoundedDeleteParams, BoundedDeleteTool};
 pub(crate) use gents_store::config_client::schema_introspection::parameters as field_parameters;
 pub(crate) use input::filled_value;
 pub use input::validate_input as validate_field_input;

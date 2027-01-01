@@ -78,6 +78,7 @@ structure Surface where
   agentTargets : EndpointScope (String × String) Unit
   backgroundTools : EndpointScope ToolId Unit
   writeTools : EndpointScope (String × String) (Finset String)
+  deleteTools : EndpointScope (String × String) (Finset String) := .none
   queryTools : EndpointScope (String × String) (Finset String)
   pluginTools : EndpointScope ToolId Unit
 

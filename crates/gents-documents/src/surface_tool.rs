@@ -1,7 +1,8 @@
 //! Surface entries are a create/upsert tool ([`WriteToolDecl`]), an
-//! ACP-governed bounded update tool ([`UpdateToolDecl`]), or a
-//! single-collection query tool ([`QueryToolDecl`]). Stored under an `entries`
-//! object envelope so DefraDB keeps the JSON scalar type.
+//! ACP-governed bounded update tool ([`UpdateToolDecl`]), an ACP-governed
+//! bounded delete tool ([`DeleteToolDecl`]), or a single-collection query tool
+//! ([`QueryToolDecl`]). Stored under an `entries` object envelope so DefraDB
+//! keeps the JSON scalar type.
 
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 
@@ -9,6 +10,7 @@ use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 
 use super::datastore_tool_surface::DatastoreToolSurfaceDocument;
+use super::delete_tool::{validate_delete_tool_declarations, DeleteToolDecl};
 use super::serde_helpers;
 use super::tools::Tools;
 use super::update_tool::{validate_update_tool_declarations, UpdateToolDecl};
@@ -21,6 +23,7 @@ use super::write_tool::{
 pub struct MergedSurfaceTools {
     pub write_tools: Vec<WriteToolDecl>,
     pub update_tools: Vec<UpdateToolDecl>,
+    pub delete_tools: Vec<DeleteToolDecl>,
     pub query_tools: Vec<QueryToolDecl>,
     pub surface_of_tool: std::collections::BTreeMap<String, String>,
 }
@@ -210,6 +213,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
 
     let mut write_tools = Vec::new();
     let mut update_tools = Vec::new();
+    let mut delete_tools = Vec::new();
     let mut query_tools = Vec::new();
     let mut surface_of_tool = std::collections::BTreeMap::new();
     let mut seen = RapidHashSet::new();
@@ -258,6 +262,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
             match entry {
                 SurfaceToolDecl::Create(decl) => write_tools.push(decl.clone()),
                 SurfaceToolDecl::Update(decl) => update_tools.push(decl.clone()),
+                SurfaceToolDecl::Delete(decl) => delete_tools.push(decl.clone()),
                 SurfaceToolDecl::Query(decl) => query_tools.push(decl.clone()),
             }
         }
@@ -266,6 +271,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
     Ok(MergedSurfaceTools {
         write_tools,
         update_tools,
+        delete_tools,
         query_tools,
         surface_of_tool,
     })
@@ -354,6 +360,7 @@ pub(super) fn confirm_cached_datastore_tool(
     let matching_declaration = match expected {
         SurfaceToolDecl::Create(decl) => merged.write_tools.contains(decl),
         SurfaceToolDecl::Update(decl) => merged.update_tools.contains(decl),
+        SurfaceToolDecl::Delete(decl) => merged.delete_tools.contains(decl),
         SurfaceToolDecl::Query(decl) => merged.query_tools.contains(decl),
     };
     if !(matching_source && matching_declaration) {
@@ -449,6 +456,7 @@ pub enum SurfaceToolDecl {
     #[cfg_attr(feature = "typescript", ts(untagged))]
     Create(WriteToolDecl),
     Update(UpdateToolDecl),
+    Delete(DeleteToolDecl),
     Query(QueryToolDecl),
 }
 
@@ -457,6 +465,7 @@ impl SurfaceToolDecl {
         match self {
             Self::Create(decl) => decl.tool_name.as_str(),
             Self::Update(decl) => decl.tool_name.as_str(),
+            Self::Delete(decl) => decl.tool_name.as_str(),
             Self::Query(decl) => decl.tool_name.as_str(),
         }
     }
@@ -465,6 +474,7 @@ impl SurfaceToolDecl {
         match self {
             Self::Create(decl) => decl.collection.as_str(),
             Self::Update(decl) => decl.collection.as_str(),
+            Self::Delete(decl) => decl.collection.as_str(),
             Self::Query(decl) => decl.collection.as_str(),
         }
     }
@@ -473,7 +483,7 @@ impl SurfaceToolDecl {
         match self {
             Self::Create(decl) => decl.output_obligation.as_ref(),
             Self::Update(decl) => decl.output_obligation.as_ref(),
-            Self::Query(_) => None,
+            Self::Delete(_) | Self::Query(_) => None,
         }
     }
 
@@ -503,6 +513,7 @@ impl SurfaceToolDecl {
                 }
                 Ok(())
             }
+            Self::Delete(decl) => decl.validate(),
             Self::Query(decl) => {
                 validate_query_tool_declarations(std::slice::from_ref(decl), &[], &[])
             }
@@ -519,6 +530,7 @@ impl SurfaceToolDecl {
         match self {
             Self::Create(decl) => decl.fields.iter().any(is_runtime),
             Self::Update(decl) => decl.fields.iter().any(is_runtime),
+            Self::Delete(decl) => decl.fields.iter().any(is_runtime),
             Self::Query(decl) => decl.filter_fields.iter().any(is_runtime),
         }
     }
@@ -527,8 +539,8 @@ impl SurfaceToolDecl {
 /// The authored shape the `Deserialize` impl below accepts. It trims `kind`
 /// with `str::trim`: a create entry's `kind` is absent, null, blank, `create`
 /// or `write`, an upsert entry's is `upsert`, an update entry's is `update`,
-/// and a query entry's is `query`. The canonical values stay an enum, and the
-/// padded spellings are one extra pattern member.
+/// a delete entry's is `delete`, and a query entry's is `query`. The canonical
+/// values stay an enum, and the padded spellings are one extra pattern member.
 #[cfg(feature = "schema-gen")]
 impl schemars::JsonSchema for SurfaceToolDecl {
     fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -538,6 +550,7 @@ impl schemars::JsonSchema for SurfaceToolDecl {
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let create = generator.subschema_for::<WriteToolDecl>();
         let update = generator.subschema_for::<UpdateToolDecl>();
+        let delete = generator.subschema_for::<DeleteToolDecl>();
         let query = generator.subschema_for::<QueryToolDecl>();
         let space = trimmed_class();
         let padded_create = super::noted(
@@ -558,6 +571,13 @@ impl schemars::JsonSchema for SurfaceToolDecl {
             serde_json::json!({
                 "type": "string",
                 "pattern": format!("^{space}*update{space}*$")
+            }),
+            "Surrounding whitespace is trimmed.",
+        );
+        let padded_delete = super::noted(
+            serde_json::json!({
+                "type": "string",
+                "pattern": format!("^{space}*delete{space}*$")
             }),
             "Surrounding whitespace is trimmed.",
         );
@@ -604,6 +624,14 @@ impl schemars::JsonSchema for SurfaceToolDecl {
                     "properties": { "kind": { "anyOf": [
                         { "enum": ["query"] },
                         padded_query
+                    ] } },
+                    "required": ["kind"]
+                },
+                {
+                    "allOf": [delete],
+                    "properties": { "kind": { "anyOf": [
+                        { "enum": ["delete"] },
+                        padded_delete
                     ] } },
                     "required": ["kind"]
                 }
@@ -669,6 +697,19 @@ impl Serialize for SurfaceToolDecl {
                 }
                 .serialize(serializer)
             }
+            Self::Delete(decl) => {
+                #[derive(Serialize)]
+                struct Delete<'a> {
+                    kind: &'static str,
+                    #[serde(flatten)]
+                    decl: &'a DeleteToolDecl,
+                }
+                Delete {
+                    kind: "delete",
+                    decl,
+                }
+                .serialize(serializer)
+            }
             Self::Query(decl) => {
                 use serde::ser::SerializeMap;
                 let mut map = serializer.serialize_map(Some(6))?;
@@ -706,6 +747,11 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
                     .map_err(format_surface_entry_error)?;
                 Ok(Self::Update(decl))
             }
+            "delete" => {
+                let decl: DeleteToolDecl = serde_path_to_error::deserialize(value)
+                    .map_err(format_surface_entry_error)?;
+                Ok(Self::Delete(decl))
+            }
             kind @ ("create" | "write" | "upsert") => {
                 let decl: WriteToolDecl = serde_path_to_error::deserialize(value)
                     .map_err(format_surface_entry_error)?;
@@ -720,7 +766,7 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
                 }
             }
             other => Err(serde::de::Error::custom(format!(
-                "surface entry kind must be \"create\", \"upsert\", \"update\" or \"query\", got {other:?}"
+                "surface entry kind must be \"create\", \"upsert\", \"update\", \"delete\" or \"query\", got {other:?}"
             ))),
         }
     }
@@ -951,6 +997,7 @@ pub(crate) fn validate_query_tool_declarations(
 pub fn validate_surface_tool_names(
     write_tools: &[WriteToolDecl],
     update_tools: &[UpdateToolDecl],
+    delete_tools: &[DeleteToolDecl],
     query_tools: &[QueryToolDecl],
     cli_tool_names: &[String],
     additional_tool_names: &[String],
@@ -960,6 +1007,8 @@ pub fn validate_surface_tool_names(
     extra.extend(write_tools.iter().map(|decl| decl.tool_name.clone()));
     validate_update_tool_declarations(update_tools, cli_tool_names, &extra)?;
     extra.extend(update_tools.iter().map(|decl| decl.tool_name.clone()));
+    validate_delete_tool_declarations(delete_tools, cli_tool_names, &extra)?;
+    extra.extend(delete_tools.iter().map(|decl| decl.tool_name.clone()));
     validate_query_tool_declarations(query_tools, cli_tool_names, &extra)?;
     Ok(())
 }
