@@ -1093,8 +1093,9 @@ class LeanCacheWiring(unittest.TestCase):
                     self.assert_cache_command(step, *found.groups())
         self.assertEqual(sorted(commands), [
             ("cache-restore", "lean-contract"), ("cache-restore", "lean-contract"), ("cache-restore", "lean-contract"),
-            ("cache-restore", "lean-contract"), ("cache-restore", "lean-proofs"),
-            ("cache-save", "lean-contract"), ("cache-save", "lean-contract"), ("cache-save", "lean-proofs"),
+            ("cache-restore", "lean-contract"), ("cache-restore", "lean-contract"), ("cache-restore", "lean-proofs"),
+            ("cache-save", "lean-contract"), ("cache-save", "lean-contract"), ("cache-save", "lean-contract"),
+            ("cache-save", "lean-proofs"),
         ])
 
     def test_every_s3_save_is_limited_to_merge_queue_scheduled_and_dispatched_runs(self) -> None:
@@ -1109,7 +1110,7 @@ class LeanCacheWiring(unittest.TestCase):
                         self.assertIn("success()", terms)
                         self.assertIn(self.HASHED, terms)
                         self.assertNotIn("pull_request", step)
-        self.assertEqual(saves, 3)
+        self.assertEqual(saves, 4)
 
     def test_lean_contract_verifies_an_s3_hit_before_it_stands_in_for_the_actions_cache(self) -> None:
         steps = self.steps("lean-contract")
@@ -1176,7 +1177,7 @@ class LeanCacheWiring(unittest.TestCase):
                           "steps.lean-proofs-cache.outputs.cache-hit != 'true'", marked})
 
     def test_downstream_jobs_read_the_run_s_own_artifact_then_a_verified_s3_hit_then_the_actions_cache(self) -> None:
-        needed = {"test": set(), "shard": set(), "build": {"(matrix.run || matrix.vera)"}}
+        needed = {"test": set(), "shard": set(), "build": {"matrix.run"}, "vera": {"matrix.run"}}
         for job, only in needed.items():
             with self.subTest(job=job):
                 steps = self.steps(job)
@@ -1203,13 +1204,16 @@ class LeanCacheWiring(unittest.TestCase):
                         self.assertLessEqual({self.NO_ARTIFACT, self.NO_VERIFIED_S3}, self.terms(step))
 
     def test_only_a_trusted_build_without_a_verified_s3_hit_writes_its_verified_snapshot_back(self) -> None:
-        steps = self.steps("build")
-        save = self.index(steps, "archive_s3.py cache-save")
-        self.assertLess(self.index(steps, "make gate-run JOB="), save)
-        self.assertEqual(self.terms(steps[save]),
-                         {"success()", "(matrix.run || matrix.vera)", self.HASHED, self.TRUSTED,
-                          self.NO_ARTIFACT, self.NO_VERIFIED_S3, *self.SNAPSHOT})
-        self.assert_cache_command(steps[save], "cache-save", "lean-contract")
+        # With slices the build runs no test and loads no contract: `vera` is then the job that writes it back.
+        for job in ("build", "vera"):
+            with self.subTest(job=job):
+                steps = self.steps(job)
+                save = self.index(steps, "archive_s3.py cache-save")
+                self.assertLess(self.index(steps, "make gate-run JOB="), save)
+                self.assertEqual(self.terms(steps[save]),
+                                 {"success()", "matrix.run", self.HASHED, self.TRUSTED,
+                                  self.NO_ARTIFACT, self.NO_VERIFIED_S3, *self.SNAPSHOT})
+                self.assert_cache_command(steps[save], "cache-save", "lean-contract")
         for job in ("test", "shard"):
             self.assertNotIn("archive_s3.py cache-save", " ".join(self.steps(job)))
 
@@ -1270,6 +1274,7 @@ class WorkflowWiring(unittest.TestCase):
                     if selection["shards"]:
                         sliced += 1
                         self.assertEqual([entry["run"] for entry in selection["archives"]], [False])
+                        self.assertEqual([entry["unit"] for entry in selection["archives"]], ["build:portable"])
                     else:
                         self.assertTrue(all(entry["run"] for entry in selection["archives"]))
         self.assertGreater(sliced, 0)
@@ -1279,6 +1284,13 @@ class WorkflowWiring(unittest.TestCase):
         self.assertEqual(CI.count("archive_s3.py download"), 1)
         self.assertEqual(CI.count("name: gents-tests-"), 2)
         self.assertEqual(CI.count("needs.build.outputs."), 4)
+        vera = workflow_jobs(CI)["vera"]
+        self.assertIn("    needs: [plan, lean-contract]\n", vera)
+        self.assertNotIn("outputs:", vera)
+        self.assertNotIn("gents-tests", vera)
+        for job, text in workflow_jobs(CI).items():
+            if job != "gate":
+                self.assertNotRegex(text, r"(?m)^    needs:.*\bvera\b|^      - vera$", job)
 
     def test_the_selftest_target_runs_these_tests(self) -> None:
         self.assertIn("\tpython3 scripts/ci/test_archive_s3.py\n",
