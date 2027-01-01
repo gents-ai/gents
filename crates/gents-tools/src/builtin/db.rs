@@ -185,9 +185,9 @@ impl DbTool {
             "mutate" => "mutate (preview then apply create|update|delete)",
             "p2p" => {
                 if self.p2p.as_ref().is_some_and(P2pTool::mutates_enabled) {
-                    "p2p (status|network|pairings|enrollment)"
+                    "p2p (status|network|collections|schema|pairings|enrollment)"
                 } else {
-                    "p2p (status|network|pairings|enrollment reads)"
+                    "p2p (status|network|collections|pairings|enrollment reads)"
                 }
             }
             _ => return None,
@@ -690,10 +690,8 @@ fn extract_query_params(
 fn is_readonly_p2p_argv(argv: &[String]) -> bool {
     match argv.first().map(String::as_str) {
         Some("status" | "network") => true,
-        Some("pairings") => matches!(
-            argv.get(1).map(String::as_str),
-            None | Some("list" | "get" | "preview")
-        ),
+        Some("pairings") => matches!(argv.get(1).map(String::as_str), None | Some("list" | "get")),
+        Some("collections") => matches!(argv.get(1).map(String::as_str), None | Some("list")),
         Some("enrollment") => matches!(
             argv.get(1).map(String::as_str),
             None | Some("pending" | "history")
@@ -942,9 +940,9 @@ impl Tool for DbTool {
                 };
                 if sub_argv.is_empty() {
                     let cmds = if p2p.mutates_enabled() {
-                        "status|network|pairings|enrollment"
+                        "status|network|collections|schema|pairings|enrollment"
                     } else {
-                        "status|network|pairings list/get|enrollment pending/history"
+                        "status|network|collections list|pairings list/get|enrollment pending/history"
                     };
                     return Err(db_error(
                         format!(

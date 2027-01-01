@@ -92,7 +92,7 @@ async fn matching_applied_repairs_restored_unfiltered_stale_address() {
     assert_eq!(
         outcome.ops_applied,
         vec![
-            DiffOp::TeardownReplicator(desired_address.clone()),
+            DiffOp::WithdrawReplicator(desired_address.clone()),
             DiffOp::InstallReplicator(desired_address.clone()),
         ]
     );

@@ -10,30 +10,36 @@ use defra_node::Node as EmbeddedNode;
 
 use super::templates::{to_replication_filters, PairingFilters};
 use super::{
-    resolve_embedded_collection_id, CollectionNameCache, RemoteP2pAdmin, RemoteP2pAdminError,
-    RemoteP2pAdminResult, RemoteReplicator,
+    resolve_embedded_collection_id, CollectionNameCache, PeerReplicators, RemoteP2pAdmin,
+    RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
 };
 
 pub(super) const DEFAULT_EMBEDDED_ADMIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The collection versions a sync asked for, by whether this node holds them
+/// afterwards.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncedCollectionVersions {
+    pub confirmed: Vec<String>,
+    pub missing: Vec<String>,
+}
 
 #[derive(Clone)]
 pub struct EmbeddedRemoteP2pAdmin {
     node: Arc<EmbeddedNode>,
     timeout: Duration,
     collection_names: CollectionNameCache,
+    peer_replicators: Arc<PeerReplicators>,
 }
 
 impl EmbeddedRemoteP2pAdmin {
     pub fn new(node: Arc<EmbeddedNode>) -> Self {
-        Self {
-            node,
-            timeout: DEFAULT_EMBEDDED_ADMIN_TIMEOUT,
-            collection_names: CollectionNameCache::default(),
-        }
+        Self::with_timeout(node, DEFAULT_EMBEDDED_ADMIN_TIMEOUT)
     }
 
     pub fn with_timeout(node: Arc<EmbeddedNode>, timeout: Duration) -> Self {
         Self {
+            peer_replicators: PeerReplicators::of(&node),
             node,
             timeout,
             collection_names: CollectionNameCache::default(),
@@ -93,6 +99,71 @@ impl EmbeddedRemoteP2pAdmin {
             }
         }
         Ok(())
+    }
+
+    /// Fetches the named collection versions from connected peers and reads
+    /// back which of them this node holds.
+    ///
+    /// External premise (pinned DefraDB `sync_collection_versions`): the call
+    /// succeeds without fetching anything when no peer is connected, so its
+    /// success does not say a version arrived.
+    pub async fn sync_collection_versions(
+        &self,
+        version_ids: Vec<String>,
+    ) -> RemoteP2pAdminResult<SyncedCollectionVersions> {
+        let p2p = self.p2p()?;
+        self.run(
+            "sync_collection_versions",
+            p2p.sync_collection_versions(version_ids.clone()),
+        )
+        .await?;
+        let mut synced = SyncedCollectionVersions::default();
+        for version_id in version_ids {
+            let held = self
+                .node
+                .get_collection_by_version_id(&version_id)
+                .await
+                .map_err(|error| {
+                    RemoteP2pAdminError::LocalError(format!(
+                        "read collection version {version_id}: {error}"
+                    ))
+                })?;
+            if held.is_some() {
+                synced.confirmed.push(version_id);
+            } else {
+                synced.missing.push(version_id);
+            }
+        }
+        Ok(synced)
+    }
+
+    /// Catches a branchable collection up from connected peers.
+    pub async fn sync_branchable_collection(
+        &self,
+        collection_id: &str,
+    ) -> RemoteP2pAdminResult<()> {
+        let p2p = self.p2p()?;
+        self.run(
+            "sync_branchable_collection",
+            p2p.sync_branchable_collection(collection_id),
+        )
+        .await
+    }
+
+    /// For each document, whether the peer acknowledged the heads this node
+    /// holds for it.
+    pub async fn replication_acknowledged(
+        &self,
+        peer_id: &str,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> RemoteP2pAdminResult<Vec<bool>> {
+        let p2p = self.p2p()?;
+        self.run(
+            "replication_acknowledged",
+            p2p.replication_acknowledged(peer_id, collection, doc_ids),
+        )
+        .await
     }
 
     fn p2p(&self) -> RemoteP2pAdminResult<Arc<dyn defra_p2p_adapter::P2POperations>> {
@@ -220,6 +291,22 @@ impl RemoteP2pAdmin for EmbeddedRemoteP2pAdmin {
         .await
     }
 
+    async fn allow_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()> {
+        let p2p = self.p2p()?;
+        let peer_id = transport_peer(peer_id)?;
+        self.run("allow_peer", p2p.allow_peer(&peer_id)).await
+    }
+
+    async fn deny_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()> {
+        let p2p = self.p2p()?;
+        let peer_id = transport_peer(peer_id)?;
+        self.run("deny_peer", p2p.deny_peer(&peer_id)).await
+    }
+
+    fn peer_replicators(&self) -> &PeerReplicators {
+        &self.peer_replicators
+    }
+
     async fn resolve_collection_id(&self, name: &str) -> RemoteP2pAdminResult<Option<String>> {
         resolve_embedded_collection_id(&self.node, name)
     }
@@ -248,6 +335,11 @@ pub(super) async fn push_documents_to_peer(
     p2p.push_documents_to_peer(peer_id, documents)
         .await
         .with_context(|| format!("push documents to peer {peer_id}"))
+}
+
+fn transport_peer(peer_id: &str) -> RemoteP2pAdminResult<defra_p2p_adapter::TransportPeerId> {
+    defra_p2p_adapter::TransportPeerId::new(peer_id.to_owned())
+        .map_err(|error| RemoteP2pAdminError::LocalError(format!("peer {peer_id:?}: {error}")))
 }
 
 fn map_p2p_error(operation: &'static str, error: P2PError) -> RemoteP2pAdminError {

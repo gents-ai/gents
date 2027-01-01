@@ -14,12 +14,9 @@ pub fn is_managed_collection(name: &str) -> bool {
         || crate::schemas::RUNTIME_COLLECTION_NAMES.contains(&name)
 }
 
-pub const P2P_PAIRING_SOURCE_PURPOSE: &str = "p2p-pairing";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppCollectionFacts {
     pub managed: bool,
-    pub has_policy: bool,
     pub is_view: bool,
 }
 
@@ -27,11 +24,6 @@ pub struct AppCollectionFacts {
 pub enum AppCollectionRefusal {
     #[error("protocol, runtime and credential collections never replicate as application data")]
     Managed,
-    #[error(
-        "a collection with a document policy cannot replicate: its replicas are owned by \
-         their signer on the peer and grants do not replicate, so only that signer could read them"
-    )]
-    PolicyProtected,
     #[error("a view is derived from other collections and cannot carry its own document policy")]
     View,
 }
@@ -41,8 +33,6 @@ pub fn decide_app_collection(facts: AppCollectionFacts) -> Result<(), AppCollect
         Err(AppCollectionRefusal::Managed)
     } else if facts.is_view {
         Err(AppCollectionRefusal::View)
-    } else if facts.has_policy {
-        Err(AppCollectionRefusal::PolicyProtected)
     } else {
         Ok(())
     }
@@ -185,15 +175,13 @@ mod tests {
 
     #[test]
     fn app_collection_admission_follows_the_model() {
-        for case in families::application_pairing_collection_admission_cases::cases::<String>() {
+        for case in families::p2p_replication_collection_admission_cases::cases::<String>() {
             let actual = decide_app_collection(AppCollectionFacts {
                 managed: case.input.managed,
-                has_policy: case.input.has_policy,
                 is_view: case.input.is_view,
             });
             case.check(actual.err().map(|refusal| match refusal {
                 AppCollectionRefusal::Managed => "managed".to_owned(),
-                AppCollectionRefusal::PolicyProtected => "policy_protected".to_owned(),
                 AppCollectionRefusal::View => "view".to_owned(),
             }));
         }

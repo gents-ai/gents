@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::super::templates::{
-    equality_filter, resolve_template, DidSource, PairingFilters, Scope, APP_COLLECTIONS_TEMPLATE,
+    equality_filter, resolve_template, DidSource, PairingFilters, Scope,
 };
 use super::super::{policy, templates, PairingDesired};
 use super::rows::PairingStateRow;
@@ -10,32 +10,24 @@ use super::EnrollmentEndpointEntry;
 #[derive(Debug, thiserror::Error)]
 pub(super) enum DataPlaneRefusal {
     #[error(
-        "DataPlanePairingDesired for peer {peer_id} scopes node_did {row_did} but this node is \
-         {self_did}; refusing to install a data-plane replicator for a foreign DID"
+        "enrollment route for peer {peer_id} scopes node_did {row_did} but this node is \
+         {self_did}; refusing to install a replicator for a foreign DID"
     )]
     ForeignScope {
         peer_id: String,
         row_did: String,
         self_did: String,
     },
-    #[error("data-plane pairing row is missing its scope template")]
+    #[error("enrollment route row is missing its scope template")]
     MissingTemplate,
-    #[error(
-        "application overlay for peer {peer_id} names no collection or a Gents-managed one: \
-         {collections:?}"
-    )]
-    ApplicationCollections {
-        peer_id: String,
-        collections: Vec<String>,
-    },
-    #[error("unknown data-plane pairing scope template {0:?}")]
+    #[error("unknown enrollment route scope template {0:?}")]
     UnknownTemplate(String),
-    #[error("client data-plane pairing row is missing its durable route key")]
+    #[error("client enrollment route row is missing its durable route key")]
     MissingRouteKey,
     #[error(fmt = gents_protocol::error_chain::held)]
     UndirectedRouteKey(#[source] anyhow::Error),
     #[error(
-        "DataPlanePairingDesired for peer {peer_id} uses template {template_id:?} but the signed \
+        "enrollment route for peer {peer_id} uses template {template_id:?} but the signed \
          PeerRegistry has a blank node_did"
     )]
     UnsignedPeer {
@@ -45,7 +37,7 @@ pub(super) enum DataPlaneRefusal {
 }
 
 pub(super) fn data_plane_desired_from_pairing_row(
-    mut row: PairingStateRow,
+    row: PairingStateRow,
     signed_endpoint: &EnrollmentEndpointEntry,
     self_did: &str,
 ) -> Result<PairingDesired, DataPlaneRefusal> {
@@ -67,7 +59,7 @@ pub(super) fn data_plane_desired_from_pairing_row(
             peer_id = %signed_endpoint.peer_id,
             signed_address = %signed_endpoint.address,
             row_addresses = ?row_addresses,
-            "DataPlanePairingDesired address did not match signed PeerRegistry; using signed endpoint address"
+            "enrollment route address did not match signed PeerRegistry; using signed endpoint address"
         );
     }
 
@@ -121,46 +113,19 @@ pub(super) fn data_plane_desired_from_pairing_row(
         });
     }
 
-    row.replicator_addresses = Some(vec![signed_endpoint.address.clone()]);
-    let replicator_addresses = row
-        .replicator_addresses
-        .unwrap_or_default()
+    let replicator_addresses = Some(signed_endpoint.address.trim().to_string())
+        .filter(|address| !address.is_empty())
         .into_iter()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
         .collect::<BTreeSet<_>>();
-
-    let replicator_collections = if template.id == APP_COLLECTIONS_TEMPLATE {
-        let requested = row
-            .collections
-            .take()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| c.trim().to_string())
-            .filter(|c| !c.is_empty())
-            .collect::<BTreeSet<_>>();
-        if requested.is_empty()
-            || requested
-                .iter()
-                .any(|name| gents_protocol::peer_schema::is_managed_collection(name))
-        {
-            return Err(DataPlaneRefusal::ApplicationCollections {
-                peer_id: signed_endpoint.peer_id.clone(),
-                collections: requested.into_iter().collect(),
-            });
-        }
-        requested
+    let collections = if template.scope == Scope::ClientRoute {
+        policy::client_route_collections(client_route_direction)
     } else {
-        let collections = if template.scope == Scope::ClientRoute {
-            policy::client_route_collections(client_route_direction)
-        } else {
-            template.collections
-        };
-        collections
-            .iter()
-            .map(|&c| c.to_string())
-            .collect::<BTreeSet<_>>()
+        template.collections
     };
+    let replicator_collections = collections
+        .iter()
+        .map(|&c| c.to_string())
+        .collect::<BTreeSet<_>>();
 
     let replicator_filter =
         data_plane_scope_filter(&template.scope, peer_did, self_did, client_route_direction);
@@ -207,30 +172,6 @@ fn data_plane_scope_filter(
                 requester_did,
                 owner_node_did,
             )
-        }
-    }
-}
-
-pub fn merge_layered_desired(
-    local_did: &str,
-    peer_did: &str,
-    base: Option<PairingDesired>,
-    data_plane: Option<PairingDesired>,
-) -> Option<PairingDesired> {
-    let base = if peer_did == local_did { None } else { base };
-    match (base, data_plane) {
-        (None, None) => None,
-        (Some(desired), None) | (None, Some(desired)) => Some(desired),
-        (Some(mut left), Some(right)) => {
-            // The data-plane layer comes from the verified PeerRegistry.
-            if !right.replicator_addresses.is_empty() {
-                left.replicator_addresses = right.replicator_addresses;
-            }
-            left.replicator_collections
-                .extend(right.replicator_collections);
-            left.replicator_filter.extend(right.replicator_filter);
-            left.template_ids.extend(right.template_ids);
-            Some(left)
         }
     }
 }

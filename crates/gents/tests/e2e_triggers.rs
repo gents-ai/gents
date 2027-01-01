@@ -6,8 +6,6 @@ use gents::support;
 /// measure runtime work, not time blocked behind another transport user.
 static P2P_E2E_LOCK: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
-#[path = "e2e_triggers/app_collection_pairing_p2p_e2e.rs"]
-mod app_collection_pairing_p2p_e2e;
 #[path = "e2e_triggers/event_source_trigger_p2p_e2e.rs"]
 mod event_source_trigger_p2p_e2e;
 #[cfg(feature = "vera")]

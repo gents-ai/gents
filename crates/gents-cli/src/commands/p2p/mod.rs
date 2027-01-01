@@ -33,8 +33,6 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
             P2pPairingsCommand::ReaderTargets(args) => pairings::pairing_reader_targets(args).await,
             P2pPairingsCommand::GrantReader(args) => pairings::pairing_reader(args, true).await,
             P2pPairingsCommand::RevokeReader(args) => pairings::pairing_reader(args, false).await,
-            P2pPairingsCommand::Applications(args) => pairings::application_pairings(args).await,
-            P2pPairingsCommand::Remove(args) => pairings::remove_application_pairing(args).await,
         },
         #[cfg(feature = "vera")]
         P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args, edge).await,

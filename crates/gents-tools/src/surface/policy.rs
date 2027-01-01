@@ -298,7 +298,6 @@ impl ToolPolicySurface {
                 BTreeSet::new()
             },
             pack_install,
-            p2p_mutation: self.permits_p2p_mutation(),
         }
         .covered_node_operation_sources()
     }

@@ -20,7 +20,6 @@ pub struct ToolNodeOperationPolicy {
     pub self_config: bool,
     pub self_config_categories: BTreeSet<String>,
     pub pack_install: bool,
-    pub p2p_mutation: bool,
 }
 
 impl ToolNodeOperationPolicy {
@@ -120,12 +119,6 @@ impl ToolNodeOperationPolicy {
                 );
             }
         }
-        if self.p2p_mutation {
-            emit(
-                gents_protocol::peer_schema::P2P_PAIRING_SOURCE_PURPOSE,
-                &[NodePermission::DocumentDelete],
-            );
-        }
         sources
     }
 }
@@ -212,7 +205,6 @@ impl ToolNodeOperationPolicy {
             self_config: !self_config_categories.is_empty(),
             self_config_categories,
             pack_install: s.enable_pack_install,
-            p2p_mutation: s.enable_p2p_tool && s.enable_p2p_mutations,
         }
     }
 }

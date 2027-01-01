@@ -37,7 +37,6 @@ pub fn tenant_bounded_operation_allowed(
         operation.purpose,
         "schema"
             | "pack-install"
-            | "p2p-pairing"
             | "self-config:node"
             | "self-config:backend"
             | "self-config:profile"

@@ -71,7 +71,6 @@ define_collections! {
     ClientOutboxSequence => "ClientOutboxSequence", EphemeralDrop, 1, Some("journals");
     ClientRuntimeAccessRequest => "ClientRuntimeAccessRequest", EphemeralDrop, 1, Some("operations");
     CompactionConfig => "CompactionConfig", Durable, 1, Some("configuration");
-    DataPlanePairingDesired => "DataPlanePairingDesired", Durable, 1, Some("application_pairings");
     DatastoreToolSurface => "DatastoreToolSurface", Durable, 1, Some("configuration");
     DefaultAgentSelection => "DefaultAgentSelection", Durable, 1, Some("default_agent_selections");
     EnrollmentOperatorNonce => "EnrollmentOperatorNonce", EphemeralDrop, 1, Some("operations");

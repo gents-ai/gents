@@ -1,7 +1,8 @@
-//! The peer-registry and pairing operations every client calls.
+//! The peer-registry, pairing and replication operations every client calls.
 
 pub mod pairing;
 pub mod registry;
+pub mod replication;
 
 use serde_json::Value;
 

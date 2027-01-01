@@ -22,8 +22,7 @@
 \* and its commit does not abort it. With `ReconcileLocks` the route write
 \* holds the decision lock from its read through its commit, and one runtime
 \* process holds a home, so a local revocation commits wholly before its read
-\* or after its commit. The pairing reconciler's own check-then-install window
-\* is `PairingGrantRevocation.tla`; here a check and its install are one step.
+\* or after its commit. Here a check and its install are one step.
 EXTENDS Naturals
 
 CONSTANTS

@@ -6,7 +6,6 @@ use defra_node::Node as EmbeddedNode;
 use events::Bus;
 use nuclei::sync::CancellationToken;
 
-use super::reconcile::reconcile_peer_tick_with_replay;
 use super::remote_topology::{canonical_replicator_address, read_actual};
 use super::rows::{graphql_nullable_string_array, AppliedStateRow};
 use super::sweep::{
@@ -27,9 +26,8 @@ mod data_plane;
 include!("tests/support.rs");
 include!("tests/enrollment_routes.rs");
 include!("tests/sweep.rs");
-include!("tests/reconnect.rs");
 include!("tests/topology.rs");
 include!("tests/applied_state.rs");
 include!("tests/convergence.rs");
 include!("tests/tick.rs");
-include!("tests/overlay_acp.rs");
+include!("tests/application_replication.rs");

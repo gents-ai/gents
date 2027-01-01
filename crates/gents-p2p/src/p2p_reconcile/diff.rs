@@ -19,12 +19,6 @@ impl PairingDesired {
     pub fn has_wiring(&self) -> bool {
         !self.replicator_addresses.is_empty()
     }
-
-    pub fn uses_agent_target_template(&self) -> bool {
-        self.template_ids
-            .iter()
-            .any(|template| template.starts_with("agent-target-"))
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,62 +54,90 @@ impl PairingApplied {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffOp {
     InstallReplicator(String),
+    /// Removes only the collections the reconciler owns on the route.
+    WithdrawReplicator(String),
+    /// Removes the route with every collection it carries.
     TeardownReplicator(String),
 }
 
-pub fn compute_pairing_diff(desired: &PairingDesired, actual: &PairingActual) -> Vec<DiffOp> {
-    let mut ops = Vec::new();
-    for r in desired
-        .replicator_addresses
-        .difference(&actual.replicator_addresses)
-    {
-        ops.push(DiffOp::InstallReplicator(r.clone()));
+impl DiffOp {
+    pub fn address(&self) -> &str {
+        match self {
+            Self::InstallReplicator(address)
+            | Self::WithdrawReplicator(address)
+            | Self::TeardownReplicator(address) => address,
+        }
     }
-    for r in actual
-        .replicator_addresses
-        .difference(&desired.replicator_addresses)
-    {
-        ops.push(DiffOp::TeardownReplicator(r.clone()));
-    }
-    ops
+}
+
+/// The collections of a live route the reconciler owns: the desired ones and
+/// every managed one. Whatever else the route carries was added through the
+/// database's native replication and is neither drift nor removed while the
+/// peer stays desired.
+pub(super) fn owned(
+    managed: &dyn Fn(&str) -> bool,
+    desired: &PairingDesired,
+    collection: &str,
+) -> bool {
+    managed(collection) || desired.replicator_collections.contains(collection)
+}
+
+fn route_peer(address: &str) -> Option<String> {
+    super::TransportEndpoint::parse_observed(address.to_string())
+        .ok()
+        .map(|endpoint| endpoint.peer_id().to_string())
 }
 
 pub fn compute_owned_pairing_diff(
+    managed: &dyn Fn(&str) -> bool,
     desired: &PairingDesired,
     actual: &PairingActual,
     applied: &PairingApplied,
 ) -> Vec<DiffOp> {
     let mut ops = Vec::new();
-    // A data-plane install can precede a merged control-plane layer, so compare
-    // live carried collections to catch this ordering race.
     let filter_changed = desired.replicator_filter != applied.replicator_filter;
     let desired_live_filters = to_replication_filters(&desired.replicator_filter).ok();
-    let desired_replicator_collections = &desired.replicator_collections;
+    let desired_peers = desired
+        .replicator_addresses
+        .iter()
+        .filter_map(|address| route_peer(address))
+        .collect::<BTreeSet<_>>();
     for r in applied
         .replicator_addresses
         .difference(&desired.replicator_addresses)
     {
-        ops.push(DiffOp::TeardownReplicator(r.clone()));
+        if route_peer(r).is_some_and(|peer| desired_peers.contains(&peer)) {
+            ops.push(DiffOp::WithdrawReplicator(r.clone()));
+        } else {
+            ops.push(DiffOp::TeardownReplicator(r.clone()));
+        }
     }
     for r in actual
         .replicator_addresses
         .intersection(&applied.replicator_addresses)
         .filter(|r| desired.replicator_addresses.contains(*r))
     {
-        let collections_changed = actual
-            .replicator_collections
-            .get(r)
-            .is_some_and(|carried| carried != desired_replicator_collections);
+        let collections_changed = actual.replicator_collections.get(r).is_some_and(|carried| {
+            !carried
+                .iter()
+                .filter(|collection| owned(managed, desired, collection))
+                .eq(desired.replicator_collections.iter())
+        });
         let live_filter_changed = if actual.replicator_filters_unobserved.contains(r) {
             !desired.replicator_filter.is_empty()
         } else {
             actual
                 .replicator_filters
                 .get(r)
-                .map(|filter| {
-                    desired_live_filters
-                        .as_ref()
-                        .is_none_or(|desired| !replication_filters_equivalent(desired, filter))
+                .map(|filters| {
+                    let owned_filters = filters
+                        .iter()
+                        .filter(|(collection, _)| owned(managed, desired, collection))
+                        .map(|(collection, filter)| (collection.clone(), filter.clone()))
+                        .collect();
+                    desired_live_filters.as_ref().is_none_or(|desired| {
+                        !replication_filters_equivalent(desired, &owned_filters)
+                    })
                 })
                 .unwrap_or(!desired.replicator_filter.is_empty())
         };
@@ -130,7 +152,7 @@ pub fn compute_owned_pairing_diff(
                             .any(|address| !transport_addresses_equivalent(address, r))
                 });
         if filter_changed || live_filter_changed || collections_changed || endpoint_changed {
-            ops.push(DiffOp::TeardownReplicator(r.clone()));
+            ops.push(DiffOp::WithdrawReplicator(r.clone()));
             ops.push(DiffOp::InstallReplicator(r.clone()));
         }
     }
@@ -144,11 +166,12 @@ pub fn compute_owned_pairing_diff(
 }
 
 pub fn owned_pairing_live_matches(
+    managed: &dyn Fn(&str) -> bool,
     desired: &PairingDesired,
     actual: &PairingActual,
     applied: &PairingApplied,
 ) -> bool {
-    compute_owned_pairing_diff(desired, actual, applied).is_empty()
+    compute_owned_pairing_diff(managed, desired, actual, applied).is_empty()
         && (desired.replicator_filter.is_empty()
             || desired
                 .replicator_addresses
@@ -230,6 +253,7 @@ mod tests {
     #[serde(rename_all = "snake_case")]
     enum OpKind {
         Install,
+        Withdraw,
         Teardown,
     }
 
@@ -306,21 +330,20 @@ mod tests {
                         .insert(address, texts(observed));
                 }
             }
+            let managed = |collection: &str| input.managed.iter().any(|name| name == collection);
             family::Output {
-                ops: compute_owned_pairing_diff(&desired, &actual, &applied)
+                ops: compute_owned_pairing_diff(&managed, &desired, &actual, &applied)
                     .into_iter()
-                    .map(|op| match op {
-                        DiffOp::InstallReplicator(address) => family::Op {
-                            kind: OpKind::Install,
-                            address,
-                        },
-                        DiffOp::TeardownReplicator(address) => family::Op {
-                            kind: OpKind::Teardown,
-                            address,
-                        },
+                    .map(|op| {
+                        let (kind, address) = match op {
+                            DiffOp::InstallReplicator(address) => (OpKind::Install, address),
+                            DiffOp::WithdrawReplicator(address) => (OpKind::Withdraw, address),
+                            DiffOp::TeardownReplicator(address) => (OpKind::Teardown, address),
+                        };
+                        family::Op { kind, address }
                     })
                     .collect(),
-                live_matches: owned_pairing_live_matches(&desired, &actual, &applied),
+                live_matches: owned_pairing_live_matches(&managed, &desired, &actual, &applied),
             }
         });
     }
@@ -329,6 +352,7 @@ mod tests {
         state: &gents_lean_vocab::families::contracts_pairing_reconcile_projection::PairingStateWire,
     ) -> Vec<String> {
         compute_owned_pairing_diff(
+            &gents_protocol::peer_schema::is_managed_collection,
             &PairingDesired {
                 replicator_addresses: state.desired_replicators.iter().cloned().collect(),
                 ..Default::default()
@@ -342,8 +366,8 @@ mod tests {
         .into_iter()
         .map(|op| match op {
             DiffOp::InstallReplicator(address) => address,
-            DiffOp::TeardownReplicator(address) => {
-                panic!("a sampled state never owns a route to tear down: {address}")
+            DiffOp::WithdrawReplicator(address) | DiffOp::TeardownReplicator(address) => {
+                panic!("a sampled state never owns a route to remove: {address}")
             }
         })
         .collect()

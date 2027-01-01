@@ -548,9 +548,6 @@ fn every_operation_passthrough_keeps_the_access_classification() {
             "registry_error_passthrough" => {
                 classify_erased(erasure, p2p::RegistryError::Passthrough(passed()))
             }
-            "application_pairing_error_passthrough" => {
-                classify_erased(erasure, p2p::ApplicationPairingError::Passthrough(passed()))
-            }
             "pack_operation_error_passthrough" => {
                 classify_erased(erasure, pack::PackOperationError::Passthrough(passed()))
             }

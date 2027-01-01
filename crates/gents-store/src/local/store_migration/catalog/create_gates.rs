@@ -156,7 +156,6 @@ pub fn resource_stage(resource: &str) -> Option<MigrationStage> {
         | "default_agent_selections"
         | "workspace_roots"
         | "operations"
-        | "application_pairings"
         | "pairing_observations"
         | "discovery"
         | "scoped_discovery"

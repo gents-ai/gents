@@ -440,13 +440,6 @@ Household,owed_deliveries,runtime,nodes,permission,delete,,no,yes,no,no,no,no
 Household,owed_deliveries,runtime,nodes,hold,parent,,no,no,no,no,no,no
 Household,owed_deliveries,runtime,nodes,grant,parent,nodes,no,yes,no,no,no,no
 Household,owed_deliveries,runtime,nodes,revoke,parent,nodes,no,yes,no,no,no,no
-Household,application_pairings,other,nodes,create,ungated,,yes,yes,yes,yes,yes,yes
-Household,application_pairings,other,nodes,permission,read,,yes,yes,yes,no,yes,no
-Household,application_pairings,other,nodes,permission,update,,no,no,no,no,no,no
-Household,application_pairings,other,nodes,permission,delete,,yes,no,yes,no,yes,no
-Household,application_pairings,other,nodes,hold,parent,,no,no,no,no,no,no
-Household,application_pairings,other,nodes,grant,parent,nodes,no,no,no,no,no,no
-Household,application_pairings,other,nodes,revoke,parent,nodes,no,no,no,no,no,no
 Household,pairing_observations,other,nodes,create,ungated,,yes,yes,yes,yes,yes,yes
 Household,pairing_observations,other,nodes,permission,read,,yes,yes,yes,no,yes,no
 Household,pairing_observations,other,nodes,permission,update,,no,no,no,no,no,no

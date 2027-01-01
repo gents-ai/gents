@@ -13,16 +13,17 @@ path = "tests/integration.rs"
 
 [features]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime", "gents-store/p2p"]
-typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
+typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-p2p/typescript", "gents-inference/typescript"]
 schema-gen = ["dep:schemars", "gents-loop/schema-gen", "gents-protocol/schema-gen", "gents-documents/schema-gen"]
-live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
-test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["afterburner/compile", "test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
+live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-p2p/live-e2e", "gents-inference/live-e2e"]
+test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-p2p/test-home-guard", "gents-inference/test-home-guard"]
+test-fixtures = ["afterburner/compile", "test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-p2p/test-fixtures", "gents-inference/test-fixtures"]
 
 [dependencies]
 wat = "1.263"
 gents-store.workspace = true
 gents-documents.workspace = true
+gents-p2p.workspace = true
 gents-inference.workspace = true
 gents-core-packs.workspace = true
 acp.workspace = true

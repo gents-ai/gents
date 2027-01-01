@@ -6190,6 +6190,7 @@ dependencies = [
  "gents-lean-contract",
  "gents-lean-vocab",
  "gents-loop",
+ "gents-p2p",
  "gents-pack",
  "gents-protocol",
  "gents-store",

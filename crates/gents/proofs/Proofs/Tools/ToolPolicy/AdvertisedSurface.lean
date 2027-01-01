@@ -35,7 +35,7 @@ theorem db_help_always_advertised (s q m p : Bool) :
     "help" ∈ dbAdvertisedVerbs s q m p := by
   cases s <;> cases q <;> cases m <;> cases p <;> decide
 
-/-- Whether `db p2p` help advertises mutating pairing and enrollment verbs. -/
+/-- Whether `db p2p` help advertises mutating replication and enrollment verbs. -/
 def dbP2pAdvertisesMutate (granted mutateEnabled : Bool) : Bool :=
   granted && mutateEnabled
 

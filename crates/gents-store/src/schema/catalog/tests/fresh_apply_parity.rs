@@ -173,28 +173,28 @@ async fn identity_policy_catalog_matches_applied_schemas() {
 #[nuclei::test]
 async fn unbound_identity_collection_is_rejected_without_data_changes() {
     use gents_protocol::schemas::{
-        identity_policy_resource, BuiltInPolicy, DATA_PLANE_PAIRING_DESIRED,
-        DATA_PLANE_PAIRING_DESIRED_NAME, NODE_NAME,
+        identity_policy_resource, BuiltInPolicy, NODE_NAME, PEER_PAIRING_DESIRED,
+        PEER_PAIRING_DESIRED_NAME,
     };
 
     let node = fresh_node().await;
-    let resource = identity_policy_resource(DATA_PLANE_PAIRING_DESIRED_NAME).unwrap();
+    let resource = identity_policy_resource(PEER_PAIRING_DESIRED_NAME).unwrap();
     let directive = format!(
         "@policy(id: \"{}\", resource: \"{resource}\") ",
         BuiltInPolicy::Household.placeholder()
     );
-    let unbound = DATA_PLANE_PAIRING_DESIRED.replace(&directive, "");
-    assert_ne!(unbound, DATA_PLANE_PAIRING_DESIRED);
+    let unbound = PEER_PAIRING_DESIRED.replace(&directive, "");
+    assert_ne!(unbound, PEER_PAIRING_DESIRED);
     node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound))
         .await
         .unwrap();
-    let created = node.execute(r#"mutation { create_DataPlanePairingDesired(input: {peer_id:"retained", collections:["example"], replicator_addresses:["address"]}) {_docID} }"#).await;
+    let created = node.execute(r#"mutation { create_PeerPairingDesired(input: {peer_id:"retained", collections:["example"], replicator_addresses:["address"]}) {_docID} }"#).await;
     assert!(!created.has_errors(), "{:?}", created.errors);
-    let query = "{ DataPlanePairingDesired {_docID peer_id} }";
+    let query = "{ PeerPairingDesired {_docID peer_id} }";
     let before = node.execute(query).await;
     assert!(matches!(
         ensure_runtime(&node).await.unwrap_err(),
-        SchemaError::IncompatibleIdentityPolicy { ref collection } if collection == DATA_PLANE_PAIRING_DESIRED_NAME
+        SchemaError::IncompatibleIdentityPolicy { ref collection } if collection == PEER_PAIRING_DESIRED_NAME
     ));
     assert_eq!(node.execute(query).await.data, before.data);
     assert!(node.get_collection(NODE_NAME).unwrap().is_none());

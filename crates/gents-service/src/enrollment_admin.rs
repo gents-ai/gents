@@ -362,48 +362,7 @@ pub async fn approve_verified_client(
         level,
         &outcome,
     );
-    if let Some(sequence) = decided["authorization_sequence"].as_u64() {
-        retire_rotated_peer_overlays(
-            &pending.approver,
-            &pending.request.network_id,
-            &pending.request.candidate_did,
-            &pending.request.candidate_peer,
-            sequence,
-        )
-        .await;
-    }
     Ok(Some(decided))
-}
-
-/// When a member re-enrolls with a rotated transport peer ID, atomically
-/// retire superseded application overlays bound to its old peer IDs in the
-/// same network and older authorization generation as the Node administrator
-/// (`Identity.ApplicationPairingAccess.node_administration_reads_and_deletes`).
-async fn retire_rotated_peer_overlays(
-    approver: &gents_store::config_client::ConfigAccess,
-    network_id: &str,
-    member_did: &str,
-    current_peer_id: &str,
-    current_sequence: u64,
-) {
-    if let Err(error) = approver
-        .retire_rotated_application_pairings(
-            network_id,
-            member_did,
-            current_peer_id,
-            current_sequence,
-        )
-        .await
-    {
-        tracing::warn!(
-            network_id,
-            member_did,
-            current_peer_id,
-            current_sequence,
-            error = %error,
-            "failed to retire superseded application overlays after peer-ID rotation"
-        );
-    }
 }
 
 /// Deny or revoke an enrollment as the home's User through the one

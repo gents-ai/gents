@@ -210,96 +210,6 @@ async fn stale_peer_dial_does_not_head_of_line_block_ready_peer() {
 }
 
 #[nuclei::test]
-async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
-    let filter = one_filter("AgentRequest", "requester_did", "did:key:peer");
-    let store = MockStore::with_desired(Some(PairingDesired {
-        replicator_addresses: set(&[TEST_TRANSPORT_ADDRESS_A]),
-        replicator_collections: set(&["AgentRequest"]),
-        replicator_filter: filter.clone(),
-        template_ids: set(&["agent-target-host"]),
-    }));
-    *store.applied.lock().unwrap() = PairingApplied {
-        replicator_addresses: set(&[TEST_TRANSPORT_ADDRESS_A]),
-        replicator_filter: filter.clone(),
-    };
-    let installed = Arc::new(nuclei::sync::Notify::new());
-    let admin = MockAdmin {
-        active: Mutex::new(vec![TEST_TRANSPORT_PEER_ID.into()]),
-        replicator_installed: Some(installed.clone()),
-        ..Default::default()
-    };
-    admin.replicators.lock().unwrap().insert(
-        TEST_TRANSPORT_ADDRESS_A.into(),
-        RemoteReplicator {
-            id: Some("id-current-endpoint".into()),
-            collections: vec![mock_collection_id("AgentRequest")],
-            address: Some(TEST_TRANSPORT_ADDRESS_A.into()),
-            filters: Some(mock_live_filters(&filter)),
-        },
-    );
-    let event_bus = events::ChannelBus::new();
-    let subscription = event_bus.subscribe_collection_changes(Vec::new()).into();
-    let connections = event_bus.subscribe(&[events::EventName::PeerConnection]);
-    let cancel = CancellationToken::new();
-    let reconciler =
-        run_pairing_reconciler_loop(
-                &admin,
-                &store,
-                subscription,
-                connections,
-                crate::p2p_reconcile::intervals::DEFAULT_SWEEP,
-                &cancel,
-            );
-    let mut reconciler = std::pin::pin!(reconciler);
-
-    let startup_replay = installed.notified();
-    let mut startup_replay = std::pin::pin!(startup_replay);
-    nuclei::time::timeout(Duration::from_secs(5), async {
-        nuclei::select! {
-            _ = &mut startup_replay => {}
-            result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
-        }
-    })
-    .await
-    .expect("startup sweep replays once");
-
-    // The peer drops and reconnects long before the next periodic sweep.
-    for connected in [false, true] {
-        event_bus.publish(events::Message::peer_connection(
-            events::PeerConnectionData {
-                peer_id: TEST_TRANSPORT_PEER_ID.into(),
-                connected,
-            },
-        ));
-    }
-    let reconnect_replay = installed.notified();
-    let mut reconnect_replay = std::pin::pin!(reconnect_replay);
-    nuclei::time::timeout(Duration::from_secs(5), async {
-        nuclei::select! {
-            _ = &mut reconnect_replay => {}
-            result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
-        }
-    })
-    .await
-    .expect("the connection event replays without waiting for the sweep interval");
-    assert_eq!(
-        admin
-            .emitted
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|op| matches!(op, DiffOp::InstallReplicator(_)))
-            .count(),
-        2
-    );
-
-    cancel.cancel();
-    nuclei::time::timeout(Duration::from_millis(100), &mut reconciler)
-        .await
-        .expect("cancellation must stop the reconciler");
-}
-
-#[nuclei::test]
 async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady_state() {
     let peer_id_1 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b1";
     let peer_id_2 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
@@ -398,11 +308,12 @@ async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady
     .expect("mutating sweep succeeds");
 
     assert_eq!(*admin.active_peers_calls.lock().unwrap(), 2);
-    // Initial snapshot (1) + post-op verify on peer-1 (1) + refresh for subsequent peers (1) = 3
-    // additional calls (total 4), never 2 + 3 = 5 or per-peer uncached calls.
+    // The mutating sweep reads once for its snapshot, once under the peer's replicator hold for
+    // each of peer-1's two operations, once to verify peer-1 and once to refresh for the peers
+    // after it: five reads beside the first sweep's one, never one per peer.
     let total_list_calls = *admin.list_replicators_calls.lock().unwrap();
     assert!(
-        (3..=4).contains(&total_list_calls),
+        (5..=6).contains(&total_list_calls),
         "expected steady-state cache invalidation after mutation, got {total_list_calls} calls"
     );
 
@@ -471,7 +382,6 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
             "doc-peer-a".to_string(),
             "peer-a".to_string(),
         )])),
-        data_plane_doc_peers: Mutex::new(Some(rapidhash::RapidHashMap::default())),
         sweep_completed: Some(sweep_completed.clone()),
         ..Default::default()
     };
@@ -502,11 +412,7 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     let event_bus = events::ChannelBus::new();
     let watched = [
         mock_collection_id("PeerPairingDesired"),
-        mock_collection_id("DataPlanePairingDesired"),
         mock_collection_id("PeerPairingApplied"),
-        mock_collection_id("Agent"),
-        mock_collection_id("AgentContext"),
-        mock_collection_id("Tools"),
     ];
     let subscription = gents_store::subscription_source::ChangeSubscription::from(
         event_bus.subscribe_collection_changes(watched.to_vec()),
@@ -545,7 +451,6 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
         ));
     }
 
-    // Emit Agent change when there are 0 overlays, followed by a scoped PeerPairingDesired change for peer-a.
     let before_scoped = *store.completed_sweeps.lock().unwrap();
     store.desired_reads.lock().unwrap().clear();
     let emit_update = |collection_id: &str, doc_id: &str| {
@@ -560,7 +465,6 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
             true,
         )));
     };
-    emit_update(&mock_collection_id("Agent"), "agent-1");
     emit_update(&mock_collection_id("PeerPairingDesired"), "doc-peer-a");
 
     nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
@@ -576,12 +480,12 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
     assert_eq!(
         *store.desired_reads.lock().unwrap(),
         vec!["peer-a".to_string()],
-        "only peer-a should be reconciled; Agent with 0 overlays and peer-b must be skipped"
+        "only peer-a should be reconciled; peer-b must be skipped"
     );
 
     // Now peer-b reconnects; its `dropped` entry must have been preserved by peer-a's scoped sweep.
     let before_reconnect = *store.completed_sweeps.lock().unwrap();
-    let before_reconnect_installs = admin.emitted.lock().unwrap().len();
+    store.desired_reads.lock().unwrap().clear();
     event_bus.publish(events::Message::peer_connection(
         events::PeerConnectionData {
             peer_id: peer_b_transport.into(),
@@ -597,11 +501,14 @@ async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_fal
         }
     })
     .await
-    .expect("peer-b replays after reconnect because dropped preserved it");
-    assert_eq!(
-        admin.emitted.lock().unwrap().len(),
-        before_reconnect_installs + 1,
-        "peer-b reconnect should replay once"
+    .expect("peer-b is reconciled after reconnect because dropped preserved it");
+    assert!(
+        store
+            .desired_reads
+            .lock()
+            .unwrap()
+            .contains(&"peer-b".to_string()),
+        "peer-b's reconnect should reconcile peer-b"
     );
 
     // Unknown deleted doc falls back to full sweep (both peers read).
@@ -671,19 +578,6 @@ async fn graphql_pairing_state_store_load_sweep_snapshot_and_lookup_changed_doc_
     let desired_doc =
         gents_store::graphql::created_doc_id(&desired_resp, "PeerPairingDesired").unwrap();
 
-    let overlay_resp = access
-        .write(
-            "test.sweep_snapshot.overlay",
-            &format!(
-                r#"mutation {{ create_DataPlanePairingDesired(input: {{ peer_id: "peer-two", node_did: "{}", actor_did: "did:key:agent-1", source: "overlay", template: "app-collections", collections: ["AgentRequest"], replicator_addresses: ["peer-two@127.0.0.1:4002"] }}) {{ _docID }} }}"#,
-                gents_store::graphql::escape_graphql_string(identity.did()),
-            ),
-        )
-        .await
-        .unwrap();
-    let overlay_doc =
-        gents_store::graphql::created_doc_id(&overlay_resp, "DataPlanePairingDesired").unwrap();
-
     let store = GraphqlPairingStateStore::for_explicit_desired(node.clone(), identity.clone());
     store
         .persist_applied(
@@ -700,30 +594,16 @@ async fn graphql_pairing_state_store_load_sweep_snapshot_and_lookup_changed_doc_
         .unwrap();
 
     let snapshot = store.load_sweep_snapshot().await.unwrap();
-    assert_eq!(snapshot.peer_ids, set(&["peer-one", "peer-two"]));
+    assert_eq!(snapshot.peer_ids, set(&["peer-one"]));
     assert!(snapshot.applied.contains_key("peer-one"));
     assert_eq!(
         snapshot.doc_peers.get(&desired_doc).map(String::as_str),
         Some("peer-one")
     );
-    assert_eq!(
-        snapshot.doc_peers.get(&overlay_doc).map(String::as_str),
-        Some("peer-two")
-    );
-    assert_eq!(
-        snapshot
-            .data_plane_doc_peers
-            .as_ref()
-            .and_then(|map| map.get(&overlay_doc))
-            .map(String::as_str),
-        Some("peer-two")
-    );
-
     let applied_doc = snapshot.applied["peer-one"].doc_id.clone().unwrap();
     let lookup = store
         .lookup_changed_doc_peers(
             std::slice::from_ref(&desired_doc),
-            std::slice::from_ref(&overlay_doc),
             &[applied_doc.clone(), "missing-doc".to_string()],
         )
         .await
@@ -736,10 +616,6 @@ async fn graphql_pairing_state_store_load_sweep_snapshot_and_lookup_changed_doc_
     assert_eq!(
         lookup.matched.get(&applied_doc).map(String::as_str),
         Some("peer-one")
-    );
-    assert_eq!(
-        lookup.data_plane_matched.get(&overlay_doc).map(String::as_str),
-        Some("peer-two")
     );
     assert!(!lookup.matched.contains_key("missing-doc"));
 

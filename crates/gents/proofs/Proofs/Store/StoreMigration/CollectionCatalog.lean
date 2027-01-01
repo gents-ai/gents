@@ -10,7 +10,7 @@ inductive Collection where
   | accountDeviceGroup | isolatedWorkspace | network | node | sourceWorkspace
   | agent | agentContext | agentTarget | backendCredential | callback | callbackBinding
   | callbackModule | certifiedAssignmentState | clientAuthoredSubmission | clientOutboxSequence
-  | clientRuntimeAccessRequest | compactionConfig | dataPlanePairingDesired
+  | clientRuntimeAccessRequest | compactionConfig
   | datastoreToolSurface | defaultAgentSelection | enrollmentOperatorNonce
   | enrollmentRenewalIntent | enrollmentRenewalOffer | enrollmentRenewalPolicy | evalDefinition
   | evalRun | evalTrial | evalVerdict | eventSource | eventSourceCursor | fileInventoryProgress
@@ -65,7 +65,6 @@ def binding : Collection → CollectionBinding
   | .clientOutboxSequence => ⟨.ephemeralDrop, 1, some "journals"⟩
   | .clientRuntimeAccessRequest => ⟨.ephemeralDrop, 1, some "operations"⟩
   | .compactionConfig => ⟨.durable, 1, some "configuration"⟩
-  | .dataPlanePairingDesired => ⟨.durable, 1, some "application_pairings"⟩
   | .datastoreToolSurface => ⟨.durable, 1, some "configuration"⟩
   | .defaultAgentSelection => ⟨.durable, 1, some "default_agent_selections"⟩
   | .enrollmentOperatorNonce => ⟨.ephemeralDrop, 1, some "operations"⟩

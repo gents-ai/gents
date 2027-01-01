@@ -114,7 +114,6 @@ async fn assert_access_control(
 
     let admitted = decide_app_collection(AppCollectionFacts {
         managed: is_managed_collection(PROBE),
-        has_policy: false,
         is_view: false,
     });
     let admin = EmbeddedRemoteP2pAdmin::new(Arc::clone(node));

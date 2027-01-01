@@ -172,22 +172,15 @@ list and recall skip a forgotten fact, and remembering the same text again
 clears the tombstone. Deleting memory rows stays with the Agent's
 `session_admin` holders (`AgentMemoryAccess.memory_delete_is_owner_or_session_admin`).
 A memory `delete-document` source made an Agent's own self-config edit after a
-dangling write fail in native delegation before Gents refused it, and could
-hide the `p2p-pairing` source from the pairing overlay check. External premise
-(the pinned DefraDB revision): NAC explain reports one source path per
-permission, the shortest found breadth first. P2P pairing mutations carry
-`delete-document` (decision): revoking a pairing deletes the Agent-owned
-overlay, and document ACP limits that to the overlay's native owner, so another
-Agent's overlay is unreachable (`pairing_overlay_delete_is_owner_scoped`). It is the only
-permission that source adds (`p2p_pairing_grants_only_delete_document`). There
-is no per-collection pairing grant, so an Agent holding P2P mutation may pair
-any collection `ScopeTemplates.decideAppCollection` admits. Withdrawing the
-grant does not delete an overlay the Agent already wrote, but the overlay then
-contributes nothing (`PairingReconcile.OverlayBinding.withdrawn_grant_contributes_nothing`)
-and the Node's administration can delete it. `delete-document` is node-wide in
-name and bounded by each document's ACP: the theorems below pin which
-permission name the source adds, not which documents it reaches; document ACP
-decides that per document (`pairing_overlay_delete_is_owner_scoped`). -/
+dangling write fail in native delegation before Gents refused it. External
+premise (the pinned DefraDB revision): NAC explain reports one source path per
+permission, the shortest found breadth first. The P2P grants add no node
+operation source (decision; `p2p_adds_no_operation_source`): the P2P tool
+writes no document of its own, it calls the database's native replication
+verbs, gated by Node administration and an active enrollment
+(`P2pReplication.decide`). `delete-document` is node-wide in name and
+bounded by each document's ACP: the theorems below pin which permission name a
+source adds, not which documents it reaches. -/
 def toolOperationSources (surface : ToolPolicy.Surface) (packInstall : Bool) : List (String × String) :=
   let emit (purpose : String) (enabled : Bool) (permissions : List String) : List (String × String) :=
     if enabled then permissions.map (fun permission => (purpose, permission)) else []
@@ -209,8 +202,7 @@ def toolOperationSources (surface : ToolPolicy.Surface) (packInstall : Bool) : L
       emit purpose (surface.selfConfig && selfConfigCategoryEnabled surface.selfConfigCategories category)
         ["delete-document"]) ++
   emit "pack-install" (surface.selfConfig && selfConfigScopeEnabled surface.selfConfigCategories && packInstall)
-    ["delete-dac-relation", "delete-document"] ++
-  emit "p2p-pairing" (surface.p2pRead && surface.p2pMutate) ["delete-document"]
+    ["delete-dac-relation", "delete-document"]
 
 /-- Plugin roots are installed only by the trusted host from its reviewed,
   digest-bound local plugin declaration, in the same transaction as the
@@ -326,33 +318,18 @@ theorem goal_retirement_requires_goal_creation (surface : ToolPolicy.Surface)
     ("goal-create", "delete-document") ∉ toolOperationSources surface false := by
   simp [toolOperationSources, noCreate]
 
-/-- The P2P pairing source exists only while the surface permits P2P mutation,
-which needs both the read and the mutation grant. -/
-theorem p2p_pairing_requires_mutation (surface : ToolPolicy.Surface) (packInstall : Bool)
-    (permission : String) (denied : (surface.p2pRead && surface.p2pMutate) = false) :
-    ("p2p-pairing", permission) ∉ toolOperationSources surface packInstall := by
-  simp [toolOperationSources, denied]
-
-/-- The P2P pairing source grants `delete-document` and nothing else: revoke
-deletes the Agent's own overlay, while create, read and update stay in the
-Agent baseline and the parent relation is `add-dac-relation`, also baseline. -/
-theorem p2p_pairing_grants_only_delete_document (surface : ToolPolicy.Surface)
-    (packInstall : Bool) (permission : String)
-    (granted : ("p2p-pairing", permission) ∈ toolOperationSources surface packInstall) :
-    permission = "delete-document" := by
-  simp [toolOperationSources] at granted
-  exact granted.2
-
 /-- Enabling the memory tool changes no node operation source, so it grants no
 Agent a node-wide `delete-document`. -/
 theorem memory_adds_no_operation_source (surface : ToolPolicy.Surface) (packInstall : Bool) :
     toolOperationSources { surface with memory := true } packInstall =
       toolOperationSources { surface with memory := false } packInstall := rfl
 
-theorem p2p_pairing_grants_delete_document (surface : ToolPolicy.Surface) (packInstall : Bool)
-    (permitted : (surface.p2pRead && surface.p2pMutate) = true) :
-    ("p2p-pairing", "delete-document") ∈ toolOperationSources surface packInstall := by
-  simp [toolOperationSources, permitted]
+/-- The P2P grants change no node operation source: replication is the
+database's own verb, not a document the Agent deletes. -/
+theorem p2p_adds_no_operation_source (surface : ToolPolicy.Surface) (packInstall : Bool)
+    (read mutate : Bool) :
+    toolOperationSources { surface with p2pRead := read, p2pMutate := mutate } packInstall =
+      toolOperationSources surface packInstall := rfl
 
 theorem datastore_delete_requires_delete_tools (surface : ToolPolicy.Surface) (packInstall : Bool)
     (permission : String) (denied : datastoreScopeEnabled surface.deleteTools = false) :
@@ -608,15 +585,6 @@ def clientSignedDeleteCollection (collection : String) : Bool :=
     ["PackInstallation", "InferenceBackendMetadata", "InferenceBackendObservation",
       "BackendCredential", "Goal", "GoalCreationClaim", "EventSourceCursor"].contains collection
 
-/-- The operator stop: the Node's user owner
-deletes any Agent's application pairing overlay through the signed client path,
-and document ACP admits it through the Node parent
-(`pairing_overlay_delete_is_owner_scoped`). This permission is delete-only and
-separate from `clientSignedDeleteCollection`, so pack plans cannot create,
-update, delete or relate an overlay. -/
-def clientSignedOperatorDelete (collection : String) : Bool :=
-  collection == "DataPlanePairingDesired"
-
 theorem client_delete_includes_goal : clientSignedDeleteCollection "Goal" = true := by decide
 
 theorem client_delete_includes_goal_claim : clientSignedDeleteCollection "GoalCreationClaim" = true := by decide
@@ -625,19 +593,6 @@ theorem client_delete_includes_event_source_cursor :
     clientSignedDeleteCollection "EventSourceCursor" = true := by decide
 
 theorem client_delete_excludes_session : clientSignedDeleteCollection "AgentSession" = false := by decide
-
-theorem operator_delete_includes_pairing_overlay :
-    clientSignedOperatorDelete "DataPlanePairingDesired" = true := by decide
-
-theorem pairing_overlay_not_in_shared_delete :
-    clientSignedDeleteCollection "DataPlanePairingDesired" = false ∧
-      clientSignedCreateCollection "DataPlanePairingDesired" = false ∧
-      clientSignedUpdateSupported "DataPlanePairingDesired" = false := by decide
-
-/-- The operator delete adds exactly one collection. -/
-theorem operator_delete_is_only_the_overlay (collection : String)
-    (h : clientSignedOperatorDelete collection = true) : collection = "DataPlanePairingDesired" := by
-  simpa [clientSignedOperatorDelete] using h
 
 /-- The legacy inline-secret collection is never selected by the new deletion owner. -/
 theorem client_delete_excludes_legacy_backend : clientSignedDeleteCollection "InferenceBackend" = false := by decide
@@ -1663,46 +1618,6 @@ theorem projection_binding_revoked_parent_still_read_by_hosting_runtime :
      Household.nativeRead false 5 revoked "outsider" "configuration" "binding",
      Household.allowed 5 revoked "runtime" "configuration" "binding" "update"] =
     [false, true, false, false] := by native_decide
-
-/-- An Agent-authored data-plane pairing overlay remains owned by that Agent on
-its own `application_pairings` resource. The user administers it through the
-Node parent, and document ACP grants the runtime read via the Node's explicit
-runtime-reader grant; the hosting runtime's node key reads it regardless
-(`Household.nativeRead`). An Agent's sibling has no access. -/
-def agentPairingFixture : State :=
-  { objects := [⟨"nodes", "node", "user"⟩, ⟨"application_pairings", "overlay", "agent"⟩],
-    relations := [⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
-      ⟨"application_pairings", "overlay", "parent", .object "nodes" "node"⟩], enrolled := [] }
-
-/-- Only the authoring Agent updates its overlay; the Node's user owner neither
-re-binds nor widens it (`Identity.ApplicationPairingAccess.only_the_author_updates`). -/
-theorem agent_pairing_overlay_preserves_creator_isolation :
-    [Household.allowed 5 agentPairingFixture "agent" "application_pairings" "overlay" "update",
-     Household.allowed 5 agentPairingFixture "user" "application_pairings" "overlay" "update",
-     Household.allowed 5 agentPairingFixture "runtime" "application_pairings" "overlay" "read",
-     Household.allowed 5 agentPairingFixture "runtime" "application_pairings" "overlay" "update",
-     Household.allowed 5 agentPairingFixture "sibling" "application_pairings" "overlay" "read"] =
-    [true, false, true, false, false] := by native_decide
-
-/-- `delete-document` is node-wide, so document ACP is what confines a pairing
-revoke to the overlay's native owner: a sibling Agent holding the same P2P
-mutation grant can neither update nor delete the overlay, the runtime only reads
-it, and the Node's user owner keeps inherited control. -/
-theorem pairing_overlay_delete_is_owner_scoped :
-    [Household.allowed 5 agentPairingFixture "agent" "application_pairings" "overlay" "delete",
-     Household.allowed 5 agentPairingFixture "sibling" "application_pairings" "overlay" "update",
-     Household.allowed 5 agentPairingFixture "sibling" "application_pairings" "overlay" "delete",
-     Household.allowed 5 agentPairingFixture "runtime" "application_pairings" "overlay" "delete",
-     Household.allowed 5 agentPairingFixture "user" "application_pairings" "overlay" "delete"] =
-    [true, false, false, false, true] := by native_decide
-
-theorem revoked_pairing_parent_is_not_implicit :
-    let state := apply agentPairingFixture
-      (.revoke ⟨"application_pairings", "overlay", "parent", .object "nodes" "node"⟩)
-    [Household.allowed 5 state "agent" "application_pairings" "overlay" "read",
-     Household.allowed 5 state "user" "application_pairings" "overlay" "read",
-     Household.allowed 5 state "runtime" "application_pairings" "overlay" "read"] =
-    [true, false, false] := by native_decide
 
 /-- An Engineer that creates an Agent and its configuration remains each
 native document's owner. The Node owner administers both through their Node

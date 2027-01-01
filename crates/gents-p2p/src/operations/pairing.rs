@@ -8,15 +8,13 @@ use gents_protocol::document_query::{
 use gents_protocol::enrollment::{authorization_lease_is_fresh_at, AuthorizationLease};
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_protocol::operations::p2p::{
-    pairing_connected, pairing_replicating, pairing_subscribed, ApplicationPairing,
-    ApplicationPairingError, ApplicationPairingRemoved, Pairing, PairingLease, PairingReaderTarget,
-    PairingReaderTargets,
+    pairing_connected, pairing_replicating, pairing_subscribed, Pairing, PairingLease,
+    PairingReaderTarget, PairingReaderTargets,
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError};
 use serde_json::Value;
 
 use super::{optional_string, string_list};
-use crate::p2p_reconcile::overlay_binding::operator_pairing_statuses;
 use crate::p2p_reconcile::{resolve_template, Delivery, TransportEndpoint};
 
 #[derive(Debug, thiserror::Error)]
@@ -80,21 +78,13 @@ pub async fn list_pairings(
         .map(|response| graphql_rows_from_response(&response, "PeerPairingApplied"))
         .unwrap_or_default();
     let peer_dids = load_remote_peer_dids(access, now).await;
-    let overlays = load_active_overlays_by_peer(access).await;
     Ok(observed_pairings(
         desired,
         &canonical_applied(applied),
         &peer_dids,
-        &overlays,
         connected_peers,
         now,
     ))
-}
-
-#[derive(Default)]
-struct ActiveOverlaySummary {
-    collections: BTreeSet<String>,
-    profiles: BTreeSet<String>,
 }
 
 /// Resolves each currently authorized peer ID to its member DID from the
@@ -213,31 +203,6 @@ fn active_peer_dids_from_revisions(
         .collect()
 }
 
-async fn load_active_overlays_by_peer(
-    access: &ConfigAccess,
-) -> BTreeMap<String, ActiveOverlaySummary> {
-    let mut by_peer = BTreeMap::<String, ActiveOverlaySummary>::new();
-    let Ok(rows) = operator_pairing_statuses(access).await else {
-        return by_peer;
-    };
-    for row in rows {
-        if row.get("status").and_then(Value::as_str) != Some("active") {
-            continue;
-        }
-        let Some(peer_id) = optional_string(&row, "peer_id") else {
-            continue;
-        };
-        let entry = by_peer.entry(peer_id).or_default();
-        for collection in string_list(&row, "collections") {
-            entry.collections.insert(collection);
-        }
-        if let Some(template) = optional_string(&row, "template") {
-            entry.profiles.insert(template);
-        }
-    }
-    by_peer
-}
-
 fn canonical_applied(rows: Vec<Value>) -> Vec<Applied> {
     let mut rows: Vec<(String, Applied)> = rows
         .into_iter()
@@ -272,7 +237,6 @@ fn observed_pairings(
     rows: Vec<Value>,
     applied: &[Applied],
     peer_dids: &BTreeMap<String, String>,
-    overlays: &BTreeMap<String, ActiveOverlaySummary>,
     connected_peers: &[String],
     now: DateTime<Utc>,
 ) -> Vec<Pairing> {
@@ -339,15 +303,6 @@ fn observed_pairings(
                     .iter()
                     .find_map(|id| peer_dids.get(id).cloned())
             });
-            let (overlay_collections, overlay_profiles) = overlays
-                .get(&peer_id)
-                .map(|summary| {
-                    (
-                        summary.collections.iter().cloned().collect(),
-                        summary.profiles.iter().cloned().collect(),
-                    )
-                })
-                .unwrap_or_default();
             Some(Pairing {
                 peer_id,
                 transport_peer_ids,
@@ -357,8 +312,6 @@ fn observed_pairings(
                 collections,
                 replicator_addresses,
                 profiles: string_list(&row, "profiles"),
-                overlay_collections,
-                overlay_profiles,
                 template,
                 created_at: optional_string(&row, "created_at"),
                 updated_at: optional_string(&row, "updated_at"),
@@ -428,46 +381,13 @@ pub async fn pairing_reader_targets(
     })
 }
 
-fn application_passthrough(error: impl Into<anyhow::Error>) -> ApplicationPairingError {
-    ApplicationPairingError::Passthrough(gents_protocol::error_chain::PassedThrough::new(Into::<
-        anyhow::Error,
-    >::into(
-        error
-    )))
-}
-
-pub async fn list_application_pairings(
-    access: &ConfigAccess,
-) -> Result<Vec<ApplicationPairing>, ApplicationPairingError> {
-    operator_pairing_statuses(access)
-        .await
-        .map_err(application_passthrough)?
-        .into_iter()
-        .map(|row| serde_json::from_value(row).map_err(ApplicationPairingError::Malformed))
-        .collect()
-}
-
-pub async fn remove_application_pairing(
-    access: &ConfigAccess,
-    peer_id: &str,
-) -> Result<ApplicationPairingRemoved, ApplicationPairingError> {
-    let removed = access
-        .remove_application_pairing(peer_id)
-        .await
-        .map_err(application_passthrough)?;
-    Ok(ApplicationPairingRemoved {
-        peer_id: peer_id.to_owned(),
-        removed,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn observed_pairings_resolves_remote_peer_did_and_active_overlays() {
+    fn observed_pairings_resolves_remote_peer_did() {
         let now = Utc::now();
         let rows = vec![json!({
             "peer_id": "remote-peer-id",
@@ -482,24 +402,12 @@ mod tests {
             "remote-peer-id".to_string(),
             "did:key:remote-member".to_string(),
         )]);
-        let overlays = BTreeMap::from([(
-            "remote-peer-id".to_string(),
-            ActiveOverlaySummary {
-                collections: BTreeSet::from(["Notes".to_string()]),
-                profiles: BTreeSet::from(["app_collections".to_string()]),
-            },
-        )]);
-        let pairings = observed_pairings(rows, &[], &peer_dids, &overlays, &[], now);
+        let pairings = observed_pairings(rows, &[], &peer_dids, &[], now);
         assert_eq!(pairings.len(), 1);
         assert_eq!(pairings[0].node_did.as_deref(), Some("did:key:local-owner"));
         assert_eq!(
             pairings[0].peer_did.as_deref(),
             Some("did:key:remote-member")
-        );
-        assert_eq!(pairings[0].overlay_collections, vec!["Notes".to_string()]);
-        assert_eq!(
-            pairings[0].overlay_profiles,
-            vec!["app_collections".to_string()]
         );
     }
 

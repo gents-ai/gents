@@ -12,4 +12,3 @@ import Proofs.Store.Identity.Operations
 import Proofs.Store.Identity.OwedDeliveryAccess
 import Proofs.Store.Identity.AgentMemoryAccess
 import Proofs.Store.Identity.AgentChildAccess
-import Proofs.Store.Identity.ApplicationPairingAccess

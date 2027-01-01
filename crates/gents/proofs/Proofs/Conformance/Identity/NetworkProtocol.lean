@@ -56,7 +56,6 @@ def resource : Family ResourceInput (Option String) where
     "ProjectionAcpBinding",
     "AgentTarget",
     "Task",
-    "DataPlanePairingDesired",
     "Tools",
     "DatastoreToolSurface",
     "Page",

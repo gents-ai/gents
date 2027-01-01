@@ -140,43 +140,6 @@ def enrollmentBase (row : Row) (entry : Endpoint) (selfDid : String) : Option Ro
       template := some clientTemplate.id }
   else none
 
-/-- The row a local writer owns: any stated source other than enrollment. It
-chooses a template; peer, scope and address still come from the enrollment. -/
-def localOverlay (row : Row) (entry : Endpoint) (selfDid : String) : Option Row :=
-  match row.source.map String.trim with
-  | none => none
-  | some source =>
-      if source = "" ∨ source = enrollmentSource then none
-      else some { row with
-        routeKey := some entry.peerId
-        nodeDid := some selfDid
-        addresses := [entry.address] }
-
-/-- Addresses, collections and templates are sets and a filter holds one scope
-per collection; this is the one order they are written in. -/
-def Desired.canonical (desired : Desired) : Desired :=
-  { addresses := ordered desired.addresses
-    collections := ordered desired.collections
-    filter := desired.filter.mergeSort fun a b => !decide (b.collection < a.collection)
-    templates := ordered desired.templates }
-
-/-- The base and data-plane layers of one peer as one desired wiring. The
-data-plane layer comes from the verified registry, so its address replaces the
-base one and its scope replaces the base scope of the same collection; a node
-has no base layer towards itself. -/
-def mergeLayered (localDid peerDid : String) (base dataPlane : Option Desired) :
-    Option Desired :=
-  match (if peerDid = localDid then none else base), dataPlane with
-  | none, none => none
-  | some desired, none | none, some desired => some desired.canonical
-  | some left, some right =>
-      some (Desired.canonical
-        { addresses := if right.addresses.isEmpty then left.addresses else right.addresses
-          collections := left.collections ++ right.collections
-          filter := right.filter ++ left.filter.filter fun scope =>
-            !right.filter.any (·.collection == scope.collection)
-          templates := left.templates ++ right.templates })
-
 /-- A row scoped to another node's DID is refused whatever else it says. -/
 theorem foreign_scope_refused (row : Row) (endpoint : Endpoint) (selfDid did : String)
     (h_stated : stated row.nodeDid = some did) (h_foreign : did ≠ selfDid) :
@@ -240,16 +203,6 @@ theorem client_wiring_ignores_direction (endpoint : Endpoint) (selfDid : String)
   simp [clientWiring, clientRouteFilters, clientRouteCollections, clientToRuntimeCollections,
     clientCollections]
 
-/-- Enrollment and a local writer never own the same row. -/
-theorem owners_disjoint (row : Row) (entry : Endpoint) (selfDid : String) :
-    enrollmentBase row entry selfDid = none ∨ localOverlay row entry selfDid = none := by
-  by_cases h : row.source = some enrollmentSource
-  · right
-    have h_trim : enrollmentSource.trim = enrollmentSource := by native_decide
-    simp [localOverlay, h, h_trim]
-  · left
-    simp [enrollmentBase, h]
-
 /-- What the enrollment-owned row routes is the enrollment's, not the row's. -/
 theorem enrollmentBase_is_canonical {row canonical : Row} {entry : Endpoint} {selfDid : String}
     (h : enrollmentBase row entry selfDid = some canonical) :
@@ -259,9 +212,5 @@ theorem enrollmentBase_is_canonical {row canonical : Row} {entry : Endpoint} {se
   split at h
   · cases h; exact ⟨rfl, rfl, rfl, rfl⟩
   · cases h
-
-theorem self_has_no_base_layer (did : String) (base : Option Desired) :
-    mergeLayered did did base none = none := by
-  simp [mergeLayered]
 
 end PairingReconcile.DataPlane

@@ -3,12 +3,12 @@ use std::io::{self, Write};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use gents_protocol::enrollment::AuthorizationLeaseState;
-use gents_protocol::operations::p2p::{ApplicationPairingStatus, Pairing, PairingLease};
+use gents_protocol::operations::p2p::{Pairing, PairingLease};
 use serde_json::json;
 
 use crate::cli::args::{
-    P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, P2pPairingsRemoveArgs,
-    PairingObservationArg, PairingReadReasonArg,
+    P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, PairingObservationArg,
+    PairingReadReasonArg,
 };
 use crate::cli::output_format::TableJsonOutputFormat;
 use crate::{print_json, resolve_config_access};
@@ -18,53 +18,6 @@ use gents_host::p2p_status::fetch_connected_peer_ids;
 pub(super) async fn pairing_reader_targets(args: P2pAccessArgs) -> Result<()> {
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     print_json(&gents_p2p::operations::pairing::pairing_reader_targets(&access).await?)
-}
-
-pub(super) async fn application_pairings(args: P2pPairingsListArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let pairings = gents_p2p::operations::pairing::list_application_pairings(&access)
-        .await
-        .context("loading DataPlanePairingDesired rows")?;
-    match args.output {
-        TableJsonOutputFormat::Json => print_json(&json!({"pairings": pairings})),
-        TableJsonOutputFormat::Table => {
-            let mut out = io::stdout().lock();
-            if pairings.is_empty() {
-                writeln!(out, "no application pairings")?;
-            }
-            for pairing in &pairings {
-                writeln!(
-                    out,
-                    "{}\t{}{}\tauthor={}\tcollections={}\tenrollment_sequence={}",
-                    pairing.peer_id,
-                    match pairing.status {
-                        ApplicationPairingStatus::Active => "active",
-                        ApplicationPairingStatus::Inactive => "inactive",
-                    },
-                    pairing
-                        .inactive_reason
-                        .as_deref()
-                        .map(|reason| format!(" ({reason})"))
-                        .unwrap_or_default(),
-                    pairing.actor_did.as_deref().unwrap_or("-"),
-                    pairing.collections.join(","),
-                    pairing
-                        .enrollment_sequence
-                        .map_or_else(|| "-".to_owned(), |sequence| sequence.to_string()),
-                )?;
-            }
-            Ok(())
-        }
-    }
-}
-
-pub(super) async fn remove_application_pairing(args: P2pPairingsRemoveArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let removed =
-        gents_p2p::operations::pairing::remove_application_pairing(&access, &args.peer_id)
-            .await
-            .context("removing the application pairing")?;
-    print_json(&removed)
 }
 
 pub(super) async fn pairing_reader(args: P2pPairingsReaderArgs, grant: bool) -> Result<()> {
@@ -202,25 +155,10 @@ fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
 }
 
 fn profiles_cell(row: &Pairing) -> String {
-    let mut parts = row.profiles.clone();
-    if !row.overlay_collections.is_empty() {
-        let label = if row.overlay_profiles.is_empty() {
-            "overlay".to_string()
-        } else {
-            row.overlay_profiles.join(",")
-        };
-        parts.push(format!("{label}({})", row.overlay_collections.join(",")));
-    } else {
-        for profile in &row.overlay_profiles {
-            if !parts.contains(profile) {
-                parts.push(profile.clone());
-            }
-        }
-    }
-    if parts.is_empty() {
+    if row.profiles.is_empty() {
         "-".to_string()
     } else {
-        parts.join(",")
+        row.profiles.join(",")
     }
 }
 
@@ -268,8 +206,6 @@ mod tests {
             collections: Vec::new(),
             replicator_addresses: Vec::new(),
             profiles: Vec::new(),
-            overlay_collections: Vec::new(),
-            overlay_profiles: Vec::new(),
             template: None,
             created_at: None,
             updated_at: None,
@@ -283,21 +219,6 @@ mod tests {
             subscribed: false,
             replicating: false,
         }
-    }
-
-    #[test]
-    fn profiles_cell_surfaces_base_profiles_and_active_overlays() {
-        let mut pairing = route("peer-1", None);
-        pairing.node_did = Some("did:key:local-owner".into());
-        pairing.peer_did = Some("did:key:remote-peer".into());
-        pairing.profiles = vec!["discovery".into()];
-        pairing.overlay_profiles = vec!["app_collections".into()];
-        pairing.overlay_collections = vec!["Notes".into(), "Tasks".into()];
-        assert_eq!(
-            profiles_cell(&pairing),
-            "discovery,app_collections(Notes,Tasks)"
-        );
-        assert_eq!(pairing.peer_did.as_deref(), Some("did:key:remote-peer"));
     }
 
     #[test]
@@ -319,7 +240,7 @@ mod tests {
                 "peer-expired",
                 Some((AuthorizationLeaseState::Expired, 0, "2026-11-20T00:00:00Z")),
             ),
-            route("peer-overlay", None),
+            route("peer-unleased", None),
         ];
         let lease = |index: usize| pairings[index].authorization_lease.as_ref();
         assert_eq!(lease_cell(lease(1)), "6d renew");

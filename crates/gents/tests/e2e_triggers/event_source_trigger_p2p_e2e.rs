@@ -2,9 +2,9 @@
 //! `event_trigger_e2e.rs` uses `WebhookEvent` in the same process-global
 //! DefraDB schema registry.
 //!
-//! An application collection reaches a peer only through an application
-//! pairing (Lean `PairingReconcile.ApplicationRoute.no_overlay_is_base_only`);
-//! the single-node trigger path is covered by `event_source_trigger_e2e`.
+//! An application collection reaches a peer only through a replicator added
+//! for it; the single-node trigger path is covered by
+//! `event_source_trigger_e2e`.
 
 use std::time::Duration;
 

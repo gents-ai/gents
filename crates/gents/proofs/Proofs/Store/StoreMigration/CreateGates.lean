@@ -192,7 +192,7 @@ def resourceStage (resource : String) : Option MigrationStage :=
     match resource with
     | "nodes" | "device_groups" | "questions" => some .stage0Roots
     | "agents" | "source_workspaces" | "configuration" | "default_agent_selections"
-      | "workspace_roots" | "operations" | "application_pairings" | "pairing_observations"
+      | "workspace_roots" | "operations" | "pairing_observations"
       | "discovery" | "scoped_discovery" | "enrollment_records" => some .stage1NodeChildren
     | "workspaces" | "tenant_default_agent_selections" | "tenant_configuration"
       | "tenant_pack_approvals" | "tenant_workspace_roots" | "tenant_source_workspaces"
