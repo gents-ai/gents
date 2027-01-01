@@ -157,37 +157,6 @@ impl Expr {
         }
     }
 
-    #[inline(never)]
-    fn json_compare(
-        field: &'static str,
-        path: &'static [&'static str],
-        operator: &'static str,
-        variable_type: &'static str,
-        value: Value,
-    ) -> Self {
-        for name in path {
-            crate::graphql::validate_graphql_name(name)
-                .expect("JSON path keys are declared GraphQL names");
-        }
-        let (leaf, parents) = path.split_last().expect("JSON path has a leaf");
-        let mut expr = Self::Compare {
-            field: leaf,
-            operator,
-            variable_type: Cow::Borrowed(variable_type),
-            value,
-        };
-        for parent in parents.iter().rev() {
-            expr = Self::Nested {
-                field: parent,
-                inner: Box::new(expr),
-            };
-        }
-        Self::Nested {
-            field,
-            inner: Box::new(expr),
-        }
-    }
-
     fn null(field: &'static str, operator: &'static str) -> Self {
         Self::Null { field, operator }
     }
@@ -262,7 +231,7 @@ impl Expr {
         Self::Not(Box::new(self))
     }
 
-    /// The related document or JSON value this one condition is on.
+    /// The related document this one condition is on.
     fn nested(&self) -> Option<&'static str> {
         match self {
             Self::Nested { field, .. } => Some(field),
@@ -334,31 +303,6 @@ impl Expr {
     }
 }
 
-pub struct JsonPath<C, K> {
-    field: Field<C, kind::Json>,
-    path: &'static [&'static str],
-    kind: PhantomData<fn() -> K>,
-}
-
-impl<C, K> JsonPath<C, K> {
-    pub const fn new(field: Field<C, kind::Json>, path: &'static [&'static str]) -> Self {
-        assert!(!path.is_empty(), "JSON path must have a leaf");
-        Self {
-            field,
-            path,
-            kind: PhantomData,
-        }
-    }
-}
-
-impl<C, K> Clone for JsonPath<C, K> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<C, K> Copy for JsonPath<C, K> {}
-
 /// A filter over collection `C`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Filter<C> {
@@ -386,35 +330,6 @@ impl<C> Filter<C> {
             "_eq",
             K::GRAPHQL,
             value.into_json(),
-        ))
-    }
-
-    #[inline(always)]
-    pub fn json_eq<K, V>(path: JsonPath<C, K>, value: V) -> Self
-    where
-        K: Kind,
-        V: Scalar<K>,
-    {
-        Self::wrap(Expr::json_compare(
-            path.field.name(),
-            path.path,
-            "_eq",
-            K::GRAPHQL,
-            value.into_json(),
-        ))
-    }
-
-    #[inline(always)]
-    pub fn json_like<V>(path: JsonPath<C, kind::Str>, pattern: V) -> Self
-    where
-        V: Scalar<kind::Str>,
-    {
-        Self::wrap(Expr::json_compare(
-            path.field.name(),
-            path.path,
-            "_like",
-            kind::Str::GRAPHQL,
-            pattern.into_json(),
         ))
     }
 
