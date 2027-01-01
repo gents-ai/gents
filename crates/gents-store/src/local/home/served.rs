@@ -194,6 +194,9 @@ impl ServedHome {
             return Err(unavailable());
         }
         let fresh_store = if fresh {
+            if serving.connection.is_creator() {
+                return Err(BackendProtectionError::WrongVeraAccount.into());
+            }
             document_acp::ensure_creatable(
                 &data_path,
                 serving.document_acp,

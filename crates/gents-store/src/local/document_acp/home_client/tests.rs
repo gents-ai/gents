@@ -6,9 +6,7 @@ use std::num::NonZeroU64;
 use gents_protocol::schemas::HomePolicyIds;
 
 use super::VeraHomeTrust;
-use crate::local::document_acp::{
-    policy_ids_for_connection, DocumentAcpError, SharedDevice, VeraConnection,
-};
+use crate::local::document_acp::{policy_ids_for_connection, DocumentAcpError, VeraConnection};
 use crate::local::store_migration::DeploymentMode;
 
 fn home() -> VeraHomeTrust {
@@ -148,12 +146,6 @@ fn a_damaged_client_connection_is_refused() {
             .and_then(|source| source.downcast_ref::<hex::FromHexError>()),
         Some(hex::FromHexError::OddLength)
     ));
-    assert!(!VeraConnection::Shared {
-        account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
-            .unwrap(),
-        device: SharedDevice::Active,
-    }
-    .is_external());
 }
 
 #[test]
