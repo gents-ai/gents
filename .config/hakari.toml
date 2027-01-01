@@ -48,6 +48,7 @@ third-party = [
 third-party = [
     { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" },
     { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" },
+    { name = "vera-domain", git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" },
     { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" },
     { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" },
     { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },

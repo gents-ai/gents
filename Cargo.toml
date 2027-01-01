@@ -189,6 +189,7 @@ schema = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d8
 storage = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" }
 vera = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" }
 vera-delegation = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" }
+vera-domain = { git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" }
 vera-embedded = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" }
 workers = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bb0d89641832e4595ddd41ee7dd3eb51a18c3b02" }
 # The revision DefraDB's vera-embedded builds the node from, for its start errors.
