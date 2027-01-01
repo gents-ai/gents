@@ -17,4 +17,9 @@ session_agent_owned?: boolean | null,
 /**
  * Publish this request as its client, then expire it before trial execution.
  */
-expired_client_request?: boolean | null, };
+expired_client_request?: boolean | null,
+/**
+ * The 0-based cluster node that holds this document; absent, every node
+ * does. A stage seed is written on its stage's node and takes none.
+ */
+node?: number | null, };

@@ -110,6 +110,7 @@ pub enum DedicatedReason {
     InheritedNodeOrForensicsFixture { detail: String },
     WorkspaceFileFixture { detail: String },
     TenantCeilingCapability { detail: String },
+    MultiNodeCluster,
 }
 
 impl fmt::Display for DedicatedReason {
@@ -134,6 +135,7 @@ impl fmt::Display for DedicatedReason {
             Self::TenantCeilingCapability { detail } => {
                 write!(f, "capability outside TenantEngineer ceiling ({detail})")
             }
+            Self::MultiNodeCluster => write!(f, "case runs on a multi-node cluster"),
         }
     }
 }
@@ -267,6 +269,9 @@ pub fn classify_case(
 ) -> EligibilityDecision {
     let mut reasons = Vec::new();
 
+    if super::topology::multi_node_case(case.node_count()) {
+        reasons.push(DedicatedReason::MultiNodeCluster);
+    }
     if definition.subject.host_bash || ctx.tools_unrestricted_bash {
         reasons.push(DedicatedReason::HostBashEnabled);
     }
@@ -1432,6 +1437,24 @@ mod tests {
                 }]
             }]
         })
+    }
+
+    #[test]
+    fn a_multi_node_case_always_runs_dedicated() {
+        let mut case = plain_case("peered");
+        case["nodes"] = json!(2);
+        let def = base_definition(json!({}), case);
+        let decision = classify_case(&def, &def.cases[0], &EligibilityContext::default());
+        assert_eq!(
+            decision,
+            EligibilityDecision::Dedicated {
+                reasons: vec![DedicatedReason::MultiNodeCluster]
+            }
+        );
+        assert!(matches!(
+            resolve_scope(ScopeSelection::Auto, "peered", &decision),
+            Ok(ResolvedScope::Dedicated { .. })
+        ));
     }
 
     #[test]

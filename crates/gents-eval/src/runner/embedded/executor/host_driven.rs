@@ -14,12 +14,13 @@ use super::install::{install, install_with_runtime_workspace, InstalledTrial};
 use super::pooled_provisioner::MultiTenantProvisioner;
 use super::scope::{TrialScope, TrialScopeHandle};
 use super::stage::{run_stages, StageEnv};
-use super::usage::{subject_usage, trial_charge, trial_rows};
+use super::usage::{subject_usage, trial_charge, trial_rows, TrialRows};
 use super::{
     close, harnessed, infrastructure, observed_live, opened, recollect_retained,
     trial_denied_read_paths, trial_tool_ceiling, unprovisioned, SETTLE_QUIET,
 };
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
+use crate::runner::cluster::topology::{admit_trial_nodes, multi_node_case, TrialExecutorKind};
 use crate::runner::cluster::{
     prepare_home_for_server, prepare_home_for_server_with_mount_paths, AfterWaveIsolationOracle,
     ChildBashMode, ChildProcessConfig, ChildProcessNodeControl, ClusterError, ContainerSpec,
@@ -52,15 +53,13 @@ enum ProvisionedNodes {
     ChildProcess {
         home_dirs: Vec<PathBuf>,
         node_dids: Vec<String>,
-        primary_installed: InstalledTrial,
-        peer_agent_dids: Vec<String>,
+        installed: Vec<InstalledTrial>,
         fixture: Option<FixtureServer>,
         bound_spec: TrialSpec,
     },
     InProcess {
         homes: Vec<EmbeddedHome>,
-        primary_installed: InstalledTrial,
-        peer_agent_dids: Vec<String>,
+        installed: Vec<InstalledTrial>,
         fixture: Option<FixtureServer>,
         bound_spec: TrialSpec,
     },
@@ -406,6 +405,9 @@ impl HostDrivenExecutor {
             .pooled_runner
             .as_ref()
             .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+        if multi_node_case(spec.node_count) {
+            return Err(ClusterError::MultiNodePooledNotYetSupported.into());
+        }
         let workload = wave.workload_for(&spec.trial_id);
         let leased = provisioner
             .lease_tenant(&wave.shared_server(), spec, workload)
@@ -493,7 +495,7 @@ impl HostDrivenExecutor {
             tenant: &leased_guard.tenant().tenant,
             pooled_wave_concurrency: Some(wave.effective_concurrency()),
             locator: &locator,
-            scope: &scope,
+            scopes: std::slice::from_ref(&scope),
             fixture: None,
             bindings: Some(&bindings),
             settle_quiet: SETTLE_QUIET,
@@ -705,6 +707,28 @@ impl HostDrivenExecutor {
         }
     }
 
+    fn executor_kind(&self) -> TrialExecutorKind {
+        match self.backend {
+            NodeBackend::ChildProcess { .. } => TrialExecutorKind::ChildProcess,
+            NodeBackend::InProcess { .. } => TrialExecutorKind::InProcess,
+        }
+    }
+
+    /// A case of two or more nodes runs a dedicated cluster of its own,
+    /// whatever the executor places a single-node trial on.
+    fn placement_for(&self, spec: &TrialSpec) -> Result<Placement, ClusterError> {
+        let clustered = admit_trial_nodes(
+            spec.node_count,
+            self.executor_kind(),
+            self.container_spec.is_some(),
+        )?;
+        Ok(if clustered {
+            Placement::dedicated_cluster(spec.node_count)
+        } else {
+            self.placement
+        })
+    }
+
     async fn provision_cluster(&self, spec: &TrialSpec) -> Result<TrialLocator> {
         let (evaluator, capability) = self
             .evaluator
@@ -719,8 +743,10 @@ impl HostDrivenExecutor {
                 && crate::runner::harness::trial_server(spec)?.is_some()),
             "contained --network none trials cannot reach host loopback fixture servers"
         );
+        let placement = self.placement_for(spec)?;
+        placement.validate()?;
+        let node_count = placement.node_count();
         let (bound_spec, fixture) = harnessed(spec).await?;
-        let node_count = self.placement.node_count();
         let _permit = self
             .install_gate
             .acquire()
@@ -735,8 +761,7 @@ impl HostDrivenExecutor {
         let mut node_dids = Vec::with_capacity(node_count);
         let mut home_dirs = Vec::with_capacity(node_count);
         let mut retained_homes = Vec::new();
-        let mut primary_installed = None;
-        let mut peer_agent_dids = Vec::new();
+        let mut installed_per_node = Vec::with_capacity(node_count);
 
         for index in 0..node_count {
             let dir = Self::node_home_dir(&spec.trial_dir, index);
@@ -755,8 +780,12 @@ impl HostDrivenExecutor {
                 }
             };
             home.set_evaluator(evaluator.clone(), capability.clone());
+            let node_spec = TrialSpec {
+                fixtures: bound_spec.fixtures.for_node(index),
+                ..bound_spec.clone()
+            };
             let installed = match install_with_runtime_workspace(
-                &bound_spec,
+                &node_spec,
                 &home,
                 &workspace,
                 &runtime_workspace,
@@ -775,11 +804,7 @@ impl HostDrivenExecutor {
                 }
             };
             let did = home.did().to_owned();
-            if index == 0 {
-                primary_installed = Some(installed);
-            } else {
-                peer_agent_dids.push(installed.agent_did);
-            }
+            installed_per_node.push(installed);
             node_dids.push(did.clone());
             home_dirs.push(dir.clone());
             match &self.backend {
@@ -812,8 +837,6 @@ impl HostDrivenExecutor {
             }
         }
 
-        let primary_installed =
-            primary_installed.context("provisioned cluster has no primary node")?;
         let locator = TrialLocator {
             trial_node_did: node_dids[0].clone(),
             peer_node_dids: node_dids[1..].to_vec(),
@@ -830,15 +853,13 @@ impl HostDrivenExecutor {
             NodeBackend::ChildProcess { .. } => ProvisionedNodes::ChildProcess {
                 home_dirs,
                 node_dids,
-                primary_installed,
-                peer_agent_dids,
+                installed: installed_per_node,
                 fixture,
                 bound_spec,
             },
             NodeBackend::InProcess { .. } => ProvisionedNodes::InProcess {
                 homes: retained_homes,
-                primary_installed,
-                peer_agent_dids,
+                installed: installed_per_node,
                 fixture,
                 bound_spec,
             },
@@ -890,12 +911,11 @@ impl HostDrivenExecutor {
             }
         };
         let prunable_workspace = owned_workspace.then(|| workspace.clone());
-        let (bound_spec, fixture, primary_installed, peer_agent_dids, cluster) = match nodes {
+        let (bound_spec, fixture, installed, cluster) = match nodes {
             ProvisionedNodes::ChildProcess {
                 home_dirs,
                 node_dids,
-                primary_installed,
-                peer_agent_dids,
+                installed,
                 fixture,
                 bound_spec,
             } => {
@@ -948,22 +968,18 @@ impl HostDrivenExecutor {
                         }
                     }
                 }
-                let cluster = match EvalCluster::new(handles, self.placement.scope) {
+                let cluster = match self
+                    .placement_for(spec)
+                    .and_then(|placement| EvalCluster::new(handles, placement.scope))
+                {
                     Ok(cluster) => cluster,
                     Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
                 };
-                (
-                    bound_spec,
-                    fixture,
-                    primary_installed,
-                    peer_agent_dids,
-                    cluster,
-                )
+                (bound_spec, fixture, installed, cluster)
             }
             ProvisionedNodes::InProcess {
                 homes,
-                primary_installed,
-                peer_agent_dids,
+                installed,
                 fixture,
                 bound_spec,
             } => {
@@ -1037,17 +1053,14 @@ impl HostDrivenExecutor {
                         }
                     }
                 }
-                let cluster = match EvalCluster::new(handles, self.placement.scope) {
+                let cluster = match self
+                    .placement_for(spec)
+                    .and_then(|placement| EvalCluster::new(handles, placement.scope))
+                {
                     Ok(cluster) => cluster,
                     Err(error) => return infrastructure(&spec.trial_id, locator, &error.into()),
                 };
-                (
-                    bound_spec,
-                    fixture,
-                    primary_installed,
-                    peer_agent_dids,
-                    cluster,
-                )
+                (bound_spec, fixture, installed, cluster)
             }
         };
 
@@ -1068,11 +1081,32 @@ impl HostDrivenExecutor {
             }
         };
 
-        let scope = TrialScopeHandle::new(TrialScope::from_installed(
-            &locator.trial_node_did,
-            &locator.session_id,
-            &primary_installed,
-        ));
+        let (Some(primary_installed), true) = (installed.first(), installed.len() == cluster.len())
+        else {
+            super::shutdown_trial(&cluster, spec, &locator, None).await;
+            return infrastructure(
+                &spec.trial_id,
+                locator,
+                &anyhow::anyhow!("provisioned cluster does not hold one install per node"),
+            );
+        };
+        let peer_agent_dids: Vec<String> = installed[1..]
+            .iter()
+            .map(|installed| installed.agent_did.clone())
+            .collect();
+        let scopes: Vec<TrialScopeHandle> = cluster
+            .nodes()
+            .iter()
+            .zip(&installed)
+            .map(|(node, installed)| {
+                TrialScopeHandle::new(TrialScope::from_installed(
+                    node.did(),
+                    &locator.session_id,
+                    installed,
+                ))
+            })
+            .collect();
+        let scope = &scopes[0];
         let bindings = StageBindingStore::new(
             &spec.trial_dir,
             &spec.trial_id,
@@ -1088,7 +1122,7 @@ impl HostDrivenExecutor {
             tenant: &tenant,
             pooled_wave_concurrency: None,
             locator: &locator,
-            scope: &scope,
+            scopes: &scopes,
             fixture: fixture.as_ref(),
             bindings: Some(&bindings),
             settle_quiet: SETTLE_QUIET,
@@ -1101,7 +1135,7 @@ impl HostDrivenExecutor {
             &bound_spec,
             tenant.primary_access(),
             &locator,
-            &scope,
+            scope,
             run_stages(&bound_spec, &env),
         )
         .await;
@@ -1110,11 +1144,7 @@ impl HostDrivenExecutor {
             .iter()
             .filter_map(|stage| stage.request_id.as_deref())
             .collect();
-        for request_id in &stage_requests {
-            scope.record_stage_request(request_id);
-        }
-        let final_scope = scope.snapshot();
-        let final_scope_record = final_scope.to_record();
+        let final_scope_record = scope.snapshot().to_record();
         let mut partial_snapshot = TrialEvidence::new(
             locator.clone(),
             stages.clone(),
@@ -1124,8 +1154,8 @@ impl HostDrivenExecutor {
         partial_snapshot.trial_scope = Some(final_scope_record.clone());
         spec.partial_evidence.store(partial_snapshot);
 
-        let rows = if cluster.primary().is_running() {
-            let fut = trial_rows(tenant.primary_access(), &final_scope);
+        let rows = if cluster.nodes().iter().any(NodeHandle::is_running) {
+            let fut = cluster_rows(&cluster, &tenant, &scopes);
             if cancel.is_cancelled() {
                 nuclei::time::timeout(CANCEL_TEARDOWN_IO_BUDGET, fut)
                     .await
@@ -1204,6 +1234,22 @@ fn remove_dir_if_exists(path: &Path) {
             );
         }
     }
+}
+
+/// The trial's rows on every running node of its cluster, each read within
+/// that node's own scope.
+async fn cluster_rows(
+    cluster: &EvalCluster,
+    tenant: &TenantHandle,
+    scopes: &[TrialScopeHandle],
+) -> Result<TrialRows> {
+    let mut rows = TrialRows::default();
+    for (index, (node, scope)) in cluster.nodes().iter().zip(scopes).enumerate() {
+        if node.is_running() {
+            rows.absorb(trial_rows(tenant.access(index)?, &scope.snapshot()).await?);
+        }
+    }
+    Ok(rows)
 }
 
 async fn close_provisioned(nodes: ProvisionedNodes) {

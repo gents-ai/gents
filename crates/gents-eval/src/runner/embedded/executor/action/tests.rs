@@ -16,14 +16,14 @@ use crate::runner::cluster::{
 };
 use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::install::install;
-use crate::runner::embedded::executor::stage::run_stage;
+use crate::runner::embedded::executor::stage::{run_stage, StageEnv};
 use crate::runner::embedded::executor::tests::{
     bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
 };
 use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::Isolation;
-use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
+use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, StageSpec, TrialLocator};
 use crate::runner::harness::server::FixtureServer;
 use crate::runner::harness::{
     Route, ServerFixture, DELIVER_CALLBACK, FIRE_SCHEDULE, REQUESTS_COLLECTION,
@@ -40,6 +40,7 @@ fn harness_stage(stage_id: &str, collection: &str, document: Value) -> StageSpec
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         }),
         expect_fire: true,
         deadline_secs: Some(UNREACHED_DEADLINE.as_secs()),
@@ -180,7 +181,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         tenant: &tenant,
         pooled_wave_concurrency: None,
         locator: &locator,
-        scope: &scope,
+        scopes: std::slice::from_ref(&scope),
         fixture: Some(&fixture),
         bindings: None,
         settle_quiet: SETTLE_QUIET,
@@ -558,12 +559,6 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
         &node_did_str,
         &locator.session_id,
     ));
-    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
-    let capability =
-        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
-            .unwrap()
-            .client_signing_capability()
-            .unwrap();
     let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
     let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
     let cluster = EvalCluster::new(
@@ -571,24 +566,18 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
         Scope::Dedicated,
     )
     .unwrap();
-    let tenant =
-        TenantHandle::from_cluster(&cluster, evaluator, capability, dir.path().to_path_buf())
-            .unwrap();
-    let cancel = CancellationToken::new();
-    let env = StageEnv {
-        agent_did: "did:test:unselected",
-        peer_agent_dids: &[],
-        cancel: &cancel,
-        cluster: &cluster,
-        tenant: &tenant,
-        pooled_wave_concurrency: None,
-        locator: &locator,
-        scope: &scope,
-        fixture: None,
-        bindings: None,
-        settle_quiet: SETTLE_QUIET,
-    };
     let node = cluster.primary();
+    let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
+    let unauthored_stage = harness_stage("cb_unauthored", DELIVER_CALLBACK, json!({}));
+    let broken_stage = harness_stage("cb_broken", DELIVER_CALLBACK, json!({}));
+    let wait = [&unauthored_stage, &broken_stage].map(|stage| FireWait {
+        node,
+        access: &client,
+        scope: &scope,
+        stage,
+        since: &since,
+        quiet_for: SETTLE_QUIET,
+    });
 
     // 1. Existing binding targeting an unauthored collection -> Unconfigured (ModelAcceptance).
     let unauthored = Delivery::send(
@@ -606,10 +595,7 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
     assert!(matches!(unauthored, DeliveryOutcome::Unconfigured(_)));
     let stage_unauthored = super::run(
         &spec,
-        &env,
-        node,
-        &client,
-        &harness_stage("cb_unauthored", DELIVER_CALLBACK, json!({})),
+        &wait[0],
         &StageAction::DeliverCallback(CallbackDelivery {
             binding_id: "bind-unauthored".into(),
             document: json!({"order_id": "u-1"}),
@@ -637,10 +623,7 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
     ] {
         let stage_broken = super::run(
             &spec,
-            &env,
-            node,
-            &client,
-            &harness_stage("cb_broken", DELIVER_CALLBACK, json!({})),
+            &wait[1],
             &StageAction::DeliverCallback(CallbackDelivery {
                 binding_id: "bind-broken".into(),
                 document: json!({"order_id": "b-1", "status": "open"}),
@@ -796,7 +779,7 @@ async fn a_schedule_fire_stage_fires_a_future_once_schedule_immediately() {
         tenant: &tenant,
         pooled_wave_concurrency: None,
         locator: &locator,
-        scope: &scope,
+        scopes: std::slice::from_ref(&scope),
         fixture: None,
         bindings: None,
         settle_quiet: SETTLE_QUIET,

@@ -12,16 +12,19 @@ use gents_store::test_support::UNREACHED_DEADLINE;
 use serde_json::json;
 
 use super::*;
+use crate::runner::cluster::NodeHandle;
 use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::outcome::{
     failed_fires, failed_fires_of_trigger, FireFailure,
 };
 use crate::runner::embedded::executor::root_grants::grant_pending_root_readers_within;
-use crate::runner::embedded::executor::settle::{request_counts, settle_trial};
+use crate::runner::embedded::executor::settle::{request_counts, settle_trial, SettlingNode};
 use crate::runner::embedded::executor::tests::configured_trial;
 use crate::runner::embedded::executor::usage::{subject_usage, trial_charge, trial_rows};
 use crate::runner::embedded::home::EmbeddedHome;
 use crate::runner::embedded::live::LiveObserver;
+use crate::test_support::doubles::StaticNodeControl;
+use gents_store::config_client::GraphqlEndpoint;
 
 async fn managed_agent_access(
     home: &EmbeddedHome,
@@ -92,12 +95,17 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
     scope.agent_dids.insert(trial_agent.clone());
     scope.stage_request_ids.insert("trial-stage".into());
     let handle = TrialScopeHandle::new(scope.clone());
+    let node = static_node(home.did(), false);
 
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (1, 0));
     assert!(
-        settle_trial(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
-            .await
-            .unwrap(),
+        settle_trial(
+            &[settling(&node, &access, &handle)],
+            Duration::ZERO,
+            Some(UNREACHED_DEADLINE)
+        )
+        .await
+        .unwrap(),
         "a foreign Executing request on the same home must not block trial settle"
     );
 
@@ -114,6 +122,28 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
     let child_doc = created_doc_id(&child_req, "AgentRequest").unwrap();
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 1));
 
+    let quiet_peer = TrialScopeHandle::new(TrialScope::new(home.did(), "peer-session"));
+    assert!(settle_trial(
+        &[settling(&node, &access, &quiet_peer)],
+        Duration::ZERO,
+        Some(Duration::ZERO)
+    )
+    .await
+    .unwrap());
+    assert!(
+        !settle_trial(
+            &[
+                settling(&node, &access, &quiet_peer),
+                settling(&node, &access, &handle)
+            ],
+            Duration::ZERO,
+            Some(Duration::ZERO)
+        )
+        .await
+        .unwrap(),
+        "nodes settle together: one node's running request keeps the cluster unsettled"
+    );
+
     ConfigAccess::write_local(
         &home.node,
         "eval.test.settle.child_done",
@@ -125,10 +155,81 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
     .await
     .unwrap();
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 0));
+    assert!(settle_trial(
+        &[settling(&node, &access, &handle)],
+        Duration::ZERO,
+        Some(UNREACHED_DEADLINE)
+    )
+    .await
+    .unwrap());
+    close(home).await;
+}
+
+fn static_node(did: &str, stopped: bool) -> NodeHandle {
+    let control = StaticNodeControl {
+        node_did: did.to_owned(),
+        stopped,
+        ..Default::default()
+    };
+    NodeHandle::new(GraphqlEndpoint::anonymous(""), Box::new(control))
+}
+
+fn settling<'a>(
+    node: &'a NodeHandle,
+    access: &'a ConfigAccess,
+    scope: &'a TrialScopeHandle,
+) -> SettlingNode<'a> {
+    SettlingNode {
+        node,
+        access,
+        scope,
+    }
+}
+
+#[nuclei::test]
+async fn a_departed_peer_is_left_out_of_a_settle_and_an_unreadable_running_peer_fails_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, _trial_agent) = configured_trial(dir.path(), "settle-peers").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let stage_node = static_node(home.did(), false);
+    let stage_scope = TrialScopeHandle::new(TrialScope::new(home.did(), "trial-session"));
+
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let unreadable = ConfigAccess::Graphql(GraphqlEndpoint::anonymous(format!(
+        "http://{closed}/api/v0/graphql"
+    )));
+    let peer_did = "did:key:zSettlePeer";
+    let peer_scope = TrialScopeHandle::new(TrialScope::new(peer_did, "trial-session"));
+    let stage = settling(&stage_node, &access, &stage_scope);
+
+    let departed = static_node(peer_did, true);
     assert!(
-        settle_trial(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
-            .await
-            .unwrap()
+        settle_trial(
+            &[stage, settling(&departed, &unreadable, &peer_scope)],
+            Duration::ZERO,
+            None
+        )
+        .await
+        .unwrap(),
+        "a peer that stopped runs nothing and is no error"
+    );
+
+    let running = static_node(peer_did, false);
+    let error = settle_trial(
+        &[stage, settling(&running, &unreadable, &peer_scope)],
+        Duration::ZERO,
+        None,
+    )
+    .await
+    .expect_err("a running peer that cannot be read is never settled");
+    assert!(
+        format!("{error:#}").starts_with(&format!(
+            "reading the trial requests of running node {peer_did}"
+        )),
+        "{error:#}"
     );
     close(home).await;
 }
@@ -176,12 +277,17 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
     scope.agent_dids.insert(trial_agent.clone());
     scope.stage_request_ids.insert("stage-done".into());
     let handle = TrialScopeHandle::new(scope.clone());
+    let node = static_node(home.did(), false);
 
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 1));
     assert!(
-        !settle_trial(&access, &handle, Duration::ZERO, Some(Duration::ZERO))
-            .await
-            .unwrap(),
+        !settle_trial(
+            &[settling(&node, &access, &handle)],
+            Duration::ZERO,
+            Some(Duration::ZERO)
+        )
+        .await
+        .unwrap(),
         "an enabled agent's pending request must keep blocking quiescence"
     );
 
@@ -197,9 +303,13 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
     .unwrap();
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (2, 0));
     assert!(
-        settle_trial(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
-            .await
-            .unwrap(),
+        settle_trial(
+            &[settling(&node, &access, &handle)],
+            Duration::ZERO,
+            Some(UNREACHED_DEADLINE)
+        )
+        .await
+        .unwrap(),
         "an unclaimed pending request for a disabled agent must not deadlock settle_trial"
     );
 
@@ -220,9 +330,13 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
     .unwrap();
     assert_eq!(request_counts(&access, &scope).await.unwrap(), (3, 0));
     assert!(
-        settle_trial(&access, &handle, Duration::ZERO, Some(UNREACHED_DEADLINE))
-            .await
-            .unwrap(),
+        settle_trial(
+            &[settling(&node, &access, &handle)],
+            Duration::ZERO,
+            Some(UNREACHED_DEADLINE)
+        )
+        .await
+        .unwrap(),
         "an unclaimed pending request for a deleted/missing agent must not deadlock settle_trial"
     );
 

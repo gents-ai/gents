@@ -5,22 +5,24 @@ use gents::eval::{load_trials, load_verdicts, OutcomeKind};
 use gents::DocumentRuntimeOptions;
 use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
 use gents_documents::{
-    apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan, EvalCase, EvalSplit,
+    apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan, EvalCase,
+    EvalDefinition, EvalSplit,
 };
 use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::embedded::{
     boot_dedicated_child_cluster, capture_on_cluster, BootClusterOptions, HostDrivenExecutor,
 };
+use gents_eval::runner::spec::{fixtures, stage_specs};
 use gents_eval::runner::view::read_evidence_record;
 use gents_eval::runner::{
     read_stage_bindings, resume, run, Capture, CaptureResult, CellRequest, CellSource,
     InferenceBinding, NodeTarget, Placement, PooledWorkload, RunLocation, RunOptions, RunRequest,
-    ScopeSelection, StageSpec, TrialExecutor, TrialSpec,
+    ScopeSelection, StageEvidence, StageSpec, TrialExecutor, TrialSpec,
 };
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
-use gents_pack::pack::{digest_declared_assets, PackManifest};
+use gents_pack::pack::{declared_paths, digest_declared_assets, PackManifest};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
@@ -223,6 +225,7 @@ async fn in_process_and_child_process_executors_produce_identical_stage_evidence
         host_bash: false,
         fixtures: Default::default(),
         stages: vec![stage.clone()],
+        node_count: 1,
         trial_dir,
         oauth_broker_file: None,
         script_key: None,
@@ -617,6 +620,7 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
         host_bash: false,
         fixtures: Default::default(),
         stages: Vec::new(),
+        node_count: 1,
         trial_dir: dir.path().to_path_buf(),
         oauth_broker_file: None,
         script_key: None,
@@ -774,6 +778,300 @@ async fn dedicated_multinode_pinc_cluster_survives_peer_kill_restart_and_capture
     cluster.shutdown().await;
     assert!(process_is_dead(pid_node_0));
     assert!(process_is_dead(pid_after));
+}
+
+const SEED_ITEM_SDL: &str = "type SeedItem {\n  label: String\n}\n";
+const PART_SDL: &str = "type Part {\n  sku: String\n}\n";
+
+fn trigger_pack_dir() -> PathBuf {
+    gents_store::test_support::manifest_dir()
+        .join("../gents/tests/fixtures/eval_runner/trigger_pack")
+}
+
+fn directory_pack_digest(pack_dir: &Path) -> String {
+    let manifest: PackManifest =
+        serde_json::from_slice(&std::fs::read(pack_dir.join("manifest.json")).unwrap()).unwrap();
+    let files: std::collections::BTreeMap<String, Vec<u8>> = declared_paths(&manifest)
+        .into_iter()
+        .map(|path| {
+            let bytes = std::fs::read(pack_dir.join(&path)).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    digest_declared_assets(&manifest, |path| match files.get(path) {
+        Some(bytes) => Ok(bytes.as_slice()),
+        None => anyhow::bail!("unexpected asset {path}"),
+    })
+    .unwrap()
+}
+
+fn rows_between(name: &str, min: u64, max: u64) -> Value {
+    json!({
+        "check": "captured_rows_count",
+        "tier": "acceptance",
+        "params": { "name": name, "min": min, "max": max },
+        "weight": 1
+    })
+}
+
+fn captured_rows(stage: &StageEvidence, name: &str) -> Vec<Value> {
+    match stage.captures.get(name) {
+        Some(CaptureResult::Documents { rows }) => rows.clone(),
+        other => panic!("stage {} capture {name}: {other:?}", stage.stage_id),
+    }
+}
+
+fn captured_field(rows: &[Value], field: &str) -> Vec<String> {
+    let mut values: Vec<String> = rows
+        .iter()
+        .map(|row| row[field].as_str().unwrap_or_default().to_owned())
+        .collect();
+    values.sort();
+    values.dedup();
+    values
+}
+
+#[nuclei::test]
+async fn a_declared_two_node_case_runs_each_stage_capture_and_fixture_on_the_node_it_names() {
+    let peer_marker = "peer-stage-marker";
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![
+            StreamPlan::new("Seeded item: wh-1", vec![StreamResponse::text("seen wh-1")]),
+            StreamPlan::new(peer_marker, vec![StreamResponse::text("peer ack")]),
+        ],
+    )
+    .unwrap();
+
+    let definition: EvalDefinition = serde_json::from_value(json!({
+        "definition_id": "two-node",
+        "node_did": "did:key:zTwoNodeDefinitionOwner",
+        "comparability_version": 1,
+        "subject": { "kind": "agent", "inference_slots": ["primary"] },
+        "cases": [{
+            "case_id": "peered",
+            "split": "train",
+            "nodes": 2,
+            "fixtures": {
+                "schemas": [SEED_ITEM_SDL, PART_SDL],
+                "documents": [
+                    { "collection": "Part", "document": { "sku": "on-zero" }, "node": 0 },
+                    { "collection": "Part", "document": { "sku": "on-one" }, "node": 1 },
+                    { "collection": "Part", "document": { "sku": "on-both" } }
+                ]
+            },
+            "stages": [
+                {
+                    "stage_id": "fire",
+                    "seed": { "collection": "SeedItem", "document": { "label": "wh-1" } },
+                    "deadline_secs": 240,
+                    "capture": [
+                        { "kind": "runs", "name": "fired", "trigger_id": "seed-trigger" }
+                    ],
+                    "checks": [rows_between("fired", 1, 1)]
+                },
+                {
+                    "stage_id": "peer",
+                    "node": 1,
+                    "prompt": format!("{peer_marker} on $trial of $node_0_did and $node_1_did"),
+                    "deadline_secs": 240,
+                    "settle": true,
+                    "continuation": { "prompt": "Carry on.", "max": 2, "until": "zero_only" },
+                    "capture": [
+                        { "kind": "documents", "name": "zero_only", "collection": "Part",
+                            "filter": { "sku": { "_eq": "on-zero" } }, "fields": ["sku"],
+                            "node": 0 },
+                        { "kind": "runs", "name": "fired_on_zero", "node": 0 },
+                        { "kind": "runs", "name": "fired_here" },
+                        { "kind": "documents", "name": "parts_on_zero", "collection": "Part",
+                            "filter": {}, "fields": ["sku"], "node": 0 },
+                        { "kind": "documents", "name": "parts_here", "collection": "Part",
+                            "filter": {}, "fields": ["sku"] },
+                        { "kind": "documents", "name": "requests_of_zero",
+                            "collection": "AgentRequest",
+                            "filter": { "node_did": { "_eq": "$node_0_did" } },
+                            "fields": ["node_did", "agent_did"], "node": 0 },
+                        { "kind": "documents", "name": "requests_here",
+                            "collection": "AgentRequest",
+                            "filter": { "node_did": { "_eq": "$node_1_did" } },
+                            "fields": ["node_did", "agent_did"] }
+                    ],
+                    "checks": [
+                        rows_between("fired_on_zero", 0, 0),
+                        {
+                            "check": "captured_fields_match",
+                            "tier": "acceptance",
+                            "params": {
+                                "name": "parts_here",
+                                "min_rows": 2,
+                                "max_rows": 2,
+                                "expect": [{ "field": "sku", "matches": "^on-(one|both)$" }]
+                            },
+                            "weight": 1
+                        }
+                    ]
+                }
+            ]
+        }]
+    }))
+    .unwrap();
+    definition.validate().unwrap();
+    let case = &definition.cases[0];
+    assert_eq!(
+        gents_eval::runner::harness::case_problems(case, definition.fixtures.as_ref()),
+        Vec::<String>::new()
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let runs = dir.path().join("runs");
+    std::fs::create_dir_all(&runs).unwrap();
+    let evaluator =
+        Arc::new(KeyIdentity::load_or_create(dir.path().join("evaluator.key"), None).unwrap());
+    let capability = evaluator.client_signing_capability().unwrap();
+    let pack_dir = trigger_pack_dir();
+    let spec = TrialSpec {
+        trial_id: "two-node-trial".to_owned(),
+        evaluator_did: evaluator.did().to_owned(),
+        pack_digest: directory_pack_digest(&pack_dir),
+        agent_slot: "seeded".to_owned(),
+        inference: frozen_inference_binding(backend.endpoint()),
+        inference_slots: Default::default(),
+        core_packs: Vec::new(),
+        enabled_core_packs: Vec::new(),
+        host_bash: false,
+        fixtures: fixtures(
+            &pack_dir,
+            definition.fixtures.as_ref(),
+            case.fixtures.as_ref(),
+        )
+        .unwrap(),
+        stages: stage_specs(case, &[]),
+        node_count: case.node_count(),
+        trial_dir: runs.join("two-node-trial"),
+        pack_dir,
+        oauth_broker_file: None,
+        script_key: None,
+        progress: Default::default(),
+        review: Default::default(),
+        partial_evidence: Default::default(),
+    };
+    let executor = HostDrivenExecutor::child_process(
+        gents_binary(),
+        Placement::dedicated_single(),
+        runs,
+        test_edge(),
+    )
+    .unwrap()
+    .with_core_pack_archives(&[])
+    .with_evaluator_identity(evaluator, capability);
+
+    let locator = executor.provision(&spec).await;
+    assert_eq!(locator.peer_node_dids.len(), 1, "{locator:#?}");
+    let (node_0, node_1) = (&locator.trial_node_did, &locator.peer_node_dids[0]);
+    assert_ne!(node_0, node_1);
+    let evidence = executor.execute(&spec, CancellationToken::new()).await;
+
+    let [fire, peer] = &evidence.stages[..] else {
+        panic!("both stages run: {evidence:#?}");
+    };
+    for stage in [fire, peer] {
+        assert_eq!(
+            (stage.failure_kind, stage.terminal_state),
+            (None, Some(RequestLifecycleState::Completed)),
+            "{stage:#?}"
+        );
+    }
+    let bindings = read_stage_bindings(&spec.trial_dir).unwrap();
+    assert_eq!(
+        (
+            &bindings.stages["fire"].node_did,
+            &bindings.stages["peer"].node_did
+        ),
+        (node_0, node_1)
+    );
+    let subject = |stage: &StageEvidence| stage.subject_agent.as_ref().unwrap().agent_did.clone();
+    assert_ne!(
+        subject(fire),
+        subject(peer),
+        "each node installs a subject of its own"
+    );
+
+    let prompted = format!("{peer_marker} on {node_1} of {node_0} and {node_1}");
+    assert!(
+        peer.messages
+            .iter()
+            .any(|message| message.content == "peer ack"),
+        "{:#?}",
+        peer.messages
+    );
+    let bodies = backend.observed_completion_bodies();
+    assert!(
+        !bodies
+            .iter()
+            .any(|body| body.to_string().contains("Carry on.")),
+        "no continuation prod reaches a provider: {bodies:#?}"
+    );
+    assert!(bodies
+        .iter()
+        .any(|body| body.to_string().contains(&prompted)));
+
+    assert_eq!(captured_rows(fire, "fired").len(), 1);
+    assert_eq!(
+        (peer.prods, captured_rows(peer, "zero_only").len()),
+        (0, 1),
+        "the continuation reads its until capture on node 0, which already holds the row"
+    );
+    assert_eq!(
+        captured_rows(peer, "fired_on_zero"),
+        Vec::<Value>::new(),
+        "the run node 0 fired before this stage is not one of this stage's"
+    );
+    assert_eq!(captured_rows(peer, "fired_here"), Vec::<Value>::new());
+    assert_eq!(
+        captured_field(&captured_rows(peer, "parts_on_zero"), "sku"),
+        ["on-both", "on-zero"]
+    );
+    assert_eq!(
+        captured_field(&captured_rows(peer, "parts_here"), "sku"),
+        ["on-both", "on-one"]
+    );
+    let of_zero = captured_rows(peer, "requests_of_zero");
+    assert_eq!(
+        captured_field(&of_zero, "node_did"),
+        std::slice::from_ref(node_0)
+    );
+    assert_eq!(captured_field(&of_zero, "agent_did"), [subject(fire)]);
+    let here = captured_rows(peer, "requests_here");
+    assert_eq!(
+        captured_field(&here, "node_did"),
+        std::slice::from_ref(node_1)
+    );
+    assert_eq!(captured_field(&here, "agent_did"), [subject(peer)]);
+
+    let verdicts = gents_eval::runner::grade(case, &evidence, &CheckRegistry::builtin());
+    assert!(
+        !verdicts.is_empty()
+            && verdicts
+                .iter()
+                .all(|verdict| verdict.kind == OutcomeKind::Passed
+                    && verdict.score_bp == Some(10_000)),
+        "{verdicts:#?}"
+    );
+
+    let usage = evidence
+        .subject_usage
+        .as_ref()
+        .expect("the subject's usage is read from both nodes");
+    assert_eq!(
+        (usage.requests, usage.turns.calls),
+        (2, 2),
+        "node 0 ran the fired request and node 1 the prompt: {usage:#?}"
+    );
+    assert!(
+        evidence.usage.input_tokens.is_some_and(|tokens| tokens > 0),
+        "{:#?}",
+        evidence.usage
+    );
 }
 
 #[nuclei::test]

@@ -1229,4 +1229,149 @@ theorem eval_launch_slot_refuses_at_or_above_capacity (activeRuns maxActiveRuns 
   have hnot : ¬ (activeRuns < maxActiveRuns) := Nat.not_lt.mpr h
   simp [hnot]
 
+/-- The fewest and the most peered nodes a multi-node case declares. A case that
+declares none runs one node. -/
+def clusterMinNodes : Nat := 2
+def clusterMaxNodes : Nat := 8
+
+/-- How many nodes a case runs on, from the `nodes` it declares. The count is
+total over what a definition can write, so a count that validation refuses
+still names at least one node and never more than `clusterMaxNodes`. -/
+def caseNodeCount (nodes : Option Nat) : Nat :=
+  match nodes with
+  | none => 1
+  | some declared => max 1 (min declared clusterMaxNodes)
+
+inductive CaseTopologyDecision where
+  | admit
+  | refuseNodeCount
+  | refuseNodeReference
+  deriving DecidableEq, Repr
+
+/-- Whether a case's declared `nodes` and one 0-based node `reference` of it (a
+stage's, capture's or fixture document's `node`, or the index of a
+`$node_{i}_did`, `$node_{i}_peer_id` or `$node_{i}_p2p_addr` token) form a
+topology a trial can run. The declared count is judged first: a reference is
+read only against a count the case may declare. -/
+def caseTopologyDecision (nodes reference : Option Nat) : CaseTopologyDecision :=
+  if nodes.any (fun declared => decide (declared < clusterMinNodes ∨ clusterMaxNodes < declared))
+  then .refuseNodeCount
+  else if reference.any (fun index => decide (caseNodeCount nodes ≤ index))
+  then .refuseNodeReference
+  else .admit
+
+theorem case_node_count_is_bounded (nodes : Option Nat) :
+    1 ≤ caseNodeCount nodes ∧ caseNodeCount nodes ≤ clusterMaxNodes := by
+  cases nodes <;> simp only [caseNodeCount, clusterMaxNodes] <;> omega
+
+theorem an_admitted_count_is_the_node_count (declared : Nat) (reference : Option Nat)
+    (admitted : caseTopologyDecision (some declared) reference = .admit) :
+    caseNodeCount (some declared) = declared ∧
+      clusterMinNodes ≤ declared ∧ declared ≤ clusterMaxNodes := by
+  by_cases bounds : declared < clusterMinNodes ∨ clusterMaxNodes < declared
+  · simp [caseTopologyDecision, bounds] at admitted
+  · simp only [caseNodeCount, clusterMinNodes, clusterMaxNodes] at bounds ⊢
+    omega
+
+theorem an_admitted_reference_names_a_node_of_the_case (nodes : Option Nat) (index : Nat)
+    (admitted : caseTopologyDecision nodes (some index) = .admit) :
+    index < caseNodeCount nodes := by
+  by_cases outside : caseNodeCount nodes ≤ index
+  · unfold caseTopologyDecision at admitted
+    split at admitted
+    · cases admitted
+    · simp [outside] at admitted
+  · omega
+
+theorem a_single_node_case_admits_only_node_zero (index : Nat) :
+    caseTopologyDecision none (some index) = .admit ↔ index = 0 := by
+  simp only [caseTopologyDecision, caseNodeCount, Option.any_none, Option.any_some]
+  by_cases zero : index = 0 <;> simp [zero]
+
+/-- What runs a trial's nodes: the `embedded` executor boots one runtime in the
+evaluator's process, `inProcess` boots each node in the evaluator's process, and
+`childProcess` spawns one `gents` process per node. -/
+inductive TrialExecutorKind where
+  | embedded
+  | inProcess
+  | childProcess
+  deriving DecidableEq, Repr
+
+def allExecutorKinds : List TrialExecutorKind := [.embedded, .inProcess, .childProcess]
+
+inductive MultiNodeAdmission where
+  | singleNode
+  | dedicatedCluster
+  | refuseExecutor
+  | refuseContainerized
+  deriving DecidableEq, Repr
+
+/-- Whether a trial's case declares a cluster of peered nodes. -/
+def multiNodeCase (nodeCount : Nat) : Bool := decide (clusterMinNodes ≤ nodeCount)
+
+/-- Where a trial of `nodeCount` nodes runs. A cluster is the trial's own: its
+nodes are provisioned for it, peered with one another and torn down with it,
+so it never shares a pooled server.
+
+External premise: the peers of a trial cluster reach one another over PINC on
+host loopback, which only separate `gents` child processes on the host network
+bind; a contained child runs with `--network none` and reaches no peer. -/
+def multiNodeAdmission (nodeCount : Nat) (executor : TrialExecutorKind) (containerized : Bool) :
+    MultiNodeAdmission :=
+  if !multiNodeCase nodeCount then .singleNode
+  else if executor != .childProcess then .refuseExecutor
+  else if containerized then .refuseContainerized
+  else .dedicatedCluster
+
+theorem a_single_node_trial_runs_wherever_it_ran (nodeCount : Nat) (executor : TrialExecutorKind)
+    (containerized : Bool) (single : multiNodeCase nodeCount = false) :
+    multiNodeAdmission nodeCount executor containerized = .singleNode := by
+  simp [multiNodeAdmission, single]
+
+theorem a_multi_node_case_never_runs_as_one_node (nodeCount : Nat) (executor : TrialExecutorKind)
+    (containerized : Bool) (multi : multiNodeCase nodeCount = true) :
+    multiNodeAdmission nodeCount executor containerized ≠ .singleNode := by
+  cases executor <;> cases containerized <;> simp [multiNodeAdmission, multi]
+
+theorem a_cluster_runs_only_as_uncontained_child_processes (nodeCount : Nat)
+    (executor : TrialExecutorKind) (containerized : Bool) :
+    multiNodeAdmission nodeCount executor containerized = .dedicatedCluster ↔
+      multiNodeCase nodeCount = true ∧ executor = .childProcess ∧ containerized = false := by
+  cases executor <;> cases containerized <;> cases multi : multiNodeCase nodeCount <;>
+    simp [multiNodeAdmission, multi]
+
+inductive SettleNodeObservation where
+  | counted
+  | departed
+  | unobservable
+  deriving DecidableEq, Repr
+
+/-- How one node of a settling cluster enters an observation of quiescence, from
+whether its runtime is `running` once the read of its trial requests returned and
+whether that read succeeded.
+
+- `counted`: its requests are summed into the observation, so one that blocks
+  (`requestBlocksQuiescence`) or is new restarts the quiet window for every node.
+- `departed`: its runtime stopped, by the case or by a crash; it runs nothing and
+  claims nothing, so its requests neither block nor restart the window.
+- `unobservable`: it is running and could not be read; the cluster is not known
+  to be quiet, the settle ends as an error and never as settled. -/
+def settleNodeObservation (running readSucceeded : Bool) : SettleNodeObservation :=
+  if !running then .departed
+  else if readSucceeded then .counted
+  else .unobservable
+
+theorem a_running_node_is_never_assumed_quiet (readSucceeded : Bool) :
+    settleNodeObservation true readSucceeded ≠ .departed := by
+  cases readSucceeded <;> simp [settleNodeObservation]
+
+theorem a_departed_node_is_never_an_error (readSucceeded : Bool) :
+    settleNodeObservation false readSucceeded = .departed := by
+  rfl
+
+theorem only_a_read_node_is_counted (running readSucceeded : Bool) :
+    settleNodeObservation running readSucceeded = .counted ↔
+      running = true ∧ readSucceeded = true := by
+  cases running <;> cases readSucceeded <;> simp [settleNodeObservation]
+
 end Eval

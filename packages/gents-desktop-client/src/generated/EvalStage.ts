@@ -25,7 +25,11 @@ deadline_secs?: number | null,
  * Keep observing after the request ends, until the trial home is quiet;
  * evidence then covers every later request of the session.
  */
-settle?: boolean | null, continuation?: EvalContinuation | null,
+settle?: boolean | null,
+/**
+ * The 0-based cluster node the stage runs on; absent, node 0.
+ */
+node?: number | null, continuation?: EvalContinuation | null,
 /**
  * Append previous stage check feedback to this prompt.
  */

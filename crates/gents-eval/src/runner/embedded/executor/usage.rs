@@ -112,6 +112,40 @@ pub(in crate::runner::embedded) struct TrialRows {
     pub(in crate::runner::embedded) existing_trigger_docs: usize,
 }
 
+impl TrialRows {
+    /// Adds the rows another node of the trial's cluster read, keeping one
+    /// row of each a replicated store shows on both.
+    pub(in crate::runner::embedded) fn absorb(&mut self, node: TrialRows) {
+        let seen: BTreeSet<String> = self
+            .requests
+            .iter()
+            .map(|request| request.doc_id.clone())
+            .collect();
+        self.requests.extend(
+            node.requests
+                .into_iter()
+                .filter(|request| !seen.contains(&request.doc_id)),
+        );
+        self.calls = deduplicate_calls(
+            std::mem::take(&mut self.calls)
+                .into_iter()
+                .chain(node.calls),
+        );
+        let mut seen: BTreeSet<String> = self
+            .tools
+            .iter()
+            .filter_map(|tool| tool_stable_id(tool).map(str::to_owned))
+            .collect();
+        self.tools.extend(
+            node.tools
+                .into_iter()
+                .filter(|tool| tool_stable_id(tool).is_none_or(|id| seen.insert(id.to_owned()))),
+        );
+        self.existing_agent_docs += node.existing_agent_docs;
+        self.existing_trigger_docs += node.existing_trigger_docs;
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::runner::embedded) struct TrialCharge {
     pub(in crate::runner::embedded) calls: u64,

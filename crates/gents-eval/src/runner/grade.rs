@@ -351,6 +351,7 @@ mod tests {
             split: EvalSplit::Train,
             reducer: EvalReducer::WeightedMean,
             fixtures: None,
+            nodes: None,
             stages: stages
                 .iter()
                 .map(|(id, checks)| EvalStage {
@@ -360,6 +361,7 @@ mod tests {
                     expect_fire: true,
                     deadline_secs: None,
                     settle: false,
+                    node: None,
                     continuation: None,
                     review_previous: false,
                     capture: vec![],
@@ -598,6 +600,7 @@ mod tests {
             session_readers: vec![],
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         });
         seeded_case.stages[0].prompt.clear();
         seeded_case.stages[0].checks[0].tier = EvalTier::Development;
@@ -681,6 +684,7 @@ mod tests {
             session_readers: vec![],
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         });
         post_prompt_case.stages[1].prompt.clear();
         post_prompt_case.stages[1].checks[0].tier = EvalTier::Development;

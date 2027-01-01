@@ -16,6 +16,15 @@
         },
         "name": {
           "type": "string"
+        },
+        "node": {
+          "description": "The 0-based cluster node read; absent, the stage's node.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -46,6 +55,15 @@
         },
         "name": {
           "type": "string"
+        },
+        "node": {
+          "description": "The 0-based cluster node read; absent, the stage's node.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "signed_by": {
           "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
@@ -94,6 +112,15 @@
         },
         "name": {
           "type": "string"
+        },
+        "node": {
+          "description": "The 0-based cluster node read; absent, the stage's node.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "of_seed": {
           "description": "Only runs the stage's own seed document caused.",

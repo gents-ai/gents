@@ -1261,3 +1261,40 @@ async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows(
         .unwrap();
     assert_eq!(every_row_by_the_slot.kind, OutcomeKind::ModelAcceptance);
 }
+
+#[test]
+fn bound_to_cluster_expands_filter_and_signed_by() {
+    use crate::runner::cluster::{EvalCluster, NodeHandle, Scope};
+    use crate::test_support::doubles::StaticNodeControl;
+    use gents_store::config_client::GraphqlEndpoint;
+
+    let node = |did: &str| {
+        let control = StaticNodeControl {
+            node_did: did.to_owned(),
+            ..Default::default()
+        };
+        NodeHandle::new(GraphqlEndpoint::anonymous(""), Box::new(control))
+    };
+    let cluster = EvalCluster::new(
+        vec![node("did:key:zero"), node("did:key:one")],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let capture = Capture::Documents {
+        name: "notes".into(),
+        collection: "Note".into(),
+        filter: json!({"owner": {"_eq": "$node_0_did"}}),
+        fields: vec!["_docID".into()],
+        signer: false,
+        signed_by: Some(json!("$node_1_did")),
+        node: None,
+    };
+    let Capture::Documents {
+        filter, signed_by, ..
+    } = bound_to_cluster(&capture, &cluster)
+    else {
+        panic!("expected Documents capture");
+    };
+    assert_eq!(filter, json!({"owner": {"_eq": "did:key:zero"}}));
+    assert_eq!(signed_by, Some(json!("did:key:one")));
+}

@@ -20,6 +20,7 @@ fn fixtures_merge_the_case_after_the_definition_and_read_assets_from_the_pack() 
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         }],
         files: vec![EvalFixtureFile {
             path: "inventory/edge-07.json".into(),
@@ -177,6 +178,7 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
             session_readers: Vec::new(),
             session_agent_owned: false,
             expired_client_request: false,
+            node: None,
         })
     );
 }
@@ -293,4 +295,61 @@ fn a_capture_spec_carries_signer_opt_ins_and_omits_them_when_unset() {
             capture
         );
     }
+}
+
+#[test]
+fn a_cases_node_targets_reach_its_stages_captures_and_fixtures() {
+    let case: EvalCase = serde_json::from_value(json!({
+        "case_id": "peered",
+        "split": "train",
+        "nodes": 2,
+        "fixtures": {
+            "documents": [
+                {"collection": "Part", "document": {"sku": "everywhere"}},
+                {"collection": "Part", "document": {"sku": "first"}, "node": 0},
+                {"collection": "Part", "document": {"sku": "second"}, "node": 1}
+            ],
+            "files": [{"path": "notes.md", "contents": "shared"}]
+        },
+        "stages": [
+            {"stage_id": "write", "prompt": "p", "node": 1, "capture": [
+                {"kind": "documents", "name": "rows", "collection": "Part", "filter": {}, "node": 0},
+                {"kind": "runs", "name": "fired"}
+            ]},
+            {"stage_id": "read", "prompt": "p"}
+        ]
+    }))
+    .unwrap();
+    let stages = stage_specs(&case, &[]);
+    assert_eq!(
+        stages.iter().map(|stage| stage.node).collect::<Vec<_>>(),
+        [Some(NodeTarget::Index(1)), None]
+    );
+    assert_eq!(
+        stages[0]
+            .captures
+            .iter()
+            .map(Capture::node)
+            .collect::<Vec<_>>(),
+        [Some(NodeTarget::Index(0)), None]
+    );
+
+    let merged = fixtures(Path::new("."), None, case.fixtures.as_ref()).unwrap();
+    let held = |index| {
+        let node = merged.for_node(index);
+        let skus: Vec<String> = node
+            .documents
+            .iter()
+            .map(|document| document.document["sku"].as_str().unwrap().to_owned())
+            .collect();
+        (skus, node.files.len())
+    };
+    assert_eq!(
+        held(0),
+        (vec!["everywhere".to_owned(), "first".to_owned()], 1)
+    );
+    assert_eq!(
+        held(1),
+        (vec!["everywhere".to_owned(), "second".to_owned()], 0)
+    );
 }

@@ -1082,11 +1082,16 @@ impl TrialExecutor for GatedPooledExecutor {
     }
 }
 
-/// Static [`crate::runner::cluster::NodeControl`] double wrapping a live
-/// `TestStore` HTTP GraphQL endpoint for after-wave oracle unit tests.
+/// Static [`crate::runner::cluster::NodeControl`] double: a live `TestStore`
+/// HTTP GraphQL endpoint for after-wave oracle unit tests, or a node that
+/// only reports its identity and PINC addresses.
+#[derive(Default)]
 pub(crate) struct StaticNodeControl {
     pub(crate) graphql_url: String,
     pub(crate) node_did: String,
+    pub(crate) p2p_peer_id: Option<String>,
+    pub(crate) p2p_listen_addresses: Vec<String>,
+    pub(crate) stopped: bool,
 }
 
 impl crate::runner::cluster::NodeControl for StaticNodeControl {
@@ -1098,8 +1103,16 @@ impl crate::runner::cluster::NodeControl for StaticNodeControl {
         &self.node_did
     }
 
+    fn p2p_peer_id(&self) -> Option<String> {
+        self.p2p_peer_id.clone()
+    }
+
+    fn p2p_listen_addresses(&self) -> Vec<String> {
+        self.p2p_listen_addresses.clone()
+    }
+
     fn is_running(&self) -> bool {
-        true
+        !self.stopped
     }
 
     fn wait_exited<'a>(&'a self) -> BoxFuture<'a, ()> {
