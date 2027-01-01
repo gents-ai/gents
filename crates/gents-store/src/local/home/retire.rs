@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{init_config_path, HomeError, Result, RUNTIME_HOME_ENTRIES};
+use super::{
+    init_config_path, is_secret_key_tmp_file_name, HomeError, Result, HUB_SECRET_KEY_FILE_NAME,
+    P2P_SECRET_KEY_FILE_NAME, RUNTIME_HOME_ENTRIES,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HomeEntries {
@@ -28,10 +31,11 @@ pub fn home_entries(home_dir: &Path, exclude: &[PathBuf]) -> Result<HomeEntries>
             source,
         })?;
         let path = entry.path();
-        let owned_name = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| RUNTIME_HOME_ENTRIES.contains(&name));
+        let owned_name = entry.file_name().to_str().is_some_and(|name| {
+            RUNTIME_HOME_ENTRIES.contains(&name)
+                || is_secret_key_tmp_file_name(P2P_SECRET_KEY_FILE_NAME, name)
+                || is_secret_key_tmp_file_name(HUB_SECRET_KEY_FILE_NAME, name)
+        });
         if owned_name {
             candidates.push(path);
         } else {

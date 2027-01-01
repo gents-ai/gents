@@ -1107,12 +1107,16 @@ mod tests {
         let account = identity::Did::new(account.did())?;
         let active_did = identity::Did::new(active.did())?;
         let candidate_did = identity::Did::new(candidate.did())?;
-        let active_peer = defra_node::defra_pinc::peer_id_from_seed(&[1; 32])?
-            .as_str()
-            .to_owned();
-        let candidate_peer = defra_node::defra_pinc::peer_id_from_seed(&[2; 32])?
-            .as_str()
-            .to_owned();
+        let active_peer = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([1; 32], [1; 32]),
+        )?
+        .as_str()
+        .to_owned();
+        let candidate_peer = defra_node::defra_pinc::peer_id_from_seeds(
+            &defra_node::defra_pinc::PeerSeeds::from_arrays([2; 32], [2; 32]),
+        )?
+        .as_str()
+        .to_owned();
         let now = Utc::now();
         let mut offer = EnrollmentOfferRecord {
             version: ENROLLMENT_PROTOCOL_VERSION,

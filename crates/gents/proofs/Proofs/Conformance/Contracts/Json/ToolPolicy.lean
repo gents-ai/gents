@@ -135,6 +135,11 @@ structure PolicyView where
   writeScopeKind : String
   writeGrants : List WriteGrantView
   writeFields : List String
+  deleteProbeTool : String
+  deleteProbeCollection : String
+  deleteScopeKind : String
+  deleteGrants : List WriteGrantView
+  deleteFields : List String
   queryProbeTool : String
   queryProbeCollection : String
   queryScopeKind : String
@@ -186,6 +191,11 @@ def PolicyView.ofView (v : SurfaceView) : PolicyView :=
   , writeScopeKind := v.writeScopeKind
   , writeGrants := v.writeGrants
   , writeFields := v.writeFields
+  , deleteProbeTool := v.deleteProbe.1
+  , deleteProbeCollection := v.deleteProbe.2
+  , deleteScopeKind := v.deleteScopeKind
+  , deleteGrants := v.deleteGrants
+  , deleteFields := v.deleteFields
   , queryProbeTool := v.queryProbe.1
   , queryProbeCollection := v.queryProbe.2
   , queryScopeKind := v.queryScopeKind
@@ -268,6 +278,7 @@ def PolicyView.surface (v : PolicyView) : ToolPolicy.Surface :=
   , agentTargets := unitScopeOf v.agentTargetsScopeKind (agentTargetsOf v.agentTargetsKeys)
   , backgroundTools := unitScopeOf v.backgroundToolsScopeKind v.backgroundToolsKeys
   , writeTools := grantScopeOf v.writeScopeKind v.writeGrants
+  , deleteTools := grantScopeOf v.deleteScopeKind v.deleteGrants
   , queryTools := grantScopeOf v.queryScopeKind v.queryGrants
   , pluginTools := unitScopeOf v.pluginToolsKind v.pluginToolsKeys }
 

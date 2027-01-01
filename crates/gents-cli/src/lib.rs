@@ -444,6 +444,15 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             return gents_client_ops::packs::plugin_build(args.dir, args.test).await;
         }
         Some(Command::DocsBundle(args)) => return commands::docs_bundle::docs_bundle(args),
+        #[cfg(feature = "vera")]
+        Some(Command::VeraClusterTrust { genesis }) => {
+            return nuclei::task::spawn_blocking(move || {
+                let trust =
+                    gents_store::local::document_acp::VeraClusterTrust::read_genesis(&genesis)?;
+                gents_client_ops::report::print_json(&trust)
+            })
+            .await;
+        }
         Some(Command::DesktopOp) => {
             let input = nuclei::task::spawn_blocking(|| {
                 use std::io::Read;
@@ -611,6 +620,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 commands::optimization::dispatch(command, runtime).await
             }
         },
+        #[cfg(feature = "vera")]
+        Command::VeraClusterTrust { .. } => unreachable!("handled before telemetry initialization"),
         Command::Shell(_)
         | Command::NativeFsRunner(_)
         | Command::PluginBuild(_)

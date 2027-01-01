@@ -13,7 +13,9 @@ use super::modes::ToolCeiling;
 use super::policy::{EndpointScope, RuntimeToolAvailability, ToolPolicySurface};
 use super::selection::{BackgroundToolConfig, CustomToolFactory, ResolvedToolSelection};
 use super::ToolSurface;
-use gents_documents::{AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl};
+use gents_documents::{
+    AgentToolConfig, DeleteToolDecl, QueryToolDecl, UpdateToolDecl, WriteToolDecl,
+};
 use gents_documents::{BashMode, FileToolMode};
 
 #[derive(Clone)]
@@ -48,6 +50,7 @@ pub struct AgentToolSurfaceConfig {
     application_write_collections: Vec<String>,
     write_tools: Vec<WriteToolDecl>,
     update_tools: Vec<UpdateToolDecl>,
+    delete_tools: Vec<DeleteToolDecl>,
     query_tools: Vec<QueryToolDecl>,
     surface_of_tool: std::collections::BTreeMap<String, String>,
     plugin_tools: Vec<gents_documents::PluginToolRef>,
@@ -102,6 +105,7 @@ impl AgentToolSurfaceConfig {
             application_write_collections: Vec::new(),
             write_tools: Vec::new(),
             update_tools: Vec::new(),
+            delete_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             plugin_tools: Vec::new(),
@@ -192,6 +196,7 @@ impl AgentToolSurfaceConfig {
         let mut resolved = ResolvedToolSelection::from_document(effective_tools)?;
         resolved.write_tools = merged.write_tools;
         resolved.update_tools = merged.update_tools;
+        resolved.delete_tools = merged.delete_tools;
         resolved.query_tools = merged.query_tools;
         resolved.surface_of_tool = merged.surface_of_tool;
         if enforce_tenant_ceiling {
@@ -225,6 +230,7 @@ impl AgentToolSurfaceConfig {
         gents_documents::validate_surface_tool_names(
             &selection.write_tools,
             &selection.update_tools,
+            &selection.delete_tools,
             &selection.query_tools,
             &selection.cli_tool_names,
             &custom_tool_names,
@@ -272,6 +278,7 @@ impl AgentToolSurfaceConfig {
             application_write_collections,
             write_tools,
             update_tools,
+            delete_tools,
             query_tools,
             surface_of_tool,
             enable_self_config: _,
@@ -432,6 +439,7 @@ impl AgentToolSurfaceConfig {
             application_write_collections: application_write_collections.clone(),
             write_tools: static_policy.write_decls_for_runtime(&write_tools),
             update_tools: static_policy.update_decls_for_runtime(&update_tools),
+            delete_tools: static_policy.delete_decls_for_runtime(&delete_tools),
             query_tools: static_policy.query_decls_for_runtime(&query_tools),
             surface_of_tool,
             plugin_tools: plugin_tools
@@ -675,6 +683,7 @@ impl AgentToolSurfaceConfig {
             application_write_collections: effective_write_collections.clone(),
             write_tools: effective_policy.write_decls_for_runtime(&self.write_tools),
             update_tools: effective_policy.update_decls_for_runtime(&self.update_tools),
+            delete_tools: effective_policy.delete_decls_for_runtime(&self.delete_tools),
             query_tools: effective_policy.query_decls_for_runtime(&self.query_tools),
             surface_of_tool: self.surface_of_tool.clone(),
             plugin_tools: self
@@ -887,6 +896,7 @@ impl std::fmt::Debug for AgentToolSurfaceConfig {
             .field("defra_query_collections", &self.defra_query_collections)
             .field("write_tools", &self.write_tools)
             .field("update_tools", &self.update_tools)
+            .field("delete_tools", &self.delete_tools)
             .field("query_tools", &self.query_tools)
             .field("agent_policy", &self.agent_policy)
             .field("ceiling_policy", &self.ceiling_policy)

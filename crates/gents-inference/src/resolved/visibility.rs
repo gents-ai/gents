@@ -51,6 +51,25 @@ impl SelectedConfiguration {
         self.check_documents(documents, false).await.map(|_| ())
     }
 
+    /// Recheck native Agent visibility of retained non-inference documents
+    /// excluding `DatastoreToolSurface`, used to distinguish a self-detached
+    /// and deleted datastore surface from core retained-document revocation.
+    pub async fn check_retained_excluding_datastore_surfaces(
+        &self,
+    ) -> Result<(), ConfigurationVisibilityError> {
+        self.validate()?;
+        let documents = self
+            .documents
+            .iter()
+            .filter(|doc| {
+                !self.is_main_inference_document(doc)
+                    && doc.collection != gents_store::collection::Collection::DatastoreToolSurface
+            })
+            .cloned()
+            .collect();
+        self.check_documents(documents, false).await.map(|_| ())
+    }
+
     /// Recheck native Agent visibility of the main inference documents
     /// (`InferenceProfile`, `InferenceBackend`, `InferenceSampling`,
     /// `InferenceExecution`, `InferenceRetryPolicy`).

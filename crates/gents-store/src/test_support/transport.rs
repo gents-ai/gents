@@ -105,9 +105,9 @@ pub struct LoopbackEndpoint {
 
 impl LoopbackEndpoint {
     pub async fn start() -> Self {
-        use defra_node::defra_pinc::{generate_seed, spawn_endpoint, PincEndpointConfig};
+        use defra_node::defra_pinc::{spawn_endpoint, PeerSeeds, PincEndpointConfig};
         let config = PincEndpointConfig::new(
-            generate_seed().expect("generate loopback pinc seed"),
+            PeerSeeds::generate().expect("generate loopback pinc seeds"),
             std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         );
         let edge = crate::test_support::test_edge();

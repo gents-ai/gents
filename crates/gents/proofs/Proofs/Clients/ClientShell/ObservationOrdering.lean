@@ -1973,7 +1973,10 @@ inductive Requeue where
 collections and scopes again: a newer publication rejected its rows, which
 are read again after it. A failed one, or a deferred one whose scope does not
 derive alone, queues the node's full load, which reads that scope with the
-node and reports a failure (`settle`). -/
+node and reports a failure (`settle`). The terminal shell reads the node at
+once after a deferred scope read, taking the scope's session rows from it and
+keeping the other sessions' (`ObserverCollectionReload` TLA,
+`DeferredReuse`). -/
 def requeue (settlement : CollectionSettlement) : Requeue :=
   match settlement with
   | .published => .nothing

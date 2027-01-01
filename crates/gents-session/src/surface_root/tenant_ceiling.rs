@@ -272,6 +272,7 @@ pub fn clamp_selection_to_tenant_ceiling(
     let has_explicit_query_allowlist = !selection.defra_query_collections.is_empty();
     let filtered_write_tools = selection.write_tools;
     let filtered_update_tools = selection.update_tools;
+    let filtered_delete_tools = selection.delete_tools;
     let filtered_query_tools = selection.query_tools;
     let filtered_surface_map = selection.surface_of_tool;
     ResolvedToolSelection {
@@ -306,6 +307,7 @@ pub fn clamp_selection_to_tenant_ceiling(
         application_write_collections: selection.application_write_collections,
         write_tools: filtered_write_tools,
         update_tools: filtered_update_tools,
+        delete_tools: filtered_delete_tools,
         query_tools: filtered_query_tools,
         surface_of_tool: filtered_surface_map,
         enable_self_config: selection.enable_self_config && !clamped_categories.is_empty(),

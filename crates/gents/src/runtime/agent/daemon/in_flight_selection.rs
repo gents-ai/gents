@@ -2,6 +2,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_inference::resolved::visibility::ConfigurationVisibilityError;
 use gents_inference::resolved::{MaxTurnsProvenance, ResolvedAgent, ResolvedConfiguration};
@@ -14,6 +15,22 @@ use gents_protocol::row::AgentRequest;
 use nuclei::sync::{watch, CancellationToken};
 
 use crate::runtime::agent::runtime::slot_tools::ActiveSnapshots;
+
+pub(super) struct ReconcileDetachedSurfaceRequest {
+    pub(super) bound_generation: u64,
+    pub(super) bound_configuration: ResolvedConfiguration,
+    pub(super) deadline: nuclei::time::Instant,
+    pub(super) request_token: CancellationToken,
+    pub(super) shutdown: watch::Receiver<bool>,
+}
+
+pub(super) type DetachedSurfaceReconciler = Arc<
+    dyn Fn(
+            ReconcileDetachedSurfaceRequest,
+        ) -> BoxFuture<'static, Result<bool, ConfigurationVisibilityError>>
+        + Send
+        + Sync,
+>;
 
 /// Bounded wait for the control watcher to activate a replacement generation
 /// after a committed profile switch revokes the superseded selection.
@@ -111,6 +128,7 @@ pub(super) struct InFlightSelection {
     admitted: Arc<ResolvedAgent>,
     request: AgentRequest,
     claude_context: OnceLock<Option<ClaudeRequestContext>>,
+    detached_surface_reconciler: OnceLock<DetachedSurfaceReconciler>,
     state: nuclei::sync::Mutex<BoundSelection>,
     current_max_turns_provenance: std::sync::Mutex<MaxTurnsProvenance>,
     wait_bound: Duration,
@@ -138,6 +156,7 @@ impl InFlightSelection {
             admitted,
             request,
             claude_context: OnceLock::new(),
+            detached_surface_reconciler: OnceLock::new(),
             state: nuclei::sync::Mutex::new(BoundSelection {
                 generation: slot_generation,
                 configuration,
@@ -153,6 +172,10 @@ impl InFlightSelection {
 
     pub(super) fn set_claude_context(&self, context: Option<ClaudeRequestContext>) {
         let _ = self.claude_context.set(context);
+    }
+
+    pub(super) fn set_detached_surface_reconciler(&self, reconciler: DetachedSurfaceReconciler) {
+        let _ = self.detached_surface_reconciler.set(reconciler);
     }
 
     fn claude_context(&self) -> Option<&ClaudeRequestContext> {
@@ -222,6 +245,64 @@ impl InFlightSelection {
         }
     }
 
+    /// Validates and builds compatible adopted turn settings before committing
+    /// a detached-surface reconciliation so settings failures fail closed.
+    pub(super) fn prepare_reconciled_settings(
+        &self,
+        bound_configuration: &ResolvedConfiguration,
+        agent: &Arc<ResolvedAgent>,
+    ) -> Result<Option<(AdoptedTurnSettings, MaxTurnsProvenance)>, ()> {
+        if !main_inference_changed(bound_configuration, &agent.configuration)
+            || !compatible_provider_execution(&self.admitted, agent)
+        {
+            return Ok(None);
+        }
+        match crate::turn::completion_factory::adopted_turn_settings_for_request(
+            agent,
+            &self.request,
+            self.claude_context(),
+        ) {
+            Ok(adopted) => Ok(Some(adopted)),
+            Err(error) => {
+                tracing::warn!(
+                    agent_did = %self.agent_did,
+                    %error,
+                    "reconciled replacement profile settings could not be built; pausing in resumable state"
+                );
+                Err(())
+            }
+        }
+    }
+
+    /// Atomically commits a detached-surface reconciliation once tool rebuilding
+    /// and any compatible settings construction have already succeeded. Returns
+    /// the resulting `bound.generation`.
+    pub(super) async fn commit_reconciled_tools(
+        &self,
+        generation: u64,
+        agent: &Arc<ResolvedAgent>,
+        prepared_settings: Option<(AdoptedTurnSettings, MaxTurnsProvenance)>,
+    ) -> u64 {
+        let mut bound = self.state.lock().await;
+        if generation < bound.generation {
+            return bound.generation;
+        }
+        bound.configuration = replace_rebound_tools(&bound.configuration, &agent.configuration);
+        if main_inference_changed(&bound.configuration, &agent.configuration) {
+            if compatible_provider_execution(&self.admitted, agent) {
+                bound.configuration =
+                    replace_main_inference(&bound.configuration, &agent.configuration);
+                bound.staged_settings = prepared_settings;
+                bound.generation = generation;
+            } else {
+                bound.staged_settings = None;
+            }
+        } else {
+            bound.generation = generation;
+        }
+        bound.generation
+    }
+
     pub(super) fn configuration_guard(self: &Arc<Self>) -> Option<ProviderConfigurationGuard> {
         if matches!(self.admitted.configuration, ResolvedConfiguration::Static) {
             return None;
@@ -260,7 +341,28 @@ impl InFlightSelection {
         at_turn_boundary: bool,
     ) -> Result<Option<AdoptedTurnSettings>, ConfigurationVisibilityError> {
         let mut bound = self.state.lock().await;
-        let retained_visible = check_retained(&bound.configuration).await?;
+        let mut retained_visible = check_retained(&bound.configuration).await?;
+        if !retained_visible && at_turn_boundary {
+            if let Some(reconciler) = self.detached_surface_reconciler.get().cloned() {
+                if has_datastore_tool_surfaces(&bound.configuration)
+                    && check_retained_excluding_datastore_surfaces(&bound.configuration).await?
+                {
+                    let request = ReconcileDetachedSurfaceRequest {
+                        bound_generation: bound.generation,
+                        bound_configuration: bound.configuration.clone(),
+                        deadline: wait_deadline(self.wait_bound, self.request_deadline),
+                        request_token: self.request_token.clone(),
+                        shutdown: self.shutdown.clone(),
+                    };
+                    drop(bound);
+                    let reconciled = reconciler(request).await?;
+                    bound = self.state.lock().await;
+                    if reconciled {
+                        retained_visible = check_retained(&bound.configuration).await?;
+                    }
+                }
+            }
+        }
         let admitted_inference_visible = if retained_visible {
             check_main_inference(&bound.configuration).await?
         } else {
@@ -417,7 +519,7 @@ impl InFlightSelection {
     }
 }
 
-async fn check_retained(
+pub(super) async fn check_retained(
     configuration: &ResolvedConfiguration,
 ) -> Result<bool, ConfigurationVisibilityError> {
     match configuration {
@@ -427,6 +529,44 @@ async fn check_retained(
             Err(ConfigurationVisibilityError::Unavailable) => Ok(false),
             Err(error) => Err(error),
         },
+    }
+}
+
+async fn check_retained_excluding_datastore_surfaces(
+    configuration: &ResolvedConfiguration,
+) -> Result<bool, ConfigurationVisibilityError> {
+    match configuration {
+        ResolvedConfiguration::Static => Ok(true),
+        ResolvedConfiguration::Documents(selection) => {
+            match selection
+                .check_retained_excluding_datastore_surfaces()
+                .await
+            {
+                Ok(()) => Ok(true),
+                Err(ConfigurationVisibilityError::Unavailable) => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+fn has_datastore_tool_surfaces(configuration: &ResolvedConfiguration) -> bool {
+    match configuration {
+        ResolvedConfiguration::Static => false,
+        ResolvedConfiguration::Documents(selection) => selection.has_datastore_tool_surfaces(),
+    }
+}
+
+pub(super) fn same_retained_non_surface_roots(
+    current: &ResolvedConfiguration,
+    replacement: &ResolvedConfiguration,
+) -> bool {
+    match (current, replacement) {
+        (ResolvedConfiguration::Documents(cur), ResolvedConfiguration::Documents(rep)) => {
+            cur.same_retained_non_surface_roots(rep)
+        }
+        (ResolvedConfiguration::Static, ResolvedConfiguration::Static) => true,
+        _ => false,
     }
 }
 
@@ -445,7 +585,7 @@ async fn check_main_inference(
     }
 }
 
-async fn check_replacement_current(
+pub(super) async fn check_replacement_current(
     configuration: &ResolvedConfiguration,
 ) -> Result<(bool, bool), ConfigurationVisibilityError> {
     match configuration {
@@ -470,7 +610,7 @@ fn replace_main_inference(
     }
 }
 
-fn replace_rebound_tools(
+pub(super) fn replace_rebound_tools(
     current: &ResolvedConfiguration,
     replacement: &ResolvedConfiguration,
 ) -> ResolvedConfiguration {
@@ -494,7 +634,7 @@ fn main_inference_changed(
     }
 }
 
-fn observe<'a>(
+pub(super) fn observe<'a>(
     snapshot: &'a ActiveRuntimeSnapshot,
     bound_generation: u64,
     agent_did: &str,
@@ -1134,6 +1274,575 @@ mod tests {
             .expect("current replacement generation must succeed")
             .expect("compatible current replacement must return adopted settings");
         assert_eq!(adopted.max_turns, 44);
+
+        signed.node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn in_flight_selection_reconciles_detached_and_deleted_datastore_surface() {
+        use gents_inference::resolved::{SelectedConfiguration, SelectedConfigurationDocument};
+        use gents_store::collection::Collection;
+
+        let signed = gents_documents::test_support::SignedHome::enroll(
+            crate::support::trial_store("in-flight-detached-surface").await,
+            "in-flight-detached-surface",
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed).await;
+        let agent_identity = gents_store::identity::resolve_agent_identity(
+            signed.store.node_identity.as_ref(),
+            &binding,
+        )
+        .unwrap();
+        let actor = identity::Did::new(agent_identity.did()).unwrap();
+        let node_did = signed.node_did().to_owned();
+        let agent_did = binding.agent_did.clone();
+        let tools_id = format!("{agent_did}:tools");
+        let context_id = format!("{agent_did}:context");
+
+        let apply_docs = |docs: Vec<(Collection, serde_json::Value)>| {
+            gents_documents::DesiredStateApplyPlan::new(
+                docs.into_iter()
+                    .map(
+                        |(collection, value)| gents_documents::DesiredStateApplyDocument {
+                            collection,
+                            add: value.clone(),
+                            update: value,
+                        },
+                    )
+                    .collect(),
+            )
+            .unwrap()
+        };
+
+        // Attach a DatastoreToolSurface to the agent's Tools so DefraDB grants
+        // real `selected_by` visibility on it.
+        let attach_plan = apply_docs(vec![
+            (
+                Collection::DatastoreToolSurface,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "surface_id": "scratch-surface",
+                    "display_name": "Scratch",
+                    "enabled": true,
+                    "entries": { "entries": [] },
+                }),
+            ),
+            (
+                Collection::Tools,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "tools_id": tools_id,
+                    "datastore": {
+                        "datastore_tool_surface_ids": ["scratch-surface"],
+                    },
+                }),
+            ),
+        ]);
+        signed
+            .user_access
+            .transact_write("in_flight_surface.attach", |txn| {
+                let attach_plan = attach_plan.clone();
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        &attach_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+
+        let query_doc = |collection: &str, filter_field: &str, filter_val: &str| {
+            format!(
+                "{{ {collection}(filter: {{{filter_field}: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} }} }}",
+                gents_store::graphql::escape_graphql_string(filter_val)
+            )
+        };
+        let extract_doc = |resp: &serde_json::Value, collection: &str| -> (String, String) {
+            let row = &resp["data"][collection][0];
+            let doc_id = row["_docID"].as_str().unwrap().to_owned();
+            let cid = gents_store::graphql::document_composite_version(row, "surface_rebind_test")
+                .unwrap()
+                .unwrap()
+                .cid;
+            (doc_id, cid)
+        };
+
+        let (agent_doc_id, agent_version) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc("Agent", "agent_did", &agent_did))
+                .await
+                .unwrap(),
+            "Agent",
+        );
+        let (context_doc_id, context_version) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc("AgentContext", "context_id", &context_id))
+                .await
+                .unwrap(),
+            "AgentContext",
+        );
+        let (tools_doc_id, tools_version_v1) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc("Tools", "tools_id", &tools_id))
+                .await
+                .unwrap(),
+            "Tools",
+        );
+        let (surface_doc_id, surface_version) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc(
+                    "DatastoreToolSurface",
+                    "surface_id",
+                    "scratch-surface",
+                ))
+                .await
+                .unwrap(),
+            "DatastoreToolSurface",
+        );
+
+        let runtime_node = Arc::new(gents_store::identity::RuntimeNode {
+            node_did: node_did.clone(),
+            identity: signed.store.node_identity.clone(),
+            default_agent_did: agent_did.clone(),
+            display_name: Some("in-flight-detached-surface".to_owned()),
+            enabled: true,
+        });
+        let build_agent = |docs: Vec<SelectedConfigurationDocument>| {
+            let mut configured = crate::runtime::agent::PendingAgent::new("general")
+                .build_with_identity_for_test(gents_store::test_support::test_identity(
+                    "in-flight-detached-surface",
+                ));
+            let agent = Arc::make_mut(&mut configured.agent);
+            agent.node = Arc::clone(&runtime_node);
+            agent.agent_did = agent_did.clone();
+            agent.agent_identity = agent_identity.clone();
+            agent.configuration = ResolvedConfiguration::Documents(SelectedConfiguration::new(
+                signed.node.clone(),
+                actor.clone(),
+                docs,
+            ));
+            configured.agent
+        };
+
+        let make_snapshot = |generation: u64, agent: Arc<ResolvedAgent>| {
+            let tool_config = Arc::new(gents_tools::surface::AgentToolSurfaceConfig::default());
+            let tool_surface = Arc::new(
+                tool_config.resolve_with_agent_tools_for_runtime_availability(
+                    gents_tools::surface::RuntimeToolAvailability::all(),
+                    gents_documents::AgentToolConfig::default(),
+                ),
+            );
+            Arc::new(ActiveRuntimeSnapshot {
+                generation,
+                node: None,
+                local_did: node_did.clone(),
+                workspace_root_revision: None,
+                default_agent_did: agent_did.clone(),
+                agents: rapidhash::RapidHashMap::from_iter([(agent_did.clone(), agent)]),
+                tool_configs: rapidhash::RapidHashMap::from_iter([(
+                    agent_did.clone(),
+                    tool_config,
+                )]),
+                tool_surfaces: rapidhash::RapidHashMap::from_iter([(
+                    agent_did.clone(),
+                    tool_surface,
+                )]),
+                backend_admission_configs: Default::default(),
+                unavailable_agents: Default::default(),
+                active_schedules: Default::default(),
+                unavailable_schedules: Default::default(),
+                active_event_triggers: Default::default(),
+                unavailable_event_triggers: Default::default(),
+                active_tasks: Default::default(),
+                placement_basis: Default::default(),
+                placement_bodies: Default::default(),
+                dispatchers: Default::default(),
+                agent_executor_capacities: Default::default(),
+            })
+        };
+
+        let admitted = build_agent(vec![
+            SelectedConfigurationDocument {
+                collection: Collection::Agent,
+                version: agent_version.clone(),
+                doc_id: agent_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::AgentContext,
+                version: context_version.clone(),
+                doc_id: context_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::Tools,
+                version: tools_version_v1.clone(),
+                doc_id: tools_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::DatastoreToolSurface,
+                version: surface_version.clone(),
+                doc_id: surface_doc_id.clone(),
+                logical_id: Some("scratch-surface".to_owned()),
+            },
+        ]);
+
+        let (snapshot_tx, snapshot_rx) = watch::channel(make_snapshot(1, Arc::clone(&admitted)));
+        let active_snapshots = ActiveSnapshots::default();
+        active_snapshots.bind(snapshot_rx);
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+
+        let rebinding_source = super::super::tool_rebinding::RebindingSource {
+            tool_runtime: gents_tools::surface::ToolRuntimeContext::oneshot_with_node_did(
+                signed.node.clone(),
+                &node_did,
+            ),
+            active_snapshots: active_snapshots.clone(),
+            agent_targets: Vec::new(),
+        };
+        let wire_selection = |request_id: &str| {
+            let mut selection = InFlightSelection::new(
+                Arc::clone(&admitted),
+                test_request(&agent_did, request_id),
+                1,
+                Some(active_snapshots.clone()),
+                None,
+                CancellationToken::new(),
+                shutdown_rx.clone(),
+            );
+            selection.wait_bound = Duration::ZERO;
+            let selection = Arc::new(selection);
+            let rebinding = Arc::new(super::super::tool_rebinding::RequestToolRebinding::new(
+                rebinding_source.clone(),
+                &admitted,
+                1,
+                &[],
+                gents_loop::tool::ToolRequestContext {
+                    request_id: request_id.to_owned(),
+                    request_doc_id: format!("doc-{request_id}"),
+                    node_did: node_did.clone(),
+                    agent_did: agent_did.clone(),
+                    session_id: format!("session-{request_id}"),
+                    caused_by_source_doc_id: None,
+                    admitted_client: None,
+                    withhold_ask: false,
+                },
+                Arc::clone(&selection),
+            ));
+            selection.set_detached_surface_reconciler(rebinding.detached_surface_reconciler());
+            (selection, rebinding)
+        };
+
+        let (selection, rebinding) = wire_selection("detached-surface-req");
+        let (concurrent_selection, concurrent_rebinding) = wire_selection("concurrent-req");
+
+        // Before detach/delete, admitted selection is visible and stays on gen 1.
+        assert!(selection.ensure_selection(true).await.unwrap().is_none());
+
+        // Agent detaches `scratch-surface` from its own `Tools` and deletes the
+        // now-unreferenced `DatastoreToolSurface` after its own `Tools` commit
+        // timed out as `Unpublished` (`pending_own_rebind = true`).
+        let detach_plan = apply_docs(vec![(
+            Collection::Tools,
+            serde_json::json!({
+                "node_did": node_did,
+                "tools_id": tools_id,
+                "datastore": {
+                    "datastore_tool_surface_ids": [],
+                },
+            }),
+        )]);
+        signed
+            .user_access
+            .transact_write("in_flight_surface.detach", |txn| {
+                let detach_plan = detach_plan.clone();
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        &detach_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        rebinding.mark_pending_own_rebind_for_test();
+        signed
+            .user_access
+            .transact_write("in_flight_surface.delete", |txn| {
+                let surface_doc_id = surface_doc_id.clone();
+                Box::pin(async move {
+                    txn.delete_document_with_schema(
+                        gents_protocol::schemas::DATASTORE_TOOL_SURFACE_NAME,
+                        &surface_doc_id,
+                        gents_protocol::schemas::DATASTORE_TOOL_SURFACE,
+                    )
+                    .await?;
+                    Ok::<(), gents_store::config_client::ConfigClientError>(())
+                })
+            })
+            .await
+            .unwrap();
+
+        // 1. Stale active snapshot (gen 1) must pause rather than proceed unverified.
+        assert!(
+            matches!(
+                selection.ensure_selection(true).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "must not proceed before a newer generation drops the deleted surface"
+        );
+        assert!(!rebinding.has_staged_for_test());
+
+        // 2. Newer generation still referencing the deleted surface must pause.
+        let still_referenced_agent = build_agent(vec![
+            SelectedConfigurationDocument {
+                collection: Collection::Agent,
+                version: agent_version.clone(),
+                doc_id: agent_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::AgentContext,
+                version: context_version.clone(),
+                doc_id: context_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::Tools,
+                version: tools_version_v1.clone(),
+                doc_id: tools_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::DatastoreToolSurface,
+                version: surface_version,
+                doc_id: surface_doc_id,
+                logical_id: Some("scratch-surface".to_owned()),
+            },
+        ]);
+        snapshot_tx
+            .send(make_snapshot(2, still_referenced_agent))
+            .unwrap();
+        assert!(
+            matches!(
+                selection.ensure_selection(true).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "generation still referencing a deleted/revoked surface must pause"
+        );
+        assert!(!rebinding.has_staged_for_test());
+
+        // 3. Stale non-current generation (Tools v1 CID instead of v2) must pause.
+        let stale_tools_agent = build_agent(vec![
+            SelectedConfigurationDocument {
+                collection: Collection::Agent,
+                version: agent_version.clone(),
+                doc_id: agent_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::AgentContext,
+                version: context_version.clone(),
+                doc_id: context_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::Tools,
+                version: tools_version_v1,
+                doc_id: tools_doc_id.clone(),
+                logical_id: None,
+            },
+        ]);
+        snapshot_tx
+            .send(make_snapshot(3, stale_tools_agent))
+            .unwrap();
+        assert!(
+            matches!(
+                selection.ensure_selection(true).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "stale non-current generation must not reconcile"
+        );
+        assert!(!rebinding.has_staged_for_test());
+
+        // Publish current gen 4 with Tools v2 and without the deleted surface.
+        let (_, tools_version_v2) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc("Tools", "tools_id", &tools_id))
+                .await
+                .unwrap(),
+            "Tools",
+        );
+        let rebound_agent = build_agent(vec![
+            SelectedConfigurationDocument {
+                collection: Collection::Agent,
+                version: agent_version.clone(),
+                doc_id: agent_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::AgentContext,
+                version: context_version,
+                doc_id: context_doc_id.clone(),
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::Tools,
+                version: tools_version_v2.clone(),
+                doc_id: tools_doc_id.clone(),
+                logical_id: None,
+            },
+        ]);
+        snapshot_tx.send(make_snapshot(4, rebound_agent)).unwrap();
+
+        // 4. Mid-turn configuration_guard (`at_turn_boundary == false`) must still pause.
+        assert!(
+            matches!(
+                selection.ensure_selection(false).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "mid-turn configuration_guard must not reconcile detached surfaces"
+        );
+        assert!(!rebinding.has_staged_for_test());
+
+        // 5. Concurrent/external request (`pending_own_rebind == false`) must still pause
+        //    so it never continues with its un-rebound stale toolset.
+        assert!(
+            matches!(
+                concurrent_selection.ensure_selection(true).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "concurrent request without pending own rebind must still pause"
+        );
+        assert!(!concurrent_rebinding.has_staged_for_test());
+
+        // 6. Self-detaching request at turn boundary reconciles atomically AND
+        //    stages the rebuilt toolset without the deleted surface.
+        assert!(selection
+            .ensure_selection(true)
+            .await
+            .expect("gen 4 without detached surface must continue instead of pausing")
+            .is_none());
+        {
+            let bound = selection.state.lock().await;
+            assert_eq!(bound.generation, 4);
+            assert!(
+                !has_datastore_tool_surfaces(&bound.configuration),
+                "reconciled configuration must drop the deleted DatastoreToolSurface"
+            );
+        }
+        assert!(
+            rebinding.staged_tool_names_for_test().is_some(),
+            "reconciled turn boundary must atomically stage the rebuilt toolset"
+        );
+
+        // 7. Switching a core retained document (AgentContext) must STILL pause
+        //    immediately even when pending_own_rebind is true and a newer generation published.
+        let switch_ctx_plan = apply_docs(vec![
+            (
+                Collection::AgentContext,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "context_id": "replacement-context",
+                    "system_prompt": "New context",
+                    "tools_id": tools_id,
+                }),
+            ),
+            (
+                Collection::Agent,
+                serde_json::json!({
+                    "node_did": node_did,
+                    "agent_did": agent_did,
+                    "creation_nonce": binding.creation_nonce,
+                    "display_name": "general",
+                    "context_id": "replacement-context",
+                    "inference_profile_id": format!("{agent_did}:inference"),
+                    "enabled": true,
+                }),
+            ),
+        ]);
+        signed
+            .user_access
+            .transact_write("in_flight_surface.switch_context", |txn| {
+                let switch_ctx_plan = switch_ctx_plan.clone();
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        &switch_ctx_plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let (_, new_agent_version) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc("Agent", "agent_did", &agent_did))
+                .await
+                .unwrap(),
+            "Agent",
+        );
+        let (new_ctx_doc_id, new_ctx_version) = extract_doc(
+            &signed
+                .user_access
+                .execute(&query_doc(
+                    "AgentContext",
+                    "context_id",
+                    "replacement-context",
+                ))
+                .await
+                .unwrap(),
+            "AgentContext",
+        );
+        let switched_ctx_agent = build_agent(vec![
+            SelectedConfigurationDocument {
+                collection: Collection::Agent,
+                version: new_agent_version,
+                doc_id: agent_doc_id,
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::AgentContext,
+                version: new_ctx_version,
+                doc_id: new_ctx_doc_id,
+                logical_id: None,
+            },
+            SelectedConfigurationDocument {
+                collection: Collection::Tools,
+                version: tools_version_v2,
+                doc_id: tools_doc_id,
+                logical_id: None,
+            },
+        ]);
+        snapshot_tx
+            .send(make_snapshot(5, switched_ctx_agent))
+            .unwrap();
+
+        let (selection_with_revoked_ctx, rebinding_with_revoked_ctx) =
+            wire_selection("revoked-ctx-req");
+        rebinding_with_revoked_ctx.mark_pending_own_rebind_for_test();
+        assert!(
+            matches!(
+                selection_with_revoked_ctx.ensure_selection(true).await,
+                Err(ConfigurationVisibilityError::Unavailable)
+            ),
+            "revoked AgentContext must still pause immediately even if a datastore surface was also detached"
+        );
+        assert!(!rebinding_with_revoked_ctx.has_staged_for_test());
 
         signed.node.shutdown().await.unwrap();
     }

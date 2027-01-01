@@ -210,6 +210,7 @@ fn surface_from_view(view: &View) -> ToolPolicySurface {
             &view.background_tools_keys,
         ),
         write_tools: write_scope_from_grants(&view.write_scope_kind, &view.write_grants),
+        delete_tools: write_scope_from_grants(&view.delete_scope_kind, &view.delete_grants),
         query_tools: write_scope_from_grants(&view.query_scope_kind, &view.query_grants),
         plugin_tools: unit_scope_from_strings(&view.plugin_tools_kind, &view.plugin_tools_keys),
     }
@@ -227,6 +228,7 @@ fn view_from_surface(
         .lookup(&write_probe)
         .map(|fields| fields.iter().cloned().collect())
         .unwrap_or_default();
+    let delete_probe = ("dt".to_string(), "coll".to_string());
     let query_probe = ("qt".to_string(), "coll".to_string());
 
     View {
@@ -276,6 +278,15 @@ fn view_from_surface(
         write_scope_kind: surface.write_tools.kind().to_string(),
         write_grants: grants_from_write_scope(&surface.write_tools),
         write_fields,
+        delete_probe_tool: delete_probe.0.clone(),
+        delete_probe_collection: delete_probe.1.clone(),
+        delete_scope_kind: surface.delete_tools.kind().to_string(),
+        delete_grants: grants_from_write_scope(&surface.delete_tools),
+        delete_fields: surface
+            .delete_tools
+            .lookup(&delete_probe)
+            .map(|fields| fields.iter().cloned().collect())
+            .unwrap_or_default(),
         query_probe_tool: query_probe.0.clone(),
         query_probe_collection: query_probe.1.clone(),
         query_scope_kind: surface.query_tools.kind().to_string(),

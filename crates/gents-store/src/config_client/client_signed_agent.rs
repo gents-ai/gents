@@ -5,6 +5,7 @@ use super::{graphql, ConfigClientError, GraphqlEndpoint, Result};
 
 async fn goal_delete_snapshot(
     txn: &super::ConfigApplyTxn<'_>,
+    schema: &::schema::CollectionVersion,
     doc_id: &str,
 ) -> Result<db::block::builder::ClientUpdateSnapshot> {
     let history = db::stream::signing::update::history_request(doc_id);
@@ -16,7 +17,7 @@ async fn goal_delete_snapshot(
         .await?;
     let response: query::QueryResponse =
         serde_json::from_value(response).map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-    db::stream::signing::update::snapshot_from_response(doc_id, &response)
+    db::stream::signing::update::snapshot_from_response(schema, doc_id, &response)
         .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))
 }
 
@@ -29,16 +30,20 @@ pub async fn prepare_goal_delete_evidence(
     if capability.did() != signer.did() || access.actor_did().as_deref() != Some(signer.did()) {
         return Err(ConfigClientError::ClientSignerMismatch);
     }
+    let schema = signing_schema(
+        gents_protocol::schemas::GOAL,
+        "Goal",
+        access.home_policy_ids().await?,
+    )?;
+    let trusted = &schema;
     let snapshot = access
         .transact_readonly("goal.prepare_delete_graph", |txn| {
-            Box::pin(async move { goal_delete_snapshot(txn, doc_id).await })
+            Box::pin(async move { goal_delete_snapshot(txn, trusted, doc_id).await })
         })
         .await?;
     let doc_id = doc_id.to_owned();
     let signing = (*capability.config).clone();
-    let ids = access.home_policy_ids().await?;
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::GOAL, "Goal", ids)?;
         let graph = db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signing,
         )
@@ -55,11 +60,14 @@ pub async fn verify_goal_delete_evidence(
     doc_id: &str,
     evidence: Value,
 ) -> Result<db::block::builder::VerifiedClientMutation> {
-    let snapshot = goal_delete_snapshot(txn, doc_id).await?;
+    let schema = signing_schema(
+        gents_protocol::schemas::GOAL,
+        "Goal",
+        txn.home_policy_ids().await?,
+    )?;
+    let snapshot = goal_delete_snapshot(txn, &schema, doc_id).await?;
     let doc_id = doc_id.to_owned();
-    let ids = txn.home_policy_ids().await?;
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::GOAL, "Goal", ids)?;
         let evidence = serde_json::from_value(evidence)?;
         db::block::builder::VerifiedClientMutation::verify_delete(
             &schema, &doc_id, &snapshot, evidence,
@@ -933,8 +941,7 @@ async fn execute_graph(
 }
 
 pub(super) struct SignedUpdateTarget {
-    pub schema: String,
-    pub collection: String,
+    pub schema: ::schema::CollectionVersion,
     pub doc_id: String,
     pub snapshot: db::block::builder::ClientUpdateSnapshot,
 }
@@ -948,7 +955,6 @@ pub(super) async fn execute_update(
     target: SignedUpdateTarget,
 ) -> Result<Value> {
     let signer = client_signer(endpoint)?;
-    let ids = endpoint.home_policy_ids().await?;
     let input = variables
         .get("input")
         .cloned()
@@ -956,11 +962,9 @@ pub(super) async fn execute_update(
     let mut graph = nuclei::task::spawn_blocking(move || {
         let SignedUpdateTarget {
             schema,
-            collection,
             doc_id,
             snapshot,
         } = target;
-        let schema = signing_schema(&schema, &collection, ids)?;
         db::block::builder::ClientUpdateSignatures::from_input(
             &storage::Crdts::default(),
             &schema,
@@ -1016,15 +1020,12 @@ pub(super) async fn execute_delete(
     endpoint: &GraphqlEndpoint,
     txn_id: &str,
     mutation: &str,
-    schema: String,
-    collection: String,
+    schema: ::schema::CollectionVersion,
     doc_id: String,
     snapshot: db::block::builder::ClientUpdateSnapshot,
 ) -> Result<Value> {
     let signer = client_signer(endpoint)?;
-    let ids = endpoint.home_policy_ids().await?;
     let mut graph = nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(&schema, &collection, ids)?;
         db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signer,
         )

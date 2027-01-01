@@ -212,6 +212,11 @@ impl ConfigApplyTxn<'_> {
         let response = match &self.backend {
             TxnBackend::Http { endpoint, id, .. } if endpoint.client_signed_agent_creates => {
                 super::super::client_signed_agent::client_signer(endpoint)?;
+                let schema = super::super::client_signed_agent::signing_schema(
+                    schema,
+                    collection,
+                    endpoint.home_policy_ids().await?,
+                )?;
                 let history = db::stream::signing::update::history_request(doc_id);
                 let variables = history.variables.unwrap_or_else(|| json!({}));
                 let observed = self
@@ -219,7 +224,7 @@ impl ConfigApplyTxn<'_> {
                     .await?;
                 let observed: query::QueryResponse = serde_json::from_value(observed)?;
                 let snapshot =
-                    db::stream::signing::update::snapshot_from_response(doc_id, &observed)
+                    db::stream::signing::update::snapshot_from_response(&schema, doc_id, &observed)
                         .map_err(|source| {
                             ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
                         })?;
@@ -229,8 +234,7 @@ impl ConfigApplyTxn<'_> {
                     endpoint,
                     id,
                     &mutation,
-                    schema.to_owned(),
-                    collection.to_owned(),
+                    schema,
                     doc_id.to_owned(),
                     snapshot,
                 )
@@ -559,14 +563,22 @@ impl ConfigApplyTxn<'_> {
         let collection = schemas[0].name.clone();
         let doc_id =
             super::super::client_signed_agent::update_target(document, variables, &collection)?;
+        let schema = super::super::client_signed_agent::signing_schema(
+            trusted_schema,
+            &collection,
+            endpoint.home_policy_ids().await?,
+        )?;
         let history = db::stream::signing::update::history_request(&doc_id);
         let history_variables = history.variables.unwrap_or_else(|| json!({}));
         let observed = self
             .execute_with_variables(&history.query, &history_variables)
             .await?;
         let observed: query::QueryResponse = serde_json::from_value(observed)?;
-        let snapshot = db::stream::signing::update::snapshot_from_response(&doc_id, &observed)
-            .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))?;
+        let snapshot =
+            db::stream::signing::update::snapshot_from_response(&schema, &doc_id, &observed)
+                .map_err(|source| {
+                    ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
+                })?;
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
         let response = super::super::client_signed_agent::execute_update(
@@ -575,8 +587,7 @@ impl ConfigApplyTxn<'_> {
             document,
             variables,
             super::super::client_signed_agent::SignedUpdateTarget {
-                schema: trusted_schema.to_owned(),
-                collection,
+                schema,
                 doc_id,
                 snapshot,
             },

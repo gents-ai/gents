@@ -14,7 +14,7 @@ p2p = ["embedded-node", "defra-node/p2p", "dep:defra-p2p-adapter", "dep:p2p"]
 typescript = ["dep:ts-rs", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["http-server", "defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-node", "dep:ed25519-dalek"]
+vera = ["http-server", "defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-domain", "dep:vera-embedded", "dep:vera-node", "dep:ed25519-dalek"]
 live-e2e = []
 test-home-guard = []
 test-fixtures = ["http-server", "defra-node/pinc-hub", "test-home-guard", "gents-fs-runner/test-fixtures", "gents-protocol/test-fixtures"]
@@ -77,6 +77,7 @@ vera-delegation = { workspace = true, features = ["policy-cmd"] }
 ed25519-dalek = { version = "3", optional = true }
 hex = "0.4"
 vera = { workspace = true, optional = true }
+vera-domain = { workspace = true, optional = true }
 vera-embedded = { workspace = true, optional = true, features = ["node"] }
 vera-modules.workspace = true
 vera-node = { workspace = true, optional = true }
