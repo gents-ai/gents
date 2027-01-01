@@ -699,6 +699,22 @@ pub async fn prepare_document_pack_archive_with_runtime(
     .await
 }
 
+pub(in crate::pack) async fn prepare_document_pack_review(
+    target: &InstallTarget<'_>,
+    archive: &PackArchive,
+    graph: &PackGraphInputs<'_>,
+) -> Result<PreparedDocumentPackInstall, PackChangeError> {
+    prepare_document_pack_archive_inputs(
+        target,
+        archive,
+        graph,
+        InstalledVia::Operator,
+        false,
+        Preparation::Review,
+    )
+    .await
+}
+
 pub(crate) async fn prepare_document_pack_archive_with_provisioner(
     target: &InstallTarget<'_>,
     archive: &PackArchive,
@@ -713,8 +729,7 @@ pub(crate) async fn prepare_document_pack_archive_with_provisioner(
         graph,
         installed_via,
         grant_authority,
-        provisioner,
-        None,
+        Preparation::Install(provisioner),
     )
     .await
 }
@@ -756,11 +771,16 @@ pub async fn prepare_hosted_document_pack_archive(
         graph,
         InstalledVia::Operator,
         false,
-        None,
-        Some(hosted),
+        Preparation::Hosted(hosted),
     )
     .await
     .map_err(PackChangeError::into_anyhow)
+}
+
+enum Preparation<'a, 'b> {
+    Review,
+    Install(Option<&'a super::super::agent_bindings::AgentProvisioner<'b>>),
+    Hosted(&'a HostedPackPreparation),
 }
 
 async fn prepare_document_pack_archive_inputs(
@@ -769,9 +789,13 @@ async fn prepare_document_pack_archive_inputs(
     graph: &PackGraphInputs<'_>,
     installed_via: InstalledVia,
     grant_authority: bool,
-    provisioner: Option<&super::super::agent_bindings::AgentProvisioner<'_>>,
-    hosted: Option<&HostedPackPreparation>,
+    preparation: Preparation<'_, '_>,
 ) -> Result<PreparedDocumentPackInstall, PackChangeError> {
+    let (commit, provisioner, hosted) = match preparation {
+        Preparation::Review => (false, None, None),
+        Preparation::Install(provisioner) => (true, provisioner, None),
+        Preparation::Hosted(hosted) => (true, None, Some(hosted)),
+    };
     let InstallTarget { access, owner, .. } = *target;
     let PackGraphInputs {
         dependencies,
@@ -804,6 +828,7 @@ async fn prepare_document_pack_archive_inputs(
             environment,
             installed_via,
             super::super::agent_bindings::PackBindingInputs {
+                commit,
                 available: &BTreeMap::new(),
                 provisioner,
                 hosted: hosted.and_then(|facts| facts.agent_bindings.get(&coordinate)),
@@ -829,6 +854,7 @@ async fn prepare_document_pack_archive_inputs(
         &resolve,
         installed_via,
         super::super::agent_bindings::PackBindingInputs {
+            commit,
             available: &available,
             provisioner,
             hosted: hosted.and_then(|facts| {
@@ -1294,6 +1320,7 @@ async fn prepare_document_pack_install_inner(
                     environment,
                     installed_via,
                     super::super::agent_bindings::PackBindingInputs {
+                        commit: true,
                         available: &BTreeMap::new(),
                         provisioner: None,
                         hosted: None,

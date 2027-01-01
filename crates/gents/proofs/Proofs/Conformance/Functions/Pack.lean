@@ -14,10 +14,10 @@ attribute [conformance_function] Pack.Data.bound Pack.Data.allowed
 namespace Pack.Operations
 
 deriving instance Lean.ToJson for
-  Actor, Digest, DigestAdmission, Edited, EditedAdmission, VariableSource, RootReader, ReaderAction,
+  Actor, Digest, DigestAdmission, AgentSlotAction, Edited, EditedAdmission, VariableSource, RootReader, ReaderAction,
   HostRootSource, Planner, PlanEnvironment, PackOrigin, PrivilegedToolsAdmission
 
-attribute [conformance_function] digestAdmission editedAdmission variableSource readerAction
+attribute [conformance_function] digestAdmission agentSlotAction editedAdmission variableSource readerAction
   hostRootSource hostRootSupplied planEnvironment admitPrivilegedPackTools
 
 end Pack.Operations

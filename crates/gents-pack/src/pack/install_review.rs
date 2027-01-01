@@ -184,24 +184,27 @@ pub fn identity_and_authority_with_variables(
     }))
 }
 
-/// `documents` with each agent named by its slot rather than the DID the
-/// preview bound it to: that DID is minted for this preview only, and the
-/// install mints its own. Every document that refers to the agent refers to
-/// its slot instead, and the agent's creation nonce is left out.
-pub fn documents_by_slot(
-    config: &gents_documents::PackConfig,
-    bindings: &crate::pack::PackAgentBindings,
+pub(super) fn documents_by_slot(
+    prepared: &crate::pack::PreparedDocumentPackInstall,
     variables: &VariableFields,
 ) -> Result<Vec<Value>> {
-    let slots: std::collections::BTreeMap<&str, &str> = bindings
+    let mut slots: std::collections::BTreeMap<&str, String> = prepared
+        .agent_bindings
         .iter()
-        .map(|(slot, binding)| (binding.agent_did.as_str(), slot.as_str()))
+        .map(|(slot, binding)| (binding.agent_did.as_str(), slot.clone()))
         .collect();
-    fn by_slot(value: &mut Value, slots: &std::collections::BTreeMap<&str, &str>) {
+    for dependency in &prepared.dependencies {
+        for (slot, binding) in &dependency.agent_bindings {
+            slots
+                .entry(&binding.agent_did)
+                .or_insert_with(|| format!("{}#{slot}", dependency.coordinate));
+        }
+    }
+    fn by_slot(value: &mut Value, slots: &std::collections::BTreeMap<&str, String>) {
         match value {
             Value::String(text) => {
                 if let Some(slot) = slots.get(text.as_str()) {
-                    *text = (*slot).to_owned();
+                    *text = slot.clone();
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(|item| by_slot(item, slots)),
@@ -212,7 +215,7 @@ pub fn documents_by_slot(
             _ => {}
         }
     }
-    let mut documents = documents(config, variables)?;
+    let mut documents = documents(&prepared.config, variables)?;
     for document in &mut documents {
         by_slot(document, &slots);
     }

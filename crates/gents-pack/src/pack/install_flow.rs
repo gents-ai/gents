@@ -475,13 +475,17 @@ pub async fn install_documents_pack_resolved_inner(
         environment: &environment,
         overrides: &overrides,
     };
-    let prepared = if let Some(local) = local {
+    let plugin_home = crate::plugin::store::StoreWriter::Offline(home.clone());
+    let target = crate::pack::InstallTarget {
+        access,
+        owner,
+        plugin_home: (local.is_some() || !args.remote).then_some(&plugin_home),
+    };
+    let prepared = if args.preview {
+        super::installation::prepare_document_pack_review(&target, pack.archive(), &graph).await
+    } else if let Some(local) = local {
         crate::pack::prepare_document_pack_archive_with_runtime(
-            &crate::pack::InstallTarget {
-                access,
-                owner,
-                plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
-            },
+            &target,
             pack.archive(),
             &graph,
             local.runtime.as_ref(),
@@ -489,12 +493,7 @@ pub async fn install_documents_pack_resolved_inner(
         .await
     } else {
         crate::pack::prepare_document_pack_archive(
-            &crate::pack::InstallTarget {
-                access,
-                owner,
-                plugin_home: (!args.remote)
-                    .then_some(&crate::plugin::store::StoreWriter::Offline(home.clone())),
-            },
+            &target,
             pack.archive(),
             &graph,
             crate::pack::InstalledVia::Operator,
@@ -627,8 +626,7 @@ pub async fn install_documents_pack_resolved_inner(
             .collect();
         let mut preview = review(
             install_review::documents_by_slot(
-                &prepared.config,
-                &prepared.agent_bindings,
+                &prepared,
                 &install_review::VariableFields::of(&variables[..1]),
             )?,
             install_review::inference_needs(&packs),

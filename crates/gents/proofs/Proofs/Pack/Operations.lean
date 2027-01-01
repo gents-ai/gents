@@ -40,6 +40,27 @@ theorem preview_needs_no_digest (actor : Actor) :
     digestAdmission actor false .absent = .admitted := by
   cases actor <;> rfl
 
+inductive AgentSlotAction | retain | bind | review | provision
+  deriving DecidableEq, Repr
+
+/-- A recorded binding survives reinstallation. A supplied binding comes from
+the installer or the host. Only a commit with neither may ask the runtime to
+provision a new Agent. A preview uses the slot itself to render references. -/
+def agentSlotAction (recorded supplied commit : Bool) : AgentSlotAction :=
+  if recorded then .retain
+  else if supplied then .bind
+  else if commit then .provision
+  else .review
+
+theorem preview_never_provisions (recorded supplied : Bool) :
+    agentSlotAction recorded supplied false ≠ .provision := by
+  cases recorded <;> cases supplied <;> simp [agentSlotAction]
+
+theorem only_unbound_slots_are_provisioned (recorded supplied commit : Bool) :
+    agentSlotAction recorded supplied commit = .provision ↔
+      recorded = false ∧ supplied = false ∧ commit = true := by
+  cases recorded <;> cases supplied <;> cases commit <;> simp [agentSlotAction]
+
 /-- What a change does with documents edited since the pack was installed. -/
 inductive Edited | refuse | overwrite | keep
   deriving DecidableEq, Repr

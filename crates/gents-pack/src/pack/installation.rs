@@ -26,6 +26,7 @@ mod hosted;
 mod pin_migration;
 mod publication_fence;
 pub use documents::declared_collections;
+pub(in crate::pack) use documents::prepare_document_pack_review;
 pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
