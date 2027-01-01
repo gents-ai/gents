@@ -25,6 +25,7 @@ async fn fixture_session(
             let doc = gents_store::graphql::created_doc_id(&created, "AgentSession")?;
             txn.add_resource_relationship("AgentSession", &doc, "parent", "agents", agent_doc).await?;
             txn.add_actor_relationship("AgentSession", &doc, "working_agent", &identity::Did::new(agent_did)?).await?;
+            gents_session::session::interrupt_marker::create_in_txn(txn, &doc, node_did, session_id).await?;
             Ok::<_, anyhow::Error>(doc)
         })
     }).await.unwrap()

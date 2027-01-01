@@ -581,6 +581,13 @@ impl ClientHome {
                         &agent_did.parse()?,
                     )
                     .await?;
+                    gents_session::session::interrupt_marker::create_in_txn(
+                        txn,
+                        &session_doc,
+                        node_did,
+                        session_id,
+                    )
+                    .await?;
                     Ok::<_, anyhow::Error>(session_doc)
                 })
             })
