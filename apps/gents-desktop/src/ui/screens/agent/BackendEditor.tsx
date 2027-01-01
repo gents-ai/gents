@@ -1,3 +1,5 @@
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import type { NodeView } from "@/hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import { useLayoutEffect, useState } from "react";
@@ -291,7 +293,9 @@ export function BackendEditor({
       )}
     </FactRow>
   );
-  const probeOrigin = deployment.local ? "" : " from this computer";
+  const probeOrigin = isLocalNode(deployment, useHomeDid())
+    ? ""
+    : " from this computer";
   const probeButton = (
     <Button
       size="sm"
@@ -337,7 +341,8 @@ export function BackendEditor({
         }
       }}
     >
-      {subscription ? "Refresh models" : "Probe"}{probeOrigin}
+      {subscription ? "Refresh models" : "Probe"}
+      {probeOrigin}
     </Button>
   );
   const kindLabel =

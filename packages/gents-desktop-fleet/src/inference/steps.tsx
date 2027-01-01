@@ -121,7 +121,7 @@ export function LocalStep({
         onChange={onBackendNameChange}
       />
       <LocalDetectionHint detection={onDetect ? detection : undefined} />
-      {detection.status === "found" && detection.models.length > 0 ? (
+      {detection.status === "found" && detection.models.includes(model) ? (
         <label className="field">
           <span>Model</span>
           <select

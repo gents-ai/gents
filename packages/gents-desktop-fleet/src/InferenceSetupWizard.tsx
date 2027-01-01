@@ -9,7 +9,7 @@ export type InferenceSetupWizardProps = InferenceSetupOptions;
 export function InferenceSetupWizard(props: InferenceSetupWizardProps) {
   return (
     <DeploymentWizard
-      key={JSON.stringify([props.deployment.nodeDid, props.deployment.local])}
+      key={props.deployment.nodeDid}
       {...props}
     />
   );

@@ -25,13 +25,37 @@ const editorWith = (models: string[]) => {
 };
 
 describe("a backend's advertised models", () => {
+  it("keeps the home node local when its route changes", () => {
+    const home = { ...deployment, local: false };
+    renderIn(
+      testApp({
+        snapshot: {
+          bootstrap: { initNodeDid: home.nodeDid },
+          client: { clientDid: "test-client", deployments: [home] },
+        },
+      }),
+      <BackendEditor
+        deployment={home}
+        backend={home.inferenceBackends[0]!}
+        accounts={[]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Probe" })).toBeInTheDocument();
+  });
+
   it("identifies the computer making a remote backend probe", () => {
     const remote = { ...deployment, local: false, nodeDid: "did:remote" };
     renderIn(
       testApp({ deployments: [remote] }),
-      <BackendEditor deployment={remote} backend={remote.inferenceBackends[0]!} accounts={[]} />,
+      <BackendEditor
+        deployment={remote}
+        backend={remote.inferenceBackends[0]!}
+        accounts={[]}
+      />,
     );
-    expect(screen.getByRole("button", { name: "Probe from this computer" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Probe from this computer" }),
+    ).toBeInTheDocument();
   });
 
   it("lists a long catalog in a bounded box, with its count and a filter", async () => {
