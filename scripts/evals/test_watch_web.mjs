@@ -22,6 +22,20 @@ test('completion uses requirements, not blended score; keeps setup and repair se
   assert.match(run("scoreCell({live:{},verdicts:[{stage_id:'setup',check:'crew_spec_match',detail:'186 of 187 requirements met'}]},'setup')"),/99\.5%/);
 });
 
+test('retained completion combines the same requirements as the live stage',()=>{
+  const run=viewer();
+  run(`globalThis.slot={live:{},verdicts:[
+    {stage_id:'setup',check:'crew_spec_match',detail:'2 of 2 requirements met'},
+    {stage_id:'setup',check:'schema_matches',detail:'1 of 4 requirements met'},
+    {stage_id:'repair',check:'schema_matches',detail:'1 of 1 requirements met'}
+  ]}`);
+  assert.match(run("scoreCell(slot,'setup')"),/50\.0%/);
+  run("slot.verdicts[0].detail='0 of 0 requirements met'");
+  assert.match(run("scoreCell(slot,'setup')"),/25\.0%/);
+  run("slot.verdicts.pop(); slot.verdicts.pop()");
+  assert.equal(run("configurationScore(slot,'setup')"),null);
+});
+
 test('object progress caps extras, preserves unknowns and escapes table content',()=>{
   const run=viewer();
   run(`globalThis.slot={key:'x',run:{key:'r',home:'/workstation-1',cases:[{case_id:'<script>',stages:['setup','repair']}]},case_id:'<script>',trial_index:0,state:'abandoned',worker_unobserved:true,live:{documents:{Agent:10},schemas:[],tool_calls:70,failed_tool_calls:20},goal:[{collection:'Agent',min:7},{collection:'schemas',min:6}]};`);

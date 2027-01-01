@@ -61,11 +61,15 @@ const completionChecks=new Set(['crew_spec_match','schema_matches']);
 const stageLabel=name=>({setup:'Initial',repair:'Repaired'}[name]||name.replaceAll('_',' '));
 const scoreStages=slots=>[...new Set(slots.flatMap(s=>s.run?.cases?.find(c=>c.case_id===s.case_id)?.stages||Object.keys(s.live.stages||{})))];
 function configurationScore(s,name){
- const checks=(stageResult(s,name)?.checks||[]).filter(v=>completionChecks.has(v.check)&&v.raw?.total>0);
- const check=checks.length?{raw:{satisfied:checks.reduce((n,c)=>n+c.raw.satisfied,0),total:checks.reduce((n,c)=>n+c.raw.total,0)}}:null;
- if(check?.raw?.total>0)return {met:check.raw.satisfied,total:check.raw.total};
- const v=(s.verdicts||[]).find(v=>v.stage_id===name&&completionChecks.has(v.check)),m=v?.detail?.match(/^(\d+) of (\d+) requirements met$/);
- return m?{met:Number(m[1]),total:Number(m[2])}:null;
+ const live=(stageResult(s,name)?.checks||[]).filter(v=>completionChecks.has(v.check)&&v.raw?.total>0);
+ let met=0,total=0;
+ for(const check of live){met+=check.raw.satisfied;total+=check.raw.total}
+ if(!live.length)for(const v of s.verdicts||[]){
+  if(v.stage_id!==name||!completionChecks.has(v.check))continue;
+  const match=v.detail?.match(/^(\d+) of (\d+) requirements met$/);
+  if(match&&Number(match[2])>0){met+=Number(match[1]);total+=Number(match[2])}
+ }
+ return total?{met,total}:null;
 }
 function scoreCell(s,name){const v=configurationScore(s,name);return v?`<span class="percent">${(100*v.met/v.total).toFixed(1)}%</span><small class="cell-sub">${v.met}/${v.total} checked</small>`:'<span class="muted">—</span>'}
 function objectProgress(s){const goals=s.goal.filter(g=>g.min>0);if(!goals.length||goals.some(g=>goalValue(s,g)==null))return null;return 100*goals.reduce((n,g)=>n+Math.min(g.min,goalValue(s,g)),0)/goals.reduce((n,g)=>n+g.min,0)}
