@@ -17,8 +17,9 @@ use crate::config_client::{
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{BackendProtectionError, FreshBackendStore};
 use crate::local::document_acp::{
-    node_delegation_audience, node_dir, node_policy_ids, provider_of, recorded_deployment,
-    status_reports, DocumentAcp, DocumentAcpError, SharedEmbeddedVeraHost, VeraConnection,
+    ensure_enrollment, node_delegation_audience, node_dir, node_policy_ids, node_publication,
+    provider_of, recorded_deployment, status_reports, DocumentAcp, DocumentAcpError,
+    EnrollmentRequest, Publication, SharedEmbeddedVeraHost, VeraConnection,
 };
 use crate::local::home::{
     adopt_home_owner_key, home_owner_key_file, lock_store, HomeServing, NodeProjection, ServedHome,
@@ -1028,6 +1029,76 @@ async fn a_verified_pack_write_carries_the_delegation_its_client_endpoint_mints(
     crate::graphql::created_doc_id(&created, "Node")?;
 
     close(a.home).await?;
+    host.shutdown().await?;
+    Ok(())
+}
+
+const ENROLLMENT_REQUESTS: [EnrollmentRequest; 4] = [
+    EnrollmentRequest::Offer,
+    EnrollmentRequest::Request,
+    EnrollmentRequest::Decision,
+    EnrollmentRequest::Pending,
+];
+
+/// A client of the embedded home another node hosts publishes as its Node
+/// and serves enrollment from its first start and on every later one, while a
+/// Vera home on one device alone still refuses both
+/// (`Identity.NodePublication.only_a_client_home_is_admitted_by_its_definer`).
+#[nuclei::test]
+async fn a_client_home_publishes_its_enrollment_root_and_a_solo_vera_home_does_not(
+) -> anyhow::Result<()> {
+    let host = SharedEmbeddedVeraHost::start(test_edge()).await?;
+    let client = Client::create(&host).await?;
+    assert_eq!(
+        node_publication(client.node()).await?,
+        Publication::Proceeds
+    );
+    for request in ENROLLMENT_REQUESTS {
+        ensure_enrollment(client.node(), request).await?;
+    }
+
+    let Client {
+        home, directory, ..
+    } = client;
+    close(home).await?;
+    let reopened = open(
+        directory.path(),
+        DocumentAcp::Vera,
+        VeraConnection::default(),
+    )
+    .await?;
+    assert_eq!(
+        recorded_deployment(reopened.data_path())?.map(|record| record.connection),
+        Some(host.client())
+    );
+    assert_eq!(
+        node_publication(&reopened.node).await?,
+        Publication::Proceeds
+    );
+    for request in ENROLLMENT_REQUESTS {
+        ensure_enrollment(&reopened.node, request).await?;
+    }
+    close(reopened).await?;
+
+    let directory = tempfile::tempdir()?;
+    let solo = open(
+        directory.path(),
+        DocumentAcp::Vera,
+        VeraConnection::default(),
+    )
+    .await?;
+    assert!(solo.node.embedded_vera().is_some());
+    assert_eq!(
+        node_publication(&solo.node).await?,
+        Publication::AwaitsTransportGrants
+    );
+    for request in ENROLLMENT_REQUESTS {
+        assert!(matches!(
+            ensure_enrollment(&solo.node, request).await,
+            Err(DocumentAcpError::TransportGrantsAwaitProvider)
+        ));
+    }
+    close(solo).await?;
     host.shutdown().await?;
     Ok(())
 }

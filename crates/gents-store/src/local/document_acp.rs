@@ -988,9 +988,15 @@ fn publication_with_admission(provider: DocumentAcp, admitted: bool) -> Publicat
     }
 }
 
-/// Recheck the configured account's membership at a certified revision before publishing.
+/// Recheck the configured account's membership at a certified revision before
+/// publishing. A home whose owner defines its built-in collections has no
+/// device group and is admitted as it starts
+/// (`Identity.NodePublication.a_client_of_a_hosted_vera_home_publishes`).
 #[cfg(feature = "embedded-node")]
 pub async fn node_publication(node: &defra_node::Node) -> Result<Publication> {
+    if crate::node_extension::attached::<crate::schema::catalog::OwnerDefines>(node).is_some() {
+        return Ok(publication_with_admission(provider_of(node), true));
+    }
     let gate = crate::node_extension::attached::<
         crate::config_client::transport_replica::TransportGate,
     >(node);
