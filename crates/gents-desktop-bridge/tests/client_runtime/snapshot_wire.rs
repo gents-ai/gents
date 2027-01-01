@@ -427,10 +427,11 @@ async fn first_snapshot_read_request_count() {
 
     assert_eq!(store.sessions.len(), 8 + PLAIN_SESSIONS);
     assert_eq!(store.requests.len(), 168);
-    // Five reads, each followed by one read of the sessions its rows name.
+    // Five reads; the three holding a node-scoped view are each followed by one
+    // read of the sessions their rows name.
     assert_eq!(
         documents.len(),
-        10,
+        8,
         "the first read's request count changed"
     );
     // SNAPSHOT_WIRE_DUMP saves this run's snapshot; SNAPSHOT_WIRE_COMPARE
