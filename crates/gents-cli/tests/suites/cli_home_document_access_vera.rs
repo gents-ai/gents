@@ -1,3 +1,6 @@
+#[path = "cli_interrupt_grant.rs"]
+mod cli_interrupt_grant;
+
 #[path = "cli_bulletin_operator.rs"]
 mod cli_bulletin_operator;
 

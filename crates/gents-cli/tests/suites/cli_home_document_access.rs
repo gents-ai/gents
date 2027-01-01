@@ -2,10 +2,6 @@
 #[path = "cli_home_document_access_vera.rs"]
 mod vera_tests;
 
-#[cfg(feature = "vera")]
-#[path = "cli_interrupt_grant.rs"]
-mod cli_interrupt_grant;
-
 use crate::support::*;
 
 use std::path::Path;
