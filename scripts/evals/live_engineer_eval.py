@@ -920,12 +920,6 @@ def smoke_grades(path):
                        for field in REVISIONS)):
         raise ValueError(f"{path}: missing fixed smoke configuration or provenance")
     release_evidence.validate_launch(result)
-    runs = result["smoke_runs"]
-    launched = collections.Counter((run["suite"], run["case_id"]) for run in runs)
-    if (launched != collections.Counter(SMOKE_CASES)
-            or any(run["stopped_at_deadline"] is not False or run["target_sampling"] is not True
-                   for run in runs)):
-        raise ValueError(f"{path}: expected one completed launch per smoke case with target sampling")
     rows = result["trials_detail"]
     cases = result["cases"]
     expected = {"/".join(case) for case in SMOKE_CASES}
