@@ -83,4 +83,16 @@ theorem an_unrelated_user_files_only_under_its_own_node :
         !gatedCreateAllowed policy fixture "unrelated" resource "nodes" "node")) = true := by
   native_decide
 
+/-- A standalone GraphQL create of sampling settings commits only the document
+(`Household.directCreate`). The profile's `selected_by` grant requires a
+relationship write in the publication transaction. Refuse standalone creates
+before execution so the caller can publish through `gents config apply`.
+External premise: DefraDB treats create and add as Add, and upsert can insert
+a new document. A transaction can stage relationships before commit. -/
+def requiresPublication (collection : String) (canCreate transactional : Bool) : Bool :=
+  collection == "InferenceSampling" && canCreate && !transactional
+
+theorem publication_transaction_can_file_sampling :
+    requiresPublication "InferenceSampling" true true = false := by rfl
+
 end Identity.ConfigurationCreateGates
