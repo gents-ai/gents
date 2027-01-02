@@ -15,26 +15,51 @@ use tracing::instrument::WithSubscriber;
 use tracing_subscriber::layer::{Context as LayerContext, SubscriberExt};
 use tracing_subscriber::{Layer, Registry};
 
-#[derive(Clone, Default)]
-struct RuntimeViewLoadCapture {
+#[derive(Clone)]
+struct TransactionCapture {
+    operation: &'static str,
     count: Arc<AtomicUsize>,
     notify: Arc<nuclei::sync::Notify>,
 }
 
-#[derive(Default)]
-struct RuntimeViewLoadField(bool);
+impl TransactionCapture {
+    fn of(operation: &'static str) -> Self {
+        Self {
+            operation,
+            count: Arc::new(AtomicUsize::new(0)),
+            notify: Arc::new(nuclei::sync::Notify::new()),
+        }
+    }
 
-impl Visit for RuntimeViewLoadField {
+    async fn reached(&self, count: usize) {
+        loop {
+            let notified = self.notify.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.count.load(Ordering::Relaxed) >= count {
+                return;
+            }
+            nuclei::time::timeout(STALL_CEILING, notified)
+                .await
+                .expect(self.operation);
+        }
+    }
+}
+
+#[derive(Default)]
+struct TransactionOperationField(Option<String>);
+
+impl Visit for TransactionOperationField {
     fn record_str(&mut self, field: &Field, value: &str) {
         if field.name() == "operation" {
-            self.0 = value == "load_runtime_document_view";
+            self.0 = Some(value.to_string());
         }
     }
 
     fn record_debug(&mut self, _field: &Field, _value: &dyn std::fmt::Debug) {}
 }
 
-impl<S> Layer<S> for RuntimeViewLoadCapture
+impl<S> Layer<S> for TransactionCapture
 where
     S: tracing::Subscriber,
 {
@@ -42,9 +67,9 @@ where
         if event.metadata().target() != WRITE_ATTEMPT_EVENT_TARGET {
             return;
         }
-        let mut operation = RuntimeViewLoadField::default();
+        let mut operation = TransactionOperationField::default();
         event.record(&mut operation);
-        if operation.0 {
+        if operation.0.as_deref() == Some(self.operation) {
             self.count.fetch_add(1, Ordering::Relaxed);
             self.notify.notify_waiters();
         }
@@ -289,7 +314,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
     assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
     let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
     let (node, agent) = (watched.node.clone(), &watched.agent);
-    let reloads = RuntimeViewLoadCapture::default();
+    let reloads = TransactionCapture::of("load_runtime_document_view");
     let reload_count = Arc::clone(&reloads.count);
     let reload_notify = Arc::clone(&reloads.notify);
     let phases = ReconcilePhaseCapture::default();
@@ -653,7 +678,7 @@ async fn control_watcher_recovers_after_resolve_error() {
     assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
     let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
     let (node, agent) = (watched.node.clone(), &watched.agent);
-    let reloads = RuntimeViewLoadCapture::default();
+    let reloads = TransactionCapture::of("load_runtime_document_view");
     let reload_count = Arc::clone(&reloads.count);
     let subscriber = Registry::default().with(reloads);
 
@@ -1087,7 +1112,7 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     let user_access = fixture.home.user_access.clone();
     let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
     let agent = &watched.agent;
-    let reloads = RuntimeViewLoadCapture::default();
+    let reloads = TransactionCapture::of("load_runtime_document_view");
     let reload_count = Arc::clone(&reloads.count);
     let reload_notify = Arc::clone(&reloads.notify);
     let subscriber = Registry::default().with(reloads);
@@ -1161,6 +1186,104 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
 
     watcher.stop().await;
 }
+
+#[nuclei::test]
+async fn control_watcher_reloads_for_a_changed_model_list_but_not_for_a_later_probe() {
+    crate::test_support::root::enable_scoped_event_capture();
+    let fixture = held_runtime_fixture(
+        "control-watcher-observation",
+        "backend-observation",
+        "http://127.0.0.1:8118/v1",
+    )
+    .await;
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let node = watched.node.clone();
+    let node_did = watched.agent.node_did().to_string();
+    let backend = gents_inference::backends::registry::lookup_backend(
+        node.as_ref(),
+        &node_did,
+        "backend-observation",
+    )
+    .await
+    .unwrap()
+    .expect("configured backend document");
+    let runtime_access =
+        gents_store::config_client::ConfigAccess::local_as(node.clone(), node_did.parse().unwrap());
+    let record = |observed_at: &'static str, names: &'static [&'static str]| {
+        let catalog = gents_documents::BackendModelCatalog {
+            node_did: backend.catalog_scope().map(str::to_owned),
+            observed_at: observed_at.into(),
+            models: names
+                .iter()
+                .map(|name| gents_documents::AdvertisedModel {
+                    model_name: (*name).into(),
+                    display_name: None,
+                    context_window: None,
+                    max_context_window: None,
+                    max_output_tokens: None,
+                    reasoning_efforts: None,
+                })
+                .collect(),
+        };
+        let (access, backend) = (&runtime_access, &backend);
+        async move {
+            access
+                .transact_write("test.catalog", |txn| {
+                    let catalog = catalog.clone();
+                    Box::pin(async move {
+                        gents_inference::backends::registry::record_model_catalog_in_txn(
+                            txn, backend, catalog,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap()
+        }
+    };
+
+    record("2026-01-01T00:00:00Z", &["default"]).await;
+
+    let loads = TransactionCapture::of("load_runtime_document_view");
+    let checks = TransactionCapture::of("check_backend_observation_changes");
+    let phases = ReconcilePhaseCapture::default();
+    let subscriber = Registry::default()
+        .with(loads.clone())
+        .with(checks.clone())
+        .with(phases.clone());
+    let watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
+    );
+    loads.reached(1).await;
+    record("2026-01-02T00:00:00Z", &["default"]).await;
+    checks.reached(1).await;
+    // The watcher announces a reload before it sees the stop.
+    watcher.stop().await;
+    assert_eq!(
+        loads.count.load(Ordering::Relaxed),
+        1,
+        "a later probe alone must not reload the configuration"
+    );
+    assert!(
+        phases.announced().is_empty(),
+        "a later probe alone must not reload the configuration"
+    );
+
+    let loads = TransactionCapture::of("load_runtime_document_view");
+    let subscriber = Registry::default().with(loads.clone());
+    let watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
+    );
+    loads.reached(1).await;
+    record("2026-01-03T00:00:00Z", &["default", "added"]).await;
+    loads.reached(2).await;
+    watcher.stop().await;
+}
+
 #[derive(Clone, Default)]
 struct SurfaceLogCapture {
     events: Arc<StdMutex<Vec<(tracing::Level, String)>>>,

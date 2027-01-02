@@ -1,5 +1,5 @@
 use super::session_filing_tests::sdl_of;
-use super::{load_document_runtime_view, trigger_config_changed};
+use super::{load_document_runtime_view, observation_config_changed, trigger_config_changed};
 use crate::test_support::running_runtime::AgentRuntimeHome;
 use gents_inference::test_support::scripted_backend::ScriptedBackend;
 use gents_store::config_client::ConfigAccess;
@@ -334,6 +334,111 @@ async fn an_observation_counts_only_for_the_backend_its_author_wrote() {
         );
     }
     assert!(!view.backend_observations.is_empty());
+    assert!(
+        !observation_config_changed(&home.home.node, &node_did, &node_did, &view)
+            .await
+            .unwrap(),
+        "refused observations must not reload the configuration"
+    );
+}
+
+#[nuclei::test]
+async fn a_contained_backend_returns_when_its_unreadable_observation_goes() {
+    let (home, _backend) = home("configuration-left-out").await;
+    let node_did = home.home.node_did().to_owned();
+    let node_access = home.home.node_access();
+    let node_doc = doc(&node_access, "Node").await;
+    let node = || ("parent", "nodes", node_doc.clone());
+    let (_, agent) = home.add_agent_with_tools(json!({})).await;
+    let agent_did: identity::Did = agent.did().parse().unwrap();
+    let agent = home.access_for_agent(agent.as_ref());
+    let user_access = &home.home.user_access;
+    user_access
+        .add_actor_relationship("Node", &node_doc, "administrator", &agent_did)
+        .await
+        .unwrap();
+    let metadata = file(
+        (&agent, false),
+        "InferenceBackendMetadata",
+        json!({"_nodeID": node_doc, "node_did": node_did, "backend_id": "from-agent", "name": "from-agent", "provider_kind": "OpenAiCompatible", "endpoint": "http://127.0.0.1:9/v1", "auth_kind": "unauthenticated", "max_concurrent": 1, "max_queue_depth": 1, "enabled": true}),
+        None,
+    )
+    .await;
+    // The Agent's backend is contained once the Agent is no administrator.
+    user_access
+        .transact_write("test.configuration.demote", |txn| {
+            let (node_doc, agent_did) = (node_doc.clone(), agent_did.clone());
+            Box::pin(async move {
+                txn.delete_actor_relationship("Node", &node_doc, "administrator", &agent_did)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    let observation = file(
+        (&node_access, false),
+        "InferenceBackendObservation",
+        json!({"node_did": node_did, "backend_id": "from-agent", "metadata_doc_id": metadata, "probe_status": "healthy"}),
+        node(),
+    )
+    .await;
+    let readable = load_document_runtime_view(&home.home.node, &node_did)
+        .await
+        .unwrap();
+    assert!(readable.backends.contains_key("from-agent"));
+    assert!(readable.backend_observations.contains_key("from-agent"));
+
+    node_access
+        .transact_write("test.configuration.elsewhere", |txn| {
+            let observation = observation.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($id: [ID!], $input: InferenceBackendObservationMutationInputArg!) { update_InferenceBackendObservation(docID: $id, input: $input) { _docID } }",
+                    &json!({"id": [observation], "input": {"metadata_doc_id": "elsewhere"}}),
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+    assert!(
+        observation_config_changed(&home.home.node, &node_did, &node_did, &readable)
+            .await
+            .unwrap(),
+        "an observation that stops binding its backend must reload the configuration"
+    );
+    let left_out = load_document_runtime_view(&home.home.node, &node_did)
+        .await
+        .unwrap();
+    assert!(!left_out.backends.contains_key("from-agent"));
+    assert!(
+        !observation_config_changed(&home.home.node, &node_did, &node_did, &left_out)
+            .await
+            .unwrap(),
+        "a view that already left the backend out must report no change"
+    );
+
+    node_access
+        .transact_write("test.configuration.drop_observation", |txn| {
+            let observation = observation.clone();
+            Box::pin(async move {
+                txn.delete_configuration_document("InferenceBackendObservation", &observation)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    assert!(
+        observation_config_changed(&home.home.node, &node_did, &node_did, &left_out)
+            .await
+            .unwrap(),
+        "deleting the unreadable observation must reload the configuration"
+    );
+    let restored = load_document_runtime_view(&home.home.node, &node_did)
+        .await
+        .unwrap();
+    assert!(restored.backends.contains_key("from-agent"));
 }
 
 #[nuclei::test]

@@ -50,6 +50,29 @@ const CONTROL_WATCHER_TIMING: ControlWatcherTiming = ControlWatcherTiming {
     idle_sleep: CONTROL_WATCHER_IDLE_SLEEP,
 };
 
+/// Changes to a collection that also holds fields the configuration never reads.
+#[derive(Default)]
+struct FilteredChanges {
+    doc_ids: RapidHashSet<String>,
+    has_remote: bool,
+    force_reload: bool,
+}
+
+impl FilteredChanges {
+    fn note(&mut self, doc_id: &str, has_local_write: bool) {
+        if doc_id.is_empty() {
+            self.force_reload = true;
+        } else {
+            self.doc_ids.insert(doc_id.to_owned());
+        }
+        self.has_remote |= !has_local_write;
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.force_reload && self.doc_ids.is_empty()
+    }
+}
+
 /// Coalesced changes to the control collections, with each subscribed
 /// collection id mapped back to its name.
 pub(super) struct ControlSubscription {
@@ -525,13 +548,14 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
 
                 let trigger_type = gents_store::collection::Collection::Trigger.graphql_type();
+                let observation_type =
+                    gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME;
                 let mut batch_relevant = false;
                 let mut batch_has_remote = false;
                 let mut saw_mcp_health = false;
                 let mut mcp_health_has_remote = false;
-                let mut trigger_doc_ids = RapidHashSet::default();
-                let mut trigger_has_remote = false;
-                let mut trigger_force_reload = false;
+                let mut triggers = FilteredChanges::default();
+                let mut observations = FilteredChanges::default();
                 let mut sample_update = None;
 
                 for update in batch.changes {
@@ -551,13 +575,12 @@ pub(super) async fn run_control_watcher_with_timing(
                         }
                         continue;
                     }
-                    if collection_name == trigger_type {
-                        if update.doc_id.is_empty() {
-                            trigger_force_reload = true;
+                    if collection_name == trigger_type || collection_name == observation_type {
+                        if collection_name == trigger_type {
+                            triggers.note(&update.doc_id, update.has_local_write);
                         } else {
-                            trigger_doc_ids.insert(update.doc_id.clone());
+                            observations.note(&update.doc_id, update.has_local_write);
                         }
-                        trigger_has_remote |= !update.has_local_write;
                         if sample_update.is_none() {
                             sample_update = Some((
                                 update.doc_id,
@@ -602,36 +625,44 @@ pub(super) async fn run_control_watcher_with_timing(
                     }
                 }
 
-                if !batch_relevant && (trigger_force_reload || !trigger_doc_ids.is_empty()) {
-                    if trigger_force_reload {
-                        batch_relevant = true;
-                        batch_has_remote |= trigger_has_remote;
-                    } else {
-                        match document_view::trigger_config_changed(
+                if !batch_relevant && !triggers.is_empty() {
+                    batch_relevant = triggers.force_reload
+                        || document_view::trigger_config_changed(
                             &node,
                             &node_did,
                             resolve_context.identity.did(),
-                            &trigger_doc_ids,
+                            &triggers.doc_ids,
                             &document_view,
                         )
                         .await
-                        {
-                            Ok(true) => {
-                                batch_relevant = true;
-                                batch_has_remote |= trigger_has_remote;
-                            }
-                            Ok(false) => {}
-                            Err(error) => {
-                                tracing::error!(
-                                    node_did = %node_did,
-                                    error = %error,
-                                    "runtime control watcher failed to inspect Trigger updates; forcing full resync"
-                                );
-                                batch_relevant = true;
-                                batch_has_remote |= trigger_has_remote;
-                            }
-                        }
-                    }
+                        .unwrap_or_else(|error| {
+                            tracing::error!(
+                                node_did = %node_did,
+                                error = %error,
+                                "runtime control watcher failed to inspect Trigger updates; forcing full resync"
+                            );
+                            true
+                        });
+                    batch_has_remote |= batch_relevant && triggers.has_remote;
+                }
+
+                if !batch_relevant && !observations.is_empty() {
+                    batch_relevant = document_view::observation_config_changed(
+                        &node,
+                        &node_did,
+                        resolve_context.identity.did(),
+                        &document_view,
+                    )
+                    .await
+                    .unwrap_or_else(|error| {
+                        tracing::error!(
+                            node_did = %node_did,
+                            error = %error,
+                            "runtime control watcher failed to inspect backend observation updates; forcing full resync"
+                        );
+                        true
+                    });
+                    batch_has_remote |= batch_relevant && observations.has_remote;
                 }
 
                 if !batch_relevant {

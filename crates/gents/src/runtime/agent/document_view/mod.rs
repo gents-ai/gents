@@ -9,7 +9,8 @@ mod snapshot;
 #[cfg(test)]
 pub(crate) use apply::apply_control_update;
 pub(crate) use apply::{
-    control_collection_names, is_relevant_control_collection, trigger_config_changed,
+    control_collection_names, is_relevant_control_collection, observation_config_changed,
+    trigger_config_changed,
 };
 #[cfg(test)]
 pub(crate) use load::load_document_runtime_view;
@@ -18,7 +19,7 @@ pub(crate) use snapshot::resolve_document_runtime_snapshot_from_view;
 
 use gents_documents::*;
 use gents_inference::auth::credential::NodeOAuthAccounts;
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 
 #[derive(Debug, Clone)]
 pub(crate) struct DocumentRecord<T> {
@@ -161,6 +162,10 @@ pub(crate) struct DocumentRuntimeView {
     pub(crate) event_sources: TenantScopedMap<EventSource>,
     pub(crate) tool_services: RapidHashMap<String, DocumentRecord<ToolServiceRegistry>>,
     pub(crate) backend_observations: RapidHashMap<String, InferenceBackendObservation>,
+    /// Backends left out because their observation is unreadable.
+    pub(crate) unobservable_backends: RapidHashMap<String, DocumentRecord<InferenceBackend>>,
+    /// Metadata documents of contained backends, loaded or left out.
+    pub(crate) contained_backends: RapidHashSet<String>,
     pub(crate) unknown_kind_backends: RapidHashMap<String, String>,
     pub(crate) oauth_accounts: NodeOAuthAccounts,
     pub(crate) has_oauth_broker: bool,

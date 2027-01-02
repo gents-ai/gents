@@ -2302,6 +2302,125 @@ async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_o
 }
 
 #[nuclei::test]
+async fn observation_config_changed_ignores_probe_times_and_detects_models_or_status() {
+    let env = DocumentViewEnv::new("observation-config-filter").await;
+    let backend_id = format!("{}:backend", env.agent_did);
+    let backend = env.load_view().await.backends[&backend_id].value.clone();
+    let model = |name: &str| gents_documents::AdvertisedModel {
+        model_name: name.into(),
+        display_name: None,
+        context_window: None,
+        max_context_window: None,
+        max_output_tokens: None,
+        reasoning_efforts: None,
+    };
+    let record = |observed_at: &'static str, name: &'static str| {
+        let catalog = gents_documents::BackendModelCatalog {
+            node_did: backend.catalog_scope().map(str::to_owned),
+            observed_at: observed_at.into(),
+            models: vec![model(name)],
+        };
+        let (access, backend) = (&env.access, &backend);
+        async move {
+            access
+                .transact_write("test.catalog", |txn| {
+                    let catalog = catalog.clone();
+                    Box::pin(async move {
+                        gents_inference::backends::registry::record_model_catalog_in_txn(
+                            txn, backend, catalog,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap()
+        }
+    };
+
+    record("2026-01-01T00:00:00Z", "one").await;
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "healthy",
+        chrono::Utc::now(),
+    )
+    .await
+    .expect("record healthy probe");
+    let view = env.load_view().await;
+    assert!(
+        !super::observation_config_changed(&env.node, env.node_did(), env.node_did(), &view)
+            .await
+            .unwrap(),
+        "a freshly loaded view must report no observation change"
+    );
+
+    record("2026-01-02T00:00:00Z", "one").await;
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "healthy",
+        chrono::Utc::now() + chrono::Duration::minutes(1),
+    )
+    .await
+    .expect("record a later healthy probe");
+    let newer = env.load_view().await;
+    let old_observed_at = view.backend_observations[&backend_id]
+        .catalogs
+        .first()
+        .expect("catalog of the old view")
+        .observed_at
+        .clone();
+    let new_observed_at = newer.backend_observations[&backend_id]
+        .catalogs
+        .first()
+        .expect("catalog of the new view")
+        .observed_at
+        .clone();
+    assert_ne!(
+        new_observed_at, old_observed_at,
+        "the later catalog write must move observed_at"
+    );
+    assert!(
+        !super::observation_config_changed(&env.node, env.node_did(), env.node_did(), &view)
+            .await
+            .unwrap(),
+        "probe times alone must not trigger configuration reload"
+    );
+
+    record("2026-01-03T00:00:00Z", "two").await;
+    assert!(
+        super::observation_config_changed(&env.node, env.node_did(), env.node_did(), &view)
+            .await
+            .unwrap(),
+        "a changed model list must trigger configuration reload"
+    );
+
+    let before_status = env.load_view().await;
+    gents_inference::backends::registry::set_backend_probe_status_with_last_probe_as(
+        &env.access,
+        env.node_did(),
+        &backend_id,
+        "unhealthy",
+        chrono::Utc::now(),
+    )
+    .await
+    .expect("record an unhealthy probe");
+    assert!(
+        super::observation_config_changed(
+            &env.node,
+            env.node_did(),
+            env.node_did(),
+            &before_status
+        )
+        .await
+        .unwrap(),
+        "a probe status change must trigger configuration reload"
+    );
+}
+
+#[nuclei::test]
 async fn document_view_resolves_and_executes_update_surface_entries() {
     use gents_documents::{
         apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,

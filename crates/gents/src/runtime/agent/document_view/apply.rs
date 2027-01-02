@@ -3,7 +3,9 @@ use super::ControlUpdateOutcome;
 use super::DocumentRuntimeView;
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
-use gents_documents::{config_projection, Trigger};
+use gents_documents::{
+    config_projection, BackendModelCatalog, InferenceBackendObservation, Trigger,
+};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -156,6 +158,90 @@ pub(crate) async fn trigger_config_changed(
     }
 
     Ok(false)
+}
+
+/// Whether two observations of a backend differ at most in their probe times,
+/// which no resolution reads.
+fn observation_config_eq(
+    left: &InferenceBackendObservation,
+    right: &InferenceBackendObservation,
+) -> bool {
+    let InferenceBackendObservation {
+        metadata_doc_id,
+        backend_id,
+        catalogs,
+        probe_status,
+        last_probe: _,
+    } = left;
+    *metadata_doc_id == right.metadata_doc_id
+        && *backend_id == right.backend_id
+        && *probe_status == right.probe_status
+        && catalogs.len() == right.catalogs.len()
+        && catalogs.iter().zip(&right.catalogs).all(|(left, right)| {
+            let BackendModelCatalog {
+                node_did,
+                observed_at: _,
+                models,
+            } = left;
+            *node_did == right.node_did && *models == right.models
+        })
+}
+
+pub(crate) async fn observation_config_changed(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    reader_did: &str,
+    view: &DocumentRuntimeView,
+) -> Result<bool> {
+    anyhow::ensure!(
+        view.node.value.node_did == node_did,
+        "runtime view owner mismatch"
+    );
+    let reader = identity::Did::new(reader_did.to_owned()).context("invalid runtime reader DID")?;
+    let name = gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME;
+    let query = format!(
+        "{{ {} }}",
+        gents_inference::backends::registry::backend_observations_query_root(node_did)?
+    );
+    let owner = node_did.to_owned();
+    let node_doc_id = view.node.doc_id.clone();
+    let (data, mut contained) = ConfigAccess::transact_local_readonly(
+        node,
+        Some(reader),
+        "check_backend_observation_changes",
+        move |txn| {
+            let query = query.clone();
+            let owner = owner.clone();
+            let node_doc_id = node_doc_id.clone();
+            Box::pin(async move {
+                let mut admission =
+                    gents_store::config_client::ConfigurationRows::begin(txn, &owner, &node_doc_id)
+                        .await?;
+                let mut response = txn.execute(&query).await?;
+                let mut data = response
+                    .get_mut("data")
+                    .map(serde_json::Value::take)
+                    .context("backend observation query returned no data")?;
+                let contained = admission.admit(name, &mut data).await?;
+                Ok::<_, anyhow::Error>((data, contained))
+            })
+        },
+    )
+    .await?;
+    contained.extend(view.contained_backends.iter().cloned());
+    let mut backends = view.backends.clone();
+    backends.extend(view.unobservable_backends.clone());
+    let (observations, _) =
+        super::load::backend_observations(Some(&data), node_did, &contained, &mut backends)?;
+    let same_backends = backends.len() == view.backends.len()
+        && backends.keys().all(|id| view.backends.contains_key(id));
+    let same_observations = observations.len() == view.backend_observations.len()
+        && observations.iter().all(|(id, observation)| {
+            view.backend_observations
+                .get(id)
+                .is_some_and(|loaded| observation_config_eq(observation, loaded))
+        });
+    Ok(!same_backends || !same_observations)
 }
 
 #[cfg(test)]
