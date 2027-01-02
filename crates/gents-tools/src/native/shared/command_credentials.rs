@@ -29,7 +29,8 @@ const USER_CREDENTIALS: &[&str] = &[
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
-    /// A linked `shell.json`, Lean `ToolPolicy.OperatorPaths.commandAccess`. Landlock needs no
+    /// A linked `shell.json`, Lean `ToolPolicy.OperatorPaths.commandAccess`, by the path given
+    /// and under its folder as resolved. Landlock needs no
     /// rule for it: a command writes nothing in a folder that holds an excluded path, as the home
     /// holds its keys.
     kept: BTreeSet<PathBuf>,
@@ -218,6 +219,12 @@ impl CredentialProtection {
             if path.file_name() == Some(gents_store::local::home::SHELL_CONFIG_FILE_NAME.as_ref())
                 && path.is_symlink()
             {
+                // External premise: Seatbelt matches a path as the kernel resolved it.
+                let folder = path.parent().context("credential path has no parent")?;
+                let (_, folder) = resolve_links(folder)?;
+                protection
+                    .kept
+                    .insert(folder.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME));
                 protection.kept.insert(path);
                 continue;
             }

@@ -309,8 +309,11 @@ async fn bounded_commands_protect_runtime_keys_without_workspace_consent() {
     .await;
 }
 
-/// A workspace holding the runtime home `custom-runtime`, and the call a command there runs under.
-fn settings_workspace() -> (
+/// A workspace holding the runtime home `custom-runtime`, served under the name `served_as`
+/// (a link to it where the names differ), and the call a command there runs under.
+fn settings_workspace(
+    served_as: &str,
+) -> (
     tempfile::TempDir,
     PathBuf,
     gents_loop::tool::ToolCallEnvelope,
@@ -321,8 +324,12 @@ fn settings_workspace() -> (
     let root = directory.path().canonicalize().unwrap();
     let home = root.join("custom-runtime");
     std::fs::create_dir(&home).unwrap();
+    let served = root.join(served_as);
+    if served != home {
+        std::os::unix::fs::symlink(&home, &served).unwrap();
+    }
     let scope = ToolWorkspaceScope {
-        runtime_home: Some(home),
+        runtime_home: Some(served),
         ..Default::default()
     };
     let call = crate::runtime_context::entered_with_workspace_overlay(
@@ -361,7 +368,7 @@ async fn bounded_sh(
 
 #[nuclei::test]
 async fn bounded_commands_cannot_change_the_shell_settings() {
-    let (_directory, root, call, context) = settings_workspace();
+    let (_directory, root, call, context) = settings_workspace("custom-runtime");
     let settings = root.join("custom-runtime/shell.json");
     assert!(bounded_sh(&call, &context, "printf agent > custom-runtime/other").await);
     assert!(root.join("custom-runtime/other").exists());
@@ -386,7 +393,14 @@ async fn bounded_commands_cannot_change_the_shell_settings() {
 
 #[nuclei::test]
 async fn bounded_commands_use_what_a_linked_settings_file_leads_to_and_never_replace_the_link() {
-    let (_directory, root, call, context) = settings_workspace();
+    // The sandbox sees the folder a linked home leads to.
+    for served_as in ["custom-runtime", "linked-runtime"] {
+        linked_settings_stay_in_a_home(served_as).await;
+    }
+}
+
+async fn linked_settings_stay_in_a_home(served_as: &str) {
+    let (_directory, root, call, context) = settings_workspace(served_as);
     let settings = root.join("custom-runtime/shell.json");
     std::fs::create_dir(root.join("folder")).unwrap();
     std::fs::write(root.join("file"), "in the way\n").unwrap();
@@ -414,7 +428,8 @@ async fn bounded_commands_use_what_a_linked_settings_file_leads_to_and_never_rep
             "printf agent > made && ln -sfn made custom-runtime/shell.json",
         ] {
             bounded_sh(&call, &context, script).await;
-            assert_eq!(std::fs::read_link(&settings).unwrap(), target, "{script}");
+            let kept = std::fs::read_link(&settings).ok();
+            assert_eq!(kept.as_ref(), Some(&target), "{served_as}: {script}");
         }
         std::fs::remove_file(&settings).unwrap();
     }
