@@ -359,7 +359,15 @@ fn visit_objects<T>(
     while let Some(guarded) = remaining.pop() {
         let metadata = match fs::symlink_metadata(&guarded) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            // Nothing can exist below what is not a directory.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue
+            }
             Err(error) => return Err(error),
         };
         if metadata.is_symlink() && is_shell_settings(&guarded) && paths.contains(&guarded) {
@@ -480,6 +488,22 @@ mod tests {
             assert!(!same(asked, true), "{asked:?}");
         }
         assert!(same("gents/Shell.JSON", false));
+    }
+
+    #[test]
+    fn a_standard_home_below_a_file_refuses_no_other_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let home = root.join("home");
+        fs::write(&home, "").unwrap();
+        let shared = root.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let notes = shared.join("notes.txt");
+        fs::write(&notes, "").unwrap();
+        let paths = [home.join(".gents").join(SHELL_CONFIG_FILE_NAME)];
+
+        assert!(!inspect(&paths, &notes).unwrap());
+        assert!(!mount_contains_protected(&paths, &shared).unwrap());
     }
 
     #[test]
