@@ -38,8 +38,9 @@ DEADLINES = {
         "snapshot_read_ms", "expired_by_ms", "elapsed_ms",
     ),
 }
+WAKE = "execution lease renewal wake was delayed"
 NUMBERS = {
-    "execution lease renewal wake was delayed": ("poll_delay_ms", "lease_duration_ms"),
+    WAKE: ("poll_delay_ms", "lease_duration_ms"),
     "execution lease renewal attempt was slow": ("elapsed_ms", "lease_duration_ms"),
     START: ("process_id", "lease_duration_ms", "deadline_at_ms"),
     POLL: ("deadline_at_ms",),
@@ -93,6 +94,7 @@ def summarize(paths):
     expiries_by_second = defaultdict(set)
     for path in paths:
         latest = defaultdict(dict)
+        wakes = {}
         counts = Counter()
         expiries = []
         renewals = {}
@@ -100,6 +102,7 @@ def summarize(paths):
         pending = defaultdict(list)
         by_node = defaultdict(list)
         started = {}
+        ended = {}
         for timestamp, lineno, key, message, metrics in sorted(read_events(path)):
             counts[message] += 1
             observation = {"at": timestamp.isoformat(), **metrics}
@@ -120,6 +123,8 @@ def summarize(paths):
                     interval = candidates[0]
                     pending[key].remove(interval)
                     interval[message] = observation
+                    origin = interval[SHUTDOWN]
+                    ended[origin["process_id"], origin["node_did"]] = (timestamp, lineno)
                 else:
                     shutdowns.append({message: observation})
                 continue
@@ -134,14 +139,25 @@ def summarize(paths):
                     polls.append({"gate_acquisitions": []})
                 if message == POLL:
                     polls[-1]["started"] = observation
+                    if key in wakes:
+                        polls[-1]["warnings"] = {WAKE: wakes.pop(key)}
                 elif message == GATE:
                     polls[-1]["gate_acquisitions"].append(observation)
                 else:
                     polls[-1]["finished"] = observation
+                    if metrics["outcome"] == "Committed":
+                        latest.pop(key, None)
                 continue
             if message not in DEADLINES:
                 latest[key][message] = (timestamp, observation)
+                if message == WAKE:
+                    wakes[key] = observation
+                elif key in renewals:
+                    polls = renewals[key]["polls"]
+                    if polls and "finished" not in polls[-1]:
+                        polls[-1].setdefault("warnings", {})[message] = observation
                 continue
+            wakes.pop(key, None)
             expiry = {**identity, "message": message, **observation}
             expiry["prior_observations"] = {
                 event: {**prior, "before_ms": round((timestamp - posted).total_seconds() * 1000, 3)}
@@ -153,8 +169,13 @@ def summarize(paths):
             renewal = renewals[key]
             node = (renewal["process_id"], renewal["node_did"])
             intervals = by_node.get(node, [])
-            if len(intervals) == 1 and start <= intervals[0][0]:
-                renewal["shutdown"] = intervals[0][1]
+            if len(intervals) != 1:
+                continue
+            begin, interval = intervals[0]
+            if start <= ended.get(node, begin):
+                renewal["shutdown"] = interval
+                if start > begin:
+                    renewal["started_during_shutdown"] = True
         files.append({
             "log": str(path), "counts": dict(counts), "expiry_observations": expiries,
             "renewals": list(renewals.values()), "trial_shutdowns": shutdowns,
