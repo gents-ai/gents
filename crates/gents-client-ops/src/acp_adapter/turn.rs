@@ -22,7 +22,7 @@ use rapidhash::RapidHashMap;
 use super::approvals::{run_turn_approvals, PermissionDispatch};
 use super::decision::{
     advance_stream, tool_status, tool_update, turn_outcome, GentsToolStatus, PromptOutcome,
-    TerminalState, ToolEmission, ToolStatus, TurnEndReason,
+    StreamCursor, StreamSource, TerminalState, ToolEmission, ToolStatus, TurnEndReason,
 };
 use super::session::{parse_json_or_string, send_update, AcpError, PreparedPrompt, SessionBridge};
 use super::wire::{
@@ -279,8 +279,7 @@ pub(super) async fn run_prompt(
 
 #[derive(Default)]
 struct TurnStreamState {
-    emitted_reasoning: String,
-    emitted_body: String,
+    cursor: StreamCursor,
     seen_tools: RapidHashMap<String, SeenTool>,
     cancel_interrupt_sent: bool,
 }
@@ -388,19 +387,6 @@ async fn flush_final_progress(
     let _ = emit_output_deltas(&receipt.session_id, &final_output, &mut state, outgoing).await;
 }
 
-fn extract_presentation(output: &CanonicalRequestOutput) -> (Option<&str>, Option<&str>) {
-    match output {
-        CanonicalRequestOutput::Live(presentation)
-        | CanonicalRequestOutput::Settling(presentation)
-        | CanonicalRequestOutput::Published { presentation, .. }
-        | CanonicalRequestOutput::TerminalMessage { presentation, .. } => (
-            presentation.reasoning_markdown.as_deref(),
-            (!presentation.body_markdown.is_empty()).then_some(presentation.body_markdown.as_str()),
-        ),
-        _ => (None, None),
-    }
-}
-
 async fn emit_output_deltas(
     session_id: &str,
     output: &CanonicalRequestOutput,
@@ -408,9 +394,33 @@ async fn emit_output_deltas(
     outgoing: &mpsc::Sender<String>,
 ) -> bool {
     let mut progressed = false;
-    let (reasoning, body) = extract_presentation(output);
+    let (presentation, source) = match output {
+        CanonicalRequestOutput::Live(presentation)
+        | CanonicalRequestOutput::Settling(presentation)
+        | CanonicalRequestOutput::Published { presentation, .. } => (
+            presentation,
+            presentation
+                .selected_source
+                .clone()
+                .map(StreamSource::Selected),
+        ),
+        CanonicalRequestOutput::TerminalMessage {
+            presentation,
+            header,
+            ..
+        } => (
+            presentation,
+            Some(StreamSource::Terminal(header.message_key.clone())),
+        ),
+        _ => return false,
+    };
+    state.cursor.select(source);
+    let reasoning = presentation.reasoning_markdown.as_deref();
+    let body =
+        (!presentation.body_markdown.is_empty()).then_some(presentation.body_markdown.as_str());
     if let Some(observed_reasoning) = reasoning {
-        if let Some(delta) = advance_stream(&mut state.emitted_reasoning, observed_reasoning) {
+        if let Some(delta) = advance_stream(&mut state.cursor.emitted_reasoning, observed_reasoning)
+        {
             send_update(
                 outgoing,
                 session_id,
@@ -423,7 +433,7 @@ async fn emit_output_deltas(
         }
     }
     if let Some(observed_body) = body {
-        if let Some(delta) = advance_stream(&mut state.emitted_body, observed_body) {
+        if let Some(delta) = advance_stream(&mut state.cursor.emitted_body, observed_body) {
             send_update(
                 outgoing,
                 session_id,

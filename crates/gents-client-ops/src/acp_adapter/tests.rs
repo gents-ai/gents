@@ -7,7 +7,7 @@ use std::time::Duration;
 use gents::client_test_support::ServedRuntimeHome;
 use gents_documents::plugin_allowed::Resolved;
 use gents_inference::test_support::scripted_backend::{
-    ScriptedBackend, StreamPlan, StreamResponse,
+    ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
 };
 use gents_protocol::operations::pack::BindAccess;
 use gents_protocol::operations::request::{RequestRef, RequestWaitInput};
@@ -57,12 +57,18 @@ fn backend() -> ScriptedBackend {
             plan(
                 TOOL_TURN,
                 vec![
-                    StreamResponse::tool_call(
-                        "tool-note-1",
-                        "sessions",
-                        json!({"argv": ["list"]}).to_string(),
+                    StreamResponse::streams(
+                        TOOL_TURN,
+                        vec![
+                            StreamChunk::text("Let me look."),
+                            StreamChunk::tool_call(
+                                "tool-note-1",
+                                "sessions",
+                                json!({"argv": ["list"]}).to_string(),
+                            ),
+                        ],
                     ),
-                    StreamResponse::text("Listed the harbour sessions."),
+                    StreamResponse::text("Listed the harbour sessions.").after(TOOL_TURN),
                 ],
             ),
             plan(
@@ -567,17 +573,31 @@ async fn initialize_prompt_streaming_and_session_load_replay() {
             }
         }))
         .await;
+    let mut pre_tool_text = String::new();
+    let mut tool_seen = false;
+    while !tool_seen || pre_tool_text != "Let me look." {
+        let frame = client.recv().await;
+        let update = &frame["params"]["update"];
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => {
+                pre_tool_text.push_str(update["content"]["text"].as_str().unwrap());
+                assert!(
+                    "Let me look.".starts_with(&pre_tool_text),
+                    "{pre_tool_text}"
+                );
+            }
+            Some("tool_call") => {
+                assert_eq!(update["title"], "sessions");
+                tool_seen = true;
+            }
+            _ => assert!(frame.get("id").is_none(), "{frame}"),
+        }
+    }
+    backend.release(TOOL_TURN);
     let (updates_three, response_three) = client.recv_until_response(json!(10)).await;
     assert_eq!(
         response_three["result"]["stopReason"], "end_turn",
         "{response_three}"
-    );
-    assert!(
-        updates_three
-            .iter()
-            .any(|n| n["params"]["update"]["sessionUpdate"] == "tool_call"
-                && n["params"]["update"]["title"] == "sessions"),
-        "expected tool_call notification in {updates_three:?}"
     );
     let streamed_three: String = updates_three
         .iter()
@@ -615,6 +635,7 @@ async fn initialize_prompt_streaming_and_session_load_replay() {
         vec![
             "The harbour has twelve berths.",
             "High tide is at noon.",
+            "Let me look.",
             "Listed the harbour sessions.",
         ]
     );

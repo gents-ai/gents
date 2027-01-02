@@ -160,7 +160,7 @@ deriving instance Lean.ToJson for Method, RequestAction, TerminalState, TurnEndR
   PromptOutcome, GentsToolStatus, ToolStatus, ToolEmission, DeltaAction, PermissionOutcome,
   ApprovalAnswer
 
-attribute [conformance_function] admitRequest turnOutcome toolStatus toolUpdate resolvePermission
+attribute [conformance_function] admitRequest turnOutcome toolStatus toolUpdate resolvePermission startsStream
 
 structure StreamDeltaCase where
   prefixMatches : Bool
