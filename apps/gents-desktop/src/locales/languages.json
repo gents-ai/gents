@@ -1,0 +1,11 @@
+{
+  "en": {
+    "name": "English",
+    "direction": "ltr"
+  },
+  "fr": {
+    "name": "Français",
+    "direction": "ltr",
+    "sample": true
+  }
+}

@@ -6,6 +6,7 @@ import {
   setRunOnStartup,
 } from "@/lib/nativeShell";
 import { isDesktopTauriShell, isMacTauriShell } from "@/lib/shellPlatform";
+import { useT, type MessageId } from "@/ui/lib/i18n";
 import { preferences, usePreferences } from "@/ui/preferences";
 import { SwitchRow } from "@/ui/screens/agent/editors";
 import { Group } from "@/ui/screens/agent/rows";
@@ -20,21 +21,22 @@ export function SystemGroup() {
 }
 
 function SystemRows({ mac }: { mac: boolean }) {
+  const t = useT();
   const startup = useShellSwitch(runOnStartup, setRunOnStartup);
   const startupOffered = startup.value != null || startup.problem === "unread";
   if (!mac && !startupOffered) return null;
   return (
-    <Group title="System">
+    <Group title={t("settings.general.system")}>
       {mac && <MenuBarRow />}
       {mac && <KeepAwakeRow />}
       {startupOffered && (
         <SwitchRow
           id="settings-run-on-startup"
-          label="Run on startup"
-          description="Start Gents when you sign in to this computer."
+          label={t("settings.general.runOnStartup")}
+          description={t("settings.general.runOnStartup.description")}
           checked={startup.value ?? false}
           disabled={startup.value == null}
-          error={problemText(startup.problem)}
+          error={startup.problem ? t(PROBLEMS[startup.problem]) : undefined}
           onChange={startup.change}
         />
       )}
@@ -43,12 +45,13 @@ function SystemRows({ mac }: { mac: boolean }) {
 }
 
 function KeepAwakeRow() {
+  const t = useT();
   const on = usePreferences((p) => p.keepAwake);
   return (
     <SwitchRow
       id="settings-keep-awake"
-      label="Keep awake while agents work"
-      description="While Gents is open and an agent on this Mac is working, the Mac doesn't go to sleep on its own, even on battery. The screen may still turn off."
+      label={t("settings.general.keepAwake")}
+      description={t("settings.general.keepAwake.description")}
       checked={on}
       onChange={preferences.setKeepAwake}
     />
@@ -56,28 +59,26 @@ function KeepAwakeRow() {
 }
 
 function MenuBarRow() {
+  const t = useT();
   const shown = useShellSwitch(menuBarShown, setMenuBarShown);
   return (
     <SwitchRow
       id="settings-menu-bar"
-      label="Show in menu bar"
-      description="Keep the Gents icon in the menu bar. The Dock still opens the app."
+      label={t("settings.general.menuBar")}
+      description={t("settings.general.menuBar.description")}
       checked={shown.value ?? true}
       disabled={shown.value == null}
-      error={problemText(shown.problem)}
+      error={shown.problem ? t(PROBLEMS[shown.problem]) : undefined}
       onChange={shown.change}
     />
   );
 }
 
-type Problem = "unread" | "unsaved" | null;
-
-const problemText = (problem: Problem) =>
-  problem === "unread"
-    ? "Couldn't read this setting."
-    : problem === "unsaved"
-      ? "Couldn't change this setting."
-      : undefined;
+const PROBLEMS = {
+  unread: "settings.unread",
+  unsaved: "settings.unsaved",
+} as const satisfies Record<string, MessageId>;
+type Problem = keyof typeof PROBLEMS | null;
 
 /** A switch the shell keeps: read once, changed at once, and put back when
     the change fails. `value` is undefined until read and null where the

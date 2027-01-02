@@ -7,11 +7,15 @@ import {
 import type { FollowUp, SentTurnPlacement } from "@/ui/preferences";
 import {
   preferences,
+  useFlag,
   useFollowUp,
+  useLanguage,
   useSendKey,
   usePreferences,
   useSentTurnPlacement,
 } from "@/ui/preferences";
+import { useT, type Translate } from "@/ui/lib/i18n";
+import { isListed, LANGUAGES, LISTED, type Language } from "@/ui/lib/i18n/languages";
 import type { SendKey } from "@/ui/lib/sendKey";
 import { MOD, otherWayKeys } from "@/ui/screens/shortcutKeys";
 import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
@@ -19,7 +23,22 @@ import { Group, Row } from "@/ui/screens/agent/rows";
 import { NodesGroup } from "./NodesGroup";
 import { SystemGroup } from "./SystemGroup";
 
+/* a language goes by its own name, so whoever reads it finds it */
+function languageName(t: Translate, lang: Language) {
+  if (!isListed(lang))
+    return t(
+      lang === "ar-XB"
+        ? "settings.general.language.rightToLeft"
+        : "settings.general.language.accented",
+    );
+  const { name, sample } = LISTED[lang];
+  return sample ? t("settings.general.language.sample", { name }) : name;
+}
+
 export function GeneralPanel() {
+  const t = useT();
+  const languages = useFlag("languages");
+  const language = useLanguage();
   const sentTurn = useSentTurnPlacement();
   const followUp = useFollowUp();
   const sendKey = useSendKey();
@@ -40,78 +59,91 @@ export function GeneralPanel() {
   return (
     <div>
       <NodesGroup />
-      <Group title="Sessions">
+      <Group title={t("settings.general.sessions")}>
         <ChoiceRow
           id="settings-sent-turn"
-          label="After sending"
-          description="Where the transcript goes while a reply fills in."
+          label={t("settings.general.sentTurn")}
+          description={t("settings.general.sentTurn.description")}
           value={sentTurn}
           onChange={(v) => preferences.setSentTurn(v as SentTurnPlacement)}
           items={[
-            { value: "follow", label: "Follow the reply" },
-            { value: "anchor", label: "Keep my message at the top" },
+            { value: "follow", label: t("settings.general.sentTurn.follow") },
+            { value: "anchor", label: t("settings.general.sentTurn.anchor") },
           ]}
         />
         <ChoiceRow
           id="settings-follow-up"
-          label="Follow-up behavior"
+          label={t("settings.general.followUp")}
           description={
             <>
-              What a message sent while the agent works does.
+              {t("settings.general.followUp.description")}
               <br />
-              {otherWayKeys(sendKey)} sends one message the other way.
+              {t("settings.general.followUp.otherWay", { keys: otherWayKeys(sendKey) })}
             </>
           }
           value={followUp}
           onChange={(v) => preferences.setFollowUp(v as FollowUp)}
           items={[
-            { value: "steer", label: "Steer the running turn" },
-            { value: "queue", label: "Queue for after it" },
+            { value: "steer", label: t("settings.general.followUp.steer") },
+            { value: "queue", label: t("settings.general.followUp.queue") },
           ]}
         />
         <ChoiceRow
           id="settings-send-key"
-          label="Send messages with"
-          description={`${sendKey === "mod" ? "Enter" : "Shift+Enter"} starts a new line.`}
+          label={t("settings.general.sendKey")}
+          description={t("settings.general.sendKey.description", { sendKey })}
           value={sendKey}
           onChange={(v) => preferences.setSendKey(v as SendKey)}
           items={[
-            { value: "enter", label: "Enter" },
-            { value: "mod", label: `${MOD}Enter` },
+            { value: "enter", label: t("settings.general.sendKey.enter") },
+            { value: "mod", label: t("settings.general.sendKey.mod", { mod: MOD }) },
           ]}
         />
         <SwitchRow
           id="settings-spelling"
-          label="Check spelling"
-          description="Underline misspelled words while you write a message."
+          label={t("settings.general.spelling")}
+          description={t("settings.general.spelling.description")}
           checked={spelling}
           onChange={preferences.setSpelling}
         />
         <SwitchRow
           id="settings-key-tips"
-          label="Key tips"
-          description="A key worth knowing, under a new session's composer, until you have used it."
+          label={t("settings.general.keyTips")}
+          description={t("settings.general.keyTips.description")}
           checked={keyTips}
           onChange={preferences.setKeyTips}
         />
       </Group>
       <SystemGroup />
-      <Group title="Privacy">
+      {languages && (
+        <Group>
+          <ChoiceRow
+            id="settings-language"
+            label={t("settings.general.language")}
+            description={t("settings.general.language.description")}
+            value={language}
+            onChange={(v) => preferences.setLanguage(v as Language)}
+            items={LANGUAGES.map((lang) => ({
+              value: lang,
+              label: languageName(t, lang),
+            }))}
+          />
+        </Group>
+      )}
+      <Group title={t("settings.general.privacy")}>
         {usageTelemetry?.configured || usageTelemetry?.enabled ? (
           <ChoiceRow
             id="settings-usage-telemetry"
-            label="Usage telemetry"
-            description={
+            label={t("settings.general.telemetry")}
+            description={t(
               usageTelemetry.configured
-                ? "Share app opens with the configured analytics service on the next launch. Your network address is visible to that service."
-                : "Usage telemetry is not configured. You can still turn off the saved preference."
-            }
+                ? "settings.general.telemetry.description"
+                : "settings.general.telemetry.notConfiguredSaved",
+            )}
             value={usageTelemetry.enabled ? "on" : "off"}
             disabled={telemetrySaving}
             error={
-              telemetryUnsaved
-                ? "Couldn't save the change. It may not last after a restart."
-                : undefined
+              telemetryUnsaved ? t("settings.general.telemetry.unsaved") : undefined
             }
             onChange={(value) => {
               if (
@@ -136,20 +168,20 @@ export function GeneralPanel() {
                 });
             }}
             items={[
-              { value: "off", label: "Off" },
-              { value: "on", label: "On" },
+              { value: "off", label: t("settings.general.telemetry.off") },
+              { value: "on", label: t("settings.general.telemetry.on") },
             ]}
           />
         ) : (
           <Row
-            label="Usage telemetry"
-            description={
+            label={t("settings.general.telemetry")}
+            description={t(
               usageTelemetry
-                ? "Not set up in this build, so nothing is sent."
+                ? "settings.general.telemetry.notConfigured"
                 : telemetryUnread
-                  ? "Couldn't read this setting."
-                  : "Checking…"
-            }
+                  ? "settings.unread"
+                  : "settings.general.telemetry.checking",
+            )}
           />
         )}
       </Group>

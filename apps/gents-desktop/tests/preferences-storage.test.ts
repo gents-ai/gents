@@ -32,6 +32,7 @@ const defaults: Preferences = {
   sendKey: "enter",
   spelling: true,
   keepAwake: true,
+  language: null,
   pinnedSessions: [],
   flags: {},
   navLayout: { order: [], shown: {} },
@@ -101,6 +102,7 @@ describe("preferences read back from storage", () => {
       sendKey: "enter",
       spelling: true,
       keepAwake: true,
+      language: null,
       pinnedSessions: [],
       flags: {},
       navLayout: { order: [], shown: {} },
@@ -121,6 +123,8 @@ describe("preferences read back from storage", () => {
       "anchor",
     );
     expect(restorePreferences({ sentTurn: "top" }, defaults).sentTurn).toBe("follow");
+    expect(restorePreferences({ language: "fr" }, defaults).language).toBe("fr");
+    expect(restorePreferences({ language: "tlh" }, defaults).language).toBeNull();
     expect(restorePreferences({ followUp: "queue" }, defaults).followUp).toBe("queue");
     expect(restorePreferences({ followUp: "later" }, defaults).followUp).toBe("steer");
     const chosen = {

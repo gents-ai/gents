@@ -35,6 +35,7 @@ import {
   isWindowsTauriShell,
   supportsLocalManagedServer,
 } from "./lib/shellPlatform";
+import { useDocumentLanguage } from "./ui/lib/i18n";
 import { AppProvider, useApp } from "./ui/app/AppContext";
 import { AppShell } from "./ui/app/AppShell";
 import { NodeNavigationGuard } from "./ui/app/NodeNavigationGuard";
@@ -224,6 +225,7 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   const question = useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();
   useOpenedPlaces(app.actions.selectNode);
+  useDocumentLanguage();
   return (
     <>
       <NodeNavigationGuard />

@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
 import { FLAGS, type FlagId, type FlagSetting } from "./lib/flags";
+import { LANGUAGES, type Language } from "./lib/i18n/languages";
 import { browserStorage, storedStrings } from "./lib/storage";
 import { applyTheme, systemTheme, type Theme, type ThemePreference } from "./theme";
 import {
@@ -82,6 +83,8 @@ export type Preferences = {
   spelling: boolean;
   /** this computer is kept from sleeping while an agent on it works */
   keepAwake: boolean;
+  /** null until one is chosen */
+  language: Language | null;
   /** sessions kept at the head of the sessions list, by session key */
   pinnedSessions: string[];
   /** experimental features switched on this device, by flag id; an absent
@@ -175,6 +178,7 @@ const initial = (): Preferences => ({
   sendKey: "enter",
   spelling: true,
   keepAwake: true,
+  language: null,
   pinnedSessions: [],
   flags: {},
   navLayout: DEFAULT_NAV_LAYOUT,
@@ -294,6 +298,9 @@ export function restorePreferences(
     spelling: typeof saved.spelling === "boolean" ? saved.spelling : defaults.spelling,
     keepAwake:
       typeof saved.keepAwake === "boolean" ? saved.keepAwake : defaults.keepAwake,
+    language: (LANGUAGES as readonly unknown[]).includes(saved.language)
+      ? (saved.language as Language)
+      : defaults.language,
     pinnedSessions: Array.isArray(saved.pinnedSessions)
       ? storedStrings(saved.pinnedSessions)
       : defaults.pinnedSessions,
@@ -438,6 +445,9 @@ export const preferences = {
   keyTipsSeen: () => store.getState().keyTipsSeen,
   setKeyTipsSeen(keyTipsSeen: TipsSeen) {
     store.setState({ keyTipsSeen });
+  },
+  setLanguage(language: Language) {
+    store.setState({ language });
   },
   /** pins at the end, or at `at`, where an undone unpin puts it back */
   setPinned(sessionKey: string, pinned: boolean, at?: number) {
@@ -631,6 +641,13 @@ export const isOn = (flags: Record<string, FlagSetting>, id: FlagId) => {
     React; a component reads it with `useFlag` to follow changes */
 export const flag = (id: FlagId) => isOn(store.getState().flags, id);
 export const useFlag = (id: FlagId) => usePreferences((p) => isOn(p.flags, id));
+
+/* another language applies only while its experimental feature is on, so
+   turning the feature off returns the app to English */
+const languageOf = (p: Preferences): Language =>
+  (isOn(p.flags, "languages") && p.language) || "en";
+/** the interface's language, following changes */
+export const useLanguage = () => usePreferences(languageOf);
 
 /* the flags this window started with, which the ones that apply at launch
    keep until it relaunches */

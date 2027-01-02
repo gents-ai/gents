@@ -56,7 +56,7 @@ export function SettingsLink({
       href={to}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group/item mx-3 flex h-8 w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-transparent pr-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+        "group/item mx-3 flex h-8 w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-transparent pe-2 text-start text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
         active && "border-border/60 bg-raised text-ink shadow-xs",
         /* on the window's ground the fill alone marks the page, as the
            nav's other items do */

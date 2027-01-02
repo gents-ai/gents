@@ -19,6 +19,7 @@ import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { useFleet } from "@/ui/hooks/useFleet";
 import type { NodeView } from "@/hooks/fleetStore";
 import { isLocalNode } from "@/ui/lib/firstRun";
+import { useT } from "@/ui/lib/i18n";
 import { fleetNodes } from "@/ui/lib/scope";
 import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import {
@@ -50,6 +51,7 @@ function StartupNodeRow({
   onChange: (nodeDid: string | null) => void;
   nameOf: (nodeDid: string) => string;
 }) {
+  const t = useT();
   const homeDid = useHomeDid();
   const popover = useExclusivePopover();
   const nodeOf = (nodeDid: string) => nodes.find((n) => n.nodeDid === nodeDid);
@@ -59,18 +61,22 @@ function StartupNodeRow({
     { value: "pinned", label: "", items: [LAST_USED] },
     {
       value: "local",
-      label: "Local",
+      label: t("settings.general.startupNode.local"),
       items: nodes.filter((n) => isLocalNode(n, homeDid)).map((n) => n.nodeDid),
     },
     {
       value: "remote",
-      label: "Remote",
+      label: t("settings.general.startupNode.remote"),
       items: nodes.filter((n) => !isLocalNode(n, homeDid)).map((n) => n.nodeDid),
     },
     { value: "gone", label: "", items: gone },
   ].filter((g) => g.items.length > 0);
   const labelOf = (v: string) =>
-    v === LAST_USED ? "Last used" : nodeOf(v) ? nameOf(v) : `${nameOf(v)} (not listed)`;
+    v === LAST_USED
+      ? t("settings.general.startupNode.lastUsed")
+      : nodeOf(v)
+        ? nameOf(v)
+        : t("settings.general.startupNode.notListed", { name: nameOf(v) });
   const mark = (v: string) => {
     if (v === LAST_USED)
       return (
@@ -90,7 +96,7 @@ function StartupNodeRow({
           <span
             aria-hidden
             className={cn(
-              "absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-popover",
+              "absolute -end-0.5 -bottom-0.5 size-2 rounded-full border-2 border-popover",
               runtimeConnectionBlocksAdmission(node.runtimeConnection)
                 ? "bg-border"
                 : "bg-brand",
@@ -102,8 +108,8 @@ function StartupNodeRow({
   };
   return (
     <Row
-      label="Startup node"
-      description="Which node the app shows when it starts or opens a new window. Last used picks up where you left off."
+      label={t("settings.general.startupNode")}
+      description={t("settings.general.startupNode.description")}
       htmlFor="settings-open-on"
     >
       <Combobox
@@ -137,16 +143,18 @@ function StartupNodeRow({
         </ComboboxTrigger>
         <ComboboxContent
           ref={popover.popupRef}
-          aria-label="Choose the startup node"
+          aria-label={t("settings.general.startupNode.choose")}
           className="w-[22rem] min-w-[22rem] max-md:w-[calc(100vw-2rem)] max-md:min-w-0"
         >
           <ComboboxInput
             showTrigger={false}
-            aria-label="Search nodes"
+            aria-label={t("settings.general.startupNode.search")}
             {...SEARCH_FIELD}
-            placeholder={`Search ${nodes.length} nodes`}
+            placeholder={t("settings.general.startupNode.searchCount", {
+              count: nodes.length,
+            })}
           />
-          <ComboboxEmpty>No node by that name.</ComboboxEmpty>
+          <ComboboxEmpty>{t("settings.general.startupNode.none")}</ComboboxEmpty>
           <ComboboxList>
             {(group: (typeof groups)[number]) => (
               <ComboboxGroup
@@ -187,6 +195,7 @@ function StartupNodeRow({
     that offer nodes and agents (each with a way to show it again), and the
     identity nodes know this app by. */
 export function NodesGroup() {
+  const t = useT();
   const nodes = useFleet(useShallow(fleetNodes));
   const openOn = useOpenOn();
   const hiddenNodes = useHiddenNodes();
@@ -195,7 +204,9 @@ export function NodesGroup() {
   const nameOf = (nodeDid: string) => {
     const n = nodeOf(nodeDid);
     /* a node no longer listed has only its DID's tail, as the nav shows it */
-    return n ? (n.node.displayName ?? n.label) : `Node …${nodeDid.slice(-8)}`;
+    return n
+      ? (n.node.displayName ?? n.label)
+      : t("settings.general.unnamedNode", { id: nodeDid.slice(-8) });
   };
   const agents = hiddenAgents.map((key) => {
     const at = key.indexOf(" ");
@@ -213,7 +224,7 @@ export function NodesGroup() {
       nodeDid,
       node: nodeOf(nodeDid),
       name: nameOf(nodeDid),
-      kind: "Node",
+      kind: t("settings.general.hidden.node"),
       show: () => preferences.setNodeHidden(nodeDid, false),
     })),
     ...agents.map((a) => ({
@@ -221,12 +232,12 @@ export function NodesGroup() {
       nodeDid: a.nodeDid,
       node: nodeOf(a.nodeDid),
       name: a.name,
-      kind: `Agent on ${nameOf(a.nodeDid)}`,
+      kind: t("settings.general.hidden.agent", { node: nameOf(a.nodeDid) }),
       show: () => preferences.setAgentHidden(a.nodeDid, a.agentDid, false),
     })),
   ];
   return (
-    <Group title="Nodes">
+    <Group title={t("settings.general.nodes")}>
       <StartupNodeRow
         nodes={nodes}
         value={openOn}
@@ -234,16 +245,16 @@ export function NodesGroup() {
         nameOf={nameOf}
       />
       <StackedRow
-        label="Hidden"
-        description={
+        label={t("settings.general.hidden")}
+        description={t(
           items.length === 0
-            ? "Nothing is hidden. Hide a node from its menu on the Nodes page, or an agent from its menu in its node's Agents list."
-            : "Left out of the node switcher, the sidebar and search on this device."
-        }
+            ? "settings.general.hidden.none"
+            : "settings.general.hidden.description",
+        )}
       >
         {items.length > 0 && (
           <ul
-            aria-label="Hidden"
+            aria-label={t("settings.general.hidden")}
             className="divide-y divide-border/60 rounded-xl border border-border/60"
           >
             {items.map((item) => (
@@ -263,11 +274,13 @@ export function NodesGroup() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="ml-auto shrink-0"
-                  aria-label={`Show ${item.name}`}
+                  className="ms-auto shrink-0"
+                  aria-label={t("settings.general.hidden.showNamed", {
+                    name: item.name,
+                  })}
                   onClick={item.show}
                 >
-                  Show
+                  {t("settings.general.hidden.show")}
                 </Button>
               </li>
             ))}

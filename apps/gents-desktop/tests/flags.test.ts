@@ -96,6 +96,7 @@ describe("flags read back from storage", () => {
     zoom: 1,
     sentTurn: "follow",
     followUp: "queue",
+    language: null,
     pinnedSessions: [],
     flags: {},
     navLayout: { order: [], shown: {} },

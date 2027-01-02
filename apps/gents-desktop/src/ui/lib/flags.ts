@@ -107,6 +107,18 @@ export const FLAGS = [
     removeWhen: "Reviewing agent changes ships to everyone or is removed.",
     restart: false,
   },
+  {
+    id: "languages",
+    name: "Languages",
+    description:
+      "Adds a Language choice to General settings, with a sample of French and test languages that show text not yet translated and layouts that don't read right to left.",
+    default: false,
+    owner: "david-on-github",
+    removeBy: "2027-03-01",
+    removeWhen:
+      "A first real translation ships, or the test languages move to a developer setting.",
+    restart: false,
+  },
 ] as const satisfies readonly Flag[];
 
 export type FlagId = (typeof FLAGS)[number]["id"];
