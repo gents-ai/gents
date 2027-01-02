@@ -485,7 +485,11 @@ async fn the_logged_error_reaches_the_crash_loop_status() {
     let desktop = tempfile::tempdir().unwrap();
     let log = gents_service::native_service::runtime_error_log(home.path());
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
-    std::fs::write(&log, "starting\nError: the store is corrupt\n").unwrap();
+    std::fs::write(
+        &log,
+        "starting\nError: older bare failure\n2026-11-17T01:30:00.250Z Error: the store is corrupt\n  caused by: Error: nested\n",
+    )
+    .unwrap();
     let last_exit_error = last_error_in(home.path().to_path_buf(), desktop.path()).await;
     assert_eq!(last_exit_error.as_deref(), Some("the store is corrupt"));
 
