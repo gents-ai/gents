@@ -153,6 +153,24 @@ async fn an_unparseable_record_is_never_overwritten_by_an_approval() {
 }
 
 #[nuclei::test]
+async fn a_record_is_refused_as_busy_while_another_holds_the_lease() {
+    let root = tempfile::tempdir().unwrap();
+    let approvals = Approvals::under(root.path());
+    let lock = root.path().join(APPROVALS_FILE).with_extension("lock");
+    let lease = take_lease(std::fs::File::create(lock).unwrap()).unwrap();
+    let refused = approvals
+        .record("did:key:node", approval("p1", Vec::new()))
+        .await;
+    assert!(matches!(refused, Err(ApprovalsError::Busy)), "{refused:?}");
+    assert!(!root.path().join(APPROVALS_FILE).exists());
+    drop(lease);
+    approvals
+        .record("did:key:node", approval("p1", Vec::new()))
+        .await
+        .unwrap();
+}
+
+#[nuclei::test]
 async fn a_released_lease_records_again_while_it_is_duplicated() {
     let root = tempfile::tempdir().unwrap();
     let lock = root.path().join(APPROVALS_FILE).with_extension("lock");
