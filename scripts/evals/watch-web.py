@@ -38,7 +38,8 @@ class Snapshots:
 
     def read(self, path):
         try:
-            stamp = path.stat().st_mtime_ns
+            stat = path.stat()
+            stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
             cached = self.cache.get(path)
             if cached and cached[0] == stamp:
                 return cached[1]
