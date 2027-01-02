@@ -40,6 +40,7 @@ import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
 import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
 import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
+import { deferred } from "./deferred";
 
 type MockApi = Record<string, ReturnType<typeof vi.fn>>;
 
@@ -2864,6 +2865,39 @@ describe("configuration panels", () => {
       "Prompt template is required",
     );
     expect(api.saveTaskConfig).not.toHaveBeenCalled();
+  });
+
+  it("waits for the task's agent picker to leave before opening When it runs", async () => {
+    const { app } = harness();
+    const agents = [
+      ...deployment.agents,
+      ...Array.from({ length: 5 }, (_, i) => ({
+        ...deployment.agents[0]!,
+        agentDid: `agent-${i}`,
+        displayName: `Agent ${i}`,
+      })),
+    ];
+    renderIn(app, <TasksPanel deployment={{ ...deployment, agents }} item="task-a" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "Agent" }));
+    const picker = await screen.findByRole("dialog", { name: "Choose agent" });
+    const exit = deferred();
+    vi.spyOn(picker, "getAnimations").mockReturnValue([
+      { finished: exit.promise } as unknown as Animation,
+    ]);
+
+    const schedule = screen.getByRole("button", { name: "Schedule" });
+    await user.click(schedule);
+    expect(picker).toHaveAttribute("data-closed");
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await act(async () => exit.resolve());
+
+    const dialog = await screen.findByRole("dialog", { name: "When it runs" });
+    expect(picker).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    within(dialog).getByRole("button", { name: "Cancel" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(schedule).toHaveFocus());
   });
 
   it("adds a schedule to a task only on Create, as one apply with the trigger off", async () => {
