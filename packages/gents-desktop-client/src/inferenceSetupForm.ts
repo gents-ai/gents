@@ -252,6 +252,9 @@ export function setupFormReducer(
     case "accountsCleared":
       return {
         ...form,
+        op: form.op === "discover" ? null : form.op,
+        model: modelCleared(form.model),
+        error: null,
         accounts: {
           ...form.accounts,
           signedIn: {},

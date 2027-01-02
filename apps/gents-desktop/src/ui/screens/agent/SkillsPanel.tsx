@@ -1,3 +1,5 @@
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import type { NodeView } from "@/hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import type { SkillView } from "@source-inc/gents-desktop-client";
@@ -42,6 +44,7 @@ export function SkillEditor({
   preview?: { pack: string; agentHref: (agentDid: string) => string };
 }) {
   const { changeConfig } = useApp().actions;
+  const local = isLocalNode(deployment, useHomeDid());
   const saved = {
     name: skill.name ?? "",
     enabled: skill.enabled ?? true,
@@ -216,7 +219,7 @@ export function SkillEditor({
         <PathRow
           id={id("sourceDirectory")}
           label="Source directory"
-          local={deployment.local}
+          local={local}
           description="Where the skill's files live."
           value={d.draft.sourceDirectory}
           onChange={(v) => d.set("sourceDirectory", v)}

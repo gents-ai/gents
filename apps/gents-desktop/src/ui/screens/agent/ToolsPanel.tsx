@@ -1,3 +1,5 @@
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { supportsLoopback, toolsLabel } from "./automation";
 import type { NodeView } from "@/hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
@@ -243,8 +245,9 @@ export function ToolsEditor({
       2,
     ),
   };
+  const local = isLocalNode(deployment, useHomeDid());
   const workspaceRoot = (value: string) =>
-    deployment.local ? optionalAbsolutePath(ROOT, value) : value.trim() || null;
+    local ? optionalAbsolutePath(ROOT, value) : value.trim() || null;
   const d = useDraft(
     saved,
     async (next) => {
@@ -377,7 +380,7 @@ export function ToolsEditor({
         <PathRow
           id={id("root")}
           label={ROOT}
-          local={deployment.local}
+          local={local}
           description="The directory file and command tools are confined to."
           value={d.draft.root}
           onChange={(v) => d.set("root", v)}

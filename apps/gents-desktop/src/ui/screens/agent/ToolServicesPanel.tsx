@@ -1,8 +1,12 @@
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import type { NodeView } from "@/hooks/fleetStore";
 import type { ToolServiceRegistry } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import { Button } from "@gents/ui/components/button";
 import { toast } from "sonner";
+import { useLayoutEffect, useState } from "react";
+import { newestWins } from "@/lib/reads";
 import {
   AreaRow,
   DraftActions,
@@ -99,8 +103,14 @@ function Editor({
     },
     { isNew: draft !== undefined, problems: endpointProblems },
   );
-  const origin = deployment.local ? "" : " from this computer";
+  const origin = isLocalNode(deployment, useHomeDid()) ? "" : " from this computer";
+  const [tests] = useState(newestWins);
+  useLayoutEffect(
+    () => () => tests.supersede(),
+    [tests, deployment.nodeDid, service.service_id, origin],
+  );
   const test = async () => {
+    const current = tests.begin();
     const problem = Object.values(d.problems).find(Boolean);
     if (problem) {
       toast(`Test failed: ${problem}`);
@@ -112,13 +122,14 @@ function Editor({
         serviceId: service.service_id,
         ...endpoint,
       });
+      if (!current()) return;
       toast(
         result.error
           ? `Test${origin} failed: ${result.error}`
           : `${result.status}${origin} · ${result.toolCount} tools`,
       );
     } catch (error) {
-      toast(`Test${origin} failed: ${errorText(error)}`);
+      if (current()) toast(`Test${origin} failed: ${errorText(error)}`);
     }
   };
   const id = (f: string) => `${service.service_id}-${f}`;

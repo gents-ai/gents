@@ -24,14 +24,21 @@ function result(requestKey: string): InferenceDiscoveryResult {
 
 describe("provider discovery ordering", () => {
   it("rejects a late result after provider or endpoint input changes", () => {
-    const oldKey = inferenceDiscoveryKey(1, "local", "optional_api_key", "old");
-    const currentKey = inferenceDiscoveryKey(2, "local", "optional_api_key", "new");
+    const oldKey = inferenceDiscoveryKey(1, "node", "local", "optional_api_key", "old");
+    const currentKey = inferenceDiscoveryKey(
+      2,
+      "node",
+      "local",
+      "optional_api_key",
+      "new",
+    );
     expect(currentInferenceDiscovery(currentKey, result(oldKey))).toBeNull();
   });
 
   it("accepts the response for the current exact connection", () => {
     const key = inferenceDiscoveryKey(
       3,
+      "node",
       "openrouter",
       "api_key",
       "https://openrouter.ai/api/v1",

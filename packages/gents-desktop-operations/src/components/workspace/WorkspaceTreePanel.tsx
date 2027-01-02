@@ -48,6 +48,9 @@ function WorkspaceTree({ nodeDid, api: explicitApi }: WorkspaceTreeProps) {
 
   useEffect(() => {
     void load(null);
+    return () => {
+      generationRef.current += 1;
+    };
   }, [load]);
 
   const subpath = listing?.subpath ?? "";

@@ -96,8 +96,9 @@ export function RemoteToolNames({
             }
           }}
         >
-          {busy ? "Discovering…" : tools ? "Discover again" : "Discover remote tools"}
+          {busy ? "Discovering" : tools ? "Discover again" : "Discover remote tools"}
           {!local && " from this computer"}
+          {busy && "…"}
         </Button>
         {tools && (
           <span className="text-sm text-muted-foreground">

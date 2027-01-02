@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopApp } from "@/hooks/desktopApp";
 import { publish, renderIn, testApp } from "./app-fixture";
+import { deferred } from "./deferred";
 
 import {
   BridgeInvokeError,
@@ -436,6 +437,34 @@ describe("setup re-entry at the provider step", () => {
     );
     expect(api.discoverInferenceModels).toHaveBeenCalledWith(
       expect.objectContaining({ nodeDid: remote.nodeDid }),
+    );
+  });
+
+  it("discards the old node's discovery failure and resumes on the new node", async () => {
+    const { api, app } = harness();
+    const remote = { ...deployment, nodeDid: "did:key:zRemote", local: false };
+    const next = { ...remote, nodeDid: "did:key:zNext" };
+    const pending = deferred();
+    publish(app, [remote, next]);
+    api.fetchDesktopSnapshot.mockResolvedValue({
+      bootstrap,
+      client: { deployments: [remote, next] },
+    });
+    api.listProviderAccounts.mockResolvedValue([account]);
+    api.discoverInferenceModels
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("New node failure"));
+    const screenFor = (nodeDid: string) => (
+      <SetupScreen initialStep="inference" nodeDid={nodeDid} onDone={vi.fn()} />
+    );
+    const view = renderIn(app, screenFor(remote.nodeDid));
+    await waitFor(() => expect(api.discoverInferenceModels).toHaveBeenCalledTimes(1));
+    view.rerender(screenFor(next.nodeDid));
+    expect(await screen.findByRole("alert")).toHaveTextContent("New node failure");
+    await act(async () => pending.reject(new Error("Old node failure")));
+    expect(screen.getByRole("alert")).toHaveTextContent("New node failure");
+    expect(api.discoverInferenceModels).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nodeDid: next.nodeDid }),
     );
   });
 
