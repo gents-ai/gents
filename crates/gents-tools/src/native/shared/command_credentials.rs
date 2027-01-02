@@ -29,11 +29,35 @@ const USER_CREDENTIALS: &[&str] = &[
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
+    #[cfg(target_os = "macos")]
+    firmlinks: gents_session::workspace::sandbox::MacosFirmlinks,
 }
 
 pub(super) async fn capture(
     call: &gents_loop::tool::ToolCallEnvelope,
 ) -> Result<CredentialProtection> {
+    capture_with_worker(call, capture_native).await
+}
+
+#[cfg(target_os = "macos")]
+pub(super) async fn capture_with_firmlinks(
+    call: &gents_loop::tool::ToolCallEnvelope,
+    firmlinks: gents_session::workspace::sandbox::MacosFirmlinks,
+) -> Result<CredentialProtection> {
+    capture_with_worker(call, move |runtime_home, approval_home| {
+        let paths = collect_host_native_paths(runtime_home, approval_home)?;
+        CredentialProtection::capture_with_firmlinks(paths, firmlinks)
+    })
+    .await
+}
+
+async fn capture_with_worker<F>(
+    call: &gents_loop::tool::ToolCallEnvelope,
+    worker: F,
+) -> Result<CredentialProtection>
+where
+    F: FnOnce(Option<PathBuf>, Option<PathBuf>) -> Result<CredentialProtection> + Send + 'static,
+{
     let context = crate::runtime_context::tool_runtime_context(call);
     let runtime_home = context
         .as_ref()
@@ -42,7 +66,7 @@ pub(super) async fn capture(
     let approval_home = crate::plugin::approval::workspace::command_context_home(
         crate::runtime_context::host(call).approval.as_ref(),
     );
-    let result = nuclei::task::spawn_blocking(move || capture_native(runtime_home, approval_home))
+    let result = nuclei::task::spawn_blocking(move || worker(runtime_home, approval_home))
         .join()
         .await
         .map_err(|error| anyhow::anyhow!("credential inspection worker failed: {error}"))
@@ -56,23 +80,45 @@ fn report_capture_failure<T>(result: Result<T>, node_did: Option<&str>) -> Resul
     })
 }
 
-fn capture_native(
+fn collect_host_native_paths(
     runtime_home: Option<PathBuf>,
     approval_home: Option<PathBuf>,
-) -> Result<CredentialProtection> {
+) -> Result<Vec<PathBuf>> {
     let mut homes = vec![account_home()?];
     if let Some(home) = dirs::home_dir() {
         homes.push(home);
     }
-    capture_native_in(homes, dirs::data_local_dir(), runtime_home, approval_home)
+    collect_native_paths(homes, dirs::data_local_dir(), runtime_home, approval_home)
 }
 
+fn capture_native(
+    runtime_home: Option<PathBuf>,
+    approval_home: Option<PathBuf>,
+) -> Result<CredentialProtection> {
+    CredentialProtection::capture(collect_host_native_paths(runtime_home, approval_home)?)
+}
+
+#[cfg(test)]
 fn capture_native_in(
     homes: Vec<PathBuf>,
     data_local: Option<PathBuf>,
     runtime_home: Option<PathBuf>,
     approval_home: Option<PathBuf>,
 ) -> Result<CredentialProtection> {
+    CredentialProtection::capture(collect_native_paths(
+        homes,
+        data_local,
+        runtime_home,
+        approval_home,
+    )?)
+}
+
+fn collect_native_paths(
+    homes: Vec<PathBuf>,
+    data_local: Option<PathBuf>,
+    runtime_home: Option<PathBuf>,
+    approval_home: Option<PathBuf>,
+) -> Result<Vec<PathBuf>> {
     let runtimes = runtime_home
         .into_iter()
         .chain(approval_home)
@@ -94,7 +140,7 @@ fn capture_native_in(
     for home in runtimes {
         paths.extend(runtime_credentials(&home)?);
     }
-    CredentialProtection::capture(paths)
+    Ok(paths)
 }
 
 fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<PathBuf> {
@@ -222,28 +268,118 @@ fn standard_runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+struct CaptureState {
+    paths: BTreeSet<PathBuf>,
+    inspected: BTreeSet<PathBuf>,
+    hard_links: BTreeMap<(u64, u64), (u64, BTreeSet<PathBuf>)>,
+    #[cfg(target_os = "macos")]
+    firmlinks: gents_session::workspace::sandbox::MacosFirmlinks,
+}
+
+impl CaptureState {
+    fn new(
+        #[cfg(target_os = "macos")] firmlinks: gents_session::workspace::sandbox::MacosFirmlinks,
+    ) -> Self {
+        Self {
+            paths: BTreeSet::new(),
+            inspected: BTreeSet::new(),
+            hard_links: BTreeMap::new(),
+            #[cfg(target_os = "macos")]
+            firmlinks,
+        }
+    }
+
+    fn insert_path_with_aliases(&mut self, path: PathBuf) {
+        #[cfg(target_os = "macos")]
+        self.paths.extend(self.firmlinks.aliases(&path));
+        self.paths.insert(path);
+    }
+
+    fn insert_resolved_links(&mut self, path: PathBuf) -> Result<PathBuf> {
+        let (links, resolved) = resolve_links(&path)?;
+        self.insert_path_with_aliases(path);
+        for link in links {
+            self.insert_path_with_aliases(link);
+        }
+        self.insert_path_with_aliases(resolved.clone());
+        Ok(resolved)
+    }
+
+    fn inspect(&mut self, path: &Path) -> Result<()> {
+        if !self.inspected.insert(path.to_owned()) {
+            return Ok(());
+        }
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error).context("inspecting credential exclusion"),
+        };
+        if metadata.is_symlink() {
+            let target = self.insert_resolved_links(path.to_owned())?;
+            self.inspect(&target)?;
+        } else if metadata.is_dir() {
+            for entry in std::fs::read_dir(path).context("inspecting credential directory")? {
+                self.inspect(&entry?.path())?;
+            }
+        } else if metadata.is_file() {
+            let aliases = self
+                .hard_links
+                .entry((metadata.dev(), metadata.ino()))
+                .or_insert_with(|| (metadata.nlink(), BTreeSet::new()));
+            ensure!(
+                aliases.0 == metadata.nlink(),
+                "A credential file changed during hard-link inspection. Retry the command."
+            );
+            aliases.1.insert(path.to_owned());
+        }
+        Ok(())
+    }
+}
+
 impl CredentialProtection {
     fn capture(paths: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
-        let mut protection = Self {
-            paths: BTreeSet::new(),
-        };
-        let mut inspected = BTreeSet::new();
-        let mut hard_links = BTreeMap::new();
+        #[cfg(target_os = "macos")]
+        {
+            let firmlinks = gents_session::workspace::sandbox::MacosFirmlinks::load()?;
+            Self::capture_with_firmlinks(paths, firmlinks)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self::capture_with_state(paths, CaptureState::new())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn capture_with_firmlinks(
+        paths: impl IntoIterator<Item = PathBuf>,
+        firmlinks: gents_session::workspace::sandbox::MacosFirmlinks,
+    ) -> Result<Self> {
+        Self::capture_with_state(paths, CaptureState::new(firmlinks))
+    }
+
+    fn capture_with_state(
+        paths: impl IntoIterator<Item = PathBuf>,
+        mut state: CaptureState,
+    ) -> Result<Self> {
         for path in paths {
             let path = std::path::absolute(path).context("resolving credential exclusion")?;
-            protection.paths.insert(path.clone());
-            let (links, resolved) = resolve_links(&path)?;
-            protection.paths.extend(links);
-            protection.paths.insert(resolved.clone());
-            protection
-                .inspect(&resolved, &mut inspected, &mut hard_links)
+            let resolved = state.insert_resolved_links(path.clone())?;
+            state
+                .inspect(&resolved)
                 .with_context(|| format!("inspecting credential exclusion {}", path.display()))?;
         }
-        validate_hard_link_coverage(&hard_links)?;
-        Ok(protection)
+        validate_hard_link_coverage(&state.hard_links)?;
+        Ok(Self {
+            paths: state.paths,
+            #[cfg(target_os = "macos")]
+            firmlinks: state.firmlinks,
+        })
     }
 
     pub(super) async fn revalidate(&self, call: &gents_loop::tool::ToolCallEnvelope) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        let current = capture_with_firmlinks(call, self.firmlinks.clone()).await?;
+        #[cfg(not(target_os = "macos"))]
         let current = capture(call).await?;
         ensure!(
             current.paths == self.paths,
@@ -271,43 +407,9 @@ impl CredentialProtection {
         Ok(())
     }
 
-    fn inspect(
-        &mut self,
-        path: &Path,
-        inspected: &mut BTreeSet<PathBuf>,
-        hard_links: &mut BTreeMap<(u64, u64), (u64, BTreeSet<PathBuf>)>,
-    ) -> Result<()> {
-        if !inspected.insert(path.to_owned()) {
-            return Ok(());
-        }
-        let metadata = match std::fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error).context("inspecting credential exclusion"),
-        };
-        if metadata.is_symlink() {
-            self.paths.insert(path.to_owned());
-            let (links, target) = resolve_links(path)?;
-            self.paths.extend(links);
-            self.paths.insert(target.clone());
-            self.inspect(&target, inspected, hard_links)?;
-        } else if metadata.is_dir() {
-            for entry in std::fs::read_dir(path).context("inspecting credential directory")? {
-                self.inspect(&entry?.path(), inspected, hard_links)?;
-            }
-        } else if metadata.is_file() {
-            let aliases = hard_links
-                .entry((metadata.dev(), metadata.ino()))
-                .or_insert_with(|| (metadata.nlink(), BTreeSet::new()));
-            ensure!(
-                aliases.0 == metadata.nlink(),
-                "A credential file changed during hard-link inspection. Retry the command."
-            );
-            aliases.1.insert(path.to_owned());
-        }
-        Ok(())
-    }
-
+    /// Emits one `CREDENTIAL_n` subpath rule per captured path (including
+    /// macOS APFS firmlink twin spellings inserted during capture) and one
+    /// `CREDENTIAL_PARENT_n` unlink guard per unique ancestor.
     #[cfg(target_os = "macos")]
     pub(super) fn apply(&self, profile: &mut String, parameters: &mut Vec<String>) -> Result<()> {
         for (index, path) in self.paths.iter().enumerate() {
@@ -318,11 +420,7 @@ impl CredentialProtection {
                     .context("credential path is not valid UTF-8")?
             ));
         }
-        let parents = self
-            .paths
-            .iter()
-            .flat_map(|path| path.ancestors().skip(1))
-            .collect::<BTreeSet<_>>();
+        let parents = denial_ancestors(&self.paths);
         for (index, parent) in parents.iter().enumerate() {
             profile.push_str(&format!(
                 "\n(deny file-write-unlink (literal (param \"CREDENTIAL_PARENT_{index}\")))\n"
@@ -336,6 +434,14 @@ impl CredentialProtection {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn denial_ancestors(paths: &BTreeSet<PathBuf>) -> BTreeSet<&Path> {
+    paths
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .collect()
 }
 
 /// Native link counts cover directory entries on the file's device. Inspection

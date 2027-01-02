@@ -737,3 +737,271 @@ fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
         "the test namespace never reaches the account's backup tree: {snapshot:?}"
     );
 }
+
+#[cfg(target_os = "macos")]
+fn firmlink_root_pair(folder: &Path) -> (PathBuf, PathBuf) {
+    let canonical = folder.canonicalize().unwrap();
+    let alias = gents_session::workspace::sandbox::MacosFirmlinks::load()
+        .unwrap()
+        .aliases(&canonical)
+        .into_iter()
+        .next()
+        .expect("macOS tempdir canonical path must lie under an APFS firmlink");
+    if canonical.starts_with("/System/Volumes/Data") {
+        (alias, canonical)
+    } else {
+        (canonical, alias)
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn capture_and_apply_expand_firmlink_spellings_across_inputs_and_symlinks() {
+    let folder = tempfile::tempdir().unwrap();
+    let (short_root, long_root) = firmlink_root_pair(folder.path());
+
+    let short_parent = short_root.join("absent");
+    let long_parent = long_root.join("absent");
+    let short_cred = short_parent.join(".ssh");
+    let long_cred = long_parent.join(".ssh");
+    let from_short = CredentialProtection::capture([short_cred.clone()]).unwrap();
+    let from_long = CredentialProtection::capture([long_cred.clone()]).unwrap();
+    assert!(from_short.snapshot().contains(&short_cred));
+    assert!(from_short.snapshot().contains(&long_cred));
+    assert_eq!(from_short.snapshot(), from_long.snapshot());
+
+    let mut profile = String::new();
+    let mut parameters = Vec::new();
+    from_long.apply(&mut profile, &mut parameters).unwrap();
+    for expected in [&short_cred, &long_cred] {
+        let suffix = format!("={}", expected.display());
+        let param_name = parameters
+            .iter()
+            .find_map(|param| {
+                let name = param.strip_prefix("-D")?.strip_suffix(&suffix)?;
+                (name.starts_with("CREDENTIAL_") && !name.starts_with("CREDENTIAL_PARENT_"))
+                    .then_some(name)
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing seatbelt parameter for {}: {parameters:?}",
+                    expected.display()
+                )
+            });
+        let rule =
+            format!("(deny file-read* file-write* file-link (subpath (param \"{param_name}\")))");
+        assert!(
+            profile.contains(&rule),
+            "missing seatbelt deny rule `{rule}` in profile:\n{profile}"
+        );
+    }
+    for expected_parent in [&short_parent, &long_parent] {
+        let suffix = format!("={}", expected_parent.display());
+        let param_name = parameters
+            .iter()
+            .find_map(|param| {
+                let name = param.strip_prefix("-D")?.strip_suffix(&suffix)?;
+                name.starts_with("CREDENTIAL_PARENT_").then_some(name)
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing seatbelt parent parameter for {}: {parameters:?}",
+                    expected_parent.display()
+                )
+            });
+        let rule = format!("(deny file-write-unlink (literal (param \"{param_name}\")))");
+        assert!(
+            profile.contains(&rule),
+            "missing seatbelt parent deny rule `{rule}` in profile:\n{profile}"
+        );
+    }
+
+    let dir_short = short_root.join("cred-dir");
+    let dir_long = long_root.join("cred-dir");
+    std::fs::create_dir(&dir_short).unwrap();
+
+    let nested_target_short = short_root.join("nested-target");
+    let nested_target_long = long_root.join("nested-target");
+    std::fs::write(&nested_target_short, "nested secret").unwrap();
+    let nested_link_short = dir_short.join("nested-link");
+    let nested_link_long = dir_long.join("nested-link");
+    std::os::unix::fs::symlink(&nested_target_long, &nested_link_short).unwrap();
+
+    let missing_target_short = short_root.join("missing-target");
+    let missing_target_long = long_root.join("missing-target");
+    let hop2_link_short = short_root.join("hop2-link");
+    let hop2_link_long = long_root.join("hop2-link");
+    let hop1_link_short = dir_short.join("hop1-link");
+    let hop1_link_long = dir_long.join("hop1-link");
+    std::os::unix::fs::symlink(&missing_target_long, &hop2_link_short).unwrap();
+    std::os::unix::fs::symlink(&hop2_link_long, &hop1_link_short).unwrap();
+
+    let top_target_short = short_root.join("top-target");
+    let top_target_long = long_root.join("top-target");
+    std::fs::write(&top_target_short, "top secret").unwrap();
+    let top_link_short = short_root.join("top-link");
+    let top_link_long = long_root.join("top-link");
+    std::os::unix::fs::symlink(&top_target_long, &top_link_short).unwrap();
+
+    let snapshot = CredentialProtection::capture([dir_long.clone(), top_link_long.clone()])
+        .unwrap()
+        .snapshot();
+    for expected in [
+        &dir_short,
+        &dir_long,
+        &nested_link_short,
+        &nested_link_long,
+        &nested_target_short,
+        &nested_target_long,
+        &hop1_link_short,
+        &hop1_link_long,
+        &hop2_link_short,
+        &hop2_link_long,
+        &missing_target_short,
+        &missing_target_long,
+        &top_link_short,
+        &top_link_long,
+        &top_target_short,
+        &top_target_long,
+    ] {
+        assert!(
+            snapshot.contains(expected),
+            "{} is missing from captured firmlink snapshot: {snapshot:?}",
+            expected.display()
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[nuclei::test]
+async fn seatbelt_denies_both_spellings_when_captured_via_data_volume_path() {
+    let folder = tempfile::tempdir().unwrap();
+    let (short_root, long_root) = firmlink_root_pair(folder.path());
+    assert!(
+        long_root.exists(),
+        "APFS Data volume path must resolve on macOS: {}",
+        long_root.display()
+    );
+
+    let workspace = short_root.join("workspace");
+    let home_short = workspace.join("home");
+    let home_long = long_root.join("workspace/home");
+    let secret_dir_short = home_short.join(".ssh");
+    let secret_file_short = secret_dir_short.join("id_ed25519");
+    std::fs::create_dir_all(&secret_dir_short).unwrap();
+    std::fs::write(&secret_file_short, "fixture credential").unwrap();
+
+    let secret_dir_long = home_long.join(".ssh");
+    let secret_file_long = secret_dir_long.join("id_ed25519");
+    assert!(secret_file_long.exists(), "{}", secret_file_long.display());
+
+    let script = r#"import os, pathlib, sys
+short_file, long_file, home_short, home_long, ordinary_file = sys.argv[1:6]
+for target in (short_file, long_file):
+    path = pathlib.Path(target)
+    for op_name, op in [
+        ('read', lambda p=path: p.read_bytes()),
+        ('write', lambda p=path: p.write_text('mutated')),
+        ('link', lambda p=path: os.link(p, 'hardlink-alias')),
+    ]:
+        try:
+            op()
+        except PermissionError:
+            continue
+        raise AssertionError(f'{op_name} succeeded for {target}')
+for index, ancestor in enumerate((home_short, home_long)):
+    try:
+        os.rename(ancestor, f'moved-home-{index}')
+    except PermissionError:
+        continue
+    raise AssertionError(f'rename succeeded for {ancestor}')
+ordinary = pathlib.Path(ordinary_file)
+ordinary.write_text('workspace write')
+assert ordinary.read_text() == 'workspace write'
+print('both firmlink spellings denied')
+"#;
+
+    for (label, captured_dir) in [
+        ("data_volume_input", &secret_dir_long),
+        ("system_volume_input", &secret_dir_short),
+    ] {
+        let protection = CredentialProtection::capture([captured_dir.clone()]).unwrap();
+        let snapshot = protection.snapshot();
+        assert!(
+            snapshot.contains(&secret_dir_short),
+            "{label}: {snapshot:?}"
+        );
+        assert!(snapshot.contains(&secret_dir_long), "{label}: {snapshot:?}");
+
+        let mut profile = macos_workspace_write_policy(CommandNetworkMode::Disabled);
+        let mut parameters = vec![format!("-DWRITABLE_ROOT={}", workspace.display())];
+        protection.apply(&mut profile, &mut parameters).unwrap();
+
+        let ordinary = workspace.join(format!("ordinary-{label}"));
+        let args = vec![
+            secret_file_short.to_str().unwrap().to_owned(),
+            secret_file_long.to_str().unwrap().to_owned(),
+            home_short.to_str().unwrap().to_owned(),
+            home_long.to_str().unwrap().to_owned(),
+            ordinary.to_str().unwrap().to_owned(),
+        ];
+        let output = run(profile, parameters, &workspace, script, &args).await;
+        assert!(
+            output.status.success(),
+            "{label}: stdout={}\nstderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("both firmlink spellings denied"),
+            "{label}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(
+            std::fs::read(&secret_file_short).unwrap(),
+            b"fixture credential"
+        );
+        assert_eq!(std::fs::read(&ordinary).unwrap(), b"workspace write");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[nuclei::test]
+async fn revalidate_preserves_firmlink_alias_symmetry() {
+    use crate::runtime_context::ToolWorkspaceScope;
+    let folder = tempfile::tempdir().unwrap();
+    let (short_home, long_home) = firmlink_root_pair(folder.path());
+    let original_short = short_home.join("original-key");
+    let original_long = long_home.join("original-key");
+    let replacement_long = long_home.join("replacement-key");
+    write_identity_config(&short_home, &original_long);
+    let long_scope = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        ToolWorkspaceScope {
+            runtime_home: Some(long_home),
+            ..Default::default()
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
+    );
+    let short_scope = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        ToolWorkspaceScope {
+            runtime_home: Some(short_home.clone()),
+            ..Default::default()
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
+    );
+
+    let waiting = capture(&long_scope).await.unwrap();
+    assert!(waiting.paths.contains(&original_long));
+    assert!(waiting.paths.contains(&original_short));
+    waiting.revalidate(&long_scope).await.unwrap();
+    waiting.revalidate(&short_scope).await.unwrap();
+
+    write_identity_config(&short_home, &replacement_long);
+    let error = waiting.revalidate(&long_scope).await.unwrap_err();
+    assert!(
+        error.to_string().contains("exclusions changed"),
+        "{error:#}"
+    );
+}

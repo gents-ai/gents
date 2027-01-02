@@ -273,10 +273,22 @@ pub(super) async fn prepare_command_launch(
     })
     .transpose()
     .map_err(command_guard_error)?;
+    #[cfg(target_os = "macos")]
+    let mut firmlinks = None;
     let (mut program, mut argv, sandbox, mut linux_sandbox) = match &protection {
         Some(protection) => {
-            protected_command_for_policy(&launch_root, command, args, policy, protection)
-                .map_err(command_guard_error)?
+            #[cfg(target_os = "macos")]
+            let firmlinks = macos_firmlinks(&mut firmlinks).await?;
+            protected_command_for_policy(
+                &launch_root,
+                command,
+                args,
+                policy,
+                protection,
+                #[cfg(target_os = "macos")]
+                firmlinks,
+            )
+            .map_err(command_guard_error)?
         }
         None => sandboxed_command_for_policy(&launch_root, command, args, policy)?,
     };
@@ -285,7 +297,8 @@ pub(super) async fn prepare_command_launch(
     let credentials = if policy.mode.protects_credentials()
         && seatbelt_profile(sandbox, policy.effective_network_mode()).is_some()
     {
-        let credentials = command_credentials::capture(call)
+        let firmlinks = macos_firmlinks(&mut firmlinks).await?.clone();
+        let credentials = command_credentials::capture_with_firmlinks(call, firmlinks)
             .await
             .map_err(command_guard_error)?;
         credentials
@@ -297,7 +310,8 @@ pub(super) async fn prepare_command_launch(
     };
     #[cfg(target_os = "macos")]
     if !extra_denied_paths.is_empty() {
-        apply_macos_denied_paths(&mut program, &mut argv, &extra_denied_paths)
+        let firmlinks = macos_firmlinks(&mut firmlinks).await?;
+        apply_macos_denied_paths(&mut program, &mut argv, &extra_denied_paths, firmlinks)
             .map_err(command_guard_error)?;
     }
     #[cfg(target_os = "linux")]
@@ -363,10 +377,30 @@ fn apply_linux_denied_paths(
 }
 
 #[cfg(target_os = "macos")]
+async fn load_macos_firmlinks() -> Result<gents_session::workspace::sandbox::MacosFirmlinks> {
+    nuclei::task::spawn_blocking(gents_session::workspace::sandbox::MacosFirmlinks::load)
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("macOS firmlink table loader failed: {error}"))?
+        .map_err(Into::into)
+}
+
+#[cfg(target_os = "macos")]
+async fn macos_firmlinks(
+    cached: &mut Option<gents_session::workspace::sandbox::MacosFirmlinks>,
+) -> std::result::Result<&gents_session::workspace::sandbox::MacosFirmlinks, ToolError> {
+    if cached.is_none() {
+        *cached = Some(load_macos_firmlinks().await.map_err(command_guard_error)?);
+    }
+    Ok(cached.as_ref().expect("firmlinks initialized"))
+}
+
+#[cfg(target_os = "macos")]
 fn apply_macos_denied_paths(
     program: &mut String,
     argv: &mut Vec<String>,
     extra_denied_paths: &[PathBuf],
+    firmlinks: &gents_session::workspace::sandbox::MacosFirmlinks,
 ) -> Result<()> {
     if extra_denied_paths.is_empty() {
         return Ok(());
@@ -387,7 +421,8 @@ fn apply_macos_denied_paths(
         .get_mut(1)
         .context("command sandbox profile is unavailable")?;
     let mut parameters = Vec::new();
-    let expanded = gents_session::workspace::sandbox::expand_denied_paths(extra_denied_paths);
+    let expanded =
+        gents_session::workspace::sandbox::expand_macos_denied_paths(extra_denied_paths, firmlinks);
     for (index, path) in expanded.iter().enumerate() {
         profile.push_str(&format!(
             "\n(deny file-read* file-write* file-link (subpath (param \"SANDBOX_DENIED_{index}\")))\n"
@@ -398,10 +433,7 @@ fn apply_macos_denied_paths(
                 .context("sandbox denied path is not valid UTF-8")?
         ));
     }
-    let parents: std::collections::BTreeSet<&Path> = expanded
-        .iter()
-        .flat_map(|path| path.ancestors().skip(1))
-        .collect();
+    let parents = command_credentials::denial_ancestors(&expanded);
     for (index, parent) in parents.iter().enumerate() {
         profile.push_str(&format!(
             "\n(deny file-write-unlink (literal (param \"SANDBOX_DENIED_PARENT_{index}\")))\n"
@@ -474,20 +506,37 @@ pub(crate) async fn prepare_declared_cli_command(
         .await
         .map_err(command_guard_error)?;
     let extra_denied_paths = crate::runtime_context::host(call).sandbox_denied_paths;
+    #[cfg(target_os = "macos")]
+    let mut firmlinks = None;
     let (mut program, mut launch_args, mut linux_sandbox) = match protection {
         Some(protection) => {
             protection.revalidate().map_err(command_guard_error)?;
-            let (program, args, _, linux_sandbox) =
-                protected_command_for_policy(&launch_root, command, args, &policy, &protection)
-                    .map_err(command_guard_error)?;
+            #[cfg(target_os = "macos")]
+            let firmlinks = macos_firmlinks(&mut firmlinks).await?;
+            let (program, args, _, linux_sandbox) = protected_command_for_policy(
+                &launch_root,
+                command,
+                args,
+                &policy,
+                &protection,
+                #[cfg(target_os = "macos")]
+                firmlinks,
+            )
+            .map_err(command_guard_error)?;
             (program, args, linux_sandbox)
         }
         None => (command.to_owned(), args.to_vec(), None),
     };
     #[cfg(target_os = "macos")]
     if !extra_denied_paths.is_empty() {
-        apply_macos_denied_paths(&mut program, &mut launch_args, &extra_denied_paths)
-            .map_err(command_guard_error)?;
+        let firmlinks = macos_firmlinks(&mut firmlinks).await?;
+        apply_macos_denied_paths(
+            &mut program,
+            &mut launch_args,
+            &extra_denied_paths,
+            firmlinks,
+        )
+        .map_err(command_guard_error)?;
     }
     #[cfg(target_os = "linux")]
     apply_linux_denied_paths(&mut linux_sandbox, extra_denied_paths);
@@ -585,6 +634,7 @@ fn protected_command_for_policy(
     args: &[String],
     policy: &CommandExecutionPolicy,
     protection: &gents_documents::plugin_allowed::CommandProtection,
+    firmlinks: &gents_session::workspace::sandbox::MacosFirmlinks,
 ) -> Result<BuiltCommand> {
     let bounded = matches!(
         policy.mode,
@@ -624,7 +674,12 @@ fn protected_command_for_policy(
         profile.push_str("\n(deny file-link)\n");
     }
     let mut parameters = vec![root.seatbelt_writable_root()?];
-    for (index, path) in protection.paths().iter().enumerate() {
+    let mut operator_paths = std::collections::BTreeSet::new();
+    for path in protection.paths() {
+        operator_paths.extend(firmlinks.aliases(path));
+        operator_paths.insert(path.clone());
+    }
+    for (index, path) in operator_paths.iter().enumerate() {
         profile.push_str(&format!(
             "\n(deny file-read* file-write* (subpath (param \"OPERATOR_{index}\")))\n"
         ));
@@ -634,7 +689,8 @@ fn protected_command_for_policy(
                 .context("permission path is not valid UTF-8")?
         ));
     }
-    for (index, path) in protection.ancestors().iter().enumerate() {
+    let operator_parents = command_credentials::denial_ancestors(&operator_paths);
+    for (index, path) in operator_parents.iter().enumerate() {
         profile.push_str(&format!(
             "\n(deny file-write-unlink (literal (param \"OPERATOR_PARENT_{index}\")))\n"
         ));
@@ -983,6 +1039,37 @@ mod launch_root_tests {
         assert!(matches!(
             LaunchRoot::admit(&path),
             Err(RootAdmissionError::Unresolved { .. })
+        ));
+    }
+
+    #[test]
+    fn firmlink_table_errors_fail_closed_as_policy_denied() {
+        use gents_session::workspace::sandbox::FirmlinkTableError;
+
+        let missing = FirmlinkTableError::Read {
+            path: PathBuf::from("/usr/share/firmlinks"),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "missing"),
+        };
+        let error = command_guard_error(missing.into());
+        assert!(matches!(
+            error,
+            ToolError::ReportedFailure {
+                class: FailureClass::PolicyDenied,
+                ref text,
+            } if text.contains("reading macOS firmlink table /usr/share/firmlinks")
+        ));
+
+        let missing_users = FirmlinkTableError::MissingRequiredRoot {
+            path: PathBuf::from("/usr/share/firmlinks"),
+            root: "/Users",
+        };
+        let error = command_guard_error(missing_users.into());
+        assert!(matches!(
+            error,
+            ToolError::ReportedFailure {
+                class: FailureClass::PolicyDenied,
+                ref text,
+            } if text.contains("missing required mapping for /Users")
         ));
     }
 }

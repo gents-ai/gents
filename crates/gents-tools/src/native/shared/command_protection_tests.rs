@@ -1,4 +1,5 @@
 use super::super::context::ToolContext;
+use super::command_launch::prepare_declared_cli_command;
 use super::command_run::{run_command, CommandRequest};
 use super::*;
 use gents_session::exec::{run_managed_exec, ManagedExecOutcome, ManagedExecRequest};
@@ -307,4 +308,308 @@ async fn bounded_commands_protect_runtime_keys_without_workspace_consent() {
         assert_eq!(output["stdout"], "");
     }
     .await;
+}
+
+#[nuclei::test]
+async fn data_volume_operator_home_and_extra_denied_paths_block_both_spellings() {
+    let (_directory, fixture_root, fixture_home) = fixture();
+    let firmlinks = gents_session::workspace::sandbox::MacosFirmlinks::load().unwrap();
+    let pair = |path: PathBuf| -> (PathBuf, PathBuf) {
+        let alias = firmlinks
+            .aliases(&path)
+            .into_iter()
+            .next()
+            .expect("macOS fixture path must lie under an APFS firmlink");
+        if path.starts_with("/System/Volumes/Data") {
+            (alias, path)
+        } else {
+            (path, alias)
+        }
+    };
+    let (short_root, _) = pair(fixture_root);
+    let (short_home, long_home) = pair(fixture_home);
+    assert!(long_home.exists(), "{}", long_home.display());
+    let extra_dir_short = short_root.join("extra-dir");
+    std::fs::create_dir(&extra_dir_short).unwrap();
+    let (_, extra_dir_long) = pair(extra_dir_short.clone());
+    let extra_short = extra_dir_short.join("extra-denied");
+    std::fs::write(&extra_short, "extra secret").unwrap();
+    let (_, extra_long) = pair(extra_short.clone());
+    let state_short = short_home.join(gents_store::local::home::ALLOWED_DIRS_FILE_NAME);
+    let state_long = long_home.join(gents_store::local::home::ALLOWED_DIRS_FILE_NAME);
+
+    let scope = workspace::for_request(
+        Some(&long_home),
+        "node",
+        Some("requester"),
+        "agent",
+        Some(&short_root),
+        None,
+    )
+    .unwrap();
+    let policy =
+        CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+    let approval_call = crate::runtime_context::ToolHostContext {
+        approval: scope,
+        sandbox_denied_paths: vec![extra_long.clone()],
+        ..Default::default()
+    }
+    .call();
+    let script = r#"import os, pathlib, sys
+state_short, state_long, extra_short, extra_long, home_short, home_long, extra_dir_short, extra_dir_long = sys.argv[1:9]
+for target in (state_short, state_long, extra_short, extra_long):
+    try:
+        pathlib.Path(target).read_bytes()
+    except PermissionError:
+        continue
+    raise AssertionError('denied path was readable: ' + target)
+for index, ancestor in enumerate((home_short, home_long, extra_dir_short, extra_dir_long)):
+    try:
+        os.rename(ancestor, f'moved-ancestor-{index}')
+    except PermissionError:
+        continue
+    raise AssertionError('protected ancestor was renamed: ' + ancestor)
+pathlib.Path('ordinary-output').write_text('allowed')
+print('both spellings denied')
+"#;
+    let args = vec![
+        "-c".into(),
+        script.into(),
+        state_short.to_str().unwrap().into(),
+        state_long.to_str().unwrap().into(),
+        extra_short.to_str().unwrap().into(),
+        extra_long.to_str().unwrap().into(),
+        short_home.to_str().unwrap().into(),
+        long_home.to_str().unwrap().into(),
+        extra_dir_short.to_str().unwrap().into(),
+        extra_dir_long.to_str().unwrap().into(),
+    ];
+    let launch = prepare_command_launch(
+        &approval_call,
+        &short_root,
+        "/usr/bin/python3",
+        &args,
+        &policy,
+    )
+    .await
+    .unwrap();
+    for (prefix, excluded_prefix, path) in [
+        ("-DOPERATOR_", Some("-DOPERATOR_PARENT_"), &state_short),
+        ("-DOPERATOR_", Some("-DOPERATOR_PARENT_"), &state_long),
+        ("-DOPERATOR_PARENT_", None, &short_home),
+        ("-DOPERATOR_PARENT_", None, &long_home),
+        (
+            "-DSANDBOX_DENIED_",
+            Some("-DSANDBOX_DENIED_PARENT_"),
+            &extra_short,
+        ),
+        (
+            "-DSANDBOX_DENIED_",
+            Some("-DSANDBOX_DENIED_PARENT_"),
+            &extra_long,
+        ),
+        ("-DSANDBOX_DENIED_PARENT_", None, &extra_dir_short),
+        ("-DSANDBOX_DENIED_PARENT_", None, &extra_dir_long),
+    ] {
+        let suffix = format!("={}", path.display());
+        assert!(
+            launch.args.iter().any(|arg| {
+                arg.starts_with(prefix)
+                    && excluded_prefix.is_none_or(|excluded| !arg.starts_with(excluded))
+                    && arg.ends_with(&suffix)
+            }),
+            "missing {prefix}* parameter for {}: {:?}",
+            path.display(),
+            launch.args
+        );
+    }
+    let outcome = run_managed_exec(ManagedExecRequest {
+        argv: std::iter::once(launch.program).chain(launch.args).collect(),
+        cwd: short_root.clone(),
+        deadline_at: Some(chrono::Utc::now() + chrono::Duration::seconds(30)),
+        cancellation_token: nuclei::sync::CancellationToken::new(),
+        max_output_bytes: 65536,
+        stdin: Vec::new(),
+        environment: Some(launch.environment),
+        tool_name: Some("command-guard-fixture".into()),
+        live_output: None,
+        process_recorder: None,
+        linux_sandbox: launch.linux_sandbox,
+    })
+    .await;
+    match outcome {
+        ManagedExecOutcome::Exited {
+            code,
+            stdout,
+            stderr,
+            ..
+        } => {
+            assert_eq!(
+                code,
+                Some(0),
+                "stdout={}\nstderr={}",
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(&stderr)
+            );
+            assert!(String::from_utf8_lossy(&stdout).contains("both spellings denied"));
+        }
+        other => panic!("guarded command did not exit: {other:?}"),
+    }
+    assert!(short_home.exists());
+    assert!(extra_dir_short.exists());
+    assert_eq!(
+        std::fs::read(short_root.join("ordinary-output")).unwrap(),
+        b"allowed"
+    );
+}
+
+#[nuclei::test]
+async fn declared_cli_data_volume_operator_home_and_extra_denied_paths_block_both_spellings() {
+    let (_directory, fixture_root, fixture_home) = fixture();
+    let firmlinks = gents_session::workspace::sandbox::MacosFirmlinks::load().unwrap();
+    let pair = |path: PathBuf| -> (PathBuf, PathBuf) {
+        let alias = firmlinks
+            .aliases(&path)
+            .into_iter()
+            .next()
+            .expect("macOS fixture path must lie under an APFS firmlink");
+        if path.starts_with("/System/Volumes/Data") {
+            (alias, path)
+        } else {
+            (path, alias)
+        }
+    };
+    let (short_root, _) = pair(fixture_root);
+    let (short_home, long_home) = pair(fixture_home);
+    assert!(long_home.exists(), "{}", long_home.display());
+    let extra_dir_short = short_root.join("declared-extra-dir");
+    std::fs::create_dir(&extra_dir_short).unwrap();
+    let (_, extra_dir_long) = pair(extra_dir_short.clone());
+    let extra_short = extra_dir_short.join("extra-denied");
+    std::fs::write(&extra_short, "extra secret").unwrap();
+    let (_, extra_long) = pair(extra_short.clone());
+    let state_short = short_home.join(gents_store::local::home::ALLOWED_DIRS_FILE_NAME);
+    let state_long = long_home.join(gents_store::local::home::ALLOWED_DIRS_FILE_NAME);
+
+    let scope = workspace::for_request(
+        Some(&long_home),
+        "node",
+        Some("requester"),
+        "agent",
+        Some(&short_root),
+        None,
+    )
+    .unwrap();
+    let approval_call = crate::runtime_context::ToolHostContext {
+        approval: scope,
+        sandbox_denied_paths: vec![extra_long.clone()],
+        ..Default::default()
+    }
+    .call();
+    let script = r#"import os, pathlib, sys
+state_short, state_long, extra_short, extra_long, home_short, home_long, extra_dir_short, extra_dir_long = sys.argv[1:9]
+for target in (state_short, state_long, extra_short, extra_long):
+    try:
+        pathlib.Path(target).read_bytes()
+    except PermissionError:
+        continue
+    raise AssertionError('denied path was readable: ' + target)
+for index, ancestor in enumerate((home_short, home_long, extra_dir_short, extra_dir_long)):
+    try:
+        os.rename(ancestor, f'moved-declared-ancestor-{index}')
+    except PermissionError:
+        continue
+    raise AssertionError('protected ancestor was renamed: ' + ancestor)
+pathlib.Path('declared-ordinary-output').write_text('allowed')
+print('declared cli both spellings denied')
+"#;
+    let args = vec![
+        "-c".into(),
+        script.into(),
+        state_short.to_str().unwrap().into(),
+        state_long.to_str().unwrap().into(),
+        extra_short.to_str().unwrap().into(),
+        extra_long.to_str().unwrap().into(),
+        short_home.to_str().unwrap().into(),
+        long_home.to_str().unwrap().into(),
+        extra_dir_short.to_str().unwrap().into(),
+        extra_dir_long.to_str().unwrap().into(),
+    ];
+    let prepared = prepare_declared_cli_command(
+        &approval_call,
+        &short_root,
+        "/usr/bin/python3",
+        &args,
+        &[vec!["-c".into()]],
+    )
+    .await
+    .unwrap();
+    for (prefix, excluded_prefix, path) in [
+        ("-DOPERATOR_", Some("-DOPERATOR_PARENT_"), &state_short),
+        ("-DOPERATOR_", Some("-DOPERATOR_PARENT_"), &state_long),
+        ("-DOPERATOR_PARENT_", None, &short_home),
+        ("-DOPERATOR_PARENT_", None, &long_home),
+        (
+            "-DSANDBOX_DENIED_",
+            Some("-DSANDBOX_DENIED_PARENT_"),
+            &extra_short,
+        ),
+        (
+            "-DSANDBOX_DENIED_",
+            Some("-DSANDBOX_DENIED_PARENT_"),
+            &extra_long,
+        ),
+        ("-DSANDBOX_DENIED_PARENT_", None, &extra_dir_short),
+        ("-DSANDBOX_DENIED_PARENT_", None, &extra_dir_long),
+    ] {
+        let suffix = format!("={}", path.display());
+        assert!(
+            prepared.argv.iter().any(|arg| {
+                arg.starts_with(prefix)
+                    && excluded_prefix.is_none_or(|excluded| !arg.starts_with(excluded))
+                    && arg.ends_with(&suffix)
+            }),
+            "missing {prefix}* parameter for {}: {:?}",
+            path.display(),
+            prepared.argv
+        );
+    }
+    let outcome = run_managed_exec(ManagedExecRequest {
+        argv: prepared.argv,
+        cwd: short_root.clone(),
+        deadline_at: Some(chrono::Utc::now() + chrono::Duration::seconds(30)),
+        cancellation_token: nuclei::sync::CancellationToken::new(),
+        max_output_bytes: 65536,
+        stdin: Vec::new(),
+        environment: None,
+        tool_name: Some("declared-cli-guard-fixture".into()),
+        live_output: None,
+        process_recorder: None,
+        linux_sandbox: prepared.linux_sandbox,
+    })
+    .await;
+    match outcome {
+        ManagedExecOutcome::Exited {
+            code,
+            stdout,
+            stderr,
+            ..
+        } => {
+            assert_eq!(
+                code,
+                Some(0),
+                "stdout={}\nstderr={}",
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(&stderr)
+            );
+            assert!(String::from_utf8_lossy(&stdout).contains("declared cli both spellings denied"));
+        }
+        other => panic!("declared cli guarded command did not exit: {other:?}"),
+    }
+    assert!(short_home.exists());
+    assert!(extra_dir_short.exists());
+    assert_eq!(
+        std::fs::read(short_root.join("declared-ordinary-output")).unwrap(),
+        b"allowed"
+    );
 }
