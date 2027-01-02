@@ -146,3 +146,7 @@ class LeaseRenewalEvidence(unittest.TestCase):
             log.write_text(event("2026-12-02T10:00:01Z", WAKE, "lease_duration_ms=1000"))
             with self.assertRaisesRegex(ValueError, r"trial:1: .*poll_delay_ms"):
                 summarize([log])
+
+
+if __name__ == "__main__":
+    unittest.main()
