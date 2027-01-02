@@ -67,6 +67,61 @@ fn write_home(node_home: &Path, did: &str, ceiling: &str, root: Option<&str>) {
     write(&node_home.join("init.json"), &init.to_string());
 }
 
+#[tokio::test]
+async fn workspace_commands_require_the_selected_nodes_local_home() {
+    use gents_protocol::runtime_connection::RuntimeConnection;
+    use tauri::Manager;
+
+    let (temp, state) = orchestration_state();
+    let home = state.policy.node_home.clone().unwrap();
+    let root = temp.path().join("workspace");
+    write(&root.join("local.txt"), "local");
+    write_home(&home, "did:key:local", "Readwrite", root.to_str());
+    let (core, _desktop) = crate::tests::support::boot_core().await;
+    let mut connection = RuntimeConnection {
+        node_did: "did:key:local".into(),
+        label: "Local".into(),
+        graphql: "http://localhost:9191/api/v0/graphql".into(),
+        local_node_home: Some(home.display().to_string()),
+        access_request: None,
+        access_state: None,
+    };
+    core.connect_runtime(connection.clone()).await.unwrap();
+    connection.node_did = "did:key:remote".into();
+    connection.local_node_home = None;
+    core.connect_runtime(connection).await.unwrap();
+    state.bridge.lock().unwrap().core = Some(core.clone());
+    let app = tauri::test::mock_builder()
+        .manage(state)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let list = |did: &str| {
+        crate::tauri_commands::workspace::desktop_workspace_list(did.into(), None, app.state())
+    };
+    assert_eq!(list("did:key:local").unwrap().entries[0].name, "local.txt");
+    assert_eq!(
+        list("did:key:remote").unwrap_err().code,
+        BridgeErrorCode::Unsupported
+    );
+    let refusal = desktop_agent_workspace_root_select(
+        AgentWorkspaceRootSelectRequest {
+            node_did: "did:key:remote".into(),
+            agent_did: "did:key:agent".into(),
+            path: temp.path().join("missing").display().to_string(),
+        },
+        app.state(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refusal.code, BridgeErrorCode::Unsupported);
+    write_home(&home, "did:key:replacement", "Readwrite", root.to_str());
+    assert_eq!(
+        list("did:key:local").unwrap_err().code,
+        BridgeErrorCode::Unsupported
+    );
+    core.shutdown().await.unwrap();
+}
+
 async fn remember_forge_grant(state: &DesktopAppState, node_home: &Path, root: &str) {
     save_confirmed_preference(
         state,

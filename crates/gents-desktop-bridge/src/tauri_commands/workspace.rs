@@ -1,10 +1,10 @@
 use gents_store::client_error::BridgeError;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use tauri::State;
 
-use crate::state::{current_core, require_node_home, DesktopAppState};
+use crate::state::{local_node, DesktopAppState};
 
 const MAX_ENTRIES: usize = 500;
 
@@ -30,14 +30,22 @@ pub struct WorkspaceListingView {
 
 #[tauri::command]
 pub fn desktop_workspace_list(
+    node_did: String,
     subpath: Option<String>,
     state: State<'_, DesktopAppState>,
 ) -> Result<WorkspaceListingView, BridgeError> {
-    if current_core(&state).is_none() {
-        return Err(BridgeError::untyped("desktop client is not running"));
-    }
-
-    let root = workspace_root(&state)?;
+    let (config, _) = local_node(&state, &node_did)?;
+    let root = config
+        .tool_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            BridgeError::untyped("this agent has no tool root configured (meta-only ceiling)")
+        })?;
+    let root = Path::new(root).canonicalize().map_err(|error| {
+        BridgeError::untyped(format!("tool root {root} is not accessible: {error}"))
+    })?;
     let subpath = subpath.unwrap_or_default();
     let requested = if subpath.trim().is_empty() {
         root.clone()
@@ -85,27 +93,5 @@ pub fn desktop_workspace_list(
         subpath: display_subpath,
         entries,
         truncated,
-    })
-}
-
-fn workspace_root(state: &State<'_, DesktopAppState>) -> Result<PathBuf, BridgeError> {
-    #[derive(serde::Deserialize)]
-    struct InitRootView {
-        #[serde(default)]
-        tool_root: Option<String>,
-    }
-
-    let node_home = require_node_home(state)?;
-    let root = std::fs::read(node_home.join("init.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<InitRootView>(&bytes).ok())
-        .and_then(|config| config.tool_root)
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            BridgeError::untyped("this agent has no tool root configured (meta-only ceiling)")
-        })?;
-    Path::new(&root).canonicalize().map_err(|error| {
-        BridgeError::untyped(format!("tool root {root} is not accessible: {error}"))
     })
 }

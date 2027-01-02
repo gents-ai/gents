@@ -29,7 +29,9 @@ function withTree(fail = false) {
   return {
     listWorkspace: fail
       ? vi.fn().mockRejectedValue(new Error("this agent has no tool root configured"))
-      : vi.fn().mockImplementation(async (subpath?: string | null) => {
+      : vi.fn().mockImplementation(async (nodeDid: string, subpath?: string | null) => {
+          if (nodeDid !== "local")
+            throw new Error("Workspace browsing requires a local node");
           const listing = TREE[subpath ?? ""];
           if (!listing) throw new Error("no such directory");
           return listing;
@@ -40,7 +42,7 @@ function withTree(fail = false) {
 function renderTree(api: DesktopApiAdapter) {
   render(
     <OperationsApiProvider api={api}>
-      <WorkspaceTreePanel />
+      <WorkspaceTreePanel nodeDid="local" />
     </OperationsApiProvider>,
   );
 }
@@ -58,6 +60,21 @@ describe("workspace tree", () => {
 
     fireEvent.click(screen.getByTestId("workspace-up"));
     await waitFor(() => expect(screen.getByText("Cargo.toml")).toBeInTheDocument());
+  });
+
+  it("clears the previous node's listing when switching to a remote node", async () => {
+    const api = withTree();
+    const panel = (nodeDid: string) => (
+      <OperationsApiProvider api={api}>
+        <WorkspaceTreePanel nodeDid={nodeDid} />
+      </OperationsApiProvider>
+    );
+    const { rerender } = render(panel("local"));
+    expect(await screen.findByText("Cargo.toml")).toBeVisible();
+    rerender(panel("remote"));
+    expect(screen.queryByText("Cargo.toml")).toBeNull();
+    expect(await screen.findByRole("alert")).toHaveTextContent("requires a local node");
+    expect(api.listWorkspace).toHaveBeenLastCalledWith("remote", null);
   });
 
   it("shows the no-tool-root error honestly", async () => {

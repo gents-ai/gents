@@ -216,7 +216,8 @@ pub(super) async fn control_goal_with_reference(
         )));
     }
     let input = gents_protocol::request_input::RequestInput {
-        cwd: super::chat::chat_folder(request.cwd.as_deref()).map_err(invalid_goal_argument)?,
+        cwd: super::chat::chat_folder(core, request.node_did.trim(), request.cwd.as_deref())
+            .map_err(invalid_goal_argument)?,
         captured_context: request.captured_context.unwrap_or_default(),
         attachments: request.attachments.unwrap_or_default(),
         ..Default::default()

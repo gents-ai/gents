@@ -126,14 +126,10 @@ export function InferenceSetup({
   setupNodeDidRef.current = setupNodeDid;
   const discoveryRevision = useRef(0);
   const autoDiscovered = useRef("");
-  const currentDiscoveryKey = useRef("");
   const setupDeployment = useFleet((s) => nodeOf(s, setupNodeDid));
+  const local = setupDeployment && isLocalNode(setupDeployment, bootstrap?.initNodeDid);
   const requiresManagedRuntime = Boolean(
-    checkRuntime &&
-    allowLocal &&
-    actions.localServerOffers.status &&
-    setupDeployment &&
-    isLocalNode(setupDeployment, bootstrap?.initNodeDid),
+    checkRuntime && allowLocal && actions.localServerOffers.status && local,
   );
   const runtimeFallbackName = bootstrap?.initNodeName?.trim() || DEFAULT_NODE_NAME;
   const checkManagedRuntime = async () => {
@@ -164,14 +160,20 @@ export function InferenceSetup({
       dispatch({ type: "accountsRead", accounts, seedSignedIn });
     });
   };
+  const invalidateDiscovery = () => {
+    discoveryRevision.current += 1;
+    autoDiscovered.current = "";
+  };
   useEffect(() => {
+    invalidateDiscovery();
     dispatch({ type: "accountsCleared" });
     setResumedPin(null);
     if (!setupNodeDid) {
       accountReads.supersede();
-      return;
+      return invalidateDiscovery;
     }
     void observeAccounts(setupNodeDid);
+    return invalidateDiscovery;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setupNodeDid]);
 
@@ -293,12 +295,6 @@ export function InferenceSetup({
         );
   };
 
-  const invalidateDiscovery = () => {
-    discoveryRevision.current += 1;
-    currentDiscoveryKey.current = "";
-    autoDiscovered.current = "";
-  };
-
   const updateConnection = (
     changes: Partial<ConnectionDraft>,
     { autoSignIn = false } = {},
@@ -316,37 +312,53 @@ export function InferenceSetup({
   const discoverModels = async () => {
     if (!connection || busy) return;
     dispatch({ type: "opStarted", op: "discover" });
-    const requestKey = inferenceDiscoveryKey(
-      ++discoveryRevision.current,
-      provider,
-      connection.authMethod,
-      connection.endpoint,
-    );
-    currentDiscoveryKey.current = requestKey;
+    const revision = ++discoveryRevision.current;
+    const current = () =>
+      revision === discoveryRevision.current &&
+      setupNodeDidRef.current === setupNodeDid;
+    let remote = local === false;
     try {
       const snapshot = await actions.readSnapshot();
-      const nodeDid = setupNodeDid ?? snapshot.client?.deployments[0]?.nodeDid;
-      if (!nodeDid) {
+      if (!current()) return;
+      const target = setupNodeDid
+        ? (snapshot.client?.deployments.find((node) => node.nodeDid === setupNodeDid) ??
+          setupDeployment)
+        : snapshot.client?.deployments[0];
+      if (!target) {
         dispatch({ type: "failed", error: "No node to configure" });
         return;
       }
+      remote = !isLocalNode(target, snapshot.bootstrap.initNodeDid);
+      const requestKey = inferenceDiscoveryKey(
+        revision,
+        target.nodeDid,
+        provider,
+        connection.authMethod,
+        connection.endpoint,
+      );
       const result = await actions.discoverInferenceModels({
         requestKey,
-        nodeDid,
+        nodeDid: target.nodeDid,
         provider,
         authMethod: connection.authMethod,
         endpoint: connection.endpoint,
         apiKey: connection.apiKey.trim() || null,
         accountRef: oauthAccountRef,
       });
-      const current = currentInferenceDiscovery(currentDiscoveryKey.current, result);
-      if (!current) return;
-      dispatch({ type: "modelsDiscovered", discovery: current });
+      const discovery = currentInferenceDiscovery(requestKey, result);
+      if (!current() || !discovery) return;
+      dispatch({ type: "modelsDiscovered", discovery });
     } catch (cause) {
-      if (currentDiscoveryKey.current !== requestKey) return;
-      dispatch({ type: "failed", error: setupErrorMessage(cause) });
+      if (!current()) return;
+      const message = setupErrorMessage(cause);
+      dispatch({
+        type: "failed",
+        error: remote
+          ? `Model discovery from this computer failed. ${message}`
+          : message,
+      });
     } finally {
-      dispatch({ type: "opEnded" });
+      if (current()) dispatch({ type: "opEnded" });
     }
   };
 
@@ -407,7 +419,7 @@ export function InferenceSetup({
       settings,
     });
     await changeConfig("applyConfigComponents", { document: plan.document });
-    const publishKey = `${currentDiscoveryKey.current}:publish`;
+    const publishKey = `${discovery.requestKey}:publish`;
     void Promise.resolve()
       .then(() =>
         actions.discoverInferenceModels({
@@ -638,6 +650,11 @@ export function InferenceSetup({
           discover: () => void discoverModels(),
         }}
       />
+      {local === false && (
+        <p className="text-sm text-muted-foreground">
+          This computer connects to the provider to find models.
+        </p>
+      )}
       <ModelChoice
         choice={form.model}
         defaultBackendName={formDefaultBackendName}

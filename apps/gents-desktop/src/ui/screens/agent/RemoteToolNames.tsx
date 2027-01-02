@@ -26,7 +26,9 @@ export function RemoteToolNames({
   selected,
   onChange,
   discover,
+  local,
 }: {
+  local: boolean;
   id: string;
   label: string;
   selected: string[];
@@ -85,13 +87,18 @@ export function RemoteToolNames({
               setSearch("");
               setTools(await discover());
             } catch (error) {
-              setError(errorText(error));
+              const message = errorText(error);
+              setError(
+                local ? message : `Discovery from this computer failed. ${message}`,
+              );
             } finally {
               setBusy(false);
             }
           }}
         >
-          {busy ? "Discovering…" : tools ? "Discover again" : "Discover remote tools"}
+          {busy ? "Discovering" : tools ? "Discover again" : "Discover remote tools"}
+          {!local && " from this computer"}
+          {busy && "…"}
         </Button>
         {tools && (
           <span className="text-sm text-muted-foreground">

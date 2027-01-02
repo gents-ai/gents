@@ -1,3 +1,5 @@
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { supportsLoopback } from "./automation";
 import type { NodeView } from "@/hooks/fleetStore";
 import type { Tools } from "@source-inc/gents-desktop-client";
@@ -198,6 +200,7 @@ export function ToolGroupControls({
   const {
     actions: { testToolService },
   } = useApp();
+  const local = isLocalNode(deployment, useHomeDid());
   const groups = parseToolGroups(value);
   if (!groups)
     return (
@@ -522,7 +525,8 @@ export function ToolGroupControls({
                 }
               />
               <RemoteToolNames
-                key={JSON.stringify(registry)}
+                key={JSON.stringify([deployment.nodeDid, registry])}
+                local={local}
                 id={`remote-tools-${service.mcp_service_id}`}
                 label={`${name} tool names`}
                 selected={service.tool_names ?? []}

@@ -2023,7 +2023,12 @@ export function createDesktopUiHarness(
       notify("peers");
       return snapshot();
     },
-    async listWorkspace(subpath) {
+    async listWorkspace(nodeDid, subpath) {
+      if (nodeDid !== deployment.nodeDid || !deployment.local) {
+        throw new Error(
+          "Workspace browsing requires the selected node to be on this computer.",
+        );
+      }
       const path = (subpath ?? "").replace(/^\/+|\/+$/g, "");
       if (path.includes("..")) {
         throw new Error("path escapes the workspace root");

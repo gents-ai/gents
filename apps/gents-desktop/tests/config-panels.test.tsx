@@ -1,4 +1,5 @@
 import { Profiler } from "react";
+import * as nativeShell from "@/lib/nativeShell";
 import {
   act,
   fireEvent,
@@ -40,6 +41,7 @@ import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
 import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
 import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
+import { deferred } from "./deferred";
 
 type MockApi = Record<string, ReturnType<typeof vi.fn>>;
 
@@ -2623,6 +2625,45 @@ describe("configuration panels", () => {
     expect(api.applyConfigComponents).not.toHaveBeenCalled();
   });
 
+  it("submits the remote node's path without offering a local folder picker", async () => {
+    const { api, app } = harness();
+    const picker = vi.spyOn(nativeShell, "canPickDirectory").mockReturnValue(true);
+    try {
+      const remote = { ...deployment, local: false, nodeDid: "did:key:remote" };
+      renderIn(app, <ToolsPanel deployment={remote} item="tools-a" />);
+      expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+      const path = String.raw`\\fileserver\share\repo`;
+      const user = await replace("Workspace root", path);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(api.saveToolsConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          node_did: remote.nodeDid,
+          host: expect.objectContaining({ root: path }),
+        }),
+      });
+    } finally {
+      picker.mockRestore();
+    }
+  });
+
+  it("keeps local path checks when enrollment clears the initialized node's local flag", async () => {
+    const { api, app } = harness();
+    const home = { ...deployment, local: false };
+    const picker = vi.spyOn(nativeShell, "canPickDirectory").mockReturnValue(true);
+    try {
+      renderIn(app, <ToolsPanel deployment={home} item="tools-a" />);
+      expect(screen.getByRole("button", { name: "Choose a folder" })).toBeVisible();
+      const user = await replace("Workspace root", "relative/repo");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "must be an absolute path",
+      );
+      expect(api.saveToolsConfig).not.toHaveBeenCalled();
+    } finally {
+      picker.mockRestore();
+    }
+  });
+
   it("rejects relative roots and malformed advanced tool configuration", async () => {
     const { api, app } = harness();
     renderIn(app, <ToolsPanel deployment={deployment} item="tools-a" />);
@@ -2671,6 +2712,34 @@ describe("configuration panels", () => {
     expect(api.testToolService).toHaveBeenCalledWith(
       expect.objectContaining({ mcpPort: 7331, mcpPath: "/mcp" }),
     );
+  });
+
+  it("ignores old MCP tests after a newer test or a node switch", async () => {
+    const { api, app } = harness();
+    const first = deferred();
+    const second = deferred();
+    api.testToolService
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const panel = (node: typeof deployment) => (
+      <>
+        <Toaster />
+        <ToolServicesPanel deployment={node} item="service-a" />
+      </>
+    );
+    const view = renderIn(app, panel({ ...deployment, local: false }));
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Test connection" });
+    await user.click(button);
+    await user.click(button);
+    await act(async () => first.reject(new Error("First test failed")));
+    view.rerender(panel({ ...deployment, nodeDid: "did:key:remote", local: false }));
+    await act(async () => second.reject(new Error("Old node failed")));
+    await user.click(
+      screen.getByRole("button", { name: "Test connection from this computer" }),
+    );
+    expect(await screen.findByText("ok from this computer · 0 tools")).toBeVisible();
+    expect(screen.queryByText(/First test failed|Old node failed/)).toBeNull();
   });
 
   it("preserves and validates skill interface metadata", async () => {

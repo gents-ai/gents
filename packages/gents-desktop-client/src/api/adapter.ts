@@ -71,8 +71,9 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_home_recover", { request: { nodeDid } }),
     homeRecoveryAvailable: (nodeDid) =>
       invokeDesktop("desktop_home_recovery_available", { nodeDid }),
-    listWorkspace: (subpath) =>
+    listWorkspace: (nodeDid, subpath) =>
       invokeDesktop("desktop_workspace_list", {
+        nodeDid,
         subpath: subpath ?? null,
       }),
     fetchRequestTimeline: (nodeDid, requestId) =>

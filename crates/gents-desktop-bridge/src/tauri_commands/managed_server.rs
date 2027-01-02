@@ -78,12 +78,9 @@ pub async fn desktop_agent_workspace_root_select(
     state: State<'_, DesktopAppState>,
 ) -> Result<AgentWorkspaceRoot, BridgeError> {
     ensure_allowed(&state)?;
+    let (_, endpoint) = crate::state::local_node(&state, &request.node_did)?;
     let canonical = validate_tool_root(Path::new(request.path.trim()))?;
-    let core = current_core(&state)
-        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    let access = core
-        .operator_access(&request.node_did)
-        .map_err(BridgeError::classify_transport_error)?;
+    let access = gents_store::config_client::ConfigAccess::Graphql(endpoint);
     select_agent_workspace_root(
         &access,
         &request.node_did,

@@ -7,11 +7,16 @@ import type {
 import { CopyButton } from "@source-inc/gents-desktop-ui";
 import { useOperationsApi } from "../../apiContext.js";
 
-export function WorkspaceTreePanel({
-  api: explicitApi,
-}: {
+type WorkspaceTreeProps = {
+  nodeDid: string;
   api?: DesktopApiAdapter;
-} = {}) {
+};
+
+export function WorkspaceTreePanel(props: WorkspaceTreeProps) {
+  return <WorkspaceTree key={props.nodeDid} {...props} />;
+}
+
+function WorkspaceTree({ nodeDid, api: explicitApi }: WorkspaceTreeProps) {
   const api = useOperationsApi(explicitApi);
   const [listing, setListing] = useState<WorkspaceListingView | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,7 +29,7 @@ export function WorkspaceTreePanel({
       setLoading(true);
       setError(null);
       try {
-        const next = await api.listWorkspace(subpath);
+        const next = await api.listWorkspace(nodeDid, subpath);
         if (generationRef.current === generation) {
           setListing(next);
         }
@@ -38,11 +43,14 @@ export function WorkspaceTreePanel({
         }
       }
     },
-    [api],
+    [api, nodeDid],
   );
 
   useEffect(() => {
     void load(null);
+    return () => {
+      generationRef.current += 1;
+    };
   }, [load]);
 
   const subpath = listing?.subpath ?? "";
