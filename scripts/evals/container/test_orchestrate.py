@@ -176,6 +176,66 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "finished slots under the slot plan"):
             orchestrate.Run(self.run_dir).plan()
 
+    def test_missing_preview_choice_is_a_clean_refusal(self):
+        self.config.pop("require_ux_preview")
+        write(self.run_dir / "run.json", self.config)
+        result = subprocess.run(
+            [sys.executable, "-B", orchestrate.__file__, "run", str(self.run_dir)],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("refused: require_ux_preview must be a boolean", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_old_image_grader_is_refused_before_planning_a_required_preview(self):
+        self.config.pop("gents_bin")
+        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted",
+                                          "require_ux_preview": True})
+        extracted = self.run_dir / "bin" / "gents"
+        extracted.parent.mkdir()
+        self.fake_gents.rename(extracted)
+        result = subprocess.run(
+            [sys.executable, "-B", orchestrate.__file__, "run", str(self.run_dir)],
+            env={"PATH": os.environ["PATH"]}, text=True, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("does not support require_ux_preview", result.stdout)
+        self.assertFalse((self.run_dir / "plan.json").exists())
+        self.assertFalse((self.run_dir / "summary.json").exists())
+
+    def test_preview_support_checks_the_configured_batch_grader(self):
+        write(self.fake_gents, '#!/bin/sh\ntest "$*" = "utils eval batch --help" || exit 2\n'
+                                'echo "Set require_ux_preview to true"\n')
+        run = orchestrate.Run(self.run_dir)
+        run.gents_bin = run.resolve_gents_bin()
+        run.require_preview_support()
+
+    def test_preview_probe_requires_assets_and_a_successful_quiet_render(self):
+        probe = pathlib.Path(__file__).with_name("preview-probe.sh")
+        assets = self.run_dir / "assets"
+        chromium = self.run_dir / "chromium"
+        env = dict(os.environ, PATH=f"{self.run_dir}:{os.environ['PATH']}", TMPDIR=str(self.run_dir))
+
+        def run_probe():
+            return subprocess.run(["bash", str(probe), str(assets)], env=env, text=True, capture_output=True)
+
+        for asset in ("ux-preview.html", "ux-sandbox/runtime.js"):
+            result = run_probe()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"Missing UX preview asset {assets / asset}", result.stderr)
+            write(assets / asset, "present")
+
+        write(chromium, "#!/bin/sh\necho '<title>42</title>'\nexit 1\n")
+        chromium.chmod(0o755)
+        self.assertNotEqual(run_probe().returncode, 0)
+        write(chromium, "#!/bin/sh\necho '<title>wrong</title>'\n")
+        self.assertNotEqual(run_probe().returncode, 0)
+        write(chromium, "#!/bin/sh\necho '<title>42</title>'\n")
+        result = run_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse(list(self.run_dir.glob("tmp.*")))
+
     def test_unrestricted_mode_requires_a_pinned_image_id(self):
         bad = dict(self.config, command_execution="unrestricted")
         bad.pop("image_id")
@@ -360,6 +420,16 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
                 self.assertFalse(export.exists())
                 target[key] = original
 
+    def test_start_script_refuses_host_preview(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        result = subprocess.run(
+            ["bash", str(script), "start", "--name", "host-run", "--image", "gents-eval:abc",
+             "--target", str(self.run_dir / "targets" / "replica-a.json"), "--require-ux-preview"],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--require-ux-preview requires --command-execution unrestricted", result.stderr)
+
     def test_start_script_stages_run_ladder_without_entrypoint(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
         repo = pathlib.Path(__file__).resolve().parents[3]
@@ -376,26 +446,30 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
             GENTS_EVAL_SUITES_DIR=str(self.fixtures),
         )
-        started = subprocess.run(
-            ["bash", str(script), "start", "--name", "host-run", "--image", "gents-eval:abc",
-             "--target", str(self.run_dir / "targets" / "replica-a.json"),
-             "--suite", "s1", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
-             "--target-sampling", "--gents-bin", str(self.fake_gents),
-             "--command-execution", "unrestricted", "--require-ux-preview"],
-            env=env, capture_output=True, text=True,
-        )
-        self.assertEqual(started.returncode, 0, started.stderr)
-        staged = self.run_dir.parent / "host-run"
-        self.assertTrue((staged / "launcher" / "run-ladder.sh").is_file())
-        self.assertFalse((staged / "launcher" / "entrypoint.sh").exists())
-        cfg = json.loads((staged / "run.json").read_text())
-        self.assertEqual(cfg["order"], "lexical")
-        self.assertTrue(cfg["export_jsonl"])
-        self.assertTrue(cfg["target_sampling"])
-        self.assertIs(cfg["require_ux_preview"], True)
-        self.assertEqual(cfg["agent_memory"], "off")
-        self.assertEqual(cfg["scope"], "auto")
-        self.assertEqual(cfg["gents_bin"], str(self.fake_gents))
+        for name, preview in (
+            ("host-run", []),
+            ("preview-run", ["--command-execution", "unrestricted", "--require-ux-preview"]),
+        ):
+            started = subprocess.run(
+                ["bash", str(script), "start", "--name", name, "--image", "gents-eval:abc",
+                 "--target", str(self.run_dir / "targets" / "replica-a.json"),
+                 "--suite", "s1", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
+                 "--target-sampling", "--gents-bin", str(self.fake_gents),
+                 *preview],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(started.returncode, 0, started.stderr)
+            staged = self.run_dir.parent / name
+            self.assertTrue((staged / "launcher" / "run-ladder.sh").is_file())
+            self.assertFalse((staged / "launcher" / "entrypoint.sh").exists())
+            cfg = json.loads((staged / "run.json").read_text())
+            self.assertEqual(cfg["order"], "lexical")
+            self.assertTrue(cfg["export_jsonl"])
+            self.assertTrue(cfg["target_sampling"])
+            self.assertIs(cfg["require_ux_preview"], bool(preview))
+            self.assertEqual(cfg["agent_memory"], "off")
+            self.assertEqual(cfg["scope"], "auto")
+            self.assertEqual(cfg["gents_bin"], str(self.fake_gents))
 
     def test_scope_validation_and_unrestricted_refusal(self):
         write(self.run_dir / "run.json", {**self.config, "scope": "pooled"})

@@ -335,6 +335,22 @@ mod tests {
     }
 
     #[test]
+    fn batch_help_advertises_the_preview_requirement_to_the_container_launcher() {
+        use clap::CommandFactory;
+        let mut cli = crate::cli::Cli::command();
+        let batch = cli
+            .find_subcommand_mut("utils")
+            .and_then(|utils| utils.find_subcommand_mut("eval"))
+            .and_then(|eval| eval.find_subcommand_mut("batch"))
+            .unwrap();
+        assert!(batch
+            .render_long_help()
+            .to_string()
+            .split_whitespace()
+            .any(|word| word == "require_ux_preview"));
+    }
+
+    #[test]
     fn containerized_launchers_reach_run_arguments_through_their_environment() {
         use clap::CommandFactory;
         let cli = crate::cli::Cli::command();

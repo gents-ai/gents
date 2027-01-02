@@ -363,7 +363,7 @@ class Run:
         self.target_sampling = self.config.get("target_sampling", False)
         if not isinstance(self.target_sampling, bool):
             raise ValueError("target_sampling must be a boolean")
-        self.require_ux_preview = self.config["require_ux_preview"]
+        self.require_ux_preview = self.config.get("require_ux_preview")
         if not isinstance(self.require_ux_preview, bool):
             raise ValueError("require_ux_preview must be a boolean")
         if self.require_ux_preview and self.config["command_execution"] != "unrestricted":
@@ -409,6 +409,18 @@ class Run:
             subprocess.run(["docker", "rm", "-f", container_id], capture_output=True)
         extracted.chmod(0o755)
         return extracted
+
+    def require_preview_support(self):
+        try:
+            help_text = subprocess.run(
+                [str(self.gents_bin), "utils", "eval", "batch", "--help"],
+                capture_output=True, text=True, check=True,
+                env={key: os.environ[key] for key in HOST_ENV_ALLOWLIST if key in os.environ},
+            ).stdout
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise ValueError(f"cannot check preview support in {self.gents_bin}: {error}") from error
+        if "require_ux_preview" not in help_text.split():
+            raise ValueError(f"{self.gents_bin} does not support require_ux_preview; rebuild the eval image")
 
     def completed(self):
         slots = self.dir / "slots"
@@ -787,6 +799,9 @@ class Run:
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, 65536) if hard != resource.RLIM_INFINITY else 65536, hard))
         try:
+            if self.require_ux_preview:
+                self.gents_bin = self.resolve_gents_bin()
+                self.require_preview_support()
             slots = self.plan()
             pending = [slot_id for slot_id in slots if not self.done(slot_id)]
             if pending:
@@ -796,7 +811,8 @@ class Run:
                         self.docker("image", "inspect", "--format", "{{.Id}}", image_id)
                     except subprocess.CalledProcessError as error:
                         raise SystemExit(f"pinned image {image_id} is unavailable: {error.stderr.strip()}") from error
-                self.gents_bin = self.resolve_gents_bin()
+                if self.gents_bin is None:
+                    self.gents_bin = self.resolve_gents_bin()
             workers = len(self.replicas) * self.config["per_replica"]
             at_once = min(workers, self.config.get("max_running") or workers)
             self.admission = threading.BoundedSemaphore(at_once)
