@@ -36,7 +36,7 @@ fn filed_under(parent: &str) -> Vec<(&'static str, String)> {
 }
 
 /// `caller` decides and lists, so its own rights bound the removal; `node`
-/// holds the permission to purge and reads every marker.
+/// holds the permission to purge.
 pub async fn remove_closed(
     caller: &ConfigAccess,
     node: &ConfigAccess,
@@ -55,7 +55,14 @@ pub async fn remove_closed(
                         .iter()
                         .find(|named| named.session_doc_id == session.doc_id)
                     {
-                        named.push((closed.clone(), session.row.delete));
+                        let remove = session.row.delete
+                            && crate::session::interrupt_marker::may_remove_in_txn(
+                                txn,
+                                &session.doc_id,
+                                closed.closing,
+                            )
+                            .await?;
+                        named.push((closed.clone(), remove));
                     }
                 }
                 Ok(Some(named))
@@ -67,8 +74,8 @@ pub async fn remove_closed(
             node_did: input.node_did.clone(),
         })?;
     let mut removal = SessionRemoval::default();
-    for (session, delete) in confirmed {
-        if !delete || !may_remove(node, &session).await? {
+    for (session, remove) in confirmed {
+        if !remove {
             removal.kept.push(session.session_id);
             continue;
         }
@@ -83,24 +90,6 @@ pub async fn remove_closed(
         removal.removed.push(session.session_id);
     }
     Ok(removal)
-}
-
-async fn may_remove(
-    node: &ConfigAccess,
-    session: &ClosedSession,
-) -> Result<bool, SessionOperationError> {
-    node.transact_readonly("session.confirm_closed", |txn| {
-        Box::pin(async move {
-            crate::session::interrupt_marker::may_remove_in_txn(
-                txn,
-                &session.session_doc_id,
-                session.closing,
-            )
-            .await
-        })
-    })
-    .await
-    .map_err(SessionOperationError::passthrough)
 }
 
 /// Closes and removes the named sessions through the running node. After an

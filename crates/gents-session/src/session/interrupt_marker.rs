@@ -188,7 +188,8 @@ pub async fn reopen_in_txn(
 }
 
 /// Whether a run may remove the session: its closing stands, or the marker is
-/// already gone. Only a reader of every marker may ask.
+/// already gone. Ask as a reader of the session, who reads its marker too
+/// (`SessionInterrupt.the_marker_is_read_by_the_session_readers`).
 pub async fn may_remove_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
