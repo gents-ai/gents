@@ -42,29 +42,38 @@ async fn per_request_store_growth_follows_new_content_not_history() {
     let agent = boot_agent(&db, &actors).await;
     let node_did = agent.node_did.clone();
 
-    for session in 0..SESSIONS {
-        for turn in 0..TURNS {
-            let marker = turn_marker(session, turn);
-            complete_request(
-                &actors,
-                &format!("req-{marker}"),
-                &session_id(session),
-                &prompt(&marker),
-                started,
-            )
-            .await;
+    let sessions_fut = futures::future::join_all((0..SESSIONS).map(|session| {
+        let actors = &actors;
+        async move {
+            let sid = session_id(session);
+            for turn in 0..TURNS {
+                let marker = turn_marker(session, turn);
+                complete_request(
+                    actors,
+                    &format!("req-{marker}"),
+                    &sid,
+                    &prompt(&marker),
+                    started,
+                )
+                .await;
+            }
         }
-    }
-    for (marker, _) in output_only_streams() {
-        complete_request(
-            &actors,
-            &format!("req-{marker}"),
-            &format!("session-{marker}"),
-            &format!("{marker}: answer without tools."),
-            started,
-        )
-        .await;
-    }
+    }));
+    let output_only_fut =
+        futures::future::join_all(output_only_streams().into_iter().map(|(marker, _)| {
+            let actors = &actors;
+            async move {
+                complete_request(
+                    actors,
+                    &format!("req-{marker}"),
+                    &format!("session-{marker}"),
+                    &format!("{marker}: answer without tools."),
+                    started,
+                )
+                .await;
+            }
+        }));
+    let (_, _) = futures::future::join(sessions_fut, output_only_fut).await;
     agent.shutdown().await;
     let fixture = into_fixture(actors);
     db.simulate_process_crash().await.expect("flush workload");

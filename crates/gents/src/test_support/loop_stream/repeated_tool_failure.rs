@@ -57,19 +57,42 @@ impl ToolDyn for RepeatProbe {
     }
 }
 
-pub async fn tool_call_rows(
+async fn query_tool_call_rows(
     reader: &gents_store::config_client::ConfigAccess,
+    request_id: Option<&str>,
 ) -> Vec<serde_json::Value> {
-    let response = reader
-        .execute(
-            "query { AgentToolCall { _docID tool_call_id lifecycle_state tool_failure_class } }",
-        )
-        .await
-        .unwrap();
+    let response = match request_id {
+        Some(request_id) => reader
+            .execute_with_variables(
+                "query($request_id: String!) { AgentToolCall(filter: { request_id: { _eq: $request_id } }) { _docID tool_call_id lifecycle_state tool_failure_class } }",
+                &serde_json::json!({ "request_id": request_id }),
+            )
+            .await
+            .unwrap(),
+        None => reader
+            .execute(
+                "query { AgentToolCall { _docID tool_call_id lifecycle_state tool_failure_class } }",
+            )
+            .await
+            .unwrap(),
+    };
     response["data"]["AgentToolCall"]
         .as_array()
         .unwrap()
         .clone()
+}
+
+pub async fn tool_call_rows(
+    reader: &gents_store::config_client::ConfigAccess,
+) -> Vec<serde_json::Value> {
+    query_tool_call_rows(reader, None).await
+}
+
+pub async fn tool_call_rows_for_request(
+    reader: &gents_store::config_client::ConfigAccess,
+    request_id: &str,
+) -> Vec<serde_json::Value> {
+    query_tool_call_rows(reader, Some(request_id)).await
 }
 
 pub fn repeat_call(
