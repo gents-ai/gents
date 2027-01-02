@@ -53,7 +53,13 @@ impl PackInstaller {
             _ => None,
         };
         let mut prepared = packs
-            .prepare_documents(args, distribution, &dependencies, provisioner.as_ref())
+            .prepare_documents(
+                args,
+                distribution,
+                &dependencies,
+                commit,
+                provisioner.as_ref(),
+            )
             .await?;
         if commit && !move_pin_tools.is_empty() {
             prepared
@@ -181,7 +187,7 @@ impl PackInstaller {
                 "dependency_inference": (!prepared.dependency_inference.is_empty()).then_some(&prepared.dependency_inference),
                 "dependencies": (!dependency_receipts.is_empty()).then_some(&dependency_receipts),
                 "schemas": schemas.iter().map(schema_summary).collect::<anyhow::Result<Vec<_>>>()?,
-                "materialized_ids": NodePacks::materialized_ids(&prepared)?,
+                "materialized_ids": prepared.materialized_ids()?,
                 "source": distribution.source(), "artifact_digest": distribution.digest(),
                 "registry_artifact_digest": distribution.registry_artifact_digest(),
             }

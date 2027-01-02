@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::resolved_pack::ResolvedPack;
 use crate::pack::wire_subject::{fill_id, IdPart};
 
-/// What `load_pack_authoring_config` writes for an agent slot's DID.
-const SLOT_STAND_IN: &str = "did:pack:slot:";
+use crate::pack::agent_bindings::SLOT_STAND_IN;
 
 /// The ids of the documents a pack's configuration yields that a wire reads
 /// (`Configuration.PackApproval.yields`).

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::pack::installation::PackSourceExt as _;
+use crate::pack::installation::{PackSourceExt as _, Preparation};
 use anyhow::{Context, Result};
 use gents_fs_runner::beneath::{Kind, Located};
 use serde_json::{json, Value};
@@ -572,6 +572,7 @@ impl<'a> NodePacks<'a> {
         change: &PackChangeInput,
         distribution: &Distribution,
         dependencies: &[Distribution],
+        commit: bool,
         provisioner: Option<&AgentProvisioner<'_>>,
     ) -> Result<PreparedDocumentPackInstall> {
         let environment = |name: &str| {
@@ -582,7 +583,12 @@ impl<'a> NodePacks<'a> {
                 name,
             )
         };
-        let mut prepared = super::prepare_document_pack_archive_with_provisioner(
+        let preparation = if commit {
+            Preparation::Install(provisioner)
+        } else {
+            Preparation::Review(provisioner)
+        };
+        let mut prepared = super::installation::prepare_document_pack_archive_inputs(
             &crate::pack::InstallTarget {
                 access: self.access,
                 owner: self.node_did,
@@ -600,7 +606,7 @@ impl<'a> NodePacks<'a> {
             },
             InstalledVia::SelfConfig,
             self.grants_authority,
-            provisioner,
+            preparation,
         )
         .await?;
         for source in std::iter::once(distribution).chain(dependencies) {
@@ -639,17 +645,6 @@ impl<'a> NodePacks<'a> {
                 .push(gents_store::config_client::preview_schema_install(self.access, &sdl).await?);
         }
         Ok(schemas)
-    }
-
-    /// The logical IDs `prepared` materializes, by collection.
-    pub fn materialized_ids(
-        prepared: &PreparedDocumentPackInstall,
-    ) -> Result<BTreeMap<String, Vec<String>>> {
-        let mut materialized = BTreeMap::<String, Vec<String>>::new();
-        for (collection, id) in super::pack_document_digests(&prepared.config)?.into_keys() {
-            materialized.entry(collection).or_default().push(id);
-        }
-        Ok(materialized)
     }
 
     /// Installs a prepared documents pack and returns its receipt and the

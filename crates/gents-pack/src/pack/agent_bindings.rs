@@ -34,6 +34,7 @@ impl<'a> AgentProvisioner<'a> {
 }
 
 pub(super) struct PackBindingInputs<'a, 'b> {
+    pub commit: bool,
     pub available: &'a BTreeMap<String, PackAgentBindings>,
     pub provisioner: Option<&'a AgentProvisioner<'b>>,
     pub hosted: Option<&'a PackAgentBindings>,
@@ -306,12 +307,88 @@ pub async fn load_pack_install_config_with_provisioner(
         environment,
         installed_via,
         PackBindingInputs {
+            commit: true,
             available: &available,
             provisioner,
             hosted: None,
         },
     )
     .await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AgentSlotAction {
+    Retain,
+    Bind,
+    Review,
+    Provision,
+}
+
+fn agent_slot_action(recorded: bool, supplied: bool, commit: bool) -> AgentSlotAction {
+    if recorded {
+        AgentSlotAction::Retain
+    } else if supplied {
+        AgentSlotAction::Bind
+    } else if commit {
+        AgentSlotAction::Provision
+    } else {
+        AgentSlotAction::Review
+    }
+}
+
+async fn provision_slot(
+    access: &ConfigAccess,
+    options: &PackInstallOptions,
+    installed_via: InstalledVia,
+    provisioner: Option<&AgentProvisioner<'_>>,
+) -> Result<AgentIdentityBinding> {
+    let binding = if installed_via == InstalledVia::SelfConfig {
+        let provisioner = provisioner.context(
+            "pack agent creation requires the selected Agent signer and runtime identity",
+        )?;
+        gents_store::identity::provision_agent_identity_for_agent(
+            provisioner.node,
+            provisioner.runtime,
+            provisioner
+                .actor
+                .context("pack installation requires the selected Agent signer")?,
+            provisioner
+                .selected_agent_did
+                .context("pack installation requires the selected Agent DID")?,
+        )
+        .await?
+    } else {
+        match access {
+            ConfigAccess::Local(local) => {
+                anyhow::ensure!(
+                    local.node().node_identity_did() == Some(options.node_did.as_str()),
+                    "agent provisioning requires the selected node's runtime"
+                );
+                let root = provisioner
+                    .context("local pack agent creation requires the held runtime identity")?
+                    .runtime;
+                anyhow::ensure!(
+                    root.did() == options.node_did,
+                    "runtime identity does not match the selected Node"
+                );
+                let caller = local
+                    .identity()
+                    .context("local pack agent creation requires an authenticated caller")?;
+                gents_store::identity::provision_agent_identity_authorized(
+                    local.node(),
+                    root,
+                    caller,
+                )
+                .await?
+            }
+            ConfigAccess::Graphql(endpoint) => {
+                gents_store::identity::provision_agent_identity_remote(endpoint, &options.node_did)
+                    .await?
+            }
+        }
+    };
+    Ok(binding)
 }
 
 pub(super) async fn load_pack_install_config_with_dependencies(
@@ -324,6 +401,7 @@ pub(super) async fn load_pack_install_config_with_dependencies(
     bindings: PackBindingInputs<'_, '_>,
 ) -> Result<BoundPackConfig> {
     let PackBindingInputs {
+        commit,
         available,
         provisioner,
         hosted,
@@ -339,14 +417,11 @@ pub(super) async fn load_pack_install_config_with_dependencies(
         super::installation::read_agent_bindings(access, &options.node_did, &coordinate).await?;
     let mut provisioned = PackAgentBindings::new();
     for slot in &slots {
-        if recorded.contains_key(slot) {
-            continue;
-        }
-        let original = match hosted {
-            Some(_) => None,
-            None => {
-                explicit_binding(access, &options.node_did, &coordinate, slot, environment).await?
-            }
+        let retained = recorded.contains_key(slot);
+        let original = if retained || hosted.is_some() {
+            None
+        } else {
+            explicit_binding(access, &options.node_did, &coordinate, slot, environment).await?
         };
         if let Some(original) = &original {
             anyhow::ensure!(
@@ -359,61 +434,30 @@ pub(super) async fn load_pack_install_config_with_dependencies(
                 original.agent_did
             );
         }
-        let binding = if let Some(original) = original {
-            original
-        } else if let Some(hosted) = hosted {
-            hosted
-                .get(slot)
-                .with_context(|| format!("hosted pack is missing agent slot {slot:?}"))?
-                .clone()
-        } else if installed_via == InstalledVia::SelfConfig {
-            let provisioner = provisioner.context(
-                "pack agent creation requires the selected Agent signer and runtime identity",
-            )?;
-            gents_store::identity::provision_agent_identity_for_agent(
-                provisioner.node,
-                provisioner.runtime,
-                provisioner
-                    .actor
-                    .context("pack installation requires the selected Agent signer")?,
-                provisioner
-                    .selected_agent_did
-                    .context("pack installation requires the selected Agent DID")?,
-            )
-            .await?
-        } else {
-            match access {
-                ConfigAccess::Local(local) => {
-                    anyhow::ensure!(
-                        local.node().node_identity_did() == Some(options.node_did.as_str()),
-                        "agent provisioning requires the selected node's runtime"
-                    );
-                    let root = provisioner
-                        .context("local pack agent creation requires the held runtime identity")?
-                        .runtime;
-                    anyhow::ensure!(
-                        root.did() == options.node_did,
-                        "runtime identity does not match the selected Node"
-                    );
-                    let caller = local
-                        .identity()
-                        .context("local pack agent creation requires an authenticated caller")?;
-                    gents_store::identity::provision_agent_identity_authorized(
-                        local.node(),
-                        root,
-                        caller,
-                    )
-                    .await?
+        let binding =
+            match agent_slot_action(retained, original.is_some() || hosted.is_some(), commit) {
+                AgentSlotAction::Retain => continue,
+                AgentSlotAction::Bind => match hosted {
+                    Some(hosted) => hosted
+                        .get(slot)
+                        .with_context(|| format!("hosted pack is missing agent slot {slot:?}"))?
+                        .clone(),
+                    None => original.context("missing supplied agent binding")?,
+                },
+                AgentSlotAction::Review => {
+                    let reference = slot_reference(&format!(
+                        "{}:{}:{slot}",
+                        manifest.metadata.namespace, manifest.name
+                    ));
+                    AgentIdentityBinding {
+                        agent_did: reference.clone(),
+                        creation_nonce: reference,
+                    }
                 }
-                ConfigAccess::Graphql(endpoint) => {
-                    gents_store::identity::provision_agent_identity_remote(
-                        endpoint,
-                        &options.node_did,
-                    )
-                    .await?
+                AgentSlotAction::Provision => {
+                    provision_slot(access, options, installed_via, provisioner).await?
                 }
-            }
-        };
+            };
         provisioned.insert(slot.clone(), binding);
     }
     let plan = plan_agent_bindings(&recorded, &slots, &provisioned)?;
@@ -604,7 +648,12 @@ impl AuthoredPackConfig {
     }
 }
 
-/// A slot's DID variable reads as a stand-in offline, where no Agent exists.
+pub(super) const SLOT_STAND_IN: &str = "did:pack:slot:";
+
+fn slot_reference(slot: &str) -> String {
+    format!("{SLOT_STAND_IN}{slot}")
+}
+
 fn authoring_environment<'a>(
     authored: &'a [String],
     environment: &'a dyn Fn(&str) -> Option<String>,
@@ -613,7 +662,7 @@ fn authoring_environment<'a>(
         Some(slot) => authored
             .iter()
             .any(|authored| authored == slot)
-            .then(|| format!("did:pack:slot:{slot}")),
+            .then(|| slot_reference(slot)),
         None => environment(name),
     }
 }

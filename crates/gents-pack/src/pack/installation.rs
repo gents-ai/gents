@@ -26,8 +26,9 @@ mod hosted;
 mod pin_migration;
 mod publication_fence;
 pub use documents::declared_collections;
-pub(crate) use documents::{
-    policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
+pub(crate) use documents::{policy_paths, sdl_paths, StageRecord};
+pub(in crate::pack) use documents::{
+    prepare_document_pack_archive_inputs, prepare_document_pack_review, Preparation,
 };
 pub use pin_migration::{
     dangling_pin_tools, move_pin, pin_handoff, plan_archive_pins, plan_archive_pins_for_home,

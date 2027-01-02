@@ -44,6 +44,13 @@ fn encode_bindings(bindings: &PackAgentBindings) -> Vec<BindingRow> {
 }
 
 #[test]
+fn agent_slot_action_matches_lean() {
+    gents_lean_vocab::families::pack_operations_agent_slot_action::replay(|i| {
+        agent_slot_action(i.recorded, i.supplied, i.commit)
+    });
+}
+
+#[test]
 fn binding_plan_matches_lean() {
     gents_lean_vocab::families::contracts_pack_installation_identity_plan::replay(|i| {
         let recorded: Vec<BindingRow> = recode(&i.recorded);
@@ -520,6 +527,53 @@ fn archive(manifest: &PackManifest, config: &Value) -> super::super::archive::Pa
 }
 
 #[nuclei::test]
+async fn review_resolves_slots_without_a_provisioning_endpoint() {
+    let (_directory, root, node, access) = fixture().await;
+    let dependency = archive(&manifest("dependency"), &config("Dependency worker"));
+    let mut parent = manifest("parent");
+    parent.metadata.dependencies = vec!["fixture/dependency".into()];
+    let mut authored = config("Parent worker");
+    authored["tasks"][0]["task_id"] = json!("parent-work");
+    authored["tasks"][0]["agent_did"] = json!("gents:agent-slot:fixture/dependency#worker");
+    authored["agent_targets"][0]["target_id"] = json!("parent-target");
+    let archive = archive(&parent, &authored);
+    let target = crate::pack::InstallTarget {
+        access: &access,
+        owner: root.did(),
+        plugin_home: None,
+    };
+    let graph = crate::pack::PackGraphInputs {
+        dependencies: &[&dependency],
+        requested: &BTreeMap::from([("model".into(), "profile".into())]),
+        environment: &|_| None,
+        overrides: &Default::default(),
+    };
+    let review =
+        super::super::installation::prepare_document_pack_review(&target, &archive, &graph)
+            .await
+            .unwrap();
+    let parent = &review.agent_bindings["worker"];
+    let dependency = &review.dependencies[0].agent_bindings["worker"];
+    assert_ne!(parent.agent_did, dependency.agent_did);
+    assert_eq!(review.config.tasks[0].agent_did, dependency.agent_did);
+    assert_eq!(review.config.agents[0].agent_did, parent.agent_did);
+    let documents =
+        super::super::install_review::documents_by_slot(&review, &Default::default()).unwrap();
+    let task = documents
+        .iter()
+        .find(|document| document["id"] == "parent-work")
+        .unwrap();
+    assert_eq!(task["content"]["agent_did"], "fixture/dependency#worker");
+    let agent = documents
+        .iter()
+        .find(|document| document["collection"] == "Agent")
+        .unwrap();
+    assert_eq!(agent["id"], "worker");
+    assert!(agent["content"].get("creation_nonce").is_none());
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
 async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
     let (_directory, root, node, access) = fixture().await;
     let dependency = archive(&manifest("dependency"), &config("Dependency worker"));
@@ -539,7 +593,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
         selected_agent_did: None,
         node_binding: None,
     };
-    let prepared = super::super::prepare_document_pack_archive_with_provisioner(
+    let prepared = super::super::installation::prepare_document_pack_archive_inputs(
         &crate::pack::InstallTarget {
             access: &local,
             owner: root.did(),
@@ -554,7 +608,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
         }, overrides: &Default::default() },
         InstalledVia::Operator,
         false,
-        Some(&provisioner),
+        super::super::installation::Preparation::Install(Some(&provisioner)),
     )
     .await
     .unwrap();
