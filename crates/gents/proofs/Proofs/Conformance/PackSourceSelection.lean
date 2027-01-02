@@ -1,6 +1,8 @@
-import Proofs.Conformance.Contracts.Json.Helpers
+import Proofs.Conformance.Family
 
 namespace Conformance.PackSourceSelection
+
+open Lean
 
 def select (sameDigest : Bool) (prior proposed : Option String) : Option String :=
   if sameDigest && (proposed.isNone || proposed == some "installed") then prior else proposed
@@ -8,19 +10,19 @@ def select (sameDigest : Bool) (prior proposed : Option String) : Option String 
 theorem installed_keeps_prior (prior : Option String) :
     select true prior (some "installed") = prior := by simp [select]
 
-private def jsonOption : Option String → String
-  | none => "null"
-  | some value => Conformance.Contracts.jsonString value
+structure SelectionInput where
+  sameDigest : Bool
+  prior : Option String
+  proposed : Option String
+  deriving ToJson
 
-def casesJson : String :=
-  Conformance.Contracts.jsonArray <|
+@[conformance_family]
+def selection : Conformance.Family SelectionInput (Option String) where
+  inputs :=
     [false, true].flatMap fun sameDigest =>
-      [none, some "registry"].flatMap fun prior =>
-        [none, some "installed", some "store"].map fun proposed =>
-          "{\"same_digest\":" ++ toString sameDigest ++
-          ",\"prior\":" ++ jsonOption prior ++ ",\"proposed\":" ++ jsonOption proposed ++
-          ",\"selected\":" ++ jsonOption (select sameDigest prior proposed) ++ "}"
+      ([none, some "registry"] : List (Option String)).flatMap fun prior =>
+        ([none, some "installed", some "store"] : List (Option String)).map fun proposed =>
+          { sameDigest, prior, proposed }
+  model := fun i => select i.sameDigest i.prior i.proposed
 
 end Conformance.PackSourceSelection
-
-def main : IO Unit := IO.println Conformance.PackSourceSelection.casesJson

@@ -1,9 +1,11 @@
 import Proofs.ToolCalls.PluginJob.Adoption
-import Lean
+import Proofs.Conformance.Family
+
+namespace Conformance.JobRead
 
 open Lean PluginJob
 
-def stateName : JobState → String
+private def stateName : JobState → String
   | .running => "running"
   | .paused => "paused"
   | .awaitingUser => "awaiting_user"
@@ -12,26 +14,51 @@ def stateName : JobState → String
   | .cancelled => "cancelled"
   | .timedOut => "timed_out"
 
-def selectorJson : Except ReadSelectorError ReadSelector → Json
-  | .ok (.address session tool) => Json.mkObj [("kind", toJson "address"),
-      ("session_id", toJson session), ("tool_call_id", toJson tool)]
-  | .ok (.row row) => Json.mkObj [("kind", toJson "row"), ("row_doc_id", toJson row)]
-  | .error .invalidAddress => Json.mkObj [("kind", toJson "invalid_address")]
-  | .error .invalidSelector => Json.mkObj [("kind", toJson "invalid_selector")]
+structure SelectorInput where
+  address : Option String
+  rowDocId : Option String
+  deriving ToJson
 
-def selectorCases : List Json :=
-  let addresses := [none, some "", some "sess:call", some "sess:a:call", some "no-separator"]
-  let rows := [none, some "", some "row-id"]
-  addresses.flatMap fun address => rows.map fun row =>
-    Json.mkObj [("address", toJson address), ("row_doc_id", toJson row),
-      ("expected", selectorJson (selectRead address row))]
+structure SelectorOutput where
+  kind : String
+  sessionId : Option String := none
+  toolCallId : Option String := none
+  rowDocId : Option String := none
+  deriving ToJson
 
-def filterCases : List Json :=
-  let inputs : List (Option (List JobState)) :=
-    [none, some [], some [.paused], some [.running, .completed]]
-  inputs.map fun states => Json.mkObj [
-    ("states", toJson (states.map (List.map stateName))),
-    ("expected", toJson ((readStates states).map stateName))]
+private def selectorOutput : Except ReadSelectorError ReadSelector → SelectorOutput
+  | .ok (.address session tool) =>
+      { kind := "address", sessionId := some session, toolCallId := some tool }
+  | .ok (.row row) => { kind := "row", rowDocId := some row }
+  | .error .invalidAddress => { kind := "invalid_address" }
+  | .error .invalidSelector => { kind := "invalid_selector" }
 
-def main : IO Unit := IO.println (Json.mkObj [
-  ("selectors", toJson selectorCases), ("filters", toJson filterCases)]).compress
+@[conformance_family]
+def selectors : Conformance.Family SelectorInput SelectorOutput where
+  inputs :=
+    ([none, some "", some "sess:call", some "sess:a:call", some "no-separator"] : List (Option String)).flatMap fun address =>
+      ([none, some "", some "row-id"] : List (Option String)).map fun rowDocId =>
+        { address, rowDocId }
+  model := fun i => selectorOutput (selectRead i.address i.rowDocId)
+
+structure FilterInput where
+  states : Option (List String)
+  deriving ToJson
+
+private def parseState : String → JobState
+  | "running" => .running
+  | "paused" => .paused
+  | "awaiting_user" => .awaitingUser
+  | "completed" => .completed
+  | "failed" => .failed
+  | "cancelled" => .cancelled
+  | _ => .timedOut
+
+@[conformance_family]
+def filters : Conformance.Family FilterInput (List String) where
+  inputs :=
+    ([none, some [], some [.paused], some [.running, .completed]] : List (Option (List JobState))).map fun states =>
+      { states := states.map (List.map stateName) }
+  model := fun i => (readStates (i.states.map (List.map parseState))).map stateName
+
+end Conformance.JobRead

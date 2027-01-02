@@ -2,7 +2,6 @@ use super::*;
 use axum::{body::Body, http::Uri};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
-use serde::Deserialize;
 use serde_json::Value;
 
 fn request(host: &str) -> Request {
@@ -449,149 +448,162 @@ async fn complete_http_router_refuses_foreign_hosts_and_preserves_operator_autho
     node.shutdown().await.expect("node shutdown");
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Case {
+async fn observe_http_access(
+    f: &Fixture,
     authority_matches: bool,
-    surface: String,
-    identity: String,
-    decision: String,
-    reads_as: Option<String>,
+    surface: &str,
+    identity_name: &str,
+) -> (String, Option<String>) {
+    let path = match surface {
+        "bootstrap" => "/status",
+        "operator" => "/activation",
+        "snapshot" => "/fleet/slots",
+        _ => panic!("unknown surface"),
+    };
+    let mut request = f.get(path);
+    let identity = match identity_name {
+        "operator" => Some(&f.owner),
+        "other" => Some(&f.other),
+        "admin" => Some(&f.admin),
+        "anonymous" => None,
+        _ => panic!("unknown identity"),
+    };
+    let mut bearer = None;
+    if let Some(identity) = identity {
+        let authorization = principal_endpoint(format!("{}/api/v0/graphql", f.endpoint), identity)
+            .runtime_authorization()
+            .await
+            .unwrap()
+            .unwrap();
+        request = request.header(header::AUTHORIZATION, &authorization);
+        bearer = Some(authorization);
+    }
+    f.query_bearers.lock().unwrap().clear();
+    if !authority_matches {
+        request = request.header(header::HOST, "attacker.example:9191");
+    }
+    let queries_before = f.queries.load(std::sync::atomic::Ordering::SeqCst);
+    let response = request.send().await.unwrap();
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let status = response.status();
+    let www_authenticate = response
+        .headers()
+        .get(header::WWW_AUTHENTICATE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bearers = f.query_bearers.lock().unwrap().clone();
+    let queries_after = f.queries.load(std::sync::atomic::Ordering::SeqCst);
+    if path == "/fleet/slots" {
+        let decision = match status {
+            StatusCode::MISDIRECTED_REQUEST => "misdirected",
+            StatusCode::UNAUTHORIZED => {
+                assert_eq!(www_authenticate.as_deref(), Some("Bearer"));
+                "unauthorized"
+            }
+            StatusCode::FORBIDDEN => "forbidden",
+            StatusCode::OK => "operator",
+            other => panic!("unexpected /fleet/slots status {other}"),
+        };
+        let reads_as = if decision == "operator" {
+            assert!(!bearers.is_empty(), "the slot snapshot is read");
+            assert!(
+                bearers.iter().all(|seen| Some(seen) == bearer.as_ref()),
+                "the slot snapshot reads as its caller {identity_name}: {bearers:?}"
+            );
+            Some(identity_name.to_owned())
+        } else {
+            assert!(bearers.is_empty(), "refused snapshots read nothing");
+            assert_eq!(
+                queries_after, queries_before,
+                "refused snapshots must not query as the node"
+            );
+            None
+        };
+        (decision.to_owned(), reads_as)
+    } else {
+        let body: Value = response.json().await.unwrap();
+        let decision = match status {
+            StatusCode::MISDIRECTED_REQUEST => "misdirected",
+            StatusCode::UNAUTHORIZED => {
+                assert_eq!(www_authenticate.as_deref(), Some("Bearer"));
+                assert_eq!(body["error"], "Runtime operator authorization is required.");
+                "unauthorized"
+            }
+            StatusCode::FORBIDDEN => "forbidden",
+            StatusCode::SERVICE_UNAVAILABLE if path == "/activation" => "operator",
+            StatusCode::OK if path == "/status" && body.get("home").is_some() => "operator",
+            StatusCode::OK if path == "/status" => "bootstrap",
+            other => panic!("unexpected {path} status {other}: {body}"),
+        };
+        let reads_as = if decision == "operator" && path == "/status" {
+            assert_eq!(body["home"], "/private/operator/home");
+            assert_eq!(body["tool_root"], "/private/operator/workspace");
+            assert!(!bearers.is_empty(), "private status reads the node's data");
+            assert!(
+                bearers.iter().all(|seen| Some(seen) == bearer.as_ref()),
+                "private status reads as its caller {identity_name}: {bearers:?}"
+            );
+            Some(identity_name.to_owned())
+        } else {
+            if decision != "operator" {
+                assert_eq!(
+                    queries_after, queries_before,
+                    "refused and bootstrap requests must not query as the node"
+                );
+            }
+            if decision == "bootstrap" {
+                assert_eq!(body["node_did"], f.owner.did());
+                assert!(body.get("enrollment").is_some());
+                assert!(body
+                    .get(gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD)
+                    .is_some());
+                for key in [
+                    "ok",
+                    "status",
+                    "home",
+                    "tool_root",
+                    "tool_root_error",
+                    "cli_tools",
+                    "agents",
+                    "backends",
+                    "runtimes",
+                    "context",
+                    "context_budget",
+                    "p2p",
+                    "error",
+                ] {
+                    assert!(body.get(key).is_none(), "private bootstrap field: {key}");
+                }
+            }
+            None
+        };
+        (decision.to_owned(), reads_as)
+    }
 }
 
 #[nuclei::test]
 async fn generated_http_access_cases_bind_real_bearers_and_router_dispatch() {
-    let stdout = nuclei::task::spawn_blocking(|| {
-        gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.HttpAccess:olean",
-            "Proofs/Conformance/HttpAccess.lean",
-        )
-    })
-    .await
-    .unwrap();
-    let cases: Vec<Case> = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(cases.len(), 24);
+    gents_lean_vocab::snapshot().await;
     let f = Fixture::start().await;
-    for case in cases {
-        let path = match case.surface.as_str() {
-            "bootstrap" => "/status",
-            "operator" => "/activation",
-            "snapshot" => "/fleet/slots",
-            _ => panic!("unknown surface"),
-        };
-        let mut request = f.get(path);
-        let identity = match case.identity.as_str() {
-            "operator" => Some(&f.owner),
-            "other" => Some(&f.other),
-            "admin" => Some(&f.admin),
-            "anonymous" => None,
-            _ => panic!("unknown identity"),
-        };
-        let mut bearer = None;
-        if let Some(identity) = identity {
-            let authorization =
-                principal_endpoint(format!("{}/api/v0/graphql", f.endpoint), identity)
-                    .runtime_authorization()
-                    .await
-                    .unwrap()
-                    .unwrap();
-            request = request.header(header::AUTHORIZATION, &authorization);
-            bearer = Some(authorization);
-        }
-        f.query_bearers.lock().unwrap().clear();
-        if !case.authority_matches {
-            request = request.header(header::HOST, "attacker.example:9191");
-        }
-        let queries_before = f.queries.load(std::sync::atomic::Ordering::SeqCst);
-        let response = request.send().await.unwrap();
-        let expected = match case.decision.as_str() {
-            "misdirected" => StatusCode::MISDIRECTED_REQUEST,
-            "unauthorized" => StatusCode::UNAUTHORIZED,
-            "forbidden" => StatusCode::FORBIDDEN,
-            "bootstrap" => StatusCode::OK,
-            "operator" if path == "/activation" => StatusCode::SERVICE_UNAVAILABLE,
-            "operator" => StatusCode::OK,
-            _ => panic!("unknown decision"),
-        };
-        assert_eq!(
-            response.status(),
-            expected,
-            "{} {} {}",
-            case.surface,
-            case.identity,
-            case.authority_matches
-        );
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        if case.decision == "unauthorized" {
-            assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
-        }
-        if path == "/fleet/slots" {
-            let bearers = f.query_bearers.lock().unwrap().clone();
-            if case.decision == "operator" {
-                assert_eq!(case.reads_as.as_deref(), Some(case.identity.as_str()));
-                assert!(!bearers.is_empty(), "the slot snapshot is read");
-                assert!(
-                    bearers.iter().all(|seen| Some(seen) == bearer.as_ref()),
-                    "the slot snapshot reads as its caller {}: {bearers:?}",
-                    case.identity
-                );
-            } else {
-                assert_eq!(case.reads_as, None);
-                assert!(bearers.is_empty(), "refused snapshots read nothing");
-            }
-            continue;
-        }
-        let body: Value = response.json().await.unwrap();
-        if case.decision == "operator" && path == "/status" {
-            assert_eq!(body["home"], "/private/operator/home");
-            assert_eq!(body["tool_root"], "/private/operator/workspace");
-            assert_eq!(case.reads_as.as_deref(), Some(case.identity.as_str()));
-            let bearers = f.query_bearers.lock().unwrap().clone();
-            assert!(!bearers.is_empty(), "private status reads the node's data");
-            assert!(
-                bearers.iter().all(|seen| Some(seen) == bearer.as_ref()),
-                "private status reads as its caller {}: {bearers:?}",
-                case.identity
-            );
-        }
-        if case.decision != "operator" {
-            assert_eq!(case.reads_as, None);
-        }
-        if case.decision != "operator" {
-            assert_eq!(
-                f.queries.load(std::sync::atomic::Ordering::SeqCst),
-                queries_before,
-                "refused and bootstrap requests must not query as the node"
-            );
-        }
-        if case.decision == "unauthorized" {
-            assert_eq!(body["error"], "Runtime operator authorization is required.");
-        }
-        if case.decision == "bootstrap" {
-            assert_eq!(body["node_did"], f.owner.did());
-            assert!(body.get("enrollment").is_some());
-            assert!(body
-                .get(gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD)
-                .is_some());
-            for key in [
-                "ok",
-                "status",
-                "home",
-                "tool_root",
-                "tool_root_error",
-                "cli_tools",
-                "agents",
-                "backends",
-                "runtimes",
-                "context",
-                "context_budget",
-                "p2p",
-                "error",
-            ] {
-                assert!(body.get(key).is_none(), "private bootstrap field: {key}");
-            }
-        }
+    for case in gents_lean_vocab::families::http_access_decision::cases() {
+        let (decision, _) = observe_http_access(
+            &f,
+            case.input.authority_matches,
+            &case.input.surface,
+            &case.input.identity,
+        )
+        .await;
+        case.check(decision);
+    }
+    for case in gents_lean_vocab::families::http_access_read_principal::cases() {
+        let (_, reads_as) = observe_http_access(
+            &f,
+            case.input.authority_matches,
+            &case.input.surface,
+            &case.input.identity,
+        )
+        .await;
+        case.check(reads_as);
     }
 }
 

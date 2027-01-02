@@ -1,5 +1,5 @@
 import Proofs.Session.NativeSpawn
-import Lean
+import Proofs.Conformance.Family
 
 /-! Generated native spawn cases: every platform and first/retry outcome pair,
 with the attempted paths and caller result derived by `NativeSpawn.run`. -/
@@ -11,10 +11,19 @@ private def platformName : Platform → String
   | .macos => "macos"
   | .other => "other"
 
+private def parsePlatform : String → Platform
+  | "macos" => .macos
+  | _ => .other
+
 private def outcomeName : Outcome → String
   | .ok => "ok"
   | .err .badDescriptor => "ebadf"
   | .err .other => "other"
+
+private def parseOutcome : String → Outcome
+  | "ok" => .ok
+  | "ebadf" => .err .badDescriptor
+  | _ => .err .other
 
 private def pathName : SpawnPath → String
   | .posixSpawn => "posix_spawn"
@@ -22,16 +31,30 @@ private def pathName : SpawnPath → String
 
 private def outcomes : List Outcome := [.ok, .err .badDescriptor, .err .other]
 
-private def caseJson (platform : Platform) (first retry : Outcome) : Json :=
-  let (paths, result) := run platform first retry
-  Json.mkObj [("platform", toJson (platformName platform)),
-    ("first", toJson (outcomeName first)), ("retry", toJson (outcomeName retry)),
-    ("paths", toJson (paths.map pathName)), ("result", toJson (outcomeName result))]
+structure SpawnInput where
+  platform : String
+  first : String
+  retry : String
+  deriving ToJson
 
-def casesJson : String :=
-  (toJson ([Platform.macos, .other].flatMap fun platform =>
-    outcomes.flatMap fun first => outcomes.map (caseJson platform first))).compress
+structure SpawnOutput where
+  paths : List String
+  result : String
+  deriving ToJson
+
+@[conformance_family]
+def spawn : Conformance.Family SpawnInput SpawnOutput where
+  inputs :=
+    [Platform.macos, .other].flatMap fun platform =>
+      outcomes.flatMap fun first =>
+        outcomes.map fun retry =>
+          {
+            platform := platformName platform
+            first := outcomeName first
+            retry := outcomeName retry
+          }
+  model := fun i =>
+    let (paths, result) := run (parsePlatform i.platform) (parseOutcome i.first) (parseOutcome i.retry)
+    { paths := paths.map pathName, result := outcomeName result }
 
 end Conformance.NativeSpawn
-
-def main : IO Unit := IO.println Conformance.NativeSpawn.casesJson

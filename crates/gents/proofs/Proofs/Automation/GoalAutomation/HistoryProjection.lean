@@ -15,7 +15,7 @@ structure Facts where
   parentCount : Nat
   metadataComplete : Bool
   assignmentWritten : Bool
-  deriving Lean.FromJson, Lean.ToJson, Repr
+  deriving Lean.ToJson, Repr
 
 def canReuse (facts : Facts) : Bool :=
   facts.parentCount == 1 && facts.metadataComplete && !facts.assignmentWritten
@@ -44,9 +44,5 @@ theorem projection_preserves_native_revision (facts : Facts) (parent native : Ve
     (sameAssignment : parent.assignment = native.assignment)
     (sameStatus : parent.status = native.status) : project facts parent native = native := by
   simp [project, sameAssignment, sameStatus]
-
-def evaluate (input : Lean.Json) : Except String Lean.Json := do
-  let facts : Array Facts ← Lean.fromJson? input
-  pure (Lean.toJson (facts.map canReuse))
 
 end GoalAutomation.HistoryProjection

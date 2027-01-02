@@ -1,13 +1,24 @@
 import Proofs.P2P.Enrollment.AutoRenewal
-import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Family
 
-open Conformance.Contracts
+namespace Conformance.RenewalCleanup
 
-def main : IO Unit := do
-  let cases := [false, true].flatMap fun owned =>
-    [false, true].flatMap fun verified =>
-      [0, 1, 2].map fun expires =>
-        "{\"owned\":" ++ toString owned ++ ",\"verified\":" ++ toString verified ++
-        ",\"expires\":" ++ toString expires ++ ",\"now\":1,\"allowed\":" ++
-        toString (Enrollment.AutoRenewal.mayPruneRenewal owned verified expires 1) ++ "}"
-  IO.println (jsonArray cases)
+open Lean
+
+structure CleanupInput where
+  owned : Bool
+  verified : Bool
+  expires : Nat
+  now : Nat
+  deriving ToJson
+
+@[conformance_family]
+def cleanup : Conformance.Family CleanupInput Bool where
+  inputs :=
+    [false, true].flatMap fun owned =>
+      [false, true].flatMap fun verified =>
+        ([0, 1, 2] : List Nat).map fun expires =>
+          { owned, verified, expires, now := 1 }
+  model := fun i => Enrollment.AutoRenewal.mayPruneRenewal i.owned i.verified i.expires i.now
+
+end Conformance.RenewalCleanup

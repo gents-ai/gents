@@ -310,23 +310,11 @@ mod tests {
 
     #[test]
     fn unanswered_retry_delay_matches_the_model() {
-        let raw = gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.RenewalRetry:olean",
-            "Proofs/Conformance/RenewalRetry.lean",
-        )
-        .unwrap();
-        let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
-        assert_eq!(cases.len(), 25);
-        for case in cases {
-            let remaining = case["remaining"].as_i64().unwrap();
-            let attempts = case["attempts"].as_u64().unwrap() as u32;
-            assert_eq!(
-                new_intent_cooldown(remaining, attempts).as_secs(),
-                case["delay"].as_u64().unwrap(),
-                "{case}"
-            );
-        }
+        gents_lean_vocab::families::renewal_retry_retry::replay(|input| {
+            let remaining = i64::try_from(input.remaining).unwrap();
+            let attempts = u32::try_from(input.attempts).unwrap();
+            new_intent_cooldown(remaining, attempts).as_secs()
+        });
     }
 
     #[test]

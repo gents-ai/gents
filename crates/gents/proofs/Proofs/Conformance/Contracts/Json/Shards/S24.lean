@@ -21,6 +21,17 @@ import Proofs.Conformance.RequestAssembly
 import Proofs.Conformance.SelfConfigStructured
 import Proofs.Conformance.ToolRebinding
 import Proofs.Conformance.InFlightSelection
+import Proofs.Conformance.HistoryProjection
+import Proofs.Conformance.HttpAccess
+import Proofs.Conformance.JobRead
+import Proofs.Conformance.MetricsScrapeAccess
+import Proofs.Conformance.NativeSpawn
+import Proofs.Conformance.PackInstallUpgrade
+import Proofs.Conformance.PackInstallVariables
+import Proofs.Conformance.PackSourceSelection
+import Proofs.Conformance.RenewalCleanup
+import Proofs.Conformance.RenewalRetry
+import Proofs.Conformance.RuntimeConnectionBackoff
 import Proofs.Session.Identity.SessionInputEdit
 
 namespace Conformance.Contracts.Shards.S24

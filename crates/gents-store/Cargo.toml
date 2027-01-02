@@ -97,7 +97,6 @@ defra-node = { workspace = true, features = ["http", "wasmtime-runtime"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
-gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 regex = "1"
 tracing-subscriber.workspace = true
