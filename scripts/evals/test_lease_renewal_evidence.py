@@ -44,6 +44,30 @@ class LeaseRenewalEvidence(unittest.TestCase):
             "utc_second": "2026-12-02T10:00:02+00:00", "logs": sorted([str(first), str(second)]),
         }])
 
+    def test_committed_renewal_bounds_the_warnings_for_a_later_expiry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            log.write_text(
+                event(stamp, WAKE, "poll_delay_ms=520 lease_duration_ms=1000")
+                + event(stamp, POLL, "trigger=Timer deadline_at_ms=1200")
+                + event(stamp, SLOW, "elapsed_ms=260 lease_duration_ms=1000")
+                + event(stamp, FINISH, "outcome=Committed elapsed_ms=260 deadline_at_ms=1800")
+                + event(stamp, POLL, "trigger=Timer deadline_at_ms=1800")
+                + event(stamp, SLOW, "elapsed_ms=280 lease_duration_ms=1000")
+                + event(stamp, FINISH, "outcome=TransientError elapsed_ms=280 deadline_at_ms=1800")
+                + event(stamp, "execution lease renewal failed after confirmed deadline passed", "")
+            )
+            report = summarize([log])["logs"][0]
+        expiry, = report["expiry_observations"]
+        self.assertEqual(set(expiry["prior_observations"]), {SLOW})
+        self.assertEqual(expiry["prior_observations"][SLOW]["elapsed_ms"], 280)
+        first, second = report["renewals"][0]["polls"]
+        self.assertNotIn(WAKE, second["warnings"])
+        self.assertEqual(first["warnings"][WAKE]["poll_delay_ms"], 520)
+        self.assertEqual(first["warnings"][SLOW]["elapsed_ms"], 260)
+        self.assertEqual(second["warnings"][SLOW]["elapsed_ms"], 280)
+
     def test_tracks_each_poll_and_joins_only_the_matching_trial_shutdown(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "trial"
@@ -70,6 +94,23 @@ class LeaseRenewalEvidence(unittest.TestCase):
         self.assertNotIn("finished", second)
         self.assertEqual(renewal["shutdown"][SHUTDOWN]["trial_id"], "t")
         self.assertIn(STOPPED, renewal["shutdown"])
+
+    def test_renewal_started_during_shutdown_is_linked_only_within_its_interval(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            prefix = f"{stamp} DEBUG {EXECUTOR}: "
+            fields = "process_id=7 request_id=r node_did=n lease_duration_ms=1000 deadline_at_ms=1200"
+            log.write_text(
+                f"{prefix}{SHUTDOWN} process_id=7 trial_id=t node_did=n\n"
+                + event(stamp, START, fields)
+                + f"{prefix}{STOPPED} process_id=7 trial_id=t node_did=n\n"
+                + event(stamp, START, fields, "later")
+            )
+            during, after = summarize([log])["logs"][0]["renewals"]
+        self.assertEqual(during["shutdown"][SHUTDOWN]["trial_id"], "t")
+        self.assertTrue(during["started_during_shutdown"])
+        self.assertNotIn("shutdown", after)
 
     def test_shutdown_at_same_timestamp_before_start_is_not_its_shutdown(self):
         with tempfile.TemporaryDirectory() as directory:
