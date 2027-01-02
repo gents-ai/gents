@@ -462,7 +462,7 @@ fn export_all(crate_dir: &Path, dir: &Path) -> Result<(), String> {
         BackendDisplayState,
         InstalledPacksView,
         JoinRequestView,
-        JoinRequestApprovalLevel,
+        gents_protocol::operations::p2p::EnrollmentLevel,
         JoinRequestDecideRequest,
         JoinRequestDecision,
         JoinRequestDecisionView,

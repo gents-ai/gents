@@ -48,6 +48,7 @@ const member = (overrides: Partial<JoinMemberView> = {}): JoinMemberView => ({
   candidateDid: PHONE,
   candidatePeer: "peer-2",
   profile: "client",
+  level: { level: "operator" },
   authorizationExpiresAt: lapsesIn(30 * DAY),
   ...overrides,
 });
@@ -60,6 +61,7 @@ const recorded = (
   candidatePeer: "peer-2",
   profile: "client",
   state: "approved",
+  level: { level: "operator" },
   decidedAt: "2026-11-01T12:00:00Z",
   decidedBy: OPERATOR,
   revokedAt: null,
@@ -135,6 +137,7 @@ function show({
               member({
                 requestId,
                 candidateDid: r.candidateDid,
+                level: decision.level,
                 authorizationExpiresAt: lapsesIn(decision.leaseSeconds),
               }),
             ),
@@ -245,11 +248,17 @@ describe("requests to join on the Sharing page", () => {
     const row = await screen.findByRole("listitem", { name: /^Request from/ });
     await user.click(within(row).getByRole("combobox", { name: /lasts$/ }));
     await user.click(await screen.findByRole("option", { name: "90 days" }));
+    await user.click(within(row).getByRole("combobox", { name: "Access level" }));
+    await user.click(await screen.findByRole("option", { name: /^Operator/ }));
     await user.click(within(row).getByRole("button", { name: "Approve" }));
     expect(api.decideJoinRequest).toHaveBeenCalledWith({
       nodeDid: OWN,
       requestId: "request-laptop",
-      decision: { kind: "approve", leaseSeconds: 90 * DAY, level: "operator" },
+      decision: {
+        kind: "approve",
+        leaseSeconds: 90 * DAY,
+        level: { level: "operator" },
+      },
     });
     const access = await screen.findByRole("list", { name: "Who has access" });
     expect(api.listJoinMembers).toHaveBeenCalledTimes(2);
@@ -266,10 +275,20 @@ describe("requests to join on the Sharing page", () => {
     const user = userEvent.setup();
     const api = show();
     const row = await screen.findByRole("listitem", { name: /^Request from/ });
+    await user.click(within(row).getByRole("combobox", { name: "Access level" }));
+    await user.click(await screen.findByRole("option", { name: /^Participant/ }));
+    await user.type(
+      within(row).getByRole("textbox", { name: "Agent name or DID" }),
+      "Worker",
+    );
     await user.click(within(row).getByRole("button", { name: "Approve" }));
     expect(api.decideJoinRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        decision: { kind: "approve", leaseSeconds: 30 * DAY, level: "operator" },
+        decision: {
+          kind: "approve",
+          leaseSeconds: 30 * DAY,
+          level: { level: "participant", agents: ["Worker"] },
+        },
       }),
     );
   });
@@ -303,6 +322,8 @@ describe("requests to join on the Sharing page", () => {
       }),
     });
     const row = await screen.findByRole("listitem", { name: /^Request from/ });
+    await user.click(within(row).getByRole("combobox", { name: "Access level" }));
+    await user.click(await screen.findByRole("option", { name: /^Peer/ }));
     await user.click(within(row).getByRole("button", { name: "Approve" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "nothing was approved",

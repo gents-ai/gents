@@ -1,12 +1,12 @@
+import type { EnrollmentLevel } from "@source-inc/gents-desktop-client";
+
 /**
  * Who may use a node: the requests to join it, who has access, and what was
  * decided. Every sharing screen reads and acts through a
  * {@link SharingAdapter}.
  */
 
-/** what a share covers. The runtime grants only the whole node; a narrower
-    scope joins this union when it grants one (#3471, #3495). */
-export type ShareScope = { kind: "node" };
+export type ShareScope = { kind: "node"; level?: EnrollmentLevel | null };
 
 /** what the other side may do, in words the screen shows as they are */
 export type ShareProfile = {
@@ -103,7 +103,12 @@ export interface SharingAdapter {
   read(nodeDid: string): Promise<SharingState | null>;
   /** calls `onChange` whenever the node's sharing may have changed */
   subscribe(nodeDid: string, onChange: () => void): () => void;
-  approve(nodeDid: string, requestId: string, leaseSeconds: number): Promise<void>;
+  approve(
+    nodeDid: string,
+    requestId: string,
+    leaseSeconds: number,
+    level: EnrollmentLevel,
+  ): Promise<void>;
   deny(nodeDid: string, requestId: string): Promise<void>;
   /** ends the access a member's approved request gave */
   revoke(nodeDid: string, requestId: string): Promise<void>;

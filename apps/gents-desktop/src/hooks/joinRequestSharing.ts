@@ -94,12 +94,12 @@ export function createJoinRequestSharing({
         clearInterval(timer);
       };
     },
-    approve: (nodeDid, requestId, leaseSeconds) =>
+    approve: (nodeDid, requestId, leaseSeconds, level) =>
       decide(nodeDid, () =>
         api.decideJoinRequest({
           nodeDid,
           requestId,
-          decision: { kind: "approve", leaseSeconds, level: "operator" },
+          decision: { kind: "approve", leaseSeconds, level },
         }),
       ),
     deny: (nodeDid, requestId) =>
@@ -143,13 +143,12 @@ export function joinRequestOf(view: JoinRequestView): JoinRequest {
   };
 }
 
-/** the runtime's member as the screens show it: it gives the whole node, and
-    says neither a name nor since when */
+/** The member's recorded access level and lease. */
 export function memberOf(view: JoinMemberView): SharingMember {
   return {
     requestId: view.requestId,
     party: partyOf(view.candidateDid),
-    scope: { kind: "node" },
+    scope: { kind: "node", level: view.level },
     profile: profileOf(view.profile),
     leaseExpiresAt: view.authorizationExpiresAt,
   };
@@ -162,7 +161,7 @@ export function decisionOf(entry: JoinHistoryView["history"][number]): SharingDe
   return {
     kind: entry.state,
     party: partyOf(entry.candidateDid),
-    scope: { kind: "node" },
+    scope: { kind: "node", level: entry.level },
     by: partyOf(entry.revokedBy ?? entry.decidedBy),
     at: entry.revokedAt ?? entry.expiredAt ?? entry.decidedAt,
   };

@@ -299,10 +299,6 @@ pub async fn grant_verified_client(
 ) -> Result<Option<serde_json::Value>> {
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
-    anyhow::ensure!(
-        !matches!(level, EnrollmentLevel::Participant { .. }),
-        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level peer` or `--level operator`)"
-    );
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);
     };
@@ -332,10 +328,6 @@ pub async fn approve_verified_client(
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
     gents_protocol::enrollment::validate_approval_lease_seconds(lease_seconds)?;
-    anyhow::ensure!(
-        !matches!(level, EnrollmentLevel::Participant { .. }),
-        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level peer` or `--level operator`)"
-    );
     let graphql = endpoint.url().to_owned();
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);

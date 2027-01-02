@@ -221,7 +221,7 @@ mod tests {
             "decision": {
                 "kind": "approve",
                 "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
-                "level": "operator",
+                "level": {"level": "operator"},
             },
         }))
         .expect("approve request");
@@ -232,8 +232,21 @@ mod tests {
                 level: gents_protocol::operations::p2p::EnrollmentLevel::Operator,
             }
         );
-        // Omitting `level`, naming an unsupported narrower level, or passing
-        // unknown fields must be refused rather than silently promoted.
+        let participant: JoinRequestDecision = serde_json::from_value(serde_json::json!({
+            "kind": "approve",
+            "leaseSeconds": 3600,
+            "level": {"level": "participant", "agents": ["worker"]},
+        }))
+        .expect("participant");
+        assert_eq!(
+            ManagedEnrollmentDecision::from(participant),
+            ManagedEnrollmentDecision::Approve {
+                lease_seconds: 3600,
+                level: gents_protocol::operations::p2p::EnrollmentLevel::Participant {
+                    agents: vec!["worker".into()],
+                },
+            }
+        );
         assert!(
             serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
                 "nodeDid": "did:key:z6MkNode",
@@ -252,7 +265,7 @@ mod tests {
                 "decision": {
                     "kind": "approve",
                     "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
-                    "level": "participant",
+                    "level": {"level": "participant"},
                 },
             }))
             .is_err()
@@ -264,7 +277,7 @@ mod tests {
                 "decision": {
                     "kind": "approve",
                     "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
-                    "level": "operator",
+                    "level": {"level": "operator"},
                     "agents": ["agent-a"],
                 },
             }))
@@ -335,6 +348,7 @@ mod tests {
             candidate_peer: "peer".into(),
             profile: "client".into(),
             authorization_expires_at: "2026-12-05T00:00:00Z".into(),
+            level: Some(gents_protocol::operations::p2p::EnrollmentLevel::Peer),
         });
         assert_eq!(
             serde_json::to_value(view).expect("serialize"),
@@ -345,6 +359,7 @@ mod tests {
                 "candidatePeer": "peer",
                 "profile": "client",
                 "authorizationExpiresAt": "2026-12-05T00:00:00Z",
+                "level": {"level":"peer"},
             })
         );
     }
@@ -358,6 +373,7 @@ mod tests {
                 candidate_peer: "peer".into(),
                 profile: "client".into(),
                 state: ManagedEnrollmentHistoryState::Revoked,
+                level: Some(gents_protocol::operations::p2p::EnrollmentLevel::Operator),
                 decided_at: "2026-11-01T00:00:00Z".into(),
                 decided_by: "did:key:z6MkOperator".into(),
                 revoked_at: Some("2026-11-05T00:00:00Z".into()),
@@ -378,6 +394,7 @@ mod tests {
                     "candidatePeer": "peer",
                     "profile": "client",
                     "state": "revoked",
+                    "level": {"level":"operator"},
                     "decidedAt": "2026-11-01T00:00:00Z",
                     "decidedBy": "did:key:z6MkOperator",
                     "revokedAt": "2026-11-05T00:00:00Z",

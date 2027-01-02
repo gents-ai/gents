@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
@@ -86,12 +87,14 @@ describe("telling the person about requests to join", () => {
     const { api } = show();
     const notice = await screen.findByRole("status", { name: /asks to join/ });
     expect(screen.getAllByRole("status", { name: /asks to join/ })).toHaveLength(1);
-    expect(notice.textContent).toContain(" · wants the whole node");
     expect(notice.textContent).toContain("A device asks to join");
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     const dialog = await screen.findByTestId("join-request-dialog");
     expect(dialog.textContent).toContain("A device asks to join Local Agent");
-    expect(dialog.textContent).toContain("Use all of Local Agent");
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("combobox", { name: "Access level" }));
+    await user.click(await screen.findByRole("option", { name: /^Operator/ }));
+    expect(dialog.textContent).toContain("This gives full access to Local Agent");
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await vi.waitFor(() =>
       expect(api.decideJoinRequest).toHaveBeenCalledWith(

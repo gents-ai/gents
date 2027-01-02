@@ -47,6 +47,7 @@ const member = (overrides: Partial<JoinMemberView> = {}): JoinMemberView => ({
   candidateDid: "did:key:z6MkMemberPhone",
   candidatePeer: "peer-0",
   profile: "client",
+  level: { level: "operator" },
   authorizationExpiresAt: "2026-12-05T12:00:00Z",
   ...overrides,
 });
@@ -59,6 +60,7 @@ const entry = (overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
   candidatePeer: "peer-0",
   profile: "client",
   state: "approved",
+  level: { level: "operator" },
   decidedAt: "2026-11-01T12:00:00Z",
   decidedBy: "did:key:z6MkOperator",
   revokedAt: null,
@@ -120,7 +122,7 @@ describe("the runtime's join requests as sharing", () => {
     expect(memberOf(member())).toEqual({
       requestId: "request-0",
       party: { did: "did:key:z6MkMemberPhone", name: null },
-      scope: { kind: "node" },
+      scope: { kind: "node", level: { level: "operator" } },
       profile: { id: "client", name: "client", grants: [] },
       leaseExpiresAt: "2026-12-05T12:00:00Z",
     });
@@ -130,7 +132,7 @@ describe("the runtime's join requests as sharing", () => {
     expect(decisionOf(entry({ state: "denied" }))).toEqual({
       kind: "denied",
       party: { did: "did:key:z6MkMemberPhone", name: null },
-      scope: { kind: "node" },
+      scope: { kind: "node", level: { level: "operator" } },
       by: { did: "did:key:z6MkOperator", name: null },
       at: "2026-11-01T12:00:00Z",
     });
@@ -233,11 +235,15 @@ describe("the runtime's join requests as sharing", () => {
     const { api, sharing } = binding();
     const onChange = vi.fn();
     const stop = sharing.subscribe(OWN, onChange);
-    await sharing.approve(OWN, "request-1", MAX_LEASE_SECONDS);
+    await sharing.approve(OWN, "request-1", MAX_LEASE_SECONDS, { level: "operator" });
     expect(api.decideJoinRequest).toHaveBeenLastCalledWith({
       nodeDid: OWN,
       requestId: "request-1",
-      decision: { kind: "approve", leaseSeconds: 90 * DAY, level: "operator" },
+      decision: {
+        kind: "approve",
+        leaseSeconds: 90 * DAY,
+        level: { level: "operator" },
+      },
     });
     await sharing.deny(OWN, "request-2");
     expect(api.decideJoinRequest).toHaveBeenLastCalledWith({
@@ -276,7 +282,7 @@ describe("the runtime's join requests as sharing", () => {
   it("refuses decisions for another node", async () => {
     const { api, sharing } = binding();
     await expect(
-      sharing.approve(OTHER, "request-1", DEFAULT_LEASE_SECONDS),
+      sharing.approve(OTHER, "request-1", DEFAULT_LEASE_SECONDS, { level: "operator" }),
     ).rejects.toThrow("Sharing needs a newer runtime on this node.");
     await expect(sharing.deny(OTHER, "request-1")).rejects.toThrow("newer runtime");
     expect(api.decideJoinRequest).not.toHaveBeenCalled();

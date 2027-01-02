@@ -44,14 +44,7 @@ impl From<ManagedPendingEnrollment> for JoinRequestView {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum JoinRequestApprovalLevel {
-    Operator,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
@@ -63,7 +56,7 @@ pub enum JoinRequestDecision {
     /// The runtime validates the lease against the protocol's bounds.
     Approve {
         lease_seconds: u64,
-        level: JoinRequestApprovalLevel,
+        level: EnrollmentLevel,
     },
     Deny,
     Revoke,
@@ -77,9 +70,7 @@ impl From<JoinRequestDecision> for ManagedEnrollmentDecision {
                 level,
             } => Self::Approve {
                 lease_seconds,
-                level: match level {
-                    JoinRequestApprovalLevel::Operator => EnrollmentLevel::Operator,
-                },
+                level,
             },
             JoinRequestDecision::Deny => Self::Deny,
             JoinRequestDecision::Revoke => Self::Revoke,
@@ -129,6 +120,7 @@ pub struct JoinMemberView {
     pub candidate_peer: String,
     pub profile: String,
     pub authorization_expires_at: String,
+    pub level: Option<EnrollmentLevel>,
 }
 
 impl From<ManagedEnrollmentMember> for JoinMemberView {
@@ -140,6 +132,7 @@ impl From<ManagedEnrollmentMember> for JoinMemberView {
             candidate_peer: member.candidate_peer,
             profile: member.profile,
             authorization_expires_at: member.authorization_expires_at,
+            level: member.level,
         }
     }
 }
@@ -176,6 +169,7 @@ pub struct JoinHistoryEntryView {
     pub candidate_peer: String,
     pub profile: String,
     pub state: JoinHistoryState,
+    pub level: Option<EnrollmentLevel>,
     pub decided_at: String,
     pub decided_by: String,
     pub revoked_at: Option<String>,
@@ -191,6 +185,7 @@ impl From<ManagedEnrollmentHistoryEntry> for JoinHistoryEntryView {
             candidate_peer: entry.candidate_peer,
             profile: entry.profile,
             state: entry.state.into(),
+            level: entry.level,
             decided_at: entry.decided_at,
             decided_by: entry.decided_by,
             revoked_at: entry.revoked_at,

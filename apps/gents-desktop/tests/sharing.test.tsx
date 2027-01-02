@@ -17,9 +17,9 @@ const DAY = 24 * 60 * 60;
 describe("sharing before the runtime offers it", () => {
   it("reads nothing and refuses every action in words", async () => {
     expect(await unavailableSharing.read(NODE)).toBeNull();
-    await expect(unavailableSharing.approve(NODE, "r", DAY)).rejects.toThrow(
-      "Sharing needs a newer runtime on this node.",
-    );
+    await expect(
+      unavailableSharing.approve(NODE, "r", DAY, { level: "operator" }),
+    ).rejects.toThrow("Sharing needs a newer runtime on this node.");
     await expect(unavailableSharing.revoke(NODE, "r")).rejects.toThrow("newer runtime");
   });
 
@@ -31,7 +31,9 @@ describe("sharing before the runtime offers it", () => {
 describe("the harness's sharing", () => {
   it("approves a request into a member with a lease, and records it", async () => {
     const sharing = createHarnessSharing("sharing", () => 0);
-    await sharing.approve(NODE, "request-harness-jack", 30 * DAY);
+    await sharing.approve(NODE, "request-harness-jack", 30 * DAY, {
+      level: "operator",
+    });
     const state = (await sharing.read(NODE))!;
     expect(state.requests.map((r) => r.requestId)).toEqual(["request-harness-laptop"]);
     const jack = state.members.find((m) => m.party.name === "Jack")!;

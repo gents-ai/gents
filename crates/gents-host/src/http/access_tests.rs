@@ -679,6 +679,7 @@ async fn runtime_http_routes_enforce_authentication_and_host_authority() {
         "/activation",
         "/identity/decide",
         gents_protocol::agent_identity::AGENT_IDENTITY_PATH,
+        "/enrollment/grant",
         "/enrollment/decisions",
         "/enrollment/pending",
         "/accounts/usage/read",

@@ -32,6 +32,7 @@ export type {
   HomeResetDisposition,
   JoinHistoryView,
   JoinMemberView,
+  EnrollmentLevel,
   JoinRequestDecideRequest,
   JoinRequestDecisionView,
   JoinRequestView,

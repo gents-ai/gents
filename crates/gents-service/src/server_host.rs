@@ -36,6 +36,7 @@ pub struct ManagedEnrollmentMember {
     pub candidate_peer: String,
     pub profile: String,
     pub authorization_expires_at: String,
+    pub level: Option<EnrollmentLevel>,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
@@ -55,6 +56,7 @@ pub struct ManagedEnrollmentHistoryEntry {
     pub candidate_peer: String,
     pub profile: String,
     pub state: ManagedEnrollmentHistoryState,
+    pub level: Option<EnrollmentLevel>,
     pub decided_at: String,
     pub decided_by: String,
     pub revoked_at: Option<String>,
