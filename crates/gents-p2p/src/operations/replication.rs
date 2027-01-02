@@ -24,7 +24,8 @@ pub enum ReplicationError {
 }
 
 /// What this node replicates to one peer. `collections` are application
-/// collections; the enrollment route's own are only counted.
+/// collections; protocol collections an enrollment push carries are only
+/// counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct PeerReplication {
     pub peer_id: String,
@@ -32,6 +33,35 @@ pub struct PeerReplication {
     pub collections: Vec<String>,
     pub filtered_collections: Vec<String>,
     pub managed_collection_count: usize,
+}
+
+impl PeerReplication {
+    /// What a replicator toward `peer_id` carries, from the names of its
+    /// collections and of the ones it filters.
+    pub fn named<C, F>(
+        peer_id: String,
+        address: Option<String>,
+        collections: C,
+        filtered_collections: F,
+    ) -> Self
+    where
+        C: IntoIterator<Item = String>,
+        F: IntoIterator<Item = String>,
+    {
+        let (managed, application): (BTreeSet<String>, BTreeSet<String>) = collections
+            .into_iter()
+            .partition(|name| is_managed_collection(name));
+        Self {
+            peer_id,
+            address,
+            collections: application.into_iter().collect(),
+            filtered_collections: filtered_collections
+                .into_iter()
+                .filter(|name| !is_managed_collection(name))
+                .collect(),
+            managed_collection_count: managed.len(),
+        }
+    }
 }
 
 /// One live replicator with its collection tokens named.
@@ -43,7 +73,7 @@ pub(crate) struct Carried {
     pub(crate) filters: PairingFilters,
 }
 
-fn replicator_peer(replicator: &RemoteReplicator) -> Option<String> {
+pub(crate) fn replicator_peer(replicator: &RemoteReplicator) -> Option<String> {
     replicator
         .address
         .as_deref()
@@ -93,21 +123,12 @@ pub(crate) async fn carried(
 
 impl Carried {
     fn view(&self) -> PeerReplication {
-        let application = |name: &&String| !is_managed_collection(name);
-        let names = self.named.iter().map(|(_, name)| name);
-        PeerReplication {
-            peer_id: self.peer_id.clone(),
-            address: self.address.clone(),
-            collections: names
-                .clone()
-                .filter(application)
-                .cloned()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
-            filtered_collections: self.filters.keys().filter(application).cloned().collect(),
-            managed_collection_count: names.filter(|name| is_managed_collection(name)).count(),
-        }
+        PeerReplication::named(
+            self.peer_id.clone(),
+            self.address.clone(),
+            self.named.iter().map(|(_, name)| name.clone()),
+            self.filters.keys().cloned(),
+        )
     }
 }
 

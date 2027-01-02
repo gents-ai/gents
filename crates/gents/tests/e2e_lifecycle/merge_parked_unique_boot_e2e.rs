@@ -8,62 +8,48 @@ use gents::defra_node::Node as EmbeddedNode;
 use gents_p2p::p2p_reconcile::{EmbeddedRemoteP2pAdmin, PairingFilters, RemoteP2pAdmin};
 use gents_store::graphql::escape_graphql_string;
 
-use crate::support::test_p2p_db;
+use crate::support::{publish_enrollment_request_to, test_p2p_db};
 use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
-use gents_store::test_support::STALL_CEILING;
+use gents_store::test_support::{TestStore, STALL_CEILING};
 
-const CONFLICT_DID: &str = "did:test:984-stale-endpoint";
+const CONFLICT_REQUEST: &str = "984-conflicting-request";
 
-async fn create_endpoint(node: &std::sync::Arc<EmbeddedNode>, address: &str) -> String {
-    let did = escape_graphql_string(CONFLICT_DID);
-    let address = escape_graphql_string(address);
-    let mutation = format!(
-        r#"mutation {{
-            create_PeerRegistry(input: {{
-                peer_id: "{did}",
-                node_did: "did:test:node",
-                addresses: ["{address}"],
-                endpoint_address: "{address}",
-                endpoint_updated_at: "2026-07-31T00:00:00Z",
-                binding_sig: "sig-{address}"
-            }}) {{ _docID }}
-        }}"#
+async fn create_request(
+    node: &std::sync::Arc<EmbeddedNode>,
+    reader: &TestStore,
+    ticket: &str,
+) -> String {
+    let doc =
+        publish_enrollment_request_to(node, reader.node_identity.did(), CONFLICT_REQUEST, ticket)
+            .await;
+    assert_eq!(
+        indexed_request_doc_ids(node).await,
+        vec![doc.clone()],
+        "freshly created request must be indexed"
     );
-    let resp = gents_store::config_client::ConfigAccess::write_local_response(
-        node,
-        "test.p2p_fixture",
-        &mutation,
-    )
-    .await
-    .expect("P2P document access");
-    assert!(
-        !resp.has_errors(),
-        "create_PeerRegistry failed: {:?}",
-        resp.errors
-    );
-    let indexed = indexed_endpoint_doc_ids(node).await;
-    assert_eq!(indexed.len(), 1, "freshly created endpoint must be indexed");
-    indexed.into_iter().next().unwrap()
+    doc
 }
 
-async fn indexed_endpoint_doc_ids(node: &std::sync::Arc<EmbeddedNode>) -> Vec<String> {
-    let did = escape_graphql_string(CONFLICT_DID);
+async fn indexed_request_doc_ids(node: &std::sync::Arc<EmbeddedNode>) -> Vec<String> {
+    let request_id = escape_graphql_string(CONFLICT_REQUEST);
     let resp = gents_store::graphql::graphql_with_transaction_retry(
         node,
-        &format!(r#"{{ PeerRegistry(filter: {{ peer_id: {{ _eq: "{did}" }} }}) {{ _docID }} }}"#),
+        &format!(
+            r#"{{ NetworkEnrollmentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ _docID }} }}"#
+        ),
         "test.p2p_observation",
     )
     .await
     .expect("P2P document access");
-    scan_endpoint_doc_ids(&resp)
+    scan_request_doc_ids(&resp)
 }
 
-fn scan_endpoint_doc_ids(resp: &gents::defra_node::QueryResponse) -> Vec<String> {
+fn scan_request_doc_ids(resp: &gents::defra_node::QueryResponse) -> Vec<String> {
     assert!(!resp.has_errors(), "scan failed: {:?}", resp.errors);
     resp.data
         .as_ref()
-        .and_then(|d| d.get("PeerRegistry"))
+        .and_then(|d| d.get("NetworkEnrollmentRequest"))
         .and_then(|rows| rows.as_array())
         .map(|rows| {
             rows.iter()
@@ -74,21 +60,21 @@ fn scan_endpoint_doc_ids(resp: &gents::defra_node::QueryResponse) -> Vec<String>
         .unwrap_or_default()
 }
 
-async fn scan_endpoints(node: &std::sync::Arc<EmbeddedNode>) -> Vec<String> {
+async fn scan_requests(node: &std::sync::Arc<EmbeddedNode>) -> Vec<String> {
     let resp = gents_store::graphql::graphql_with_transaction_retry(
         node,
-        r#"{ PeerRegistry { _docID peer_id endpoint_address } }"#,
+        r#"{ NetworkEnrollmentRequest { _docID request_id candidate_ticket } }"#,
         "test.p2p_observation",
     )
     .await
     .expect("P2P document access");
-    scan_endpoint_doc_ids(&resp)
+    scan_request_doc_ids(&resp)
 }
 
 async fn install_replicator(sender: &Arc<EmbeddedNode>, receiver: &Arc<EmbeddedNode>) {
     let receiver_addr = wait_for_listen_addr(receiver).await;
     let sender_addr = wait_for_listen_addr(sender).await;
-    let collections = vec!["PeerRegistry".to_string()];
+    let collections = vec!["NetworkEnrollmentRequest".to_string()];
 
     // Transport administration runs as each Node's own identity.
     let sender_p2p = gents_store::node_access::operations(sender).expect("sender p2p");
@@ -131,15 +117,18 @@ async fn merge_parked_unique_conflict_does_not_brick_boot() {
     let mut home = test_p2p_db("984-home").await;
     let client = test_p2p_db("984-client").await;
 
-    let home_doc = create_endpoint(&home.node, "/ip4/127.0.0.1/tcp/4001").await;
-    let client_doc = create_endpoint(&client.node, "/ip4/127.0.0.1/tcp/4002").await;
+    let home_doc = create_request(&home.node, &client, "/ip4/127.0.0.1/tcp/4001").await;
+    let client_doc = create_request(&client.node, &home, "/ip4/127.0.0.1/tcp/4002").await;
     assert_ne!(home_doc, client_doc, "conflict requires distinct docIDs");
 
     install_replicator(&client.node, &home.node).await;
 
-    let mut changes = home.node.subscribe_changes("PeerRegistry").await;
+    let mut changes = home
+        .node
+        .subscribe_changes("NetworkEnrollmentRequest")
+        .await;
     loop {
-        let docs = scan_endpoints(&home.node).await;
+        let docs = scan_requests(&home.node).await;
         if docs.len() == 2 {
             break;
         }
@@ -147,13 +136,13 @@ async fn merge_parked_unique_conflict_does_not_brick_boot() {
             .await
             .is_err()
         {
-            panic!("home never persisted the conflicting endpoint; PeerRegistry stalled for {STALL_CEILING:?}; scan={docs:?}");
+            panic!("home never persisted the conflicting request; NetworkEnrollmentRequest stalled for {STALL_CEILING:?}; scan={docs:?}");
         }
     }
 
     let winner = std::cmp::min(home_doc.clone(), client_doc.clone());
     assert_eq!(
-        indexed_endpoint_doc_ids(&home.node).await,
+        indexed_request_doc_ids(&home.node).await,
         vec![winner.clone()],
         "unique index must resolve to the deterministic winner"
     );
@@ -174,13 +163,13 @@ async fn merge_parked_unique_conflict_does_not_brick_boot() {
         .await
         .expect("ensure runtime schemas after boot");
 
-    let mut docs = scan_endpoints(&home.node).await;
+    let mut docs = scan_requests(&home.node).await;
     docs.sort();
     let mut expected = vec![home_doc, client_doc];
     expected.sort();
     assert_eq!(docs, expected, "parked doc must survive boot");
     assert_eq!(
-        indexed_endpoint_doc_ids(&home.node).await,
+        indexed_request_doc_ids(&home.node).await,
         vec![winner],
         "boot must not flip the deterministic winner"
     );

@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::collections::PairingFilters;
 use super::peer_replicator::PeerReplicators;
-use super::templates::PairingFilters;
 
 #[derive(Debug, Error)]
 pub enum RemoteP2pAdminError {
@@ -65,12 +65,15 @@ pub trait RemoteP2pAdmin: Send + Sync {
     async fn delete_replicator(&self, id: &str, collections: &[String])
         -> RemoteP2pAdminResult<()>;
 
-    /// Admits the peer to this node's transport again after [`Self::deny_peer`].
+    /// Admits the peer to this node's transport, lifting a bar
+    /// [`Self::deny_peer`] set. It restores no replicator.
     async fn allow_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()>;
 
-    /// External premise (pinned DefraDB `deny_peer`): bars the peer in both
-    /// directions, ends its sessions, removes every replicator toward it with
-    /// its retry markers, and rolls back an add that races it.
+    /// External premise (pinned DefraDB `deny_peer`): two fallible steps. It
+    /// first bars the peer in both directions, which ends its sessions, and
+    /// then deregisters every replicator toward it with its retry markers. A
+    /// failure between the two leaves the peer barred and still replicated
+    /// toward, so a caller that gets an error calls it again.
     async fn deny_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()>;
 
     /// The owner every writer of a peer's replicator holds the peer through.

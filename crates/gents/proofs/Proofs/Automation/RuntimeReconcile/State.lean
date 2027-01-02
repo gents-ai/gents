@@ -239,7 +239,7 @@ included.
 External premises that justify terminalizing rather than waiting forever:
 DefraDB document ACP filters unreadable rows without an error, so an
 unavailable observation cannot be distinguished from an absent session;
-sessions are node-local documents (P2P carries discovery and enrollment only),
+sessions are node-local documents (P2P carries enrollment records and administrator-added application collections only),
 so repeated local invisibility is not a replication race; and a request left
 pending is re-served at every request-watcher cooldown, so an unbounded wait is
 an unbounded retry that never progresses.

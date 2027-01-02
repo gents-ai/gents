@@ -1,9 +1,9 @@
-import Proofs.Tools.PeerRegistryDiscovery.RootAdmission
+import Proofs.Tools.RootAdmission
 import Proofs.Conformance.Family
 
 namespace Conformance.RootAdmissionContracts
 
-open PeerRegistryDiscovery.RootAdmission
+open RootAdmission
 open Lean
 
 structure Case where

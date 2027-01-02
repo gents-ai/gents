@@ -1377,10 +1377,9 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         .await
         .context("stopping the fixture client host")?;
     if matches!(journey, Journey::Goal) {
-        // Ordinary client routes replicate no application document (Lean
-        // `ScopeTemplates.builtinCatalog`, `Identity.unlisted_collection_stays_local`):
-        // the client's own store holds the Goal caller receipts it wrote, and
-        // no Goal.
+        // Enrollment replicates no application document (Lean
+        // `Identity.unlisted_collection_stays_local`): the client's own
+        // store holds the Goal caller receipts it wrote, and no Goal.
         let reopened = Arc::new(
             ClientRuntime::start_with_paths_and_options(
                 paths.clone(),

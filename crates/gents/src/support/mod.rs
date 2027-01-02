@@ -190,6 +190,47 @@ pub async fn disable_agent(
         .expect("disable the Agent as its User");
 }
 
+/// Creates an enrollment request `author` owns and addresses to the runtime
+/// `reader`, the document class Gents' own routes carry between runtimes, and
+/// returns its document ID.
+pub async fn publish_enrollment_request_to(
+    author: &Arc<EmbeddedNode>,
+    reader: &str,
+    request_id: &str,
+    ticket: &str,
+) -> String {
+    use gents_store::graphql::escape_graphql_string;
+    let mutation = format!(
+        r#"mutation {{ create_NetworkEnrollmentRequest(input: {{
+            initial_reader_did: "{}", request_id: "{}", challenge: "{}",
+            candidate_did: "{}", candidate_ticket: "{}"
+        }}) {{ _docID }} }}"#,
+        escape_graphql_string(reader),
+        escape_graphql_string(request_id),
+        escape_graphql_string(&format!("{request_id} {ticket}")),
+        escape_graphql_string(author.node_identity_did().expect("author runtime DID")),
+        escape_graphql_string(ticket),
+    );
+    let reader = identity::Did::new(reader).expect("valid reader DID");
+    let access = gents_store::config_client::ConfigAccess::local_as_served_node(author)
+        .expect("author access");
+    access
+        .transact_write("test.enrollment_request.publish", |txn| {
+            let mutation = &mutation;
+            let reader = &reader;
+            Box::pin(async move {
+                let response = txn.execute(mutation).await?;
+                let doc =
+                    gents_store::graphql::created_doc_id(&response, "NetworkEnrollmentRequest")?;
+                txn.add_actor_relationship("NetworkEnrollmentRequest", &doc, "reader", reader)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .expect("publish enrollment request")
+}
+
 /// A [`TestStore`](gents_store::test_support::TestStore) projecting what a
 /// trial home's node projects: the meta-only tool ceiling and the lifecycle
 /// hook composition.

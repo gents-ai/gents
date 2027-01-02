@@ -1,86 +1,58 @@
-use std::io::{self, Write};
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::Utc;
+use gents_host::p2p_status::{fetch_connected_peer_ids, fetch_peer_replications};
 use gents_protocol::enrollment::AuthorizationLeaseState;
 use gents_protocol::operations::p2p::{Pairing, PairingLease};
+use gents_service::enrollment_admin::load_enrollment_members;
+use gents_service::home_state::{resolve_graphql_endpoint, resolve_home_dir};
 use serde_json::json;
 
-use crate::cli::args::{
-    P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, PairingObservationArg,
-    PairingReadReasonArg,
-};
+use super::{print_table, yes_no};
+use crate::cli::args::P2pPairingsListArgs;
 use crate::cli::output_format::TableJsonOutputFormat;
-use crate::{print_json, resolve_config_access};
-
-use gents_host::p2p_status::fetch_connected_peer_ids;
-
-pub(super) async fn pairing_reader_targets(args: P2pAccessArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    print_json(&gents_p2p::operations::pairing::pairing_reader_targets(&access).await?)
-}
-
-pub(super) async fn pairing_reader(args: P2pPairingsReaderArgs, grant: bool) -> Result<()> {
-    use gents_store::config_client::{PairingObservation, PairingReadReason};
-
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let observation = match args.observation {
-        PairingObservationArg::Desired => PairingObservation::Desired,
-        PairingObservationArg::Applied => PairingObservation::Applied,
-    };
-    let reason = match args.reason {
-        PairingReadReasonArg::RouteAdmission => PairingReadReason::RouteAdmission,
-        PairingReadReasonArg::ToolView => PairingReadReason::ToolView,
-    };
-    let agent = identity::Did::new(args.agent_did.clone())?;
-    access
-        .set_pairing_reader(observation, &args.doc_id, reason, &agent, grant)
-        .await?;
-    print_json(&json!({
-        "collection": observation.collection(),
-        "doc_id": args.doc_id,
-        "agent_did": args.agent_did,
-        "reason": reason.as_str(),
-        "granted": grant,
-    }))
-}
+use crate::print_json;
 
 pub(super) async fn p2p_pairings_list(args: P2pPairingsListArgs) -> Result<()> {
-    let (access, home_dir) =
-        resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let graphql = gents_service::home_state::resolve_graphql_endpoint(
-        args.graphql.as_deref(),
-        args.home.as_deref(),
-    )
-    .await?;
-    let connected_peers = fetch_connected_peer_ids(&graphql).await.unwrap_or_default();
+    let home = resolve_home_dir(args.home.as_deref());
+    let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+    let members = load_enrollment_members(&home, graphql.url()).await?;
+    let connected = fetch_connected_peer_ids(&graphql).await?;
+    let replications = fetch_peer_replications(&graphql).await?;
     let pairings =
-        gents_p2p::operations::pairing::list_pairings(&access, &connected_peers, Utc::now())
-            .await
-            .context("loading PeerPairingDesired rows")?;
-    let count = pairings.len();
+        gents_p2p::operations::peers::pairings(&members, &connected, &replications, Utc::now());
     if let Some(warning) = renewal_warning(&pairings) {
         eprintln!("{warning}");
     }
     match args.output {
         TableJsonOutputFormat::Json => print_json(&json!({
             "status": "ok",
-            "home": home_dir,
-            "access_mode": access.mode(),
+            "home": home,
             "pairings": pairings,
-            "count": count,
+            "count": pairings.len(),
         })),
-        TableJsonOutputFormat::Table => print_pairings_table(&pairings),
+        TableJsonOutputFormat::Table => print_table(
+            [
+                "PEER",
+                "DID",
+                "PROFILE",
+                "COLLECTIONS",
+                "ADMITTED",
+                "CONNECTED",
+                "REPLICATING",
+                "LEASE",
+            ],
+            &pairings.iter().map(pairing_row).collect::<Vec<_>>(),
+        ),
     }
 }
 
-/// One stderr line naming every enrollment route whose lease is inside the
+/// One stderr line naming every enrolled peer whose lease is inside the
 /// renewal window or already gone, with the renewal procedure.
 fn renewal_warning(rows: &[Pairing]) -> Option<String> {
     let due = rows
         .iter()
         .filter_map(|row| {
-            let lease = row.authorization_lease.as_ref()?;
+            let lease = &row.authorization_lease;
             lease.needs_renewal().then(|| {
                 format!(
                     "{} ({}, {}d left, expires {})",
@@ -90,9 +62,7 @@ fn renewal_warning(rows: &[Pairing]) -> Option<String> {
                         .and_then(|state| state.as_str().map(str::to_owned))
                         .unwrap_or_default(),
                     lease.remaining_days,
-                    row.enrollment_authorization_expires_at
-                        .as_deref()
-                        .unwrap_or("-"),
+                    row.authorization_expires_at,
                 )
             })
         })
@@ -108,115 +78,56 @@ fn renewal_warning(rows: &[Pairing]) -> Option<String> {
     })
 }
 
-fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
-    let headers = [
-        "PEER".to_string(),
-        "TRANSPORT".to_string(),
-        "DID".to_string(),
-        "PROFILES".to_string(),
-        "CONNECTED".to_string(),
-        "SUBSCRIBED".to_string(),
-        "REPLICATING".to_string(),
-        "LEASE".to_string(),
-    ];
-    let mut widths = headers.clone().map(|header| header.len());
-    let table_rows = rows
-        .iter()
-        .map(|row| {
-            [
-                row.peer_id.clone(),
-                if row.transport_peer_ids.is_empty() {
-                    "-".to_string()
-                } else {
-                    row.transport_peer_ids.join(",")
-                },
-                row.peer_did.clone().unwrap_or_else(|| "-".to_string()),
-                profiles_cell(row),
-                yes_no(row.connected),
-                yes_no(row.subscribed),
-                yes_no(row.replicating),
-                lease_cell(row.authorization_lease.as_ref()),
-            ]
-        })
-        .collect::<Vec<_>>();
-    for row in &table_rows {
-        for (idx, cell) in row.iter().enumerate() {
-            widths[idx] = widths[idx].max(cell.len());
-        }
-    }
-    let mut stdout = io::stdout();
-    print_table_row(&mut stdout, &headers, &widths)?;
-    print_table_row(&mut stdout, &widths.map(|width| "-".repeat(width)), &widths)?;
-    for row in &table_rows {
-        print_table_row(&mut stdout, row, &widths)?;
-    }
-    stdout.flush().context("flushing p2p pairings table")?;
-    Ok(())
-}
-
-fn profiles_cell(row: &Pairing) -> String {
-    if row.profiles.is_empty() {
-        "-".to_string()
-    } else {
-        row.profiles.join(",")
-    }
-}
-
-fn lease_cell(lease: Option<&PairingLease>) -> String {
-    match lease {
-        None => "-".to_string(),
-        Some(lease) => match lease.state {
-            AuthorizationLeaseState::Current => format!("{}d", lease.remaining_days),
-            AuthorizationLeaseState::RenewalDue => format!("{}d renew", lease.remaining_days),
-            AuthorizationLeaseState::Expired => "expired".to_string(),
-            AuthorizationLeaseState::Invalid => "invalid".to_string(),
+fn pairing_row(pairing: &Pairing) -> [String; 8] {
+    [
+        pairing.peer_id.clone(),
+        pairing.peer_did.clone(),
+        pairing.profile.clone(),
+        if pairing.collections.is_empty() {
+            "-".to_string()
+        } else {
+            pairing.collections.join(",")
         },
+        yes_no(pairing.admitted),
+        yes_no(pairing.connected),
+        yes_no(pairing.replicating),
+        lease_cell(&pairing.authorization_lease),
+    ]
+}
+
+fn lease_cell(lease: &PairingLease) -> String {
+    match lease.state {
+        AuthorizationLeaseState::Current => format!("{}d", lease.remaining_days),
+        AuthorizationLeaseState::RenewalDue => format!("{}d renew", lease.remaining_days),
+        AuthorizationLeaseState::Expired => "expired".to_string(),
+        AuthorizationLeaseState::Invalid => "invalid".to_string(),
     }
-}
-
-fn yes_no(value: bool) -> String {
-    if value { "yes" } else { "no" }.to_string()
-}
-
-fn print_table_row<const N: usize>(
-    writer: &mut impl Write,
-    cells: &[String; N],
-    widths: &[usize; N],
-) -> Result<()> {
-    let line = cells
-        .iter()
-        .zip(widths.iter())
-        .map(|(cell, width)| format!("{cell:<width$}"))
-        .collect::<Vec<_>>()
-        .join("  ");
-    writeln!(writer, "{line}").context("writing p2p pairings table row")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn route(peer_id: &str, lease: Option<(AuthorizationLeaseState, i64, &str)>) -> Pairing {
+    fn pairing(
+        peer_id: &str,
+        state: AuthorizationLeaseState,
+        remaining_days: i64,
+        expires_at: &str,
+    ) -> Pairing {
         Pairing {
             peer_id: peer_id.to_owned(),
-            transport_peer_ids: Vec::new(),
-            peer_did: None,
-            node_did: None,
-            actor_did: None,
+            peer_did: format!("did:key:{peer_id}"),
+            network_id: "network".to_owned(),
+            profile: "client".to_owned(),
             collections: Vec::new(),
-            replicator_addresses: Vec::new(),
-            profiles: Vec::new(),
-            template: None,
-            created_at: None,
-            updated_at: None,
-            enrollment_authorization_sequence: lease.map(|_| 1),
-            enrollment_authorization_expires_at: lease.map(|(_, _, expires)| expires.to_owned()),
-            authorization_lease: lease.map(|(state, remaining_days, _)| PairingLease {
+            authorization_sequence: 1,
+            authorization_expires_at: expires_at.to_owned(),
+            authorization_lease: PairingLease {
                 state,
                 remaining_days,
-            }),
+            },
+            admitted: false,
             connected: false,
-            subscribed: false,
             replicating: false,
         }
     }
@@ -224,29 +135,30 @@ mod tests {
     #[test]
     fn leases_inside_the_renewal_window_are_named_with_the_renewal_procedure() {
         let pairings = [
-            route(
+            pairing(
                 "peer-current",
-                Some((AuthorizationLeaseState::Current, 7, "2026-11-29T19:07:47Z")),
+                AuthorizationLeaseState::Current,
+                7,
+                "2026-11-29T19:07:47Z",
             ),
-            route(
+            pairing(
                 "peer-due",
-                Some((
-                    AuthorizationLeaseState::RenewalDue,
-                    6,
-                    "2026-11-28T22:19:13Z",
-                )),
+                AuthorizationLeaseState::RenewalDue,
+                6,
+                "2026-11-28T22:19:13Z",
             ),
-            route(
+            pairing(
                 "peer-expired",
-                Some((AuthorizationLeaseState::Expired, 0, "2026-11-20T00:00:00Z")),
+                AuthorizationLeaseState::Expired,
+                0,
+                "2026-11-20T00:00:00Z",
             ),
-            route("peer-unleased", None),
         ];
-        let lease = |index: usize| pairings[index].authorization_lease.as_ref();
-        assert_eq!(lease_cell(lease(1)), "6d renew");
-        assert_eq!(lease_cell(lease(0)), "7d");
-        assert_eq!(lease_cell(lease(2)), "expired");
-        assert_eq!(lease_cell(None), "-");
+        let leases = pairings
+            .iter()
+            .map(|pairing| lease_cell(&pairing.authorization_lease))
+            .collect::<Vec<_>>();
+        assert_eq!(leases, ["7d", "6d renew", "expired"]);
 
         let warning = renewal_warning(&pairings).expect("renewal warning");
         assert!(warning.contains("2 enrollment authorization(s) need renewal"));

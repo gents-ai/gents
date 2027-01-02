@@ -99,8 +99,8 @@ theorem fresh_resubmission_preserves_authored_payload (input : ResubmissionInput
 
 /-- Session-message input belongs to the destination session. Its caller's
 Goal is not input capture. Session messages are delivered only within the
-calling runtime (cross-runtime delivery is refused; P2P carries only discovery
-and enrollment), so the source read is that runtime's canonical transaction,
+calling runtime (cross-runtime delivery is refused; P2P carries only
+enrollment records and administrator-added application collections), so the source read is that runtime's canonical transaction,
 scoped to the destination's owner and session. Reading a peer's replicated
 Goal observation for delivery is not modeled; cross-node ownership is deferred
 to gents-ai/gents#3591. -/

@@ -6,8 +6,8 @@ const TEST_SCHEMA: &str = r#"
     }
 "#;
 
-pub(in crate::p2p_reconcile) struct TestNode {
-    pub(in crate::p2p_reconcile) node: Arc<EmbeddedNode>,
+pub(super) struct TestNode {
+    pub(super) node: Arc<EmbeddedNode>,
     pub(super) _tempdir: tempfile::TempDir,
 }
 
@@ -80,10 +80,6 @@ pub(super) async fn test_node() -> TestNode {
 pub(super) async fn runtime_test_node() -> TestNode {
     let directory = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(directory.path().join("node.key"), None).unwrap();
-    runtime_test_node_with_identity(&identity).await
-}
-
-pub(super) async fn runtime_test_node_with_identity(identity: &dyn NodeIdentity) -> TestNode {
     let test = p2p_node_with_identity(Some(identity.did())).await;
     ensure_runtime_schemas(&test.node)
         .await
@@ -119,39 +115,7 @@ pub(super) async fn signed_p2p_node_with_projector(
     .await
 }
 
-pub(in crate::p2p_reconcile) async fn runtime_http_test_node(
-    identity: &dyn NodeIdentity,
-) -> (TestNode, String) {
-    runtime_http_test_node_with_schema(identity, None).await
-}
-
-pub(in crate::p2p_reconcile) async fn runtime_http_test_node_with_schema(
-    identity: &dyn NodeIdentity,
-    initial_schema: Option<&str>,
-) -> (TestNode, String) {
-    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let http = defra_node::HttpConfig::with_listener(listener.into_inner()).unwrap();
-    let test = p2p_node_with_options(Some(identity.did()), Some(http), None, None).await;
-    if let Some(schema) = initial_schema {
-        test.node
-            .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(schema))
-            .await
-            .unwrap();
-    }
-    ensure_runtime_schemas(&test.node).await.unwrap();
-    let endpoint = format!("http://{address}/api/v0/graphql");
-    let access = gents_store::config_client::ConfigAccess::graphql(&endpoint);
-    access
-        .execute("{ AgentRequest { _docID } }")
-        .await
-        .expect("native HTTP endpoint becomes ready");
-    (test, endpoint)
-}
-
-pub(in crate::p2p_reconcile) async fn wait_for_peer_info(
-    admin: &EmbeddedRemoteP2pAdmin,
-) -> Vec<String> {
+pub(super) async fn wait_for_peer_info(admin: &EmbeddedRemoteP2pAdmin) -> Vec<String> {
     let addresses = admin.peer_info().await.expect("peer info");
     assert!(!addresses.is_empty(), "node never exposed a P2P address");
     for address in &addresses {
@@ -169,7 +133,7 @@ pub(super) fn collection_id(node: &EmbeddedNode, name: &str) -> String {
         .collection_id
 }
 
-pub(in crate::p2p_reconcile) async fn wait_for_active_peer(admin: &EmbeddedRemoteP2pAdmin) {
+pub(super) async fn wait_for_active_peer(admin: &EmbeddedRemoteP2pAdmin) {
     let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = admin
         .node()

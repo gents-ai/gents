@@ -3,10 +3,6 @@ use gents_protocol::agent_identity::{
     AgentAdmissionFacts, AgentAdmissionRequest, AgentIdentityBinding,
     ProvisionAgentIdentityRequest, AGENT_ADMISSION_PATH, AGENT_IDENTITY_PATH,
 };
-use gents_protocol::operations::p2p::{
-    RegistryDeregistered, RegistryDeregistration, RegistryRegistered, RegistryRegistration,
-    PEER_REGISTRY_DEREGISTER_PATH, PEER_REGISTRY_REGISTER_PATH,
-};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteAgentProvisionError {
@@ -79,30 +75,6 @@ pub async fn observe_admission(
         64 * 1024,
     )
     .await
-}
-
-/// Register the served node's own `PeerRegistry` row via the runtime's
-/// authenticated P2P registry endpoint.
-pub async fn register_p2p_peer(
-    endpoint: &GraphqlEndpoint,
-    registration: &RegistryRegistration,
-) -> std::result::Result<RegistryRegistered, RemoteAgentProvisionError> {
-    post_runtime(
-        endpoint,
-        PEER_REGISTRY_REGISTER_PATH,
-        registration,
-        64 * 1024,
-    )
-    .await
-}
-
-/// Deregister the served node's own `PeerRegistry` row via the runtime's
-/// authenticated P2P registry endpoint.
-pub async fn deregister_p2p_peer(
-    endpoint: &GraphqlEndpoint,
-    request: &RegistryDeregistration,
-) -> std::result::Result<RegistryDeregistered, RemoteAgentProvisionError> {
-    post_runtime(endpoint, PEER_REGISTRY_DEREGISTER_PATH, request, 64 * 1024).await
 }
 
 /// POST `body` to the runtime route `route` beside `endpoint`'s GraphQL path,

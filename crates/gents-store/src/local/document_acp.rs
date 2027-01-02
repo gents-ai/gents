@@ -1051,48 +1051,11 @@ pub fn configuration_grant_route(
     }
 }
 
-/// The runtime's periodic writes of its own peer records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Periodic {
-    RegistryHeartbeat,
-    EndpointHeartbeat,
-    Directory,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PeriodicLoop {
-    Beats,
-    Idle,
-}
-
-/// What a periodic peer publication's loop does on a home whose document
-/// access control runs on `provider` (`Identity.NodePublication.periodic`).
-pub fn periodic(provider: DocumentAcp, _: Periodic) -> PeriodicLoop {
-    match publication(provider) {
-        Publication::Proceeds => PeriodicLoop::Beats,
-        Publication::AwaitsTransportGrants => PeriodicLoop::Idle,
-    }
-}
-
 /// Whether a watcher on a home whose document access control runs on
 /// `provider` also waits for access changes (`AccessWake.listens`).
 pub fn access_wakes(provider: DocumentAcp) -> bool {
     match provider {
         DocumentAcp::Local | DocumentAcp::Vera => true,
-    }
-}
-
-/// [`periodic`] for `node`, whose provider is fixed while it runs.
-#[cfg(feature = "embedded-node")]
-pub fn node_periodic(node: &defra_node::Node, publication: Periodic) -> PeriodicLoop {
-    if crate::node_extension::attached::<crate::config_client::transport_replica::TransportGate>(
-        node,
-    )
-    .is_some_and(|gate| gate.admitted().is_some())
-    {
-        PeriodicLoop::Beats
-    } else {
-        periodic(provider_of(node), publication)
     }
 }
 

@@ -1,9 +1,9 @@
-import Proofs.Tools.PeerRegistryDiscovery.RootAdmission
+import Proofs.Tools.RootAdmission
 import Proofs.Conformance.Family
 
 namespace Conformance.WorkspaceOverlayCwd
 
-open Lean PeerRegistryDiscovery.RootAdmission
+open Lean RootAdmission
 
 deriving instance ToJson for CwdBinding
 

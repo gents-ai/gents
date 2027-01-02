@@ -173,6 +173,8 @@ mod tests {
             decision,
             revision,
             route_receipt: None,
+            consent_since: sequence,
+            consent_receipted: false,
         }
     }
 

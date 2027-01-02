@@ -18,8 +18,8 @@ inductive Collection where
   | inferenceExecution | inferenceProfile | inferenceRetryPolicy | inferenceSampling
   | networkAdminPin | networkAuthorizationRevision | networkEnrollmentDecision
   | networkEnrollmentGrant | networkEnrollmentRequest | networkEnrollmentRouteReceipt
-  | nodeDirectoryEntry | nodeReadiness | nodeRuntime | oauthCredential | optimizationJob
-  | packInstallation | page | peerPairingApplied | peerPairingDesired | peerRegistry
+  | nodeReadiness | nodeRuntime | oauthCredential | optimizationJob
+  | packInstallation | page
   | pendingChatSubmission | projectionAcpBinding | repositoryPlacement | schedule | skill | task
   | tenant | toolServiceHealthState | toolServiceRegistry | tools | trigger | voiceDictionary
   | voiceProfile | workspacePlacement | workspaceRoot
@@ -92,16 +92,12 @@ def binding : Collection → CollectionBinding
   | .networkEnrollmentGrant => ⟨.durable, 1, some "operations"⟩
   | .networkEnrollmentRequest => ⟨.durable, 1, some "enrollment_records"⟩
   | .networkEnrollmentRouteReceipt => ⟨.durable, 1, some "enrollment_records"⟩
-  | .nodeDirectoryEntry => ⟨.durable, 1, some "scoped_discovery"⟩
   | .nodeReadiness => ⟨.ephemeralDrop, 1, some "operations"⟩
   | .nodeRuntime => ⟨.ephemeralDrop, 1, some "operations"⟩
   | .oauthCredential => ⟨.durable, 1, some "secret_configuration"⟩
   | .optimizationJob => ⟨.durable, 1, some "operations"⟩
   | .packInstallation => ⟨.durable, 1, some "configuration"⟩
   | .page => ⟨.durable, 1, some "configuration"⟩
-  | .peerPairingApplied => ⟨.durable, 1, some "pairing_observations"⟩
-  | .peerPairingDesired => ⟨.durable, 1, some "pairing_observations"⟩
-  | .peerRegistry => ⟨.durable, 1, some "discovery"⟩
   | .pendingChatSubmission => ⟨.ephemeralDrop, 1, some "journals"⟩
   | .projectionAcpBinding => ⟨.durable, 1, some "configuration"⟩
   | .repositoryPlacement => ⟨.durable, 1, some "configuration"⟩
@@ -198,8 +194,6 @@ def fkEdges : List FkEdge := [
   ⟨.networkEnrollmentGrant, "node_doc_id", .node, .phase2Mutable, false⟩,
   ⟨.nodeReadiness, "node_doc_id", .node, .phase1Immutable, false⟩,
   ⟨.oauthCredential, "node", .node, .phase1Immutable, true⟩,
-  ⟨.peerPairingApplied, "node_doc_id", .node, .phase2Mutable, false⟩,
-  ⟨.peerPairingDesired, "node_doc_id", .node, .phase2Mutable, false⟩,
   ⟨.tenant, "node", .node, .phase1Immutable, true⟩,
   ⟨.workspaceRoot, "node_doc_id", .node, .phase1Immutable, false⟩,
   ⟨.agentMemoryAlias, "agent", .agent, .phase1Immutable, true⟩,

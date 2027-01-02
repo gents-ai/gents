@@ -8,7 +8,7 @@ use nuclei::time::timeout;
 
 use defra_node::Node as EmbeddedNode;
 
-use super::templates::{to_replication_filters, PairingFilters};
+use super::collections::{to_replication_filters, PairingFilters};
 use super::{
     resolve_embedded_collection_id, CollectionNameCache, PeerReplicators, RemoteP2pAdmin,
     RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
@@ -21,6 +21,7 @@ pub(super) const DEFAULT_EMBEDDED_ADMIN_TIMEOUT: Duration = Duration::from_secs(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncedCollectionVersions {
     pub confirmed: Vec<String>,
+    pub inactive: Vec<String>,
     pub missing: Vec<String>,
 }
 
@@ -77,11 +78,11 @@ impl EmbeddedRemoteP2pAdmin {
         if application.is_empty() {
             return Ok(());
         }
-        match super::templates::admit_app_collections(self.node.clone(), &application).await {
+        match super::collections::admit_app_collections(self.node.clone(), &application).await {
             Ok(_) => Ok(()),
             Err(
-                super::templates::AppCollectionAdmissionError::Refused { collection, .. }
-                | super::templates::AppCollectionAdmissionError::NotRegistered { collection },
+                super::collections::AppCollectionAdmissionError::Refused { collection, .. }
+                | super::collections::AppCollectionAdmissionError::NotRegistered { collection },
             ) => Err(RemoteP2pAdminError::RuntimeLocalCollection(collection)),
             Err(error) => Err(RemoteP2pAdminError::LocalError(error.to_string())),
         }
@@ -106,11 +107,28 @@ impl EmbeddedRemoteP2pAdmin {
     ///
     /// External premise (pinned DefraDB `sync_collection_versions`): the call
     /// succeeds without fetching anything when no peer is connected, so its
-    /// success does not say a version arrived.
+    /// success does not say a version arrived; newly fetched versions arrive
+    /// inactive (`is_active == false`) until explicitly activated.
     pub async fn sync_collection_versions(
         &self,
         version_ids: Vec<String>,
     ) -> RemoteP2pAdminResult<SyncedCollectionVersions> {
+        let mut previously_held = rapidhash::RapidHashSet::default();
+        for version_id in &version_ids {
+            if self
+                .node
+                .get_collection_by_version_id(version_id)
+                .await
+                .map_err(|error| {
+                    RemoteP2pAdminError::LocalError(format!(
+                        "read collection version {version_id}: {error}"
+                    ))
+                })?
+                .is_some()
+            {
+                previously_held.insert(version_id.clone());
+            }
+        }
         let p2p = self.p2p()?;
         self.run(
             "sync_collection_versions",
@@ -128,10 +146,14 @@ impl EmbeddedRemoteP2pAdmin {
                         "read collection version {version_id}: {error}"
                     ))
                 })?;
-            if held.is_some() {
-                synced.confirmed.push(version_id);
-            } else {
-                synced.missing.push(version_id);
+            match held {
+                Some(collection) => {
+                    if !collection.is_active && !previously_held.contains(&version_id) {
+                        synced.inactive.push(version_id.clone());
+                    }
+                    synced.confirmed.push(version_id);
+                }
+                None => synced.missing.push(version_id),
             }
         }
         Ok(synced)

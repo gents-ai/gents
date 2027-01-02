@@ -56,8 +56,6 @@ async fn deferred_enrollment_documents_remain_private_then_follow_the_node() -> 
         gents_protocol::schemas::ENROLLMENT_RENEWAL_POLICY,
         gents_protocol::schemas::NETWORK_ADMIN_PIN,
         gents_protocol::schemas::OWED_DELIVERY,
-        gents_protocol::schemas::PEER_PAIRING_APPLIED,
-        gents_protocol::schemas::PEER_PAIRING_DESIRED,
     ] {
         node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(schema))
             .await?;
@@ -118,14 +116,6 @@ async fn deferred_enrollment_documents_remain_private_then_follow_the_node() -> 
             .await
             .is_err()
     );
-    let applied_mutation = format!(
-        r#"mutation {{ create_PeerPairingApplied(input: {{node_did:"{}", peer_id:"peer", parent_linked:false}}) {{_docID}} }}"#,
-        escape_graphql_string(runtime.did())
-    );
-    let desired_mutation = format!(
-        r#"mutation {{ create_PeerPairingDesired(input: {{node_did:"remote", actor_did:"{}", peer_id:"peer", parent_linked:false}}) {{_docID}} }}"#,
-        escape_graphql_string(runtime.did())
-    );
     let mutations = [
         (
             "EnrollmentOperatorNonce",
@@ -140,8 +130,6 @@ async fn deferred_enrollment_documents_remain_private_then_follow_the_node() -> 
             ),
         ),
         ("NetworkAdminPin", None),
-        ("PeerPairingApplied", Some(applied_mutation.as_str())),
-        ("PeerPairingDesired", Some(desired_mutation.as_str())),
     ];
     let mut created = Vec::new();
     for (collection, mutation) in mutations {

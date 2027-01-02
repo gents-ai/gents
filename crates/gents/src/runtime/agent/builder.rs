@@ -285,7 +285,6 @@ impl GentsBuilder {
                 .local_hostname
                 .unwrap_or_else(runtime::default_hostname),
             local_subnet: self.local_subnet,
-            advertised_graphql_url: None,
             retry_policy: self.retry_policy,
             hook_failure_policy: self.hook_failure_policy,
             background_execution_registry: BackgroundExecutionRegistry::default()
@@ -295,7 +294,6 @@ impl GentsBuilder {
             backend_prober_options:
                 gents_inference::backends::health::BackendProberOptions::default(),
             p2p_intervals: Default::default(),
-            p2p_network_id: gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned(),
             system_log: false,
             registry_url: None,
             backend_health: self.backend_health,

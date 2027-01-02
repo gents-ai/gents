@@ -21,7 +21,6 @@ pub mod mcp_server;
 pub mod metrics_scrape;
 mod owed_settlement;
 pub mod p2p_connect;
-mod p2p_registry;
 pub mod pack_install;
 pub mod pack_install_client;
 pub mod pack_record;

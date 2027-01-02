@@ -185,7 +185,7 @@ are fixed in defradb.rs or Regolith, not hidden by a Gents retry.
   re-implement validation, defaults or permissions. Clients retain only their
   private journal, configured HTTP runtime connections, and the packs they
   approved. Their held User key signs short-lived native delegations; runtime
-  access and revocation are ACP operations. P2P discovery and enrollment belong only to runtime peers.
+  access and revocation are ACP operations. P2P enrollment belongs only to runtime peers.
 - **Model-facing text** discloses progressively: a small core, help per
   resource, errors naming the next call; answer first, then next steps, then
   metadata.

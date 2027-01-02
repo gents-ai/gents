@@ -2,7 +2,6 @@ import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Conformance.CompactionCheckpoint
 import Proofs.Conformance.CompactionKeptMessages
 import Proofs.Conformance.Contracts.Json.FoldQueue
-import Proofs.Conformance.Contracts.Json.PairingReconcile
 import Proofs.Conformance.EnrollmentCore
 import Proofs.Conformance.FleetSlotAccounting
 import Proofs.Conformance.GoalResetResumeAccount

@@ -359,7 +359,7 @@ async fn mint_offer(
     );
     let schema = gents_p2p::p2p_reconcile::read_client_replicated_schema(node.clone()).await?;
     let live_schema_digest = gents_protocol::peer_schema::replicated_schema_digest(
-        gents_p2p::p2p_reconcile::CLIENT_COLLECTIONS,
+        gents_protocol::schemas::REPLICATED_PROTOCOL_COLLECTION_NAMES,
         &schema,
     )?;
     let mut offer = EnrollmentOfferRecord {

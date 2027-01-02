@@ -7,7 +7,6 @@ use super::{receiver_genesis_access, GenesisReadAccessError};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Collection {
-    PeerRegistry,
     NetworkEnrollmentRequest,
     NetworkEnrollmentDecision,
     NetworkAuthorizationRevision,
@@ -20,7 +19,6 @@ enum Collection {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Resource {
-    Discovery,
     EnrollmentRecords,
     Other,
 }
@@ -36,14 +34,12 @@ enum Binding {
 #[serde(rename_all = "snake_case")]
 enum Access {
     None,
-    Everyone,
     AddressedReceiver,
     PolicyMismatch,
 }
 
 fn collection(collection: Collection) -> &'static str {
     match collection {
-        Collection::PeerRegistry => gents_protocol::schemas::PEER_REGISTRY_NAME,
         Collection::NetworkEnrollmentRequest => {
             gents_protocol::schemas::NETWORK_ENROLLMENT_REQUEST_NAME
         }
@@ -68,7 +64,6 @@ fn collection(collection: Collection) -> &'static str {
 
 fn resource(resource: Resource) -> &'static str {
     match resource {
-        Resource::Discovery => "discovery",
         Resource::EnrollmentRecords => "enrollment_records",
         Resource::Other => "nodes",
     }
@@ -86,7 +81,7 @@ fn receiver_genesis_access_matches_the_lean_model() {
         let name = collection(input.collection);
         match receiver_genesis_access(ids, name, policy, resource(input.resource)) {
             Ok(None) => Access::None,
-            Ok(Some(db::GenesisReadAccess::Public)) => Access::Everyone,
+            Ok(Some(db::GenesisReadAccess::Public)) => panic!("{input:?}: readable by everyone"),
             Ok(Some(db::GenesisReadAccess::AddressedBy(field)))
                 if field == "initial_reader_did" =>
             {

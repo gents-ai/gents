@@ -6,12 +6,10 @@ use defra_node::Node as EmbeddedNode;
 use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 use crate::graphql::escape_graphql_string;
 
-const DEFERRED_COLLECTIONS: [&str; 5] = [
+const DEFERRED_COLLECTIONS: [&str; 3] = [
     "EnrollmentOperatorNonce",
     "EnrollmentRenewalPolicy",
     "NetworkAdminPin",
-    "PeerPairingApplied",
-    "PeerPairingDesired",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -82,12 +80,12 @@ pub async fn require_node_update_in_txn(
     Ok(())
 }
 
-/// The runtime's published Node document and that document's owner, or `None`
-/// while the runtime sees no Node of its own.
+/// The runtime's published, natively owned Node document, or `None` while the
+/// runtime sees no Node of its own.
 pub(super) async fn published_node_in_txn(
     txn: &ConfigApplyTxn<'_>,
     runtime: &identity::Did,
-) -> std::result::Result<Option<(String, identity::Did)>, DeferredOperationError> {
+) -> std::result::Result<Option<String>, DeferredOperationError> {
     let did = escape_graphql_string(runtime.as_str());
     let response = txn
         .execute(&format!(
@@ -109,10 +107,9 @@ pub(super) async fn published_node_in_txn(
         .document_owners("Node", std::slice::from_ref(&node))
         .await?;
     match owners.pop() {
-        Some(observed) if owners.is_empty() && observed.visible => observed
-            .owner
-            .map(|owner| Some((node, owner)))
-            .ok_or(DeferredOperationError::MissingNodeOwner),
+        Some(observed) if owners.is_empty() && observed.visible && observed.owner.is_some() => {
+            Ok(Some(node))
+        }
         _ => Err(DeferredOperationError::MissingNodeOwner),
     }
 }
@@ -150,15 +147,11 @@ pub async fn maybe_link_deferred_operation_in_txn(
     {
         return Ok(false);
     }
-    let Some((parent, node_owner)) = published_node_in_txn(txn, runtime).await? else {
+    let Some(parent) = published_node_in_txn(txn, runtime).await? else {
         return Ok(false);
     };
     txn.add_resource_relationship(collection, doc_id, "parent", "nodes", &parent)
         .await?;
-    if matches!(collection, "PeerPairingApplied" | "PeerPairingDesired") {
-        txn.add_actor_relationship(collection, doc_id, "reader_manager", &node_owner)
-            .await?;
-    }
     let response = txn.execute(&format!(
         r#"mutation {{ update_{collection}(docID: "{escaped_doc}", filter: {{parent_linked: {{_eq: false}}}}, input: {{node_doc_id: "{}", parent_linked: true}}) {{_docID}} }}"#,
         escape_graphql_string(&parent),

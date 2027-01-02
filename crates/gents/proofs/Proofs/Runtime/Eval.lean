@@ -1,6 +1,6 @@
 import Mathlib.Data.List.Basic
 import Proofs.Session.Request.State
-import Proofs.Documents.ScopeTemplates.State
+import Proofs.Documents.CollectionAdmission
 
 namespace Eval
 
@@ -25,11 +25,11 @@ theorem embedded_bash_is_never_granted_wider_than_the_workspace
 not enter evidence through either a projection or a filter, and other credential
 collections remain excluded. DefraDB DID/ACP authorization still governs reads. -/
 def documentCaptureAllowed (collection : String) (fields filterFields : List String) : Bool :=
-  (!ScopeTemplates.credentialCollections.contains collection || collection == "InferenceBackend") &&
+  (!CollectionAdmission.credentialCollections.contains collection || collection == "InferenceBackend") &&
     !(collection == "InferenceBackend" && (fields ++ filterFields).contains "auth")
 
 theorem credential_capture_is_backend (collection : String) (fields filterFields : List String)
-    (credential : ScopeTemplates.credentialCollections.contains collection = true)
+    (credential : CollectionAdmission.credentialCollections.contains collection = true)
     (allowed : documentCaptureAllowed collection fields filterFields = true) :
     collection = "InferenceBackend" := by
   have member := List.contains_iff_mem.mp credential
@@ -46,7 +46,7 @@ theorem backend_auth_not_captured (fields filterFields : List String)
 
 theorem oauth_credentials_not_captured (fields filterFields : List String) :
     documentCaptureAllowed "OAuthCredential" fields filterFields = false := by
-  simp [documentCaptureAllowed, ScopeTemplates.credentialCollections]
+  simp [documentCaptureAllowed, CollectionAdmission.credentialCollections]
 
 theorem backend_metadata_captured (fields filterFields : List String)
     (public : "auth" ∉ fields ++ filterFields) :

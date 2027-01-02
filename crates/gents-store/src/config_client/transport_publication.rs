@@ -6,7 +6,7 @@ use storage::namespace::Namespace;
 
 use gents_protocol::schemas::{
     identity_policy_resource, is_replicated_protocol_collection, BuiltInPolicy, HomePolicyIds,
-    NODE_NAME, PEER_REGISTRY_NAME,
+    NODE_NAME,
 };
 
 fn failure(message: impl Into<String>) -> Error {
@@ -224,29 +224,21 @@ pub async fn project_transport_document(
                     .await?;
             }
             grant.change("reader", actor, false).await?;
-            if collection_name == PEER_REGISTRY_NAME {
-                grant.change("reader", Subject::Wildcard, false).await?;
-            }
         }
         system.set(&key, b"pending").await?;
         changed = true;
     }
-    let (owner, local_publisher) = if shared {
+    let owner = if shared {
         // Registration already bound this document to the publisher's Node.
         let parent = document
             .get(gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD)
             .and_then(|value| value.as_str())
             .filter(|id| !id.is_empty())
             .ok_or_else(|| failure("transport document has no publisher Node"))?;
-        let owner = context
+        context
             .projected_owner(ids.id(BuiltInPolicy::Household), "nodes", parent)
             .await?
-            .ok_or_else(|| failure("publisher Node has no registered owner"))?;
-        let local_publisher = collection_name == PEER_REGISTRY_NAME
-            && local_node(context, ids, runtime)
-                .await?
-                .is_some_and(|(node, _)| node == parent);
-        (owner, local_publisher)
+            .ok_or_else(|| failure("publisher Node has no registered owner"))?
     } else {
         let Some((node, owner)) = local_node(context, ids, runtime).await? else {
             return Ok(changed);
@@ -254,29 +246,8 @@ pub async fn project_transport_document(
         grant
             .change("parent", Subject::entity_set("nodes", node, ""), false)
             .await?;
-        (owner, true)
+        owner
     };
-    if collection_name == PEER_REGISTRY_NAME
-        && local_publisher
-        && document.get("node_did").and_then(|value| value.as_str()) == Some(runtime.as_str())
-    {
-        let creator = context
-            .projected_owner(ids.id(BuiltInPolicy::Household), resource, doc_id)
-            .await?
-            .ok_or_else(|| failure("registry document has no native owner"))?;
-        let writer = if creator == *runtime {
-            Some(owner.clone())
-        } else if creator == owner {
-            Some(runtime.clone())
-        } else {
-            None
-        };
-        if let Some(writer) = writer {
-            grant
-                .change("writer", Subject::entity(writer), false)
-                .await?;
-        }
-    }
     if group_manager.is_none() {
         grant
             .change("reader_manager", Subject::entity(owner), false)

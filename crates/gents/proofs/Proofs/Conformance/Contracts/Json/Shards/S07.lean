@@ -18,7 +18,6 @@ import Proofs.Conformance.SessionShownCases
 import Proofs.Conformance.ToolAdmission
 import Proofs.Conformance.UsageWrite
 import Proofs.Conformance.WorkspacePermissions
-import Proofs.Store.Identity.DirectoryPublication
 
 namespace Conformance.Contracts.Shards.S07
 

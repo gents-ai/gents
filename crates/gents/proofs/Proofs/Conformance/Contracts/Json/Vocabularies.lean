@@ -8,7 +8,6 @@ import Proofs.Conformance.Identity.GrantRecipient
 import Proofs.Conformance.InferenceProviderLimit
 import Proofs.Conformance.PluginReceipt
 import Proofs.Conformance.ProviderUsage
-import Proofs.Conformance.Scope
 import Proofs.Conformance.SessionMessageKill
 import Proofs.Conformance.Views
 import Proofs.Conformance.WorkspaceFire

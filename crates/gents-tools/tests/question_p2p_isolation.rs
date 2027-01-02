@@ -170,8 +170,20 @@ async fn recipient_access_and_unrelated_exact_peer_pull(collection: &'static str
         "a signer with no relation read {collection}"
     );
 
-    let public = admin.write("test.question.public_probe", "mutation { create_PeerRegistry(input: {peer_id: \"question-public-probe\", node_did: \"did:key:probe\", addresses: [\"probe\"]}) { _docID } }").await.unwrap();
-    let public_id = gents_store::graphql::created_doc_id(&public, "PeerRegistry").unwrap();
+    for store in [&source, &receiver] {
+        store
+            .add_collection("type QuestionPublicProbe { label: String }")
+            .await
+            .unwrap();
+    }
+    let public = admin
+        .write(
+            "test.question.public_probe",
+            r#"mutation { create_QuestionPublicProbe(input: {label: "probe"}) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let public_id = gents_store::graphql::created_doc_id(&public, "QuestionPublicProbe").unwrap();
     let source_admin = EmbeddedRemoteP2pAdmin::new(source.clone());
     let receiver_admin = EmbeddedRemoteP2pAdmin::new(receiver.clone());
     let (_, source_address) =
@@ -183,7 +195,7 @@ async fn recipient_access_and_unrelated_exact_peer_pull(collection: &'static str
     source_admin
         .add_replicator(
             &[receiver_address],
-            &["PeerRegistry".into()],
+            &["QuestionPublicProbe".into()],
             &PairingFilters::default(),
         )
         .await
@@ -191,14 +203,14 @@ async fn recipient_access_and_unrelated_exact_peer_pull(collection: &'static str
     gents_store::node_access::operations(&receiver)
         .unwrap()
         .sync_documents(
-            "PeerRegistry",
+            "QuestionPublicProbe",
             vec![public_id.clone()],
             Some(Duration::from_secs(5)),
         )
         .await
         .unwrap();
     let peer = ConfigAccess::local_as(receiver.clone(), outsider.did().parse().unwrap());
-    assert_eq!(rows(&peer, "PeerRegistry", &public_id).await, 1);
+    assert_eq!(rows(&peer, "QuestionPublicProbe", &public_id).await, 1);
     let pull = gents_store::node_access::operations(&receiver)
         .unwrap()
         .sync_documents(

@@ -515,7 +515,7 @@ async fn a_conflict_on_a_typed_view_read_reruns_an_application_callback() {
 fn every_operation_passthrough_keeps_the_access_classification() {
     use gents_protocol::error_chain::PassedThrough;
     use gents_protocol::operations::{
-        agent, document, goal, inference, p2p, pack, permission, question, request, session, task,
+        agent, document, goal, inference, pack, permission, question, request, session, task,
         workspace_root,
     };
     gents_lean_vocab::families::access_classification_passthrough_wrapped::replay::<
@@ -545,9 +545,6 @@ fn every_operation_passthrough_keeps_the_access_classification() {
                 erasure,
                 inference::InferenceOperationError::Passthrough(passed()),
             ),
-            "registry_error_passthrough" => {
-                classify_erased(erasure, p2p::RegistryError::Passthrough(passed()))
-            }
             "pack_operation_error_passthrough" => {
                 classify_erased(erasure, pack::PackOperationError::Passthrough(passed()))
             }

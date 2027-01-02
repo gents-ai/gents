@@ -10,7 +10,6 @@ import Proofs.Conformance.Identity.ClientTransport
 import Proofs.Conformance.Identity.HouseholdTools
 import Proofs.Conformance.Identity.NetworkProtocol
 import Proofs.Conformance.InterruptRequestDrain
-import Proofs.Conformance.PairingTick
 import Proofs.Conformance.PluginJobDispatch
 import Proofs.Conformance.RootAdmission
 import Proofs.Conformance.RootCandidates.ProviderSanitation

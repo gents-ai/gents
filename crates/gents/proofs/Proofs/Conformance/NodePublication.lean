@@ -4,8 +4,8 @@ import Proofs.Conformance.UserDelegation
 
 namespace Identity.NodePublication
 
-deriving instance Lean.ToJson for Publication, Periodic, Loop, Root, EnrollmentRequest, Answer
+deriving instance Lean.ToJson for Publication, Root, EnrollmentRequest, Answer
 
-attribute [conformance_function] publication periodic enrollmentRoot enrollment
+attribute [conformance_function] publication enrollmentRoot enrollment
 
 end Identity.NodePublication

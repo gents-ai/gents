@@ -180,51 +180,30 @@ fn p2p_summary_line(output: &Value) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let transport = output["p2p_transport"].as_str();
-    let broadcast_state = output["p2p_broadcast_state"].as_str();
-    if error.is_none() && transport.is_none() && broadcast_state.is_none() {
-        return None;
-    }
     if let Some(error) = error {
         return Some(match transport {
             Some(transport) => format!("p2p        {transport} (unavailable: {error})"),
             None => format!("p2p        unavailable ({error})"),
         });
     }
-    let transport = transport.unwrap_or("unknown");
-    match broadcast_state {
-        Some("disabled") => Some(format!("p2p        disabled (transport: {transport})")),
-        Some("idle_no_peers") => Some(format!(
-            "p2p        {transport} (no peers; periodic heartbeats idle, ready to accept peers)"
-        )),
-        Some("starting") => Some(format!(
-            "p2p        {transport} (starting; periodic heartbeats pending)"
-        )),
-        Some("standby") => Some(format!(
-            "p2p        {transport} (standby; periodic heartbeats start on promotion)"
-        )),
-        Some("awaits_transport_grants") => Some(format!(
-            "p2p        {transport} (awaiting transport grants; periodic heartbeats idle)"
-        )),
-        Some("observation_unavailable") => Some(format!(
-            "p2p        {transport} (audience observation unavailable)"
-        )),
-        Some("active") => {
-            let fmt_count = |value: &Value| {
-                value
-                    .as_u64()
-                    .map_or_else(|| "?".to_owned(), |count| count.to_string())
-            };
-            let connected = output["p2p_connected_peers"].as_array().map_or(0, Vec::len);
-            let enrolled = fmt_count(&output["p2p_enrolled_peer_count"]);
-            let replicators = fmt_count(&output["p2p_replicator_count"]);
-            let hubs = fmt_count(&output["p2p_hub_count"]);
-            Some(format!(
-                "p2p        {transport} (active: {connected} connected, {enrolled} enrolled, {replicators} replicators, {hubs} hubs)"
-            ))
-        }
-        _ if transport == "none" => Some("p2p        disabled (transport: none)".to_owned()),
-        _ => Some(format!("p2p        {transport}")),
+    let transport = transport?;
+    if transport == "none" {
+        return Some("p2p        disabled (transport: none)".to_owned());
     }
+    let Some(connected) = output["p2p_connected_peers"].as_array().map(Vec::len) else {
+        return Some(format!("p2p        {transport}"));
+    };
+    let count = |field: &str| {
+        output[field]
+            .as_u64()
+            .map_or_else(|| "?".to_owned(), |count| count.to_string())
+    };
+    let enrolled = count("p2p_enrolled_peer_count");
+    let replicators = count("p2p_replicator_count");
+    let hubs = count("p2p_hub_count");
+    Some(format!(
+        "p2p        {transport} ({connected} connected, {enrolled} enrolled, {replicators} replicators, {hubs} hubs)"
+    ))
 }
 
 pub async fn load_runtime_status_output(
@@ -656,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn summary_reports_p2p_disabled_idle_no_peers_and_active_states() {
+    fn summary_reports_p2p_disabled_counted_and_unavailable() {
         let base = |extra: Value| {
             let mut output = json!({
                 "home": "/h",
@@ -674,60 +653,48 @@ mod tests {
             status_summary(&output, "")
         };
 
-        assert!(base(json!({
-            "p2p_transport": "none",
-            "p2p_broadcast_state": "disabled",
-        }))
-        .iter()
-        .any(|line| line == "p2p        disabled (transport: none)"));
+        let p2p_line = |extra: Value| {
+            base(extra)
+                .into_iter()
+                .find(|line| line.starts_with("p2p "))
+        };
 
-        assert!(base(json!({
-            "p2p_transport": "pinc",
-            "p2p_broadcast_state": "idle_no_peers",
-        }))
-        .iter()
-        .any(|line| {
-            line == "p2p        pinc (no peers; periodic heartbeats idle, ready to accept peers)"
-        }));
-
-        assert!(base(json!({
-            "p2p_transport": "pinc",
-            "p2p_broadcast_state": "active",
-            "p2p_connected_peers": ["peer-1"],
-            "p2p_enrolled_peer_count": 1,
-            "p2p_replicator_count": 2,
-            "p2p_hub_count": 0,
-        }))
-        .iter()
-        .any(|line| {
-            line == "p2p        pinc (active: 1 connected, 1 enrolled, 2 replicators, 0 hubs)"
-        }));
-
-        assert!(base(json!({
-            "p2p_transport": "pinc",
-            "p2p_broadcast_state": "standby",
-        }))
-        .iter()
-        .any(|line| {
-            line == "p2p        pinc (standby; periodic heartbeats start on promotion)"
-        }));
-
-        assert!(base(json!({
-            "p2p_transport": "pinc",
-            "p2p_broadcast_state": "awaits_transport_grants",
-        }))
-        .iter()
-        .any(|line| {
-            line == "p2p        pinc (awaiting transport grants; periodic heartbeats idle)"
-        }));
-
-        assert!(base(json!({
-            "p2p_transport": "pinc",
-            "p2p_broadcast_state": "idle_no_peers",
-            "p2p_error": "connection refused",
-        }))
-        .iter()
-        .any(|line| line == "p2p        pinc (unavailable: connection refused)"));
+        assert_eq!(
+            p2p_line(json!({ "p2p_transport": "none", "p2p_connected_peers": [] })).as_deref(),
+            Some("p2p        disabled (transport: none)")
+        );
+        assert_eq!(
+            p2p_line(json!({
+                "p2p_transport": "pinc",
+                "p2p_connected_peers": ["peer-1"],
+                "p2p_enrolled_peer_count": 1,
+                "p2p_replicator_count": 2,
+                "p2p_hub_count": 0,
+            }))
+            .as_deref(),
+            Some("p2p        pinc (1 connected, 1 enrolled, 2 replicators, 0 hubs)")
+        );
+        assert_eq!(
+            p2p_line(json!({
+                "p2p_transport": "pinc",
+                "p2p_connected_peers": [],
+                "p2p_enrolled_peer_count": null,
+                "p2p_replicator_count": 0,
+                "p2p_hub_count": 0,
+            }))
+            .as_deref(),
+            Some("p2p        pinc (0 connected, ? enrolled, 0 replicators, 0 hubs)")
+        );
+        assert_eq!(
+            p2p_line(json!({
+                "p2p_transport": "pinc",
+                "p2p_connected_peers": [],
+                "p2p_error": "connection refused",
+            }))
+            .as_deref(),
+            Some("p2p        pinc (unavailable: connection refused)")
+        );
+        assert_eq!(p2p_line(json!({})), None);
     }
 
     #[test]

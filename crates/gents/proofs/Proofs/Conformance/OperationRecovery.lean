@@ -19,7 +19,6 @@ deriving instance Lean.ToJson for
   InstallRepairBlocker,
   QuestionError,
   McpServiceError,
-  RegistryError,
   PackOperation,
   PackError,
   AgentPermissionError,
@@ -45,7 +44,6 @@ attribute [conformance_function]
   installRepairBlockerNextCall
   questionRecovery
   mcpServiceRecovery
-  registryRecovery
   packRecovery
   agentPermissionRecovery
   requestErrorCode

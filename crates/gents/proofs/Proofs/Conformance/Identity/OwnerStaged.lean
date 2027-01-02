@@ -126,36 +126,38 @@ def agentRows : Family RelationInput RelationOutput where
       fun path => { path, requester := "admin" }
   model := relation
 
-structure PairingInput where
+structure ReaderInput where
   requester : String
   document : String
   deriving ToJson, FromJson
 
-/-- `document`: `route` is runtime-owned, `foreign` is owned by another actor,
+/-- `document`: `managed` is runtime-owned, `foreign` is owned by another actor,
 `missing` does not exist. `http` is how the runtime's owner-staged route
-answers the same requester's admitted command. `direct` stays the native
-public route's own answer, which no Gents pairing path relies on. -/
-structure PairingOutput where
+answers the same requester's admitted command. `direct` is the native public
+route's own answer, which no Gents path relies on. -/
+structure ReaderOutput where
   direct : Bool
   staged : Bool
   outcome : String
   http : String
   deriving ToJson
 
-def pairingCase (i : PairingInput) : PairingOutput :=
+def readerCase (i : ReaderInput) : ReaderOutput :=
   let relation := readerOn i.document
-  let granted := request unlinkedPairing "runtime" agentsOf i.requester runtimeNode relation true
-  { direct := mayManage unlinkedPairing i.requester relation
-    staged := allowed 5 granted "agent" "pairing_observations" i.document "read" &&
-      !allowed 5 unlinkedPairing "agent" "pairing_observations" i.document "read"
-    outcome := (pairingOutcome i.requester i.document).name
-    http := (pairingHttp i.requester i.document).name }
+  let granted := request managedConfiguration "runtime" agentsOf i.requester readerAuthority relation true
+  { direct := mayManage managedConfiguration i.requester relation
+    staged := allowed 5 granted "agent" "configuration" i.document "read" &&
+      !allowed 5 managedConfiguration "agent" "configuration" i.document "read"
+    outcome := (readerOutcome i.requester i.document).name
+    http := (readerHttp i.requester i.document).name }
 
+/-- A grant of a configuration document's reader per document and requester,
+decided natively, owner-staged and through the route. -/
 @[conformance_family]
-def pairing : Family PairingInput PairingOutput where
-  inputs := pairingDocuments.flatMap fun document =>
-    pairingRequesters.map fun requester => { requester, document }
-  model := pairingCase
+def readers : Family ReaderInput ReaderOutput where
+  inputs := readerDocuments.flatMap fun document =>
+    readerRequesters.map fun requester => { requester, document }
+  model := readerCase
 
 structure CommandInput where
   authorityMatches : Bool
@@ -175,7 +177,7 @@ private def callerFor (caller : String) (signer : String) : Option String :=
   | "other" => some "admin"
   | _ => none
 
-/-- Route admission of a signed owner-staged command for the pairing reader. -/
+/-- Route admission of a signed owner-staged command for a configuration reader. -/
 @[conformance_family]
 def routeCommands : Family CommandInput CommandOutput where
   inputs := [true, false].flatMap fun authorityMatches =>
@@ -183,12 +185,12 @@ def routeCommands : Family CommandInput CommandOutput where
       [true, false].map fun signatureValid => { authorityMatches, caller, signatureValid }
   model := fun i =>
     { decision := (overHttp i.authorityMatches (callerFor i.caller "user") "user" i.signatureValid
-        unlinkedPairing "runtime" agentsOf runtimeNode routeReader).name }
+        managedConfiguration "runtime" agentsOf readerAuthority managedReader).name }
 
 structure ApplyInput where
   requester : String
-  /-- `revoke` and `grant` apply one change of the route reader; `replan`
-  revokes while a concurrent change makes WRITE derive another plan. -/
+  /-- `revoke` and `grant` apply one change of the managed document's reader;
+  `replan` revokes while a concurrent change makes WRITE derive another plan. -/
   direction : String
   deriving ToJson, FromJson
 
@@ -198,15 +200,15 @@ structure ApplyOutput where
   readable : Bool
   deriving ToJson
 
-/-- One HTTP apply per pairing requester and direction (PLAN, REVOKE, WRITE). -/
+/-- One HTTP apply per requester and direction (PLAN, REVOKE, WRITE). -/
 @[conformance_family]
 def httpApply : Family ApplyInput ApplyOutput where
   inputs := ["revoke", "grant", "replan"].flatMap fun direction =>
-    pairingRequesters.map fun requester => { requester, direction }
+    readerRequesters.map fun requester => { requester, direction }
   model := fun i =>
-    let applied := pairingApply i.requester i.direction
+    let applied := readerApply i.requester i.direction
     { result := applied.result.name, committed := applied.committed
-      readable := pairingReadable applied.state }
+      readable := managedReadable applied.state }
 
 structure HostInput where
   /-- `host_access`: a local access the runtime host built for itself or a

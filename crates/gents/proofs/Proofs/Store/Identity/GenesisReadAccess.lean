@@ -1,7 +1,7 @@
 /-! What a node receiving a replicated document's genesis may read of it before
-any relationship reaches it. Only discovery and enrollment documents, under
-this home's Household policy, are read from their genesis: the peer registry
-by anyone, an enrollment record by the node it names as its first reader.
+any relationship reaches it. Only an enrollment record, under this home's
+Household policy, is read from its genesis, by the node it names as its first
+reader.
 
 External premise: DefraDB asks the runtime once per received genesis, with the
 policy ID and resource of the receiving collection's own binding, and can take
@@ -12,7 +12,6 @@ namespace Identity.GenesisReadAccess
 /-- The receiving collection. Each enrollment record is listed; every other
 collection is `other`. -/
 inductive Collection where
-  | peerRegistry
   | networkEnrollmentRequest
   | networkEnrollmentDecision
   | networkAuthorizationRevision
@@ -23,7 +22,6 @@ inductive Collection where
   deriving DecidableEq, Repr
 
 inductive Resource where
-  | discovery
   | enrollmentRecords
   | other
   deriving DecidableEq, Repr
@@ -37,7 +35,6 @@ inductive Binding where
 
 inductive Access where
   | none
-  | everyone
   | addressedReceiver
   /-- A collection whose genesis this home reads is bound to a policy other
   than its Household policy. Since a policy's ID is the home's own, the
@@ -54,11 +51,9 @@ def Collection.enrollmentRecord : Collection → Bool
 /-- The access the Household policy gives a genesis of this collection and
 resource, whatever the binding. -/
 def householdAccess (collection : Collection) (resource : Resource) : Access :=
-  match collection, resource with
-  | .peerRegistry, .discovery => .everyone
-  | collection, .enrollmentRecords =>
-      if collection.enrollmentRecord then .addressedReceiver else .none
-  | _, _ => .none
+  match resource with
+  | .enrollmentRecords => if collection.enrollmentRecord then .addressedReceiver else .none
+  | .other => .none
 
 def receiverAccess (collection : Collection) (resource : Resource) (binding : Binding) : Access :=
   match householdAccess collection resource, binding with
@@ -80,10 +75,12 @@ theorem a_mismatch_is_reported_exactly_where_the_home_would_grant
   cases collection <;> cases resource <;> simp [receiverAccess, householdAccess,
     Collection.enrollmentRecord]
 
-theorem the_peer_registry_is_public_and_nothing_else_is :
+theorem only_an_enrollment_record_is_read_and_only_by_its_addressed_receiver :
     ∀ collection resource,
-      receiverAccess collection resource .homeHousehold = .everyone ↔
-        collection = .peerRegistry ∧ resource = .discovery := by
+      (receiverAccess collection resource .homeHousehold ≠ .none ↔
+        collection.enrollmentRecord = true ∧ resource = .enrollmentRecords) ∧
+      (receiverAccess collection resource .homeHousehold ≠ .none →
+        receiverAccess collection resource .homeHousehold = .addressedReceiver) := by
   intro collection resource
   cases collection <;> cases resource <;> simp [receiverAccess, householdAccess,
     Collection.enrollmentRecord]

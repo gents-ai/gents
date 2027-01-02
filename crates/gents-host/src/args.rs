@@ -4,12 +4,31 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use gents_service::args::{P2pTransportArg, ToolCeilingArg};
 
-pub fn parse_network_id(value: &str) -> Result<String, String> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Err("network id cannot be blank".to_string());
+/// Routability is an operator assertion, not inferred from the transport or a
+/// bind address. Explicit private LAN addresses are supported; unspecified and
+/// loopback hosts cannot identify this runtime to another device.
+pub fn parse_advertised_graphql_url(value: &str) -> Result<String, String> {
+    let invalid = || format!("invalid advertised GraphQL URL: {value}");
+    let url = url::Url::parse(value).map_err(|_| invalid())?;
+    let host = url.host_str().ok_or_else(invalid)?;
+    let ip = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .ok();
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.path().ends_with("/api/v0/graphql")
+        || host.eq_ignore_ascii_case("localhost")
+        || host.to_ascii_lowercase().ends_with(".localhost")
+        || ip.is_some_and(|ip| ip.is_loopback() || ip.is_unspecified() || ip.is_multicast())
+    {
+        return Err(invalid());
     }
-    Ok(value.to_string())
+    Ok(value.to_owned())
 }
 
 pub fn parse_env_var_name(value: &str) -> Result<String, String> {
@@ -149,7 +168,8 @@ pub struct ServeArgs {
     #[arg(
         long,
         value_name = "URL",
-        help = "Explicit routable GraphQL URL to publish in the signed peer endpoint"
+        value_parser = parse_advertised_graphql_url,
+        help = "Explicit routable GraphQL URL other devices reach this runtime at"
     )]
     pub advertise_graphql_url: Option<String>,
     #[arg(long)]
@@ -363,37 +383,9 @@ pub struct ServeArgs {
         long,
         value_name = "MS",
         value_parser = clap::value_parser!(u64).range(1..),
-        help = "P2P registry heartbeat interval in milliseconds (must be > 0). Defaults to 30000"
+        help = "P2P peer admission, enrollment and session-command sweep interval in milliseconds (must be > 0). Defaults to 30000"
     )]
-    pub p2p_registry_heartbeat_ms: Option<u64>,
-    #[arg(
-        long,
-        value_name = "MS",
-        value_parser = clap::value_parser!(u64).range(1..),
-        help = "P2P pairing, enrollment, directory and session-command sweep interval in milliseconds (must be > 0). Defaults to 30000"
-    )]
-    pub p2p_pairing_sweep_ms: Option<u64>,
-    #[arg(
-        long,
-        value_name = "MS",
-        value_parser = clap::value_parser!(u64).range(1..),
-        help = "P2P endpoint heartbeat interval in milliseconds (must be > 0). Defaults to the registry heartbeat"
-    )]
-    pub p2p_endpoint_heartbeat_ms: Option<u64>,
-    #[arg(
-        long,
-        value_name = "MS",
-        value_parser = clap::value_parser!(u64).range(1..),
-        help = "P2P registry staleness threshold in milliseconds (must be > 0). Defaults to three registry heartbeats"
-    )]
-    pub p2p_registry_stale_ms: Option<u64>,
-    #[arg(
-        long,
-        value_name = "ID",
-        value_parser = parse_network_id,
-        help = "P2P registry network this node publishes into. Defaults to `default`"
-    )]
-    pub p2p_network_id: Option<String>,
+    pub p2p_sweep_ms: Option<u64>,
     #[arg(
         long = "apply-root",
         value_name = "ROOT",

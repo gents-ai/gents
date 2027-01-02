@@ -272,8 +272,10 @@ pub async fn verify_offer_live_schema(
 ) -> Result<()> {
     let expected = offer.live_schema_digest.as_str();
     let local = super::read_client_replicated_schema(Arc::clone(node)).await?;
-    let actual =
-        gents_protocol::peer_schema::replicated_schema_digest(super::CLIENT_COLLECTIONS, &local)?;
+    let actual = gents_protocol::peer_schema::replicated_schema_digest(
+        gents_protocol::schemas::REPLICATED_PROTOCOL_COLLECTION_NAMES,
+        &local,
+    )?;
     anyhow::ensure!(
         gents_protocol::peer_schema::signed_schema_evidence_matches(Some(expected), Some(&actual)),
         "invite's replicated schema does not match this node"
@@ -942,7 +944,7 @@ pub async fn push_enrollment_request(
 /// one sets its collections and filters to exactly the ones given. The push
 /// holds the peer's replicator, names what it carries beside the document's
 /// collection and removes only that collection afterwards, so a renewal toward
-/// an enrolled peer leaves its enrollment route and application collections
+/// an enrolled peer leaves its application collections
 /// replicating (TLA+ `NativeReplicationRevocation`, `PushKeepsCarried`).
 pub(super) async fn push_enrollment_document(
     node: &Arc<EmbeddedNode>,

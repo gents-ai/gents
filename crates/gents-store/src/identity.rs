@@ -106,10 +106,8 @@ pub use pack::{
     PACK_IDENTITY_HKDF_SALT,
 };
 pub use provision_client::{
-    deregister_p2p_peer as deregister_p2p_peer_remote,
     observe_admission as observe_agent_admission_remote,
-    provision as provision_agent_identity_remote, register_p2p_peer as register_p2p_peer_remote,
-    RemoteAgentProvisionError,
+    provision as provision_agent_identity_remote, RemoteAgentProvisionError,
 };
 use registered::raw_identity_from_signing_config;
 pub use registered::RegisteredIdentity;

@@ -4,11 +4,12 @@ use std::time::Duration;
 use gents::defra_node::Node as EmbeddedNode;
 use gents_store::graphql::escape_graphql_string;
 
-use crate::support::test_p2p_db_with_admission;
+use crate::support::{publish_enrollment_request_to, test_p2p_db_with_admission};
 use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::transport::{wait_for_connected_peer, wait_for_listen_addr};
 
-const OWNER_DID: &str = "did:test:admission-p2p-owner";
+/// Reader of the document only the slow endpoint is sent; it never reads it.
+const SLOW_READER: &str = "did:key:slow-peer";
 
 async fn install_one_way_replicator(
     sender: &std::sync::Arc<EmbeddedNode>,
@@ -78,48 +79,18 @@ async fn install_one_way_replicator(
         .expect("install sender to receiver replicator");
 }
 
-/// Publishes one discovery record, the only document class pairing carries.
-async fn publish_peer_record(node: &std::sync::Arc<EmbeddedNode>, peer_id: &str, address: &str) {
-    let peer_id = escape_graphql_string(peer_id);
-    let address = escape_graphql_string(address);
-    let mutation = format!(
-        r#"mutation {{
-            create_PeerRegistry(input: {{
-                peer_id: "{peer_id}",
-                node_did: "{OWNER_DID}",
-                addresses: ["{address}"],
-                endpoint_address: "{address}",
-                endpoint_updated_at: "2026-07-09T00:00:00Z",
-                binding_sig: "sig-{address}"
-            }}) {{ _docID }}
-        }}"#
-    );
-    let resp = gents_store::config_client::ConfigAccess::write_local_response(
-        node,
-        "test.p2p_fixture",
-        &mutation,
-    )
-    .await
-    .expect("P2P document access");
-    assert!(
-        !resp.has_errors(),
-        "create PeerRegistry failed: {:?}",
-        resp.errors
-    );
-}
-
-async fn wait_for_peer_record(
+async fn wait_for_request(
     node: &std::sync::Arc<EmbeddedNode>,
-    peer_id: &str,
+    request_id: &str,
     timeout: Duration,
     label: &str,
 ) -> serde_json::Value {
     let deadline = Instant::now() + timeout;
     let query = format!(
-        r#"{{ PeerRegistry(filter: {{ peer_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID peer_id node_did endpoint_address }} }}"#,
-        escape_graphql_string(peer_id)
+        r#"{{ NetworkEnrollmentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID request_id candidate_did candidate_ticket }} }}"#,
+        escape_graphql_string(request_id)
     );
-    let mut changes = node.subscribe_changes("PeerRegistry").await;
+    let mut changes = node.subscribe_changes("NetworkEnrollmentRequest").await;
     loop {
         let resp = gents_store::graphql::graphql_with_transaction_retry(
             node,
@@ -131,19 +102,21 @@ async fn wait_for_peer_record(
         if let Some(row) = resp
             .data
             .as_ref()
-            .and_then(|data| data["PeerRegistry"].as_array())
+            .and_then(|data| data["NetworkEnrollmentRequest"].as_array())
             .and_then(|rows| rows.first())
         {
             return row.clone();
         }
         assert!(
             Instant::now() < deadline,
-            "timed out waiting for PeerRegistry({peer_id}) on {label}: {:?}",
+            "timed out waiting for NetworkEnrollmentRequest({request_id}) on {label}: {:?}",
             resp.errors
         );
         nuclei::time::timeout_at(deadline, changes.recv())
             .await
-            .unwrap_or_else(|_| panic!("PeerRegistry({peer_id}) did not arrive on {label}"));
+            .unwrap_or_else(|_| {
+                panic!("NetworkEnrollmentRequest({request_id}) did not arrive on {label}")
+            });
     }
 }
 
@@ -153,21 +126,22 @@ async fn single_push_worker_delivers_multi_wave_updates() {
     let owner = test_p2p_db_with_admission("admission-p2p-multi-owner", admission.clone()).await;
     let peer = test_p2p_db_with_admission("admission-p2p-multi-peer", admission).await;
 
-    install_one_way_replicator(&owner.node, &peer.node, &["PeerRegistry"], true).await;
+    install_one_way_replicator(&owner.node, &peer.node, &["NetworkEnrollmentRequest"], true).await;
 
     for idx in 0..3 {
-        let peer_id = format!("admission-p2p-multi-wave-{idx}");
+        let request_id = format!("admission-p2p-multi-wave-{idx}");
         let address = format!("/ip4/127.0.0.1/tcp/{}", 4100 + idx);
-        publish_peer_record(&owner.node, &peer_id, &address).await;
-        let on_peer = wait_for_peer_record(
+        publish_enrollment_request_to(&owner.node, peer.node_identity.did(), &request_id, &address)
+            .await;
+        let on_peer = wait_for_request(
             &peer.node,
-            &peer_id,
+            &request_id,
             Duration::from_secs(45),
             &format!("peer wave {idx}"),
         )
         .await;
-        assert_eq!(on_peer["node_did"], OWNER_DID);
-        assert_eq!(on_peer["endpoint_address"], address.as_str());
+        assert_eq!(on_peer["candidate_did"], owner.node_identity.did());
+        assert_eq!(on_peer["candidate_ticket"], address.as_str());
     }
 }
 
@@ -347,11 +321,11 @@ async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: 
     admin.connect_peer(&address).await.unwrap();
     admin
         .add_replicator(
-            vec!["PeerRegistry".into()],
+            vec!["NetworkEnrollmentRequest".into()],
             Some(&address),
             [(
-                "PeerRegistry".into(),
-                defra_p2p_adapter::ReplicationFilter::eq("peer_id", "slow-held".into()),
+                "NetworkEnrollmentRequest".into(),
+                defra_p2p_adapter::ReplicationFilter::eq("request_id", "slow-held".into()),
             )]
             .into(),
             vec![],
@@ -369,20 +343,30 @@ async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: 
             "ReceiveComplete" => {
                 let peer = actor();
                 let receiver = test_p2p_db_with_admission(peer, admission.clone()).await;
-                install_one_way_replicator(&owner.node, &receiver.node, &["PeerRegistry"], false)
-                    .await;
+                install_one_way_replicator(
+                    &owner.node,
+                    &receiver.node,
+                    &["NetworkEnrollmentRequest"],
+                    false,
+                )
+                .await;
                 let inbound = format!("received-{peer}");
-                publish_peer_record(&receiver.node, &inbound, peer).await;
+                publish_enrollment_request_to(
+                    &receiver.node,
+                    owner.node_identity.did(),
+                    &inbound,
+                    peer,
+                )
+                .await;
                 let row =
-                    wait_for_peer_record(&owner.node, &inbound, STALL_CEILING, "inbound merge")
-                        .await;
-                merged += usize::from(row["endpoint_address"] == peer);
+                    wait_for_request(&owner.node, &inbound, STALL_CEILING, "inbound merge").await;
+                merged += usize::from(row["candidate_ticket"] == peer);
                 assert!(healthy.insert(peer, receiver).is_none());
             }
             "StartPush" if actor() == "slow" => {
-                publish_peer_record(&owner.node, "slow-held", "slow").await;
+                publish_enrollment_request_to(&owner.node, SLOW_READER, "slow-held", "slow").await;
                 let row =
-                    wait_for_peer_record(&owner.node, "slow-held", STALL_CEILING, "held document")
+                    wait_for_request(&owner.node, "slow-held", STALL_CEILING, "held document")
                         .await;
                 held = Some(
                     nuclei::time::timeout(STALL_CEILING, async {
@@ -403,32 +387,45 @@ async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: 
                 );
             }
             "StartPush" => {
-                assert!(healthy.contains_key(actor()));
-                publish_peer_record(&owner.node, &format!("outbound-{}", actor()), actor()).await;
+                let peer = actor();
+                publish_enrollment_request_to(
+                    &owner.node,
+                    healthy[peer].node_identity.did(),
+                    &format!("outbound-{peer}"),
+                    peer,
+                )
+                .await;
             }
             "PushSucceeds" => {
                 let peer = actor();
-                let row = wait_for_peer_record(
+                let row = wait_for_request(
                     &healthy[peer].node,
                     &format!("outbound-{peer}"),
                     STALL_CEILING,
                     "single worker delivery",
                 )
                 .await;
-                delivered += usize::from(row["endpoint_address"] == peer);
+                delivered += usize::from(row["candidate_ticket"] == peer);
             }
             "PushTimesOut" | "Stutter" => {
                 assert!(held.is_some());
-                publish_peer_record(&owner.node, "after-held-push", "healthy").await;
-                for peer in healthy.values() {
-                    let row = wait_for_peer_record(
+                for (name, peer) in &healthy {
+                    let request_id = format!("after-held-push-{name}");
+                    publish_enrollment_request_to(
+                        &owner.node,
+                        peer.node_identity.did(),
+                        &request_id,
+                        "healthy",
+                    )
+                    .await;
+                    let row = wait_for_request(
                         &peer.node,
-                        "after-held-push",
+                        &request_id,
                         STALL_CEILING,
                         "delivery while the slow peer holds its response",
                     )
                     .await;
-                    assert_eq!(row["endpoint_address"], "healthy");
+                    assert_eq!(row["candidate_ticket"], "healthy");
                     if step.action == "Stutter" {
                         delivered += 1;
                     }

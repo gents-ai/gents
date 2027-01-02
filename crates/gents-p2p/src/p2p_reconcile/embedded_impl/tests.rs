@@ -1,12 +1,10 @@
-pub(in crate::p2p_reconcile) mod fixtures;
+mod fixtures;
 mod operations;
 mod replication;
 
-use std::collections::BTreeSet;
 use std::net::SocketAddr;
 
 use super::*;
-use crate::p2p_reconcile::templates::Scope;
 use crate::p2p_reconcile::{combine_filters, equality_filter};
 use defra_node::PincConfig;
 use defra_p2p_adapter::P2pDocumentRequest;
@@ -15,16 +13,12 @@ use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::schema::ensure_runtime_schemas;
 
 #[test]
-fn native_unauthorized_error_keeps_its_pairing_class() {
+fn native_unauthorized_error_stays_typed() {
     let error = map_p2p_error(
         "sync_branchable_collection",
         P2PError::Unauthorized("denied".into()),
     );
     assert!(matches!(error, RemoteP2pAdminError::RemoteUnauthorized));
-    assert_eq!(
-        super::super::classify_remote_admin_error(&error),
-        super::super::PairingErrorClass::RemoteUnauthorized
-    );
 }
 
 #[nuclei::test]
@@ -76,10 +70,5 @@ async fn protocol_allowlist_rejects_local_data_before_transport() {
         assert!(
             matches!(result, Err(RemoteP2pAdminError::RuntimeLocalCollection(collection)) if collection == name)
         );
-    }
-    for template in crate::p2p_reconcile::builtin_templates() {
-        for name in template.collections {
-            assert!(admitted(name), "{} must not replicate {name}", template.id);
-        }
     }
 }

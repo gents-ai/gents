@@ -4,7 +4,7 @@ use gents_protocol::enrollment::{
     EnrollmentCandidateRequestCommand, EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand,
     EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand, ENROLLMENT_PROTOCOL_VERSION,
 };
-use gents_protocol::operations::p2p::EnrollmentLevel;
+use gents_protocol::operations::p2p::{EnrollmentLevel, EnrollmentMembers};
 use uuid::Uuid;
 
 use crate::home_state::{load_initialized_home_identity, read_init_config, resolve_home_dir};
@@ -157,6 +157,15 @@ pub async fn load_pending_enrollments(
     graphql: &str,
 ) -> Result<serde_json::Value> {
     load_enrollment_query(home, graphql, EnrollmentOperatorQuery::Pending).await
+}
+
+/// The members this home's Node approved, by whether their lease is fresh.
+pub async fn load_enrollment_members(
+    home: &std::path::Path,
+    graphql: &str,
+) -> Result<EnrollmentMembers> {
+    let body = load_enrollment_query(home, graphql, EnrollmentOperatorQuery::Members).await?;
+    serde_json::from_value(body).context("decoding the enrolled members")
 }
 
 pub async fn load_enrollment_query(

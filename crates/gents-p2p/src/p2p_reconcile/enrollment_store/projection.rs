@@ -25,6 +25,11 @@ pub struct ActiveEnrollment {
     pub decision: EnrollmentDecisionRecord,
     pub revision: AuthorizationRevisionRecord,
     pub route_receipt: Option<EnrollmentRouteReceiptRecord>,
+    /// The authorization sequence the member's generation began at (Lean
+    /// `PeerAdmission.continuesGeneration`).
+    pub consent_since: u64,
+    /// Whether any authorization of the generation has a route receipt.
+    pub consent_receipted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +50,18 @@ pub struct RevokedEnrollment {
     pub revision: AuthorizationRevisionRecord,
 }
 
+/// An approved enrollment whose authorization lease ran out with no
+/// revocation and no renewal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpiredEnrollment {
+    pub request_doc_id: String,
+    pub decision_doc_id: String,
+    pub revision_doc_id: String,
+    pub request: EnrollmentRequestRecord,
+    pub decision: EnrollmentDecisionRecord,
+    pub revision: AuthorizationRevisionRecord,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnrollmentProjection {
     pub network_id: Option<String>,
@@ -52,11 +69,16 @@ pub struct EnrollmentProjection {
     pub active: Vec<ActiveEnrollment>,
     pub denied: Vec<DeniedEnrollment>,
     pub revoked: Vec<RevokedEnrollment>,
+    pub expired: Vec<ExpiredEnrollment>,
     pub next_authorization_sequences: BTreeMap<(String, String), u64>,
     pub scoped_conflicts: BTreeMap<(String, String), String>,
     pub request_conflicts: BTreeMap<String, String>,
     pub reused_challenge_requests: BTreeSet<String>,
     pub conflict: Option<String>,
+    /// This node administers no enrollment network: it holds none, or only
+    /// one another node administers. Such a projection is conflicted for
+    /// every reader that needs a member, and names no peer.
+    pub no_local_authority: bool,
 }
 
 /// An operator decision the projection refuses before writing it.

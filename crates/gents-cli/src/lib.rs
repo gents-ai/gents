@@ -151,14 +151,12 @@ Examples:
   gents runtime p2p enrollment deny <request-id>
   gents runtime p2p pairings list
 
-  # Service discovery:
-  gents runtime p2p network register
+  # Enrolled peers:
   gents runtime p2p network list
-  gents runtime p2p templates list
 
   # Low-level non-authoritative live wiring for diagnostics/repair:
   gents runtime p2p admin connect --peer <peer-id-or-address>
-  gents runtime p2p admin replicators add --peer <peer-id-or-address> --profile discovery";
+  gents runtime p2p admin replicators add --peer <peer-id-or-address> --collection Network";
 const SCHEMA_AFTER_HELP: &str = "\
 Apply app-specific DefraDB collection schemas to a running or local store.
 

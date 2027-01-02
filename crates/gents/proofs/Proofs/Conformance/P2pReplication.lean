@@ -1,14 +1,14 @@
 import Proofs.Tools.P2pReplication
-import Proofs.Documents.ScopeTemplates.State
+import Proofs.Documents.CollectionAdmission
 import Proofs.Conformance.Family
 
 namespace P2pReplication
 deriving instance Lean.ToJson for Verb, Facts, Refusal
 end P2pReplication
 
-namespace ScopeTemplates
+namespace CollectionAdmission
 deriving instance Lean.ToJson for AppCollectionFacts, AppCollectionRefusal
-end ScopeTemplates
+end CollectionAdmission
 
 namespace Conformance.P2pReplication
 
@@ -35,10 +35,10 @@ def verbCases : Family VerbInput (Option Refusal) where
 replayed through the Rust `decide_app_collection`. -/
 @[conformance_family]
 def collectionAdmissionCases :
-    Family ScopeTemplates.AppCollectionFacts (Option ScopeTemplates.AppCollectionRefusal) where
+    Family CollectionAdmission.AppCollectionFacts (Option CollectionAdmission.AppCollectionRefusal) where
   inputs :=
     let bools := [false, true]
     bools.flatMap fun managed => bools.map fun isView => { managed, isView }
-  model := ScopeTemplates.decideAppCollection
+  model := CollectionAdmission.decideAppCollection
 
 end Conformance.P2pReplication

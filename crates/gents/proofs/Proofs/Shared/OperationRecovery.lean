@@ -74,7 +74,6 @@ def validResource : String → Bool
   | "mcp-service"
   | "node"
   | "p2p"
-  | "p2p-template"
   | "pack"
   | "profile"
   | "question"
@@ -479,19 +478,6 @@ def mcpServiceRecovery (error : McpServiceError) : NextCall :=
   | .documentAmbiguousOwner => documentRecovery .ambiguousOwner .mcpService
   | .documentInvalid => documentRecovery .invalid .mcpService
   | .documentPassthrough => documentRecovery .passthrough .mcpService
-
-/-! ## P2P peer-registry operations (`operations/p2p.rs`) -/
-
-inductive RegistryError where
-  | peerIdUnknown
-  | unknownTemplate
-  | passthrough
-  deriving DecidableEq, Repr
-
-def registryRecovery (error : RegistryError) : NextCall :=
-  match error with
-  | .peerIdUnknown | .passthrough => NextCall.inspect "p2p"
-  | .unknownTemplate => NextCall.list "p2p-template"
 
 /-! ## Pack operations (`operations/pack.rs`) -/
 
@@ -952,11 +938,6 @@ theorem question_recovery_well_formed (e : QuestionError) :
 /-- Every `mcpServiceRecovery` output is a well-formed `NextCall`. -/
 theorem mcp_service_recovery_well_formed (e : McpServiceError) :
     (mcpServiceRecovery e).wellFormed = true := by
-  cases e <;> decide
-
-/-- Every `registryRecovery` output is a well-formed `NextCall`. -/
-theorem registry_recovery_well_formed (e : RegistryError) :
-    (registryRecovery e).wellFormed = true := by
   cases e <;> decide
 
 /-- Every `packRecovery` output is well-formed, and previewable errors preserve

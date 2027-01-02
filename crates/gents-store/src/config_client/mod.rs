@@ -109,7 +109,6 @@ mod owed_conformance;
 mod owed_delivery;
 mod owner_staged_route;
 mod pack_effect;
-mod pairing_reader;
 #[cfg(test)]
 mod query_tests;
 mod relationship_fence;
@@ -239,7 +238,6 @@ pub use node_document_publication::publish_node_managers_in_txn;
 #[cfg(feature = "embedded-node")]
 pub use owner_staged_route::{consume_signed_command_nonce, OwnerStagedRoute};
 pub use owner_staged_route::{SignedCommandNonceError, NONCE_RETENTION_SECONDS};
-pub use pairing_reader::{PairingObservation, PairingReadReason};
 pub use schema_contract::collection_schema_contract_digest;
 pub use schema_contract::{SchemaContractError, SchemaFieldDelta};
 pub use schema_install::{

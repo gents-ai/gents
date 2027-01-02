@@ -143,7 +143,7 @@ async fn start_with_plugins(
             &composition,
         )
         .await?;
-    gents_p2p::p2p::broadcast_gating::set_configured_hub_count(&started.0, hub_count);
+    gents_p2p::p2p::hubs::set_configured_hub_count(&started.0, hub_count);
     #[cfg(feature = "vera")]
     if let Some(desk) = desk {
         desk.attach(&started.0);

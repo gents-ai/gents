@@ -208,10 +208,32 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         json!({"argv":["pairings","get",candidate_peer]}),
     )
     .await;
+    let pairing = &paired["outcome"]["pairings"][0];
+    assert_eq!(pairing["peer_id"], candidate_peer, "{paired}");
+    assert_eq!(pairing["peer_did"], candidate.node_identity.did());
+    assert_eq!(pairing["admitted"], false);
+    assert_eq!(pairing["replicating"], false);
+    let network = call(&server_readonly, json!({"argv":["network","list"]})).await;
+    let member = &network["outcome"]["peers"][0];
+    assert_eq!(member["peer_id"], candidate_peer, "{network}");
+    assert_eq!(member["node_did"], candidate.node_identity.did());
+    assert_eq!(member["display_name"], "Ivan's laptop");
+    let found = call(
+        &server_readonly,
+        json!({"argv":["network","get",candidate_peer]}),
+    )
+    .await;
     assert_eq!(
-        paired["outcome"]["enrolled_peers"][0]["peer_id"],
-        candidate_peer
+        found["outcome"]["enrolled_peer"]["peer_id"], candidate_peer,
+        "{found}"
     );
+    let own = call(
+        &server_readonly,
+        json!({"argv":["network","get",server_peer]}),
+    )
+    .await;
+    assert!(own["outcome"]["enrolled_peer"].is_null(), "{own}");
+    assert_eq!(own["next_call"], json!({"argv":["p2p","network","list"]}));
     let listed = call(
         &server_readonly,
         json!({"argv":["collections","list",candidate_peer]}),
@@ -232,7 +254,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         &server_tool,
         json!({
             "argv": ["collections", "remove", candidate_peer],
-            "options": {"collections": ["PeerRegistry"]}
+            "options": {"collections": ["Network"]}
         }),
     )
     .await
@@ -254,6 +276,96 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     .await
     .unwrap_err();
     assert!(malformed.contains("version_ids must hold"), "{malformed}");
+
+    let add = json!({
+        "argv": ["collections", "add", candidate_peer],
+        "options": {"collections": ["EnrolledNote"]}
+    });
+    let unreached = call_raw(&server_tool, add.clone()).await.unwrap_err();
+    assert!(unreached.contains("no route receipt"), "{unreached}");
+    for store in [&server, &candidate] {
+        store
+            .node
+            .add_collection("type EnrolledNote { text: String }")
+            .await
+            .unwrap();
+    }
+    let cancel = nuclei::sync::CancellationToken::new();
+    let (owner, authority) = gents_p2p::p2p_reconcile::enrollment_authority_channel();
+    let loops = [
+        nuclei::spawn(gents_p2p::p2p_reconcile::run_enrollment_reconciler(
+            server.node.clone(),
+            server.node_identity.clone(),
+            owner,
+            Default::default(),
+            cancel.child_token(),
+        )),
+        nuclei::spawn({
+            let admission = gents_p2p::p2p_reconcile::run_peer_admission(
+                server.node.clone(),
+                server.node_identity.clone(),
+                authority,
+                Default::default(),
+                cancel.child_token(),
+            );
+            async move { Ok(admission.await?) }
+        }),
+    ];
+    let pairing = async || {
+        let paired = call(
+            &server_tool,
+            json!({"argv":["pairings","get",candidate_peer]}),
+        )
+        .await;
+        paired["outcome"]["pairings"][0].clone()
+    };
+    let admitted = gents_store::test_support::read_when_changed(
+        &server.node,
+        "NetworkEnrollmentRouteReceipt",
+        "the member's route receipt",
+        async || {
+            let pairing = pairing().await;
+            if pairing["admitted"] == true {
+                Ok(pairing)
+            } else {
+                Err(format!("the member is not admitted: {pairing}"))
+            }
+        },
+    )
+    .await;
+    assert_eq!(admitted["collections"], json!([]), "{admitted}");
+    assert_eq!(admitted["replicating"], false, "{admitted}");
+
+    gents_store::config_client::ConfigAccess::local_as(
+        server.node.clone(),
+        identity::Did::new(server.node_identity.did()).unwrap(),
+    )
+    .write(
+        "test.p2p.enrolled_note",
+        r#"mutation { create_EnrolledNote(input: {text: "before-add"}) { _docID } }"#,
+    )
+    .await
+    .unwrap();
+    let added = call(&server_tool, add).await;
+    assert_eq!(added["outcome"]["added"], json!(["EnrolledNote"]));
+    gents_store::test_support::rows_when(
+        &candidate.node,
+        "EnrolledNote",
+        "{ EnrolledNote { text } }",
+        |data| {
+            data["EnrolledNote"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["text"] == "before-add"))
+        },
+    )
+    .await;
+    let replicating = pairing().await;
+    assert_eq!(replicating["collections"], json!(["EnrolledNote"]));
+    assert_eq!(replicating["replicating"], true, "{replicating}");
+    cancel.cancel();
+    for running in loops {
+        running.await.unwrap();
+    }
 }
 
 #[nuclei::test]
@@ -364,6 +476,74 @@ async fn schema_sync_answers_with_the_versions_this_node_holds() {
         whole["next_call"],
         json!({"argv":["schema","collection","list"]})
     );
+
+    let (_, elsewhere_addr) = wait_for_peer_identity(&elsewhere.node).await;
+    let admin = gents_p2p::p2p_reconcile::EmbeddedRemoteP2pAdmin::new(db.node.clone());
+    let mut peer_changes = db.node.subscribe(&[defra_node::EventName::PeerConnection]);
+    gents_p2p::p2p_reconcile::RemoteP2pAdmin::connect(&admin, &[elsewhere_addr])
+        .await
+        .unwrap();
+    let deadline = nuclei::time::Instant::now() + gents_store::test_support::STALL_CEILING;
+    while gents_p2p::p2p_reconcile::RemoteP2pAdmin::active_peers(&admin)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        nuclei::time::timeout_at(deadline, peer_changes.recv())
+            .await
+            .expect("peer did not connect before schema sync")
+            .expect("peer connection subscription closed");
+    }
+    let synced_inactive = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[unheld]}}),
+    )
+    .await;
+    assert_eq!(
+        synced_inactive["outcome"]["confirmed_version_ids"],
+        json!([unheld])
+    );
+    assert_eq!(
+        synced_inactive["outcome"]["inactive_version_ids"],
+        json!([unheld])
+    );
+    assert_eq!(synced_inactive["outcome"]["missing_version_ids"], json!([]));
+    assert_eq!(
+        synced_inactive["next_call"],
+        json!({"argv":["schema","version","get",unheld]})
+    );
+    assert!(
+        synced_inactive["observations"]["activation"]
+            .as_str()
+            .unwrap()
+            .contains("next_call.args"),
+        "{synced_inactive}"
+    );
+    let resynced = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[unheld]}}),
+    )
+    .await;
+    assert_eq!(
+        resynced["outcome"]["inactive_version_ids"],
+        json!([]),
+        "already-held inactive version must not be reported as newly synced: {resynced}"
+    );
+    let schema_help = call(&tool, json!({"argv":["help","schema"]})).await;
+    let schema_help_text = schema_help["outcome"]["help"].as_str().unwrap();
+    assert!(
+        schema_help_text.contains("inactive_version_ids")
+            && schema_help_text.contains("next_call.args"),
+        "{schema_help}"
+    );
+    let collections_help = call(&tool, json!({"argv":["help","collections"]})).await;
+    assert!(
+        collections_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("every receiving node's node DID"),
+        "{collections_help}"
+    );
 }
 
 #[nuclei::test]
@@ -399,7 +579,7 @@ async fn help_scopes_replication_to_administered_collections() {
     assert!(pairings["outcome"]["help"]
         .as_str()
         .unwrap()
-        .contains("Read-only view of enrollment routes"));
+        .contains("Read-only view of enrolled peers"));
     let status = call(&tool, json!({"argv":["status"]})).await;
     assert_eq!(status["outcome"]["node_did"], db.node_identity.did());
     assert!(status["observations"]["sync"].get("pending_dags").is_some());

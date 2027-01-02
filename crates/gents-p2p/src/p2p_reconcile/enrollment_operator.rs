@@ -155,9 +155,11 @@ pub async fn authenticate_operator_query(
 
 /// The operator Pending, Members and History read model over one enrollment
 /// projection; the caller authenticates the query and consumes its nonce first.
+/// `own_peer_id` is this node's transport peer, which Members leaves out.
 pub fn operator_query_view(
     projection: EnrollmentProjection,
     query: &EnrollmentOperatorQuery,
+    own_peer_id: Option<&str>,
     now: DateTime<Utc>,
 ) -> Result<serde_json::Value> {
     anyhow::ensure!(
@@ -179,18 +181,9 @@ pub fn operator_query_view(
                 "expires_at": pending.request.expires_at,
             })).collect::<Vec<_>>()
         })),
-        EnrollmentOperatorQuery::Members => Ok(serde_json::json!({
-            "members": projection.active.into_iter()
-                .filter(|entry| gents_protocol::enrollment::authorization_lease_is_fresh_at(&entry.revision.authorization_expires_at, now))
-                .map(|entry| serde_json::json!({
-                    "request_id": entry.request.request_id,
-                    "network_id": entry.request.network_id,
-                    "candidate_did": entry.request.candidate_did,
-                    "candidate_peer": entry.request.candidate_peer,
-                    "profile": entry.request.profile,
-                    "authorization_expires_at": entry.revision.authorization_expires_at,
-                })).collect::<Vec<_>>()
-        })),
+        EnrollmentOperatorQuery::Members => Ok(serde_json::to_value(
+            crate::operations::peers::enrollment_members(&projection, own_peer_id, now),
+        )?),
         EnrollmentOperatorQuery::History => {
             let conflicts_omitted =
                 !projection.request_conflicts.is_empty() || !projection.scoped_conflicts.is_empty();

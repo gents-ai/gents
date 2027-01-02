@@ -121,9 +121,6 @@ pub const AGENT_CONFIG_QUERY_COLLECTIONS: &[&str] = &[
     "Trigger",
     "NodeRuntime",
     "Network",
-    "PeerRegistry",
-    "PeerPairingDesired",
-    "PeerPairingApplied",
 ];
 
 pub fn expand_collection_scope_aliases<'a>(
@@ -425,7 +422,7 @@ mod tests {
             "scope error should not tell callers without tools grants to edit Tools: {err}"
         );
         assert!(
-            !err.contains("PeerPairingApplied"),
+            !err.contains("InferenceExecution"),
             "runtime collections should be summarized rather than dumped verbatim: {err}"
         );
 

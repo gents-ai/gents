@@ -109,16 +109,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "PointRead(InferenceBackendObservation): the filter is the unique (node_did, backend_id), written by document id",
     ),
     (
-        "crates/gents-p2p/src/p2p_reconcile/engine/store.rs::persist_applied::transact_write",
-        2,
-        "UniqueIndex(PeerPairingApplied(node_did, peer_id)): an applied pairing is created only under its unique key; deletes name document ids or that key",
-    ),
-    (
-        "crates/gents-p2p/src/p2p_reconcile/engine/store/materialize.rs::materialize_enrollment_desired_in_txn",
-        1,
-        "UniqueIndex(PeerPairingDesired(peer_id)): a route for a peer is created only under the unique peer_id, otherwise updated by document id",
-    ),
-    (
         "crates/gents-session/src/operations/session_access/local.rs::grant_in_txn",
         1,
         "CommonWrite(AgentSession): each grant or revocation loads the target session by _docID and touches it via touch_session_in_txn in the same transaction",

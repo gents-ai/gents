@@ -10,15 +10,16 @@ pub(crate) mod pairings;
 mod replicators;
 #[cfg(feature = "vera")]
 mod shared_pairing;
-mod templates;
 
-use anyhow::Result;
+use std::io::Write as _;
+
+use anyhow::{Context as _, Result};
 use gents_host::p2p_status::p2p_http_client;
 use serde_json::{json, Value};
 
 use crate::cli::args::{
     P2pAdminCommand, P2pCommand, P2pEnrollmentCommand, P2pNetworkCommand, P2pPairingsCommand,
-    P2pReplicatorsCommand, P2pTemplatesCommand,
+    P2pReplicatorsCommand,
 };
 
 pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<()> {
@@ -30,9 +31,6 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
         P2pCommand::Diagnose(args) => connect::p2p_diagnose(args).await,
         P2pCommand::Pairings { command } => match command {
             P2pPairingsCommand::List(args) => pairings::p2p_pairings_list(args).await,
-            P2pPairingsCommand::ReaderTargets(args) => pairings::pairing_reader_targets(args).await,
-            P2pPairingsCommand::GrantReader(args) => pairings::pairing_reader(args, true).await,
-            P2pPairingsCommand::RevokeReader(args) => pairings::pairing_reader(args, false).await,
         },
         #[cfg(feature = "vera")]
         P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args, edge).await,
@@ -72,12 +70,7 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
             }
         },
         P2pCommand::Network { command } => match command {
-            P2pNetworkCommand::Register(args) => network::p2p_network_register(args).await,
             P2pNetworkCommand::List(args) => network::p2p_network_list(args).await,
-            P2pNetworkCommand::Rm(args) => network::p2p_network_rm(args).await,
-        },
-        P2pCommand::Templates { command } => match command {
-            P2pTemplatesCommand::List(args) => templates::p2p_templates_list(args).await,
         },
         P2pCommand::Admin { command } => match command {
             P2pAdminCommand::Connect(args) => connect::p2p_connect(args).await,
@@ -115,4 +108,30 @@ pub(super) async fn p2p_probe_get(
             "error": error.to_string(),
         }),
     }
+}
+
+fn yes_no(value: bool) -> String {
+    if value { "yes" } else { "no" }.to_string()
+}
+
+fn print_table<const N: usize>(headers: [&str; N], rows: &[[String; N]]) -> Result<()> {
+    let headers = headers.map(str::to_owned);
+    let mut widths = headers.each_ref().map(String::len);
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.len());
+        }
+    }
+    let rule = widths.map(|width| "-".repeat(width));
+    let mut stdout = std::io::stdout();
+    for row in [&headers, &rule].into_iter().chain(rows) {
+        let line = row
+            .iter()
+            .zip(widths)
+            .map(|(cell, width)| format!("{cell:<width$}"))
+            .collect::<Vec<_>>()
+            .join("  ");
+        writeln!(stdout, "{line}").context("writing p2p table row")?;
+    }
+    stdout.flush().context("flushing p2p table")
 }

@@ -5,7 +5,7 @@ use chrono::Utc;
 use gents::defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::{
     EnrollmentCandidateRequestCommand, EnrollmentOfferRecord, EnrollmentOperatorDecisionCommand,
-    EnrollmentOperatorQueryCommand, EnrollmentRequestRecord,
+    EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand, EnrollmentRequestRecord,
 };
 use gents_store::identity::NodeIdentity;
 use nuclei::sync::RwLock;
@@ -67,7 +67,50 @@ impl EnrollmentDecisionService {
         )
         .await?;
         let projection = self.store.load_projection().await?;
-        gents_p2p::p2p_reconcile::operator_query_view(projection, &command.query, now)
+        let own_peer_id = match command.query {
+            EnrollmentOperatorQuery::Members => self.own_peer_id().await?,
+            EnrollmentOperatorQuery::Pending | EnrollmentOperatorQuery::History => None,
+        };
+        gents_p2p::p2p_reconcile::operator_query_view(
+            projection,
+            &command.query,
+            own_peer_id.as_deref(),
+            now,
+        )
+    }
+
+    async fn own_peer_id(&self) -> Result<Option<String>> {
+        if gents_store::node_access::operations(&self.node).is_none() {
+            return Ok(None);
+        }
+        let admin = gents_p2p::p2p_reconcile::EmbeddedRemoteP2pAdmin::new(self.node.clone());
+        Ok(gents_p2p::operations::peers::own_peer_id(&admin).await?)
+    }
+
+    /// How many members the enrollment authority holds fresh authorizations
+    /// for now, from the projection a running `authority` last published, or
+    /// from the store until it has published one.
+    pub async fn enrolled_member_count(
+        &self,
+        authority: Option<&gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle>,
+    ) -> Result<usize> {
+        let projection = match authority.map(|authority| authority.current()) {
+            Some(Ok(projection)) => projection,
+            Some(Err(_)) | None => Arc::new(self.store.load_projection().await?),
+        };
+        if projection.no_local_authority {
+            return Ok(0);
+        }
+        if let Some(conflict) = &projection.conflict {
+            anyhow::bail!("the enrollment authority is conflicted: {conflict}");
+        }
+        let own_peer_id = self.own_peer_id().await?;
+        Ok(gents_p2p::operations::peers::enrolled_members(
+            &projection,
+            own_peer_id.as_deref(),
+            Utc::now(),
+        )
+        .len())
     }
 
     pub async fn submit_request(

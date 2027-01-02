@@ -98,16 +98,12 @@ define_collections! {
     NetworkEnrollmentGrant => "NetworkEnrollmentGrant", Durable, 1, Some("operations");
     NetworkEnrollmentRequest => "NetworkEnrollmentRequest", Durable, 1, Some("enrollment_records");
     NetworkEnrollmentRouteReceipt => "NetworkEnrollmentRouteReceipt", Durable, 1, Some("enrollment_records");
-    NodeDirectoryEntry => "NodeDirectoryEntry", Durable, 1, Some("scoped_discovery");
     NodeReadiness => "NodeReadiness", EphemeralDrop, 1, Some("operations");
     NodeRuntime => "NodeRuntime", EphemeralDrop, 1, Some("operations");
     OauthCredential => "OAuthCredential" | "OauthCredential", Durable, 1, Some("secret_configuration");
     OptimizationJob => "OptimizationJob", Durable, 1, Some("operations");
     PackInstallation => "PackInstallation", Durable, 1, Some("configuration");
     Page => "Page", Durable, 1, Some("configuration");
-    PeerPairingApplied => "PeerPairingApplied", Durable, 1, Some("pairing_observations");
-    PeerPairingDesired => "PeerPairingDesired", Durable, 1, Some("pairing_observations");
-    PeerRegistry => "PeerRegistry", Durable, 1, Some("discovery");
     PendingChatSubmission => "PendingChatSubmission", EphemeralDrop, 1, Some("journals");
     ProjectionAcpBinding => "ProjectionAcpBinding", Durable, 1, Some("configuration");
     RepositoryPlacement => "RepositoryPlacement", Durable, 1, Some("configuration");

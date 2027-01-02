@@ -21,7 +21,7 @@ mod verified;
 pub use decision::EnrollmentDecisionOutcome;
 pub use projection::{
     ActiveEnrollment, DeniedEnrollment, EnrollmentDecisionRefusal, EnrollmentProjection,
-    PendingEnrollment, RevokedEnrollment,
+    ExpiredEnrollment, PendingEnrollment, RevokedEnrollment,
 };
 
 use super::enrollment_rows::EnrollmentNetworkRow;
@@ -94,14 +94,6 @@ impl GraphqlEnrollmentStore {
             decision_lock,
             fail_closed: Arc::default(),
         }
-    }
-
-    /// The enrollment decision lock, which every revision writer on this node
-    /// holds through its commit (Lean `Enrollment.RouteFence`). A home admits
-    /// one runtime process, so holding it orders a write against every
-    /// revision this node writes.
-    pub(super) async fn decision_guard(&self) -> nuclei::sync::MutexGuard<'_, ()> {
-        self.decision_lock.lock().await
     }
 
     fn runtime_access(&self) -> Result<gents_store::config_client::ConfigAccess> {
@@ -187,16 +179,6 @@ impl GraphqlEnrollmentStore {
         self.project_loaded_response(&response).await
     }
 
-    pub(crate) async fn load_projection_in_txn(
-        &self,
-        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    ) -> Result<EnrollmentProjection> {
-        let response = txn
-            .execute_local_response(ENROLLMENT_DOCUMENT_QUERY)
-            .await?;
-        self.project_loaded_response(&response).await
-    }
-
     async fn project_loaded_response(
         &self,
         response: &query::QueryResponse,
@@ -231,7 +213,13 @@ impl GraphqlEnrollmentStore {
                 } else {
                     FailClosed::Authority(format!("{error:#}"))
                 }));
-                Ok(EnrollmentProjection::conflicted(network_id, error))
+                let no_local_authority = !network_rows
+                    .iter()
+                    .any(|row| row.admin_did() == self.identity.did());
+                Ok(EnrollmentProjection {
+                    no_local_authority,
+                    ..EnrollmentProjection::conflicted(network_id, error)
+                })
             }
         }
     }
@@ -301,7 +289,7 @@ impl GraphqlEnrollmentStore {
             ..EnrollmentProjection::default()
         };
         project::project_decided(now, documents, &durable, &findings, &mut projection)?;
-        project::project_revoked(documents, &findings, &mut projection);
+        project::project_closed(now, documents, &findings, &mut projection);
         Ok(project::finish_projection(
             projection,
             findings,

@@ -128,7 +128,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
         gents_protocol::schemas::NODE,
         gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT,
         gents_protocol::schemas::CLIENT_RUNTIME_ACCESS_REQUEST,
-        gents_protocol::schemas::PEER_REGISTRY,
+        gents_protocol::schemas::NETWORK,
     ] {
         runtime_access
             .add_collection(&crate::local::document_acp::node_policy_ids(&node).render(schema))
@@ -151,31 +151,26 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     owner_access
         .add_actor_relationship("Node", &node_doc, "runtime_reader", &runtime.did().parse()?)
         .await?;
-    let registry = runtime_access
+    let network = runtime_access
         .write(
-            "test.transport.runtime_registry",
+            "test.transport.runtime_network",
             &format!(
-                r#"mutation {{ create_PeerRegistry(input: {{peer_id:"runtime-owned",node_did:"{}",addresses:["local"]}}) {{_docID}} }}"#,
+                r#"mutation {{ create_Network(input: {{network_id:"runtime-owned",admin_did:"{}"}}) {{_docID}} }}"#,
                 runtime.did()
             ),
         )
         .await?;
-    let registry = crate::graphql::created_doc_id(&registry, "PeerRegistry")?;
+    let network = crate::graphql::created_doc_id(&network, "Network")?;
     assert!(
         runtime_access
-            .observe_actor_relationship(
-                "PeerRegistry",
-                &registry,
-                "reader",
-                &runtime.did().parse()?
-            )
+            .observe_actor_relationship("Network", &network, "reader", &runtime.did().parse()?)
             .await?
     );
     runtime_access
         .write(
-            "test.transport.update_registry",
+            "test.transport.update_network",
             &format!(
-                r#"mutation {{ update_PeerRegistry(docID:"{registry}",input:{{status:"updated"}}) {{_docID}} }}"#
+                r#"mutation {{ update_Network(docID:"{network}",input:{{display_name:"updated"}}) {{_docID}} }}"#
             ),
         )
         .await?;
@@ -184,8 +179,8 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
         let txn = node.database().new_txn(true).await?;
         let state = publication_state(
             &txn.datastore()?,
-            "PeerRegistry",
-            &registry.parse()?,
+            "Network",
+            &network.parse()?,
             &runtime.did().parse()?,
         )
         .await?;

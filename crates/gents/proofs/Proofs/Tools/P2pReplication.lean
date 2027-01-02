@@ -25,7 +25,7 @@ structure Facts where
   administrator : Bool
   /-- The named peer holds a fresh approved enrollment in this node's network. -/
   enrolled : Bool
-  /-- The reconciler recorded the peer's enrollment route as applied. -/
+  /-- The peer's current enrollment carries its route receipt. -/
   routeApplied : Bool
   deriving DecidableEq, Repr
 
@@ -50,11 +50,14 @@ def Verb.startsReplication : Verb → Bool
 mutation grant.
 
 Decision: starting replication toward a peer needs that peer's active
-enrollment, and the enrollment route recorded as applied. Enrollment is the
-receiver's consent and the only transport admission. The applied record is what
-the reconciler tears down when the enrollment ends
-(`PairingReconcile.OwnedDiff.nothing_desired_tears_down_every_applied_route`),
-so a collection added only after it exists cannot outlive the enrollment.
+enrollment and its route receipt, the record that the admission loop admitted
+and reached the peer for that enrollment (`PeerAdmission.recordsReceipt`).
+Enrollment is the receiver's consent and the only transport admission. The
+loop tears down a peer it admitted, or still replicates toward, when the
+enrollment ends
+(`PeerAdmission.an_admission_does_not_outlive_its_enrollment`,
+`PeerAdmission.a_closed_peer_keeps_no_replicator`), so a collection added only
+after the receipt exists cannot outlive the enrollment.
 
 Decision: the add reads both facts while it holds the peer's replicator, the
 hold every writer of that replicator takes, the teardown included. A read taken
@@ -65,7 +68,7 @@ Decision: removing a collection never needs an enrollment. Stopping replication
 is always allowed, and after an enrollment ends there is nothing left to
 remove.
 
-Which collections a verb may name is `ScopeTemplates.decideAppCollection`; who
+Which collections a verb may name is `CollectionAdmission.decideAppCollection`; who
 may read a replicated document is the collection's own document policy. -/
 def decide (verb : Verb) (facts : Facts) : Option Refusal :=
   if !facts.administrator then some .notAdministrator
@@ -84,7 +87,7 @@ theorem mutation_needs_the_grant (verb : Verb) (facts : Facts) (h_verb : verb.mu
   | mk mutate administrator enrolled routeApplied =>
     cases mutate <;> cases administrator <;> simp_all [decide]
 
-/-- Replication starts only toward an enrolled peer whose route is applied. -/
+/-- Replication starts only toward an enrolled peer whose route receipt is recorded. -/
 theorem add_needs_an_applied_enrollment (facts : Facts)
     (h : decide .collectionsAdd facts = none) :
     facts.enrolled = true ∧ facts.routeApplied = true := by

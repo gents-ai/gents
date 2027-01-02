@@ -97,77 +97,6 @@ theorem failed_operation_publication_has_no_effect (state : State) (runtime : DI
     publishOperation state runtime id node created false committed = state := by
   simp [publishOperation]
 
-/-- Only the pairing owner or an explicitly granted reader manager may manage
-this physical observation's readers. The reader relation grants no writes and
-is independent of every other operational document. Publication of a standing
-reader must be driven by its actual entitlement owner, atomically fenced with
-its revocation; this resource alone does not establish that lifecycle. -/
-def pairingReaderFixture : State :=
-  { objects := [⟨"nodes", "node", "user"⟩,
-      ⟨"pairing_observations", "route", "runtime"⟩,
-      ⟨"pairing_observations", "other-route", "runtime"⟩,
-      ⟨"operations", "secret-operation", "runtime"⟩],
-    relations := [⟨"pairing_observations", "route", "parent", .object "nodes" "node"⟩,
-      ⟨"pairing_observations", "route", "reader_manager", .actor "user"⟩,
-      ⟨"pairing_observations", "route", "route_reader", .actor "agent"⟩], enrolled := [] }
-
-theorem pairing_reader_is_document_scoped_and_read_only :
-    (allowed 5 pairingReaderFixture "runtime" "pairing_observations" "route" "update",
-     allowed 5 pairingReaderFixture "user" "pairing_observations" "route" "read",
-     allowed 5 pairingReaderFixture "agent" "pairing_observations" "route" "read",
-     allowed 5 pairingReaderFixture "agent" "pairing_observations" "route" "update",
-     allowed 5 pairingReaderFixture "agent" "pairing_observations" "other-route" "read",
-     allowed 5 pairingReaderFixture "agent" "operations" "secret-operation" "read",
-     allowed 5 pairingReaderFixture "sibling" "pairing_observations" "route" "read") =
-      (true, true, true, false, false, false, false) := by native_decide
-
-theorem pairing_reader_manager_can_revoke_without_writing :
-    let revoked := apply pairingReaderFixture (.revokeAs "user"
-      ⟨"pairing_observations", "route", "route_reader", .actor "agent"⟩)
-    (allowed 5 pairingReaderFixture "user" "pairing_observations" "route" "update",
-     allowed 5 revoked "agent" "pairing_observations" "route" "read") = (false, false) := by
-  native_decide
-
-/-- Route admission and tool observation are independent explicit grants.
-Revoking one does not remove another independently authorized reason to read;
-neither grant is inferred from the selected Tools flag. -/
-theorem pairing_reader_reasons_are_independent :
-    let both := apply pairingReaderFixture (.grantAs "user"
-      ⟨"pairing_observations", "route", "tool_reader", .actor "agent"⟩)
-    let toolRevoked := apply both (.revokeAs "user"
-      ⟨"pairing_observations", "route", "tool_reader", .actor "agent"⟩)
-    let bothRevoked := apply toolRevoked (.revokeAs "user"
-      ⟨"pairing_observations", "route", "route_reader", .actor "agent"⟩)
-    (allowed 5 toolRevoked "agent" "pairing_observations" "route" "read",
-     allowed 5 bothRevoked "agent" "pairing_observations" "route" "read") = (true, false) := by
-  native_decide
-
-/-- ACP evaluates relationship tuples, not arbitrary mutable Tools fields.
-An authenticated raw GraphQL update can disable the P2P tool without executing
-Gents' desired-state publication. A derived reader relation therefore needs a
-native transaction constraint or hook covering every write path; observing the
-flag in a reconciler alone cannot maintain the advertised raw-GraphQL boundary. -/
-structure ToolReaderObservation where
-  acp : State
-  p2pEnabled : Bool
-
-def rawDisableTool (observation : ToolReaderObservation) (actor : DID)
-    (committed : Bool) : ToolReaderObservation :=
-  if allowed 5 observation.acp actor "configuration" "tools" "update" && committed then
-    { observation with p2pEnabled := false }
-  else observation
-
-def toolReaderObservation : ToolReaderObservation :=
-  { acp := { pairingReaderFixture with objects :=
-      ⟨"configuration", "tools", "user"⟩ :: pairingReaderFixture.objects },
-    p2pEnabled := true }
-
-theorem raw_tool_disable_alone_does_not_revoke_reader :
-    let after := rawDisableTool toolReaderObservation "user" true
-    (after.p2pEnabled,
-     allowed 5 after.acp "agent" "pairing_observations" "route" "read") = (false, true) := by
-  native_decide
-
 /-- A thin client authors enrollment requests using its own held peer key and
 need not have a Node configuration document. An absent visible Node leaves its
 request owned by that client, with only the verified server's explicit reader
@@ -258,7 +187,7 @@ theorem terminal_reads_are_scoped_to_candidate_and_node_owner :
      allowed 5 enrollmentTerminalFixture "outsider" "enrollment_records" "terminal" "read") =
       (true, true, false, true, false, false) := by native_decide
 
-/-- Enrollment records are private; registry and directory metadata are separately published.
+/-- Enrollment records are private.
 A native reader grant is per physical document and does not imply permission on
 any application document. This classification does not publish a binding: each
 writer and receiver still needs the authenticated publication path. -/
@@ -271,8 +200,6 @@ def networkProtocolResource : String → Option String
   | "EnrollmentRenewalIntent" => some "enrollment_records"
   | "EnrollmentRenewalOffer" => some "enrollment_records"
   | "SessionAccessGrant" => some "session_access_grants"
-  | "NodeDirectoryEntry" => some "scoped_discovery"
-  | "PeerRegistry" => some "discovery"
   | "Node" => some "nodes"
   | "Tenant" => some "tenants"
   | "TenantRegistration" => some "tenant_registrations"
@@ -282,8 +209,6 @@ def networkProtocolResource : String → Option String
   | "NodeReadiness" => some "operations"
   | "NodeRuntime" => some "operations"
   | "OwedDelivery" => some "owed_deliveries"
-  | "PeerPairingApplied" => some "pairing_observations"
-  | "PeerPairingDesired" => some "pairing_observations"
   | "EnrollmentOperatorNonce" => some "operations"
   | "NetworkEnrollmentGrant" => some "operations"
   | "ClientRuntimeAccessRequest" => some "operations"
@@ -378,51 +303,16 @@ def networkProtocolResource : String → Option String
   | "QuestionAnswer" => some "question_answers"
   | _ => none
 
-/-- PeerRegistry visibility is an explicit wildcard relationship on each published
-registry document, not an automated wildcard grant on an enrollment record.
-NodeDirectoryEntry is scoped to attached clients rather than assumed public.
-An authorized native owner or reader manager may intentionally share a private
-record with the wildcard; ordinary ungranted actors cannot. Native ACP
-relationships are store-local, so a receiver cannot infer this tuple from a
-replicated document; publication on each store needs native Node authority. -/
-def publicDiscoveryFixture : State :=
-  { objects := [⟨"discovery", "directory", "runtime"⟩,
-      ⟨"enrollment_records", "request", "runtime"⟩],
-    relations := [⟨"discovery", "directory", "reader", .wildcard⟩], enrolled := [] }
-
-theorem public_discovery_does_not_publish_enrollment :
-    (allowed 5 publicDiscoveryFixture "outsider" "discovery" "directory" "read",
-     allowed 5 publicDiscoveryFixture "outsider" "discovery" "directory" "update",
-     allowed 5 publicDiscoveryFixture "outsider" "enrollment_records" "request" "read") =
-      (true, false, false) := by native_decide
-
-/-- PeerRegistry has two actual local writers: the held runtime's heartbeat and
-the Node-owning User's registration. Only a row naming that runtime whose
-registered creator is one of those two may grant the other writer. A foreign
-creator or a row naming another Node cannot grant a local writer. -/
-def localRegistryWriter (creator runtime user : DID) (namesRuntime : Bool) : Option DID :=
-  if !namesRuntime then none else if creator == runtime then some user
-  else if creator == user then some runtime else none
-
-theorem local_registry_writer_is_bound_to_creator_and_node :
-    [localRegistryWriter "runtime" "runtime" "user" true,
-     localRegistryWriter "user" "runtime" "user" true,
-     localRegistryWriter "foreign" "runtime" "user" true,
-     localRegistryWriter "user" "runtime" "user" false] =
-      [some "user", some "runtime", none, none] := by decide
-
 /-- Publication requires native node authority and document authority for the
 actor that caused the projection. Registration or peer admission grants neither. -/
 def replicaGrant (state : State) (actor resource id runtime node user : String)
-    (authorized registered committed nodeExists publicRegistry : Bool) : State :=
+    (authorized registered committed nodeExists : Bool) : State :=
   let marker := (resource, id, runtime)
   let reader : Relation := ⟨resource, id, "reader", .actor runtime⟩
-  let publicReader : Relation := ⟨resource, id, "reader", .wildcard⟩
   let parent : Relation := ⟨resource, id, "parent", .object "nodes" node⟩
   let manager : Relation := ⟨resource, id, "reader_manager", .actor user⟩
   let managesAll := (state.objects.any fun o => o.resource == resource && o.id == id && o.owner == actor) &&
     mayManage state actor reader &&
-    (!(publicRegistry && resource == "discovery") || mayManage state actor publicReader) &&
     (if nodeExists then mayManage state actor parent && mayManage state actor manager
      else true)
   if !(authorized && registered && committed && managesAll) ||
@@ -430,12 +320,10 @@ def replicaGrant (state : State) (actor resource id runtime node user : String)
   else
     let marked := { state with published := marker :: state.published }
     let reader := apply marked (.grant ⟨resource, id, "reader", .actor runtime⟩)
-    let visible := if publicRegistry && resource == "discovery" then
-      apply reader (.grant ⟨resource, id, "reader", .wildcard⟩) else reader
     if nodeExists then
-      let linked := apply visible (.grant ⟨resource, id, "parent", .object "nodes" node⟩)
+      let linked := apply reader (.grant ⟨resource, id, "parent", .object "nodes" node⟩)
       apply linked (.grant ⟨resource, id, "reader_manager", .actor user⟩)
-    else { visible with pendingParents := marker :: visible.pendingParents }
+    else { reader with pendingParents := marker :: reader.pendingParents }
 
 /-- The pending marker is consumed with the Node parent and reader manager in
 the same native transaction. Once consumed, reconciliation cannot restore a
@@ -484,13 +372,13 @@ theorem reader_manager_cannot_publish_foreign_replica :
     let delegated := apply privateReplicaFixture (.grantAs "foreign"
       ⟨"enrollment_records", "remote", "reader_manager", .actor "runtime"⟩)
     let result := replicaGrant delegated "runtime" "enrollment_records" "remote" "runtime"
-      "local-node" "user" true true true true false
+      "local-node" "user" true true true true
     result.published.contains ("enrollment_records", "remote", "runtime") = false := by
   native_decide
 
 theorem foreign_owner_can_publish_to_the_receiving_runtime :
     let result := replicaGrant privateReplicaFixture "foreign" "enrollment_records" "remote"
-      "runtime" "local-node" "user" true true true true false
+      "runtime" "local-node" "user" true true true true
     (allowed 5 result "runtime" "enrollment_records" "remote" "read",
      allowed 5 result "user" "enrollment_records" "remote" "read") = (true, true) := by
   native_decide
@@ -506,7 +394,7 @@ theorem local_network_owner_can_publish_without_bypass :
 
 theorem foreign_replica_is_not_published_without_owner_authority :
     let state := replicaGrant privateReplicaFixture "runtime" "enrollment_records" "remote" "runtime"
-      "local-node" "user" true true true true false
+      "local-node" "user" true true true true
     (allowed 5 state "runtime" "enrollment_records" "remote" "read",
      allowed 5 state "user" "enrollment_records" "remote" "read",
      allowed 5 state "user" "enrollment_records" "remote" "update",
@@ -516,7 +404,7 @@ theorem foreign_replica_is_not_published_without_owner_authority :
 
 theorem replica_parent_repair_does_not_restore_revocation :
     let pending := replicaGrant localReplicaFixture "runtime" "enrollment_records" "remote" "runtime"
-      "local-node" "user" true true true false false
+      "local-node" "user" true true true false
     let linked := replicaLinkPending pending "runtime" "enrollment_records" "remote" "runtime"
       "local-node" "user" true true true
     let revoked := apply linked (.revoke ⟨"enrollment_records", "remote", "parent",
@@ -532,7 +420,7 @@ def clientTransportFixture : State :=
 
 def clientTransportPublished : State :=
   replicaGrant clientTransportFixture "client" "enrollment_records" "decision" "client"
-    "client-node" "user" true true true false false
+    "client-node" "user" true true true false
 
 theorem client_cannot_publish_foreign_transport_without_authority :
     (allowed 5 clientTransportPublished "server" "enrollment_records" "decision" "update",
@@ -546,41 +434,40 @@ theorem client_cannot_publish_foreign_transport_without_authority :
 
 theorem client_without_native_authority_cannot_publish :
     replicaGrant clientTransportFixture "client" "enrollment_records" "decision" "client"
-      "client-node" "user" false true true false false = clientTransportFixture := by
+      "client-node" "user" false true true false = clientTransportFixture := by
   simp [replicaGrant]
 
 theorem native_replica_requires_authority_and_registration :
     (replicaGrant privateReplicaFixture "runtime" "enrollment_records" "remote" "runtime"
-      "local-node" "user" false true true true false,
+      "local-node" "user" false true true true,
      replicaGrant privateReplicaFixture "runtime" "enrollment_records" "remote" "runtime"
-      "local-node" "user" true false true true false) =
+      "local-node" "user" true false true true) =
       (privateReplicaFixture, privateReplicaFixture) := by simp [replicaGrant]
 
 /-- Access state after DefraDB accepts a foreign transport replica on a
 home that permits receiver registration. The receiver owns the local
 registration and grants the authenticated creator maintenance of that row. -/
-private def acceptedForeignReplica (resource : String) : State :=
-  { objects := [⟨resource, "replica", "receiver"⟩,
-      ⟨resource, "other-replica", "receiver"⟩]
-    relations := [⟨resource, "replica", "writer", .actor "creator"⟩]
+private def acceptedForeignReplica : State :=
+  { objects := [⟨"enrollment_records", "replica", "receiver"⟩,
+      ⟨"enrollment_records", "other-replica", "receiver"⟩]
+    relations := [⟨"enrollment_records", "replica", "writer", .actor "creator"⟩]
     enrolled := [] }
 
 theorem accepted_foreign_replica_is_receiver_owned :
-    ["discovery", "scoped_discovery", "enrollment_records"].all (fun resource =>
-      let state := acceptedForeignReplica resource
-      allowed 5 state "receiver" resource "replica" "owner" &&
-        !(allowed 5 state "creator" resource "replica" "owner")) = true := by
+    (allowed 5 acceptedForeignReplica "receiver" "enrollment_records" "replica" "owner" &&
+      !(allowed 5 acceptedForeignReplica "creator" "enrollment_records" "replica" "owner")) =
+      true := by
   native_decide
 
 theorem authenticated_creator_only_maintains_its_own_replica :
-    ["discovery", "scoped_discovery", "enrollment_records"].all (fun resource =>
-      let state := acceptedForeignReplica resource
-      allowed 5 state "creator" resource "replica" "read" &&
-        allowed 5 state "creator" resource "replica" "update" &&
-        allowed 5 state "creator" resource "replica" "delete" &&
-        !(mayManage state "creator" ⟨resource, "replica", "reader", .actor "other"⟩) &&
-        !(allowed 5 state "creator" resource "other-replica" "update") &&
-        !(allowed 5 state "creator" resource "other-replica" "delete")) = true := by
+    (allowed 5 acceptedForeignReplica "creator" "enrollment_records" "replica" "read" &&
+      allowed 5 acceptedForeignReplica "creator" "enrollment_records" "replica" "update" &&
+      allowed 5 acceptedForeignReplica "creator" "enrollment_records" "replica" "delete" &&
+      !(mayManage acceptedForeignReplica "creator"
+        ⟨"enrollment_records", "replica", "reader", .actor "other"⟩) &&
+      !(allowed 5 acceptedForeignReplica "creator" "enrollment_records" "other-replica" "update") &&
+      !(allowed 5 acceptedForeignReplica "creator" "enrollment_records" "other-replica" "delete")) =
+      true := by
   native_decide
 
 /-- Document creation and all requested native grants commit together. The
@@ -609,21 +496,22 @@ theorem enrollment_grant_does_not_authorize_application_documents :
      allowed 5 published "candidate" "children" "application" "read") = (true, false) := by
   native_decide
 
-def localRegistryWriterFixture : State :=
-  { objects := [⟨"nodes", "local-node", "user"⟩, ⟨"discovery", "self", "runtime"⟩],
-    published := [("discovery", "self", "runtime")],
-    relations := [⟨"discovery", "self", "parent", .object "nodes" "local-node"⟩,
-      ⟨"discovery", "self", "writer", .actor "user"⟩], enrolled := [] }
+/-- A transport row whose publication the runtime completed, with the Node's
+User granted as its writer. -/
+def publishedTransportWriterFixture : State :=
+  { objects := [⟨"nodes", "local-node", "user"⟩, ⟨"enrollment_records", "self", "runtime"⟩],
+    published := [("enrollment_records", "self", "runtime")],
+    relations := [⟨"enrollment_records", "self", "parent", .object "nodes" "local-node"⟩,
+      ⟨"enrollment_records", "self", "writer", .actor "user"⟩], enrolled := [] }
 
-def localRegistryWriterRevoked : State :=
-  apply localRegistryWriterFixture (.revokeAs "runtime"
-    ⟨"discovery", "self", "writer", .actor "user"⟩)
-
-theorem local_registry_writer_revocation_is_not_republished :
-    let after := replicaGrant localRegistryWriterRevoked "runtime" "discovery" "self" "runtime"
-      "local-node" "user" true true true true true
-    (allowed 5 localRegistryWriterFixture "user" "discovery" "self" "update",
-     allowed 5 after "user" "discovery" "self" "update") = (true, false) := by native_decide
+theorem transport_writer_revocation_is_not_republished :
+    let revoked := apply publishedTransportWriterFixture (.revokeAs "runtime"
+      ⟨"enrollment_records", "self", "writer", .actor "user"⟩)
+    let after := replicaGrant revoked "runtime" "enrollment_records" "self" "runtime"
+      "local-node" "user" true true true true
+    (allowed 5 publishedTransportWriterFixture "user" "enrollment_records" "self" "update",
+     allowed 5 after "user" "enrollment_records" "self" "update") = (true, false) := by
+  native_decide
 
 /-- A user-created secret configuration and both native relationships share
 the transaction. Failure to resolve its Node or stage either grant aborts the
@@ -703,56 +591,6 @@ theorem completed_deferred_operation_cannot_restore_revocation :
     attachDeferredOperation revoked "runtime" "runtime" (some "runtime") (some "node") true true = revoked := by
   decide
 
-/-- Applied pairing observations are maintained by the runtime, including
-before a user-owned Node exists. Their deferred parent publication uses the
-same atomic marker as other bootstrap operations; a refresh of a completed
-row cannot restore an owner-revoked relationship. Pairing data witnesses the
-applied route and does not itself grant enrollment authority. -/
-def refreshPairingPublication (state : DeferredOperation)
-    (runtime embeddedRuntime : DID) (nativeOwner : Option DID)
-    (node : Option String) (nodeRegistered committed : Bool) : DeferredOperation :=
-  attachDeferredOperation state runtime embeddedRuntime nativeOwner node nodeRegistered committed
-
-theorem applied_pairing_before_node_remains_private :
-    refreshPairingPublication beginDeferredOperation "runtime" "runtime" (some "runtime")
-      none false true = beginDeferredOperation := by decide
-
-theorem applied_pairing_refresh_cannot_restore_revoked_parent :
-    let revoked : DeferredOperation := ⟨some "node", false, true⟩
-    refreshPairingPublication revoked "runtime" "runtime" (some "runtime")
-      (some "node") true true = revoked := by decide
-
-/-- Replicated observations from different runtimes may name the same peer.
-Each runtime reconciles only its own source partition; peer identity alone
-cannot authorize deletion or overwrite of a foreign observation. -/
-def pairingInPartition (runtime source nativeOwner peer expectedPeer : String) : Bool :=
-  runtime == source && runtime == nativeOwner && peer == expectedPeer
-
-theorem foreign_pairing_is_not_a_local_twin (runtime foreign owner peer : String)
-    (different : runtime ≠ foreign) :
-    pairingInPartition runtime foreign owner peer peer = false := by
-  simp [pairingInPartition, different]
-
-theorem forged_pairing_source_is_not_a_local_twin (runtime foreign peer : String)
-    (different : runtime ≠ foreign) :
-    pairingInPartition runtime runtime foreign peer peer = false := by
-  simp [pairingInPartition, different]
-
-/-- Enrollment route materialization is authored by the local endpoint's
-held identity. On a desktop client the desired row names the remote owner Node,
-which is not the local author and need not be stored on the client. The local
-author owns the row; its optional local Node parent follows the same deferred
-publication contract as other local operational records. -/
-def desiredRoutePublisher (actor localNode targetNode : DID) (held : Bool) : Bool :=
-  held && !actor.isEmpty && actor == localNode && !targetNode.isEmpty
-
-theorem desktop_can_publish_for_remote_node :
-    desiredRoutePublisher "client" "client" "remote" true = true := by decide
-
-theorem desired_route_rejects_foreign_or_unheld_author :
-    [desiredRoutePublisher "other" "client" "remote" true,
-     desiredRoutePublisher "client" "client" "remote" false] = [false, false] := by decide
-
 /-- A native relationship on one Local ACP store does not itself establish
 the same relationship on another store. Exact document delivery supplies no
 such premise; the receiver's native relation must be separately established by
@@ -780,22 +618,6 @@ theorem hosting_receiver_reads_without_delivered_grant (senderGranted delivered 
 theorem other_receiver_reads_only_a_delivered_grant (senderGranted delivered : Bool) :
     receiverReads false senderGranted delivered = receiverHasGrant senderGranted delivered := by
   simp [receiverReads, Household.readObserved]
-
-/-- A pairing reader is an explicit owner-staged grant or revocation of one
-native relation for one exact pairing document and one exact Agent
-(`ConfigAccess::set_pairing_reader`). The native relation is the read
-authority; nothing restores a revoked reader except another explicit grant,
-and an aborted change leaves the relation as it was. -/
-def setPairingReader (granted grant committed : Bool) : Bool :=
-  if committed then grant else granted
-
-theorem pairing_revocation_removes_the_reader (granted : Bool) :
-    setPairingReader granted false true = false := by
-  simp [setPairingReader]
-
-theorem failed_pairing_reader_commit_is_unchanged (granted grant : Bool) :
-    setPairingReader granted grant false = granted := by
-  simp [setPairingReader]
 
 /-- A document owner can attach a Node parent without proving that it is the
 Node named by the document. Native ownership and a parent tuple alone therefore

@@ -58,7 +58,7 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "c142d7a8f82082b0eddbf66e056bfcf689125d731dfff1e316bc3f2c44f0a44f",
+            household: "fa739e78c5b0fbb60b56ce87410a90704c9db47065dc446eaabbf1f8a684107d",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",
             transport_v2: false,
@@ -72,7 +72,7 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "e745359346fbf07efad7c05be7b9f9fe8d71c7f76e5376d7c3b8a98f624d99d9",
+            household: "5bd3285b2289e59c1433a3d54a5762d659fd916f99e070e1bac49d9ffc6a7e39",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: false,
@@ -82,7 +82,7 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "f107104278489476cf617b8c579ffc810caaf572154d8ff618b864b494889094",
+            household: "cf69fdfa694ccc00acb5b46c2da374a07a770da2f1c9f2af428b3384f8232926",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: true,
@@ -108,14 +108,12 @@ impl HomePolicyIds {
                 "@policy(id: \"$household\", resource: \"nodes\") {\n    node_did: String @index(unique: true)",
                 "@policy(id: \"$household\", resource: \"nodes\") {\n    node_did: String @index(unique: true) @immutable",
             );
-            for resource in ["discovery", "scoped_discovery", "enrollment_records"] {
-                let before =
-                    format!("@policy(id: \"$household\", resource: \"{resource}\") @branchable {{");
-                let after = format!(
-                    "@governed(root: \"{GOVERNANCE_ROOT}\") {before}\n    {PUBLISHER_NODE_FIELD}: Node @immutable @policy(relation: \"parent\")"
-                );
-                rendered = rendered.replace(&before, &after);
-            }
+            let before =
+                "@policy(id: \"$household\", resource: \"enrollment_records\") @branchable {";
+            let after = format!(
+                "@governed(root: \"{GOVERNANCE_ROOT}\") {before}\n    {PUBLISHER_NODE_FIELD}: Node @immutable @policy(relation: \"parent\")"
+            );
+            rendered = rendered.replace(before, &after);
         }
         for policy in BuiltInPolicy::ALL {
             rendered = rendered.replace(

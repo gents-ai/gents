@@ -77,16 +77,4 @@ def settledCases : List (String × Option LiveReconcileStatus × Bool) :=
    ("busy", some ⟨false, true, false⟩, true),
    ("idle-error", some ⟨true, true, true⟩, true)]
 
-structure PairingReaderCase where
-  name : String
-  granted : Bool
-  grant : Bool
-  committed : Bool
-
-def pairingReaderCases : List PairingReaderCase :=
-  [ ⟨"initial-grant", false, true, true⟩
-  , ⟨"explicit-revocation", true, false, true⟩
-  , ⟨"aborted-grant", false, true, false⟩
-  , ⟨"aborted-revoke", true, false, false⟩ ]
-
 end Identity.OperationsConformance

@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use crate::enrollment::{
     canonical_domain_payload, signed_command_staleness, SignedCommandStaleness,
 };
-use crate::pairing_reader::{PairingObservation, PairingReadReason};
 
 /// The runtime route that decides a client's owner-staged relationship change
 /// (Lean `Identity.OwnerStaged.overHttp`).
@@ -44,13 +43,6 @@ pub enum OwnerStagedChange {
         doc_id: String,
         agent_did: String,
     },
-    /// A pairing observation's reader for one reason.
-    PairingReader {
-        observation: PairingObservation,
-        doc_id: String,
-        reason: PairingReadReason,
-        reader_did: String,
-    },
 }
 
 /// The configuration an Agent is granted `reader` of because it selects that
@@ -84,7 +76,6 @@ impl OwnerStagedChange {
             Self::PlacementReader { .. } => "placement_reader",
             Self::WorkspaceSelection { .. } => "workspace_selection",
             Self::ConfigurationReader { .. } => "configuration_reader",
-            Self::PairingReader { .. } => "pairing_reader",
         }
     }
 
@@ -117,17 +108,6 @@ impl OwnerStagedChange {
                 ("configuration", configuration.collection()),
                 ("doc_id", doc_id),
                 ("agent_did", agent_did),
-            ],
-            Self::PairingReader {
-                observation,
-                doc_id,
-                reason,
-                reader_did,
-            } => vec![
-                ("observation", observation.collection()),
-                ("doc_id", doc_id),
-                ("reason", reason.as_str()),
-                ("reader_did", reader_did),
             ],
         }
     }
@@ -370,34 +350,29 @@ mod tests {
             nonce: "nonce".into(),
             sig: vec![0; 64],
         };
-        let pairing = command(OwnerStagedChange::PairingReader {
-            observation: PairingObservation::Desired,
+        let reader = command(OwnerStagedChange::ConfigurationReader {
+            configuration: SelectedConfiguration::Trigger,
             doc_id: "bae-doc".into(),
-            reason: PairingReadReason::RouteAdmission,
-            reader_did: "did:key:reader".into(),
+            agent_did: "did:key:reader".into(),
         });
-        pairing.validate_at(now).unwrap();
-        let payload = pairing.signing_payload();
-        let changes: [fn(&mut OwnerStagedCommand); 8] = [
+        reader.validate_at(now).unwrap();
+        let payload = reader.signing_payload();
+        let changes: [fn(&mut OwnerStagedCommand); 7] = [
             |c| c.audience.push('x'),
             |c| {
-                if let OwnerStagedChange::PairingReader { observation, .. } = &mut c.change {
-                    *observation = PairingObservation::Applied;
+                if let OwnerStagedChange::ConfigurationReader { configuration, .. } = &mut c.change
+                {
+                    *configuration = SelectedConfiguration::EventSource;
                 }
             },
             |c| {
-                if let OwnerStagedChange::PairingReader { doc_id, .. } = &mut c.change {
+                if let OwnerStagedChange::ConfigurationReader { doc_id, .. } = &mut c.change {
                     doc_id.push('x');
                 }
             },
             |c| {
-                if let OwnerStagedChange::PairingReader { reason, .. } = &mut c.change {
-                    *reason = PairingReadReason::ToolView;
-                }
-            },
-            |c| {
-                if let OwnerStagedChange::PairingReader { reader_did, .. } = &mut c.change {
-                    reader_did.push('x');
+                if let OwnerStagedChange::ConfigurationReader { agent_did, .. } = &mut c.change {
+                    agent_did.push('x');
                 }
             },
             |c| c.grant = false,
@@ -405,7 +380,7 @@ mod tests {
             |c| c.nonce.push('x'),
         ];
         for change in changes {
-            let mut changed = pairing.clone();
+            let mut changed = reader.clone();
             change(&mut changed);
             assert_ne!(changed.signing_payload(), payload);
         }
@@ -429,8 +404,8 @@ mod tests {
                 name: "callback_doc_id"
             })
         ));
-        assert!(pairing.validate_at(now + Duration::seconds(61)).is_err());
-        assert!(pairing.validate_at(now - Duration::seconds(6)).is_err());
+        assert!(reader.validate_at(now + Duration::seconds(61)).is_err());
+        assert!(reader.validate_at(now - Duration::seconds(6)).is_err());
 
         let seed = SeedEventCursorCommand {
             version: OWNER_STAGED_COMMAND_VERSION,

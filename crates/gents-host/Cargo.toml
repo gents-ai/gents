@@ -40,7 +40,6 @@ chrono.workspace = true
 clap.workspace = true
 defra-node = { workspace = true, features = ["http", "p2p"] }
 defra-http.workspace = true
-defra-core.workspace = true
 defra-p2p-adapter.workspace = true
 flate2 = "1"
 futures-util = "0.3"

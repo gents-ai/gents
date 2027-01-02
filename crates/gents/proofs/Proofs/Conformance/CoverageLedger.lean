@@ -171,9 +171,9 @@ def featureSurfaceRequirements : List FeatureSurfaceRequirement :=
         [ ⟨Surface.runtimeInternal, "task_hooks_contracts_admission"⟩
         ]
     }
-  , { feature := "pairing-reconcile"
+  , { feature := "peer-admission"
     , required :=
-        [ ⟨Surface.runtimeInternal, "scope_collection_rules_template_rules"⟩
+        [ ⟨Surface.runtimeInternal, "peer_admission_decide"⟩
         ]
     }
   , { feature := "file-inventory"

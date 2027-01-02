@@ -1,13 +1,11 @@
-//! P2P layer: peer directory, node access, enrollment, and sync reconciliation.
+//! P2P layer: node access, enrollment, and sync reconciliation.
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/P2P/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
-pub mod directory_projection;
 pub use gents_store::node_access;
 pub mod operations;
 pub mod p2p;
 pub mod p2p_reconcile;
-mod peer_publication;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 

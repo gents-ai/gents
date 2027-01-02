@@ -7,21 +7,22 @@ use std::sync::{Arc, Mutex};
 
 use gents_protocol::owner_staged::{
     OwnerStagedChange, OwnerStagedCommand, SeedEventCursorCommand, SeedEventCursorRequest,
-    EVENT_CURSOR_SEED_PATH, OWNER_STAGED_COMMAND_VERSION, OWNER_STAGED_PATH,
+    SelectedConfiguration, EVENT_CURSOR_SEED_PATH, OWNER_STAGED_COMMAND_VERSION, OWNER_STAGED_PATH,
 };
 use net::http::StatusCode;
 use serde_json::Value;
 
 use crate::config_client::{
     ConfigAccess, ConfigApplyTxn, ConfigClientError, ConfigRelationshipGrant, GraphqlEndpoint,
-    OwnerStagedRoute, PairingObservation, PairingReadReason,
+    OwnerStagedRoute,
 };
 use crate::identity::NodeIdentity;
 
 /// A runtime node whose Node row is owned by `user` and administered by `admin`,
-/// another Node administered by `other_admin`, and three pairing
-/// observations: runtime-owned, foreign-owned and missing. Every requester is
-/// a managed Agent so its embedded request can be signed too.
+/// another Node administered by `other_admin`, and three Triggers linked to no
+/// Node: runtime-owned, foreign-owned and missing. Every requester is a managed
+/// Agent so its embedded request can be signed too; `target` is an Agent the
+/// runtime controls.
 struct Fixture {
     node: Arc<defra_node::Node>,
     runtime: Arc<dyn NodeIdentity>,
@@ -30,7 +31,7 @@ struct Fixture {
     outsider: Arc<dyn NodeIdentity>,
     other_admin: Arc<dyn NodeIdentity>,
     target: identity::Did,
-    route: String,
+    managed: String,
     foreign: String,
     missing: String,
     graphql: String,
@@ -59,11 +60,9 @@ where
     nuclei::task::spawn_blocking(cases).join().await.unwrap()
 }
 
-fn pairing(author: &str, peer: &str) -> String {
+fn trigger(author: &str, trigger_id: &str) -> String {
     format!(
-        r#"mutation {{ create_PeerPairingDesired(input: {{node_did: "{author}", actor_did: "{author}",
-        peer_id: "{peer}", source: "enrollment", collections: ["AgentSessionInputEdit"],
-        replicator_addresses: ["{peer}-address"], parent_linked: false}}) {{_docID}} }}"#,
+        r#"mutation {{ create_Trigger(input: {{node_did: "{author}", trigger_id: "{trigger_id}", task_id: "task"}}) {{_docID}} }}"#,
         author = crate::graphql::escape_graphql_string(author),
     )
 }
@@ -103,16 +102,24 @@ impl Fixture {
             let binding = crate::identity::provision_agent_identity(runtime.as_ref()).unwrap();
             crate::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap()
         };
-        let (user, admin, outsider, other_admin, target) =
-            (managed(), managed(), managed(), managed(), managed());
+        let (user, admin, outsider, other_admin) = (managed(), managed(), managed(), managed());
+        let target = crate::identity::provision_agent_identity(runtime.as_ref()).unwrap();
+        let target_did = did(&target.agent_did);
         let stranger: Arc<dyn NodeIdentity> = Arc::new(
             crate::identity::KeyIdentity::load_or_create(keys.path().join("stranger.key"), None)
                 .unwrap(),
         );
         let runtime_access = ConfigAccess::local_as(node.clone(), runtime_did.clone());
-        for actor in [&user, &admin, &outsider, &other_admin, &target, &stranger] {
+        for actor in [
+            did(user.did()),
+            did(admin.did()),
+            did(outsider.did()),
+            did(other_admin.did()),
+            target_did.clone(),
+            did(stranger.did()),
+        ] {
             crate::identity::GrantSet::OperatorUser
-                .grant(&runtime_access, &did(actor.did()))
+                .grant(&runtime_access, &actor)
                 .await
                 .unwrap();
         }
@@ -148,30 +155,37 @@ impl Fixture {
                 }
             }
         }
-        let route = runtime_access
+        agent_row(
+            &runtime_access,
+            runtime.did(),
+            &target.agent_did,
+            &target.creation_nonce,
+        )
+        .await
+        .unwrap();
+        let managed = runtime_access
             .write(
-                "test.owner_staged_route.route",
-                &pairing(runtime.did(), "route"),
+                "test.owner_staged_route.managed",
+                &trigger(runtime.did(), "managed"),
             )
             .await
             .unwrap();
-        let route =
-            gents_protocol::graphql::extract_mutation_doc_id(&route, "PeerPairingDesired").unwrap();
-        // The runtime may read the foreign observation, so only its owner
+        let managed =
+            gents_protocol::graphql::extract_mutation_doc_id(&managed, "Trigger").unwrap();
+        // The runtime may read the foreign Trigger, so only its owner
         // check refuses it.
         let stranger_access = ConfigAccess::Graphql(endpoint(&graphql, stranger.as_ref()));
         let foreign = stranger_access
             .write(
                 "test.owner_staged_route.foreign",
-                &pairing(stranger.did(), "foreign"),
+                &trigger(stranger.did(), "foreign"),
             )
             .await
             .unwrap();
         let foreign =
-            gents_protocol::graphql::extract_mutation_doc_id(&foreign, "PeerPairingDesired")
-                .unwrap();
+            gents_protocol::graphql::extract_mutation_doc_id(&foreign, "Trigger").unwrap();
         stranger_access
-            .add_actor_relationship("PeerPairingDesired", &foreign, "route_reader", &runtime_did)
+            .add_actor_relationship("Trigger", &foreign, "reader", &runtime_did)
             .await
             .unwrap();
         let missing = Mutex::new(None);
@@ -180,22 +194,17 @@ impl Fixture {
                 let (missing, runtime_did) = (&missing, &runtime_did);
                 Box::pin(async move {
                     let created = txn
-                        .execute(&pairing(runtime_did.as_str(), "missing"))
+                        .execute(&trigger(runtime_did.as_str(), "missing"))
                         .await?;
-                    *missing.lock().unwrap() =
-                        Some(gents_protocol::graphql::extract_mutation_doc_id(
-                            &created,
-                            "PeerPairingDesired",
-                        )?);
-                    Err::<(), anyhow::Error>(anyhow::anyhow!("discard the missing observation"))
+                    *missing.lock().unwrap() = Some(
+                        gents_protocol::graphql::extract_mutation_doc_id(&created, "Trigger")?,
+                    );
+                    Err::<(), anyhow::Error>(anyhow::anyhow!("discard the missing Trigger"))
                 })
             })
             .await;
         assert!(discarded.is_err());
-        let missing = missing
-            .into_inner()
-            .unwrap()
-            .expect("missing observation ID");
+        let missing = missing.into_inner().unwrap().expect("missing Trigger ID");
         Self {
             node,
             runtime,
@@ -203,8 +212,8 @@ impl Fixture {
             admin,
             outsider,
             other_admin,
-            target: did(target.did()),
-            route,
+            target: target_did,
+            managed,
             foreign,
             missing,
             graphql,
@@ -224,10 +233,10 @@ impl Fixture {
 
     fn document(&self, name: &str) -> &str {
         match name {
-            "route" => &self.route,
+            "managed" => &self.managed,
             "foreign" => &self.foreign,
             "missing" => &self.missing,
-            other => panic!("unknown modeled observation {other}"),
+            other => panic!("unknown modeled document {other}"),
         }
     }
 
@@ -236,20 +245,19 @@ impl Fixture {
     }
 
     fn change(&self, doc: &str) -> OwnerStagedChange {
-        OwnerStagedChange::PairingReader {
-            observation: PairingObservation::Desired,
+        OwnerStagedChange::ConfigurationReader {
+            configuration: SelectedConfiguration::Trigger,
             doc_id: doc.to_owned(),
-            reason: PairingReadReason::RouteAdmission,
-            reader_did: self.target.to_string(),
+            agent_did: self.target.to_string(),
         }
     }
 
     async fn readable(&self) -> Vec<String> {
         let response = ConfigAccess::local_as(self.node.clone(), self.target.clone())
-            .execute("{ PeerPairingDesired { _docID } }")
+            .execute("{ Trigger { _docID } }")
             .await
             .unwrap();
-        gents_protocol::graphql::graphql_rows_from_response(&response, "PeerPairingDesired")
+        gents_protocol::graphql::graphql_rows_from_response(&response, "Trigger")
             .into_iter()
             .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
             .collect()
@@ -431,20 +439,6 @@ async fn native_change(
             doc_id,
             agent_did,
         } => actor(configuration.collection(), doc_id, "reader", agent_did).await,
-        OwnerStagedChange::PairingReader {
-            observation,
-            doc_id,
-            reason,
-            reader_did,
-        } => {
-            actor(
-                observation.collection(),
-                doc_id,
-                super::super::pairing_reader::reader_relation(*reason),
-                reader_did,
-            )
-            .await
-        }
         OwnerStagedChange::WorkspaceSelection {
             agent_doc_id,
             callback_doc_id,
@@ -508,7 +502,7 @@ fn route_outcome(status: StatusCode, body: &Value) -> &'static str {
 }
 
 fn error_outcome(result: &Result<(), ConfigClientError>, doc: &str) -> &'static str {
-    let collection = PairingObservation::Desired.collection();
+    let collection = SelectedConfiguration::Trigger.collection();
     match result {
         Ok(()) => "staged",
         Err(ConfigClientError::OwnerStagedRelationshipDenied {
@@ -523,14 +517,14 @@ fn error_outcome(result: &Result<(), ConfigClientError>, doc: &str) -> &'static 
     }
 }
 
-/// Lean `Conformance.OwnerStaged.pairing`, with `outcome` decided in the
+/// Lean `Conformance.OwnerStaged.readers`, with `outcome` decided in the
 /// requester's embedded transaction and `http` answered by a signed command to
 /// the served route, and `Conformance.OwnerStaged.routeCommands`.
 #[nuclei::test]
 async fn owner_staged_route_replays_generated_cases_over_signed_http() {
     let f = Fixture::start().await;
     let mut denied_bodies: Vec<(String, StatusCode, Value)> = Vec::new();
-    for case in generated(gents_lean_vocab::families::owner_staged_pairing::cases).await {
+    for case in generated(gents_lean_vocab::families::owner_staged_readers::cases).await {
         let input = &case.input;
         let key = f.requester(&input.requester).clone();
         let doc = f.document(&input.document).to_owned();
@@ -560,7 +554,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
             assert!(f.readable().await.is_empty(), "{input:?}");
         }
         case.check(
-            gents_lean_vocab::families::owner_staged_pairing::PairingOutput {
+            gents_lean_vocab::families::owner_staged_readers::ReaderOutput {
                 direct,
                 staged,
                 outcome: outcome.to_owned(),
@@ -569,7 +563,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
         );
     }
     // No existence oracle: a denied requester gets the identical response for
-    // the runtime-owned, missing and foreign observations.
+    // the runtime-owned, missing and foreign Triggers.
     for requester in ["outsider", "other-admin"] {
         let responses: Vec<_> = denied_bodies
             .iter()
@@ -588,7 +582,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
     let user = f.user.clone();
     for case in generated(gents_lean_vocab::families::owner_staged_route_commands::cases).await {
         let input = &case.input;
-        let mut command = f.command(user.as_ref(), &f.route, true).await;
+        let mut command = f.command(user.as_ref(), &f.managed, true).await;
         if !input.authority_matches {
             command.audience = "attacker.example".into();
         }
@@ -605,7 +599,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
         };
         let (status, body) = f.post(&command, bearer).await;
         let decision = route_outcome(status, &body);
-        let staged = f.readable().await == vec![f.route.clone()];
+        let staged = f.readable().await == vec![f.managed.clone()];
         assert_eq!(staged, decision == "staged", "{input:?}: {body}");
         case.check(
             gents_lean_vocab::families::owner_staged_route_commands::CommandOutput {
@@ -615,7 +609,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
         if staged {
             let (status, _) = f
                 .post(
-                    &f.command(user.as_ref(), &f.route, false).await,
+                    &f.command(user.as_ref(), &f.managed, false).await,
                     Some(user.as_ref()),
                 )
                 .await;
@@ -625,9 +619,9 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
 
     // A command changed after signing, or replayed, is refused before it is
     // interpreted.
-    let mut tampered = f.command(user.as_ref(), &f.route, true).await;
+    let mut tampered = f.command(user.as_ref(), &f.managed, true).await;
     tampered.change = OwnerStagedChange::PlacementReader {
-        placement_doc_id: f.route.clone(),
+        placement_doc_id: f.managed.clone(),
         reader_did: f.target.to_string(),
     };
     let (status, body) = f.post(&tampered, Some(user.as_ref())).await;
@@ -635,7 +629,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
         (status, body["code"].as_str()),
         (StatusCode::FORBIDDEN, Some("invalidSignature"))
     );
-    let command = f.command(user.as_ref(), &f.route, true).await;
+    let command = f.command(user.as_ref(), &f.managed, true).await;
     let (status, _) = f.post(&command, Some(user.as_ref())).await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = f.post(&command, Some(user.as_ref())).await;
@@ -645,7 +639,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
     );
     let (status, _) = f
         .post(
-            &f.command(user.as_ref(), &f.route, false).await,
+            &f.command(user.as_ref(), &f.managed, false).await,
             Some(user.as_ref()),
         )
         .await;
@@ -654,7 +648,7 @@ async fn owner_staged_route_replays_generated_cases_over_signed_http() {
     // A route transaction never runs as the runtime itself.
     assert!(matches!(
         ConfigAccess::local_as(f.node.clone(), did(f.runtime.did()))
-            .request_verified_client_owner_staged(&f.change(&f.route), true)
+            .request_verified_client_owner_staged(&f.change(&f.managed), true)
             .await,
         Err(ConfigClientError::TransactionActorMismatch)
     ));
@@ -680,7 +674,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
         let marker = format!("did:key:z{}", uuid::Uuid::new_v4().simple());
         // `replan`: a concurrent writer commits `changed` between PLAN and
         // WRITE, after which the apply also derives revoking the foreign
-        // observation's reader.
+        // Trigger's reader.
         let changed = format!("did:key:z{}", uuid::Uuid::new_v4().simple());
         // The requester's own concurrent writer, so WRITE can read its row.
         let writer = f.client(key.as_ref());
@@ -709,7 +703,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
                     let seen =
                         !gents_protocol::graphql::graphql_rows_from_response(&seen, "Node")
                             .is_empty();
-                    txn.request_owner_staged(&f.change(&f.route), grant).await?;
+                    txn.request_owner_staged(&f.change(&f.managed), grant).await?;
                     if direction == "replan" {
                         if seen {
                             txn.request_owner_staged(&f.change(&f.foreign), false).await?;
@@ -731,7 +725,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
         let result = match &applied {
             Ok(()) => "applied",
             Err(ConfigClientError::OwnerStagedRelationshipDenied { doc_id, .. })
-                if doc_id == &f.route =>
+                if doc_id == &f.managed =>
             {
                 "aborted"
             }
@@ -745,7 +739,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
                 assert_eq!(
                     pending,
                     &vec![ConfigRelationshipGrant::OwnerStaged {
-                        change: f.change(&f.route)
+                        change: f.change(&f.managed)
                     }],
                     "{input:?}"
                 );
@@ -786,7 +780,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
             present.is_empty() || present == vec![passes],
             "{input:?}: {present:?}"
         );
-        let readable = f.readable().await == vec![f.route.clone()];
+        let readable = f.readable().await == vec![f.managed.clone()];
         case.check(
             gents_lean_vocab::families::owner_staged_http_apply::ApplyOutput {
                 result: result.to_owned(),
@@ -796,7 +790,7 @@ async fn http_apply_orders_revocations_before_and_grants_after_commit() {
         );
         if readable {
             f.client(f.user.as_ref())
-                .request_owner_staged(&f.change(&f.route), false)
+                .request_owner_staged(&f.change(&f.managed), false)
                 .await
                 .unwrap();
         }
@@ -1232,7 +1226,7 @@ async fn owner_staged_targets_follow_their_operation_kind() {
                 ),
                 "configuration_reader" => (
                     OwnerStagedChange::ConfigurationReader {
-                        configuration: gents_protocol::owner_staged::SelectedConfiguration::Trigger,
+                        configuration: SelectedConfiguration::Trigger,
                         doc_id: trigger.clone(),
                         agent_did: sibling.did().to_owned(),
                     },
@@ -1242,7 +1236,7 @@ async fn owner_staged_targets_follow_their_operation_kind() {
                 ),
                 "configuration_outsider_reader" => (
                     OwnerStagedChange::ConfigurationReader {
-                        configuration: gents_protocol::owner_staged::SelectedConfiguration::Trigger,
+                        configuration: SelectedConfiguration::Trigger,
                         doc_id: trigger.clone(),
                         agent_did: f.outsider.did().to_owned(),
                     },
@@ -1421,10 +1415,10 @@ async fn host_access_stages_only_controlled_cursor_writers() {
 async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
     let f = Fixture::start().await;
     f.client(f.user.as_ref())
-        .request_owner_staged(&f.change(&f.route), true)
+        .request_owner_staged(&f.change(&f.managed), true)
         .await
         .unwrap();
-    assert_eq!(f.readable().await, vec![f.route.clone()]);
+    assert_eq!(f.readable().await, vec![f.managed.clone()]);
 
     let passes = std::sync::atomic::AtomicUsize::new(0);
     let client = f.client(f.admin.as_ref());
@@ -1434,7 +1428,7 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
         reached,
         cleanup,
         client.transact_write("test.owner_staged_route.unconfirmed", |txn| {
-            let (passes, change) = (&passes, f.change(&f.route));
+            let (passes, change) = (&passes, f.change(&f.managed));
             Box::pin(async move {
                 txn.authorize_planned_replay();
                 passes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1448,13 +1442,13 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
         "{applied:?}"
     );
     assert_eq!(passes.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(f.readable().await, vec![f.route.clone()]);
+    assert_eq!(f.readable().await, vec![f.managed.clone()]);
 
     let marker = format!("did:key:z{}", uuid::Uuid::new_v4().simple());
     let replay_passes = std::sync::atomic::AtomicUsize::new(0);
     let applied = client
         .transact_write("test.owner_staged_route.unauthorized_replay", |txn| {
-            let (passes, marker, change) = (&replay_passes, &marker, f.change(&f.route));
+            let (passes, marker, change) = (&replay_passes, &marker, f.change(&f.managed));
             Box::pin(async move {
                 passes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 txn.execute_client_signed_create(
@@ -1475,7 +1469,7 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
         "{applied:?}"
     );
     assert_eq!(replay_passes.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(f.readable().await, vec![f.route.clone()]);
+    assert_eq!(f.readable().await, vec![f.managed.clone()]);
 
     let runtime = ConfigAccess::local_as(f.node.clone(), did(f.runtime.did()));
     let nonces = || async {
@@ -1487,13 +1481,13 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
             .len()
     };
     let before = nonces().await;
-    for doc in [&f.route, &f.missing, &f.foreign] {
+    for doc in [&f.managed, &f.missing, &f.foreign] {
         let command = f.command(f.outsider.as_ref(), doc, true).await;
         let (status, body) = f.post(&command, Some(f.outsider.as_ref())).await;
         assert_eq!(route_outcome(status, &body), "denied", "{body}");
     }
     assert_eq!(nonces().await, before);
-    let command = f.command(f.admin.as_ref(), &f.route, true).await;
+    let command = f.command(f.admin.as_ref(), &f.managed, true).await;
     let (status, body) = f.post(&command, Some(f.admin.as_ref())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(nonces().await, before + 1);
