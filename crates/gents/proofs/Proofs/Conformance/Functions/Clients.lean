@@ -37,7 +37,7 @@ end ClientShell.ApprovalKeyGuard
 
 namespace ClientShell.CommandGroup
 
-deriving instance Lean.ToJson for Closing, LetGo
+deriving instance Lean.ToJson for Closing, Stop, LetGo
 
 attribute [conformance_function] letGo admits
 

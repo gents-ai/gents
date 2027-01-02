@@ -161,6 +161,7 @@ async fn wait(
         () = stop.cancelled() => None,
     };
     let stopped = watched.is_none();
+    let mut stop_ends = None;
     match watched {
         Some(Ok(())) => {}
         Some(Err(error)) => {
@@ -169,6 +170,7 @@ async fn wait(
         }
         None => {
             group.interrupt(child);
+            stop_ends = Some(Instant::now() + stop_grace);
             let left = nuclei::time::timeout(stop_grace, group.leader_exit(child)).await;
             if !matches!(left, Ok(Ok(()))) {
                 end_running(child, group).await;
@@ -176,13 +178,13 @@ async fn wait(
             }
         }
     }
-    group.release().await;
+    group.release(stop_ends).await;
     ended(child.wait().await, stopped)
 }
 
 async fn end_running(child: &mut Child, group: &mut Group) {
     group.end(child).await;
-    group.release().await;
+    group.release(None).await;
     reap_within(child, REAP_BOUND).await;
 }
 
@@ -273,8 +275,8 @@ impl Recorded {
     }
 
     /// Decides and forgets under one lock, so the close decided on is the close at the forget.
-    fn let_go(&mut self, pgid: i32, lives: bool) -> LetGo {
-        let decided = self.closing.let_go(lives);
+    fn let_go(&mut self, pgid: i32, stop: Stop, lives: bool) -> LetGo {
+        let decided = self.closing.let_go(stop, lives);
         if decided == LetGo::Forgotten {
             self.forget(pgid);
         }
@@ -305,14 +307,29 @@ impl Closing {
     }
 
     /// Lean `ClientShell.CommandGroup.letGo`.
-    fn let_go(self, lives: bool) -> LetGo {
-        match self {
-            Closing::No => LetGo::Forgotten,
-            Closing::HungUp if lives => LetGo::Held,
-            Closing::HungUp => LetGo::Forgotten,
-            Closing::Killing => LetGo::Kill,
+    fn let_go(self, stop: Stop, lives: bool) -> LetGo {
+        match (self, stop) {
+            (Closing::Killing, _) => LetGo::Kill,
+            _ if !lives => LetGo::Forgotten,
+            (_, Stop::Spent) => LetGo::Kill,
+            (_, Stop::Pending) | (Closing::HungUp, Stop::No) => LetGo::Held,
+            (Closing::No, Stop::No) => LetGo::Forgotten,
         }
     }
+}
+
+/// Lean `ClientShell.CommandGroup.Stop`.
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(Debug, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+enum Stop {
+    No,
+    Pending,
+    Spent,
 }
 
 /// Lean `ClientShell.CommandGroup.LetGo`.
@@ -410,16 +427,16 @@ impl Groups {
     }
 
     #[cfg(unix)]
-    async fn let_go(&self, pgid: i32) -> LetGo {
+    async fn let_go(&self, pgid: i32, stop: Stop) -> LetGo {
         // Taken to live, so that only a group a live process would hold is looked at.
-        let decided = self.recorded().let_go(pgid, true);
+        let decided = self.recorded().let_go(pgid, stop, true);
         if decided != LetGo::Held {
             return decided;
         }
         // `vacated` reads the whole process list, so it runs unlocked and off the runtime
         // threads: only this group's run reaps its leader, so the id stays this group's meanwhile.
         let lives = !nuclei::task::spawn_blocking(move || vacated(pgid)).await;
-        self.recorded().let_go(pgid, lives)
+        self.recorded().let_go(pgid, stop, lives)
     }
 
     #[cfg(unix)]
@@ -496,12 +513,20 @@ impl Group {
     }
 
     /// Call once the leader has exited or the group was ended, and before reaping the leader.
-    pub(super) async fn release(&mut self) {
+    /// `stop_ends` is when the grace of a stop runs out, for a leader that exited within it.
+    pub(super) async fn release(&mut self, stop_ends: Option<Instant>) {
+        #[cfg(not(unix))]
+        let _ = stop_ends;
         #[cfg(unix)]
         {
             let Some(pgid) = self.pgid else { return };
             loop {
-                match self.groups.let_go(pgid).await {
+                let stop = match stop_ends {
+                    None => Stop::No,
+                    Some(ends) if Instant::now() < ends => Stop::Pending,
+                    Some(_) => Stop::Spent,
+                };
+                match self.groups.let_go(pgid, stop).await {
                     LetGo::Forgotten => break,
                     LetGo::Held => nuclei::time::sleep(HELD_PAUSE).await,
                     LetGo::Kill => {
@@ -898,7 +923,7 @@ pub(super) mod tests {
     #[test]
     fn letting_a_group_go_conforms_to_the_model() {
         gents_lean_vocab::families::client_shell_command_group_let_go::replay(|input| {
-            Closing::let_go(input.stage, input.lives)
+            Closing::let_go(input.stage, input.stop, input.lives)
         });
     }
 
@@ -920,18 +945,86 @@ pub(super) mod tests {
         .await;
     }
 
+    #[nuclei::test]
+    async fn a_stop_ends_what_the_leader_leaves_running_once_its_grace_is_spent() {
+        let held = Held::new();
+        // A job of a shell without job control ignores the interrupt.
+        let command = held.by("sleep 1009 & echo go >&3; wait");
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        let stop = CancellationToken::new();
+        let (updates, inputs) = channel();
+        let running = run_with(
+            sh_shell(&groups),
+            Some(folder.path()),
+            7,
+            &command,
+            stop.clone(),
+            &updates,
+        );
+        let stopping = async {
+            let held = held.forking().await;
+            stop.cancel();
+            held
+        };
+        let ((), held) = nuclei::join!(running, stopping);
+        assert!(groups.recorded().idle(), "forgotten once ended");
+        held.gone().await;
+        let (_, end) = output_and_end(told(&inputs));
+        let Update::ShellEnded { end, .. } = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(end, ShellEnd::Stopped);
+    }
+
+    #[nuclei::test]
+    async fn a_stopped_command_that_leaves_nothing_ends_before_its_grace_is_spent() {
+        let held = Held::new();
+        let command = held.by("echo go >&3; exec sleep 1009");
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        let stop = CancellationToken::new();
+        let (updates, _inputs) = channel();
+        let how = Shell {
+            stop_grace: STALL_CEILING * 2,
+            ..sh_shell(&groups)
+        };
+        let running = run_with(
+            how,
+            Some(folder.path()),
+            7,
+            &command,
+            stop.clone(),
+            &updates,
+        );
+        let stopping = async {
+            let held = held.forking().await;
+            stop.cancel();
+            held
+        };
+        let both = async { nuclei::join!(running, stopping) };
+        let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
+            .await
+            .expect("the run ends without waiting out the grace");
+        held.gone().await;
+    }
+
     /// A leader that exits on the signal named once its child has heeded it. The child says each
-    /// time it hears it, and goes on until `release` is written to.
+    /// time it hears it and once the leader is gone, and goes on until `release` is written to.
     const CLEANING: &str = r#"
         my ($name, $release) = @ARGV;
         $| = 1;
         pipe my $heard, my $heed or die;
+        pipe my $orphaned, my $leader or die;
         $SIG{$name} = sub {};
         if (!fork) {
             $SIG{$name} = sub { print "heard\n"; syswrite $heed, "x" };
             # Open for both ways, so that no signal can interrupt the open and lose the writer.
             open my $done, "+<", $release or die;
             print "go\n";
+            close $leader;
+            1 until defined sysread $orphaned, my $end, 1;
+            print "orphaned\n";
             <$done>;
             print "released\n";
             exit;
@@ -952,7 +1045,7 @@ pub(super) mod tests {
     }
 
     #[nuclei::test]
-    async fn a_command_cleaning_up_after_its_stop_gets_no_second_signal() {
+    async fn a_stopped_command_s_run_ends_once_the_job_it_left_has_cleaned_up() {
         let held = Held::new();
         let (command, release) = cleaning(&held, "INT");
         let folder = tempfile::tempdir().unwrap();
@@ -972,20 +1065,63 @@ pub(super) mod tests {
             &updates,
         );
         let stopping = async {
-            let held = held.forking().await;
+            let mut held = held.forking().await;
             stop.cancel();
+            for said in ["heard", "orphaned"] {
+                let (line, still) = held.line().await;
+                assert_eq!(line.as_deref(), Some(said));
+                held = still;
+            }
+            nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
+                .await
+                .unwrap();
             held
         };
         let both = async { nuclei::join!(running, stopping) };
         let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
             .await
-            .expect("the run ends once the command has");
-        // The run has sent every signal it sends: one pending on the job is heard before it
-        // says it was released.
-        nuclei::task::spawn_blocking(move || std::fs::write(release, "\n"))
+            .expect("the run ends once the job has");
+        assert_eq!(held.rest().await, ["released"]);
+    }
+
+    #[nuclei::test]
+    async fn closing_the_shell_kills_what_a_stopped_command_left_running() {
+        let held = Held::new();
+        let (command, _never) = cleaning(&held, "INT");
+        let command = format!("trap '' HUP; {command}");
+        let folder = tempfile::tempdir().unwrap();
+        let groups = Groups::default();
+        let stop = CancellationToken::new();
+        let (updates, _inputs) = channel();
+        let how = Shell {
+            stop_grace: STALL_CEILING * 2,
+            ..sh_shell(&groups)
+        };
+        let running = run_with(
+            how,
+            Some(folder.path()),
+            7,
+            &command,
+            stop.clone(),
+            &updates,
+        );
+        let closing = async {
+            let mut held = held.forking().await;
+            stop.cancel();
+            for said in ["heard", "orphaned"] {
+                let (line, still) = held.line().await;
+                assert_eq!(line.as_deref(), Some(said));
+                held = still;
+            }
+            groups.end_all().await;
+            held
+        };
+        let both = async { nuclei::join!(running, closing) };
+        let ((), held) = nuclei::time::timeout(STALL_CEILING, both)
             .await
-            .unwrap();
-        assert_eq!(held.rest().await, ["heard", "released"]);
+            .expect("the close ends the run");
+        // The job is held through the grace of the hang-up, so a second interrupt would be heard.
+        assert_eq!(held.rest().await, Vec::<String>::new());
     }
 
     #[nuclei::test]
@@ -1014,8 +1150,9 @@ pub(super) mod tests {
             .expect("the close ends the run");
         // Not exactly once: the kill ends a job the machine did not run within the grace before
         // it heard anything. The tests above this one show that the close hangs a command up.
-        let heard = held.rest().await;
-        assert!(heard.is_empty() || heard == ["heard"], "{heard:?}");
+        let said = held.rest().await;
+        let heard_once = ["heard", "orphaned"].iter().take(said.len());
+        assert!(said.iter().eq(heard_once), "{said:?}");
     }
 
     #[nuclei::test]

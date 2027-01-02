@@ -13,14 +13,26 @@ admits(stage) ==
 
 \* Lean `ClientShell.CommandGroup.letGo`.
 letGo_table ==
-  (((<<"no", FALSE>> :> "forgotten"
-     @@ <<"no", TRUE>> :> "forgotten")
-    @@ <<"hung_up", FALSE>> :> "forgotten")
-   @@ ((<<"hung_up", TRUE>> :> "held"
-        @@ <<"killing", FALSE>> :> "kill")
-       @@ <<"killing", TRUE>> :> "kill"))
+  (((((<<"no", "no", FALSE>> :> "forgotten"
+       @@ <<"no", "no", TRUE>> :> "forgotten")
+      @@ <<"no", "pending", FALSE>> :> "forgotten")
+     @@ (<<"no", "pending", TRUE>> :> "held"
+         @@ <<"no", "spent", FALSE>> :> "forgotten"))
+    @@ ((<<"no", "spent", TRUE>> :> "kill"
+         @@ <<"hung_up", "no", FALSE>> :> "forgotten")
+        @@ (<<"hung_up", "no", TRUE>> :> "held"
+            @@ <<"hung_up", "pending", FALSE>> :> "forgotten")))
+   @@ ((((<<"hung_up", "pending", TRUE>> :> "held"
+          @@ <<"hung_up", "spent", FALSE>> :> "forgotten")
+         @@ <<"hung_up", "spent", TRUE>> :> "kill")
+        @@ (<<"killing", "no", FALSE>> :> "kill"
+            @@ <<"killing", "no", TRUE>> :> "kill"))
+       @@ ((<<"killing", "pending", FALSE>> :> "kill"
+            @@ <<"killing", "pending", TRUE>> :> "kill")
+           @@ (<<"killing", "spent", FALSE>> :> "kill"
+               @@ <<"killing", "spent", TRUE>> :> "kill"))))
 
-letGo(stage, lives) ==
-  letGo_table[<<stage, lives>>]
+letGo(stage, stop, lives) ==
+  letGo_table[<<stage, stop, lives>>]
 
 ====

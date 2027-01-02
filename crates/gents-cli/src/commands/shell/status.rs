@@ -136,7 +136,7 @@ async fn run(
         None => anyhow!("the shell closed while it ran"),
     };
     group.end(&mut child).await;
-    group.release().await;
+    group.release(None).await;
     let reap = async move {
         let _ = child.wait().await;
     };
@@ -184,7 +184,7 @@ async fn finish(
         let status = match group.leader_exit(child).await {
             Ok(()) => {
                 group.end(child).await;
-                group.release().await;
+                group.release(None).await;
                 child.wait().await
             }
             Err(error) => Err(error),
