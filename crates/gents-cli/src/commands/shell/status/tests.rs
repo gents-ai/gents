@@ -563,6 +563,22 @@ async fn a_shell_json_that_is_not_taken_is_warned_about_once_with_its_place() {
     std::process::exit(PASSED);
 }
 
+#[test]
+fn the_system_log_is_set_up_for_a_shell_with_no_status_command() {
+    let home = tempfile::tempdir().unwrap();
+    for contents in [None, Some(json!({"keys": "vim"}))] {
+        if let Some(contents) = &contents {
+            std::fs::write(home.path().join("shell.json"), contents.to_string()).unwrap();
+        }
+        let mut logging = false;
+        assert_eq!(prefs::read_status(home.path(), || logging = true), None);
+        assert!(
+            logging,
+            "{contents:?}: a `!` command's warnings have no log"
+        );
+    }
+}
+
 #[nuclei::test]
 async fn a_refused_status_command_is_warned_about_by_what_refused_it() {
     use std::os::unix::fs::{symlink, PermissionsExt};

@@ -102,12 +102,13 @@ fn linked_folder(home: &Path) -> Option<&Path> {
 }
 
 /// Safety: the command runs as the person, outside every agent's tools, so only their own file
-/// may name it. Ordering: `start_log` runs before anything is logged.
+/// may name it. Ordering: `start_log` runs before anything is logged, and with no status command
+/// too, as `!` commands warn there.
 pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<StatusCommand> {
+    start_log();
     let saved = match read_file(home) {
         Ok(saved) => saved?,
         Err(error) => {
-            start_log();
             tracing::warn!(%error, "shell.json is not read, so the defaults apply");
             return None;
         }
@@ -116,7 +117,6 @@ pub(super) fn read_status(home: &Path, start_log: impl FnOnce()) -> Option<Statu
     let command = status["command"]
         .as_str()
         .filter(|command| !command.trim().is_empty())?;
-    start_log();
     if let Err(why) = own_file(home) {
         tracing::warn!("the status command is not read: {why}");
         return None;
