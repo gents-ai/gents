@@ -1403,6 +1403,68 @@ async fn chatgpt_codex_behavior_without_credential_is_unavailable() {
 }
 
 #[nuclei::test]
+async fn missing_sampling_preserves_other_visibility_gates() {
+    let env = DocumentViewEnv::new("document-view-sampling-gates").await;
+    let mut view = env.load_view().await;
+    let agent = &view.agents[&env.agent_did].value;
+    let profile_id = &agent.inference_profile_id;
+    let mut profile = view.inference_profiles[profile_id].clone();
+    profile.value.sampling_id = Some("missing-sampling".into());
+    view.inference_profiles
+        .insert(profile_id.clone(), profile.clone());
+    assert!(!view.pending_visibility_details(true).is_empty());
+    assert!(view.pending_visibility_details(false).is_empty());
+
+    profile.value.execution_id = Some("missing-execution".into());
+    view.inference_profiles
+        .insert(profile_id.clone(), profile.clone());
+    assert!(!view.pending_visibility_details(false).is_empty());
+
+    let mut context = view.contexts[agent.context_id.as_deref().unwrap()].clone();
+    context.value.skill_ids.push("missing-skill".into());
+    view.contexts
+        .insert(context.value.context_id.clone(), context);
+    profile.value.execution_id = None;
+    view.inference_profiles.insert(profile_id.clone(), profile);
+    assert!(!view.pending_visibility_details(false).is_empty());
+}
+
+#[nuclei::test]
+async fn compaction_sampling_keeps_the_tool_configuration_gate() {
+    let env = DocumentViewEnv::new("document-view-compaction-sampling").await;
+    let mut view = env.load_view().await;
+    let agent = &view.agents[&env.agent_did].value;
+    let mut profile = view.inference_profiles[&agent.inference_profile_id].clone();
+    profile.value.profile_id = "summary".into();
+    profile.value.sampling_id = Some("missing-sampling".into());
+    view.inference_profiles.insert("summary".into(), profile);
+    let mut context = view.contexts[agent.context_id.as_deref().unwrap()].clone();
+    context.value.compaction_id = Some("compaction".into());
+    view.contexts
+        .insert(context.value.context_id.clone(), context);
+    view.compactions.insert(
+        "compaction".into(),
+        DocumentRecord {
+            version: Some("fixture-compaction-version".into()),
+            doc_id: "compaction".into(),
+            tenant_id: String::new(),
+            value: serde_json::from_value(serde_json::json!({
+                "compaction_id": "compaction",
+                "node_did": env.node_did(),
+                "inference_profile_id": "summary",
+            }))
+            .unwrap(),
+        },
+    );
+    assert!(!view.pending_visibility_details(false).is_empty());
+    let snapshot = env.resolve_view(&view).await;
+    assert_eq!(
+        snapshot.unavailable_agents[&env.agent_did].public_reason,
+        gents_protocol::node_readiness::AgentReadinessUnavailableReason::ToolConfigurationInvalid
+    );
+}
+
+#[nuclei::test]
 async fn runtime_snapshot_skips_an_unknown_provider_kind_backend() {
     let env = DocumentViewEnv::new("document-view-unknown-kind").await;
     let future = gents_store::identity::provision_agent_identity_authorized(
@@ -1444,9 +1506,9 @@ async fn runtime_snapshot_skips_an_unknown_provider_kind_backend() {
 
     let view = env.load_view().await;
     assert!(
-        !view.has_unresolved_agent_references(),
+        view.pending_visibility_details(true).is_empty(),
         "an agent_config on an unknown kind is unavailable, not pending: {:?}",
-        view.pending_visibility_details()
+        view.pending_visibility_details(true)
     );
     let snapshot = env.resolve_view(&view).await;
     assert!(

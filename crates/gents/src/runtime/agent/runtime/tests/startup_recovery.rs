@@ -518,6 +518,16 @@ async fn startup_publication_follows_the_lean_persistence_model() {
 
 #[nuclei::test]
 async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_runtime() {
+    assert_degraded_request(AgentReadinessUnavailableReason::BackendTemporarilyUnavailable).await;
+}
+
+#[nuclei::test]
+async fn missing_sampling_keeps_the_node_available_and_refuses_the_request() {
+    assert_degraded_request(AgentReadinessUnavailableReason::InferenceProfileInvalid).await;
+}
+
+async fn assert_degraded_request(reason: AgentReadinessUnavailableReason) {
+    let invalid_profile = reason == AgentReadinessUnavailableReason::InferenceProfileInvalid;
     let fixture = held_runtime_fixture_with_status(
         "startup-all-unavailable",
         "backend-unavailable",
@@ -525,11 +535,18 @@ async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_ru
         1,
         // A probed unhealthy backend: `unknown` awaits the first probe and
         // holds requests instead (Lean `awaitingFirstProbe`).
-        "unhealthy",
+        if invalid_profile {
+            "healthy"
+        } else {
+            "unhealthy"
+        },
     )
     .await;
     let node = fixture.home.store.node.clone();
     let identity = fixture.home.store.node_identity.clone();
+    if invalid_profile {
+        set_sampling(&fixture, Some("missing")).await;
+    }
     let agent = crate::Gents::from_default_agent_documents(
         node.clone(),
         identity.clone(),
@@ -558,10 +575,7 @@ async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_ru
     assert_eq!(readiness.process_state, NodeReadinessProcessState::Ready);
     assert_eq!(readiness.agents.len(), 1);
     assert_eq!(readiness.agents[0].state, AgentReadinessState::Unavailable);
-    assert_eq!(
-        readiness.agents[0].reason,
-        Some(AgentReadinessUnavailableReason::BackendTemporarilyUnavailable)
-    );
+    assert_eq!(readiness.agents[0].reason, Some(reason));
 
     let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
         node.clone(),
@@ -602,7 +616,8 @@ async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_ru
         .as_str()
         .unwrap_or_default();
     assert_eq!(
-        failure_reason, "inference backend is temporarily unavailable",
+        failure_reason,
+        reason.public_message(),
         "runtime rejection must expose only the typed public readiness reason"
     );
 
@@ -1947,4 +1962,21 @@ async fn run_agent_in_recovery_mode_fences_admission_and_records_startup_recover
     );
     let status = fetch_runtime_status(node.as_ref(), identity.did()).await;
     assert_eq!(status.process_state, "shutdown");
+}
+
+pub(super) async fn set_sampling(fixture: &AgentRuntimeHome, sampling: Option<&'static str>) {
+    let profile_id = format!("{}:inference", fixture.agent.did());
+    let did = fixture.home.store.node_identity.did().to_owned();
+    fixture.home.user_access.transact_write("test.missing_sampling", |txn| {
+            let did = &did;
+            let profile_id = &profile_id;
+            Box::pin(async move {
+                let (doc_id, _) = gents_documents::read_desired_state_record_in_txn(
+                    txn, gents_store::collection::Collection::InferenceProfile, did, profile_id,
+                ).await?.expect("installed profile");
+                let mutation = format!(r#"mutation($input: InferenceProfileMutationInputArg!) {{ update_InferenceProfile(docID: "{}", input: $input) {{ _docID }} }}"#, escape_graphql_string(&doc_id));
+                txn.execute_client_signed_update(&mutation, &serde_json::json!({"input":{"sampling_id":sampling}}), gents_protocol::schemas::INFERENCE_PROFILE).await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        }).await.unwrap();
 }

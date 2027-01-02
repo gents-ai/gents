@@ -33,6 +33,18 @@ pub(super) fn send_proposal(changed: bool, recovery_pending: bool) -> bool {
     changed || recovery_pending
 }
 
+pub(super) fn settling(now: Instant, deadline: Option<Instant>) -> bool {
+    deadline.is_some_and(|deadline| now < deadline)
+}
+
+pub(in crate::runtime::agent) fn wait_for_reference(
+    sampling: bool,
+    compaction: bool,
+    settling: bool,
+) -> bool {
+    !sampling || compaction || settling
+}
+
 /// Lean `RuntimeReconcile.SurfacePublication.retryAfterFailure`.
 pub(super) fn retry_after_failure(settling: bool, recovery_pending: bool) -> bool {
     settling || recovery_pending
@@ -103,6 +115,18 @@ mod tests {
         gents_lean_vocab::families::surface_publication_reconcile::replay::<Disposition>(|i| {
             reconcile(i.busy, at(i.now), at(i.deadline))
         });
+    }
+
+    #[test]
+    fn pending_references_follow_the_visibility_window() {
+        let base = Instant::now();
+        let at = |millis: u64| base + Duration::from_millis(millis);
+        gents_lean_vocab::families::surface_publication_settling::replay(|i| {
+            settling(at(i.now), i.deadline.map(at))
+        });
+        gents_lean_vocab::families::runtime_reconcile_surface_publication_wait_for_reference::replay(
+            |i| wait_for_reference(i.sampling, i.compaction, i.settling),
+        );
     }
 
     #[test]

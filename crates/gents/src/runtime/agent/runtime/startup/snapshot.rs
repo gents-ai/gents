@@ -26,6 +26,7 @@ pub(super) fn is_degraded_startup_unavailable_reason(
             | Reason::BackendDisabled
             | Reason::BackendTemporarilyUnavailable
             | Reason::CredentialsRequired
+            | Reason::InferenceProfileInvalid
     )
 }
 

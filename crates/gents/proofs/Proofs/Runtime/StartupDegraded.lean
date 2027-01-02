@@ -17,8 +17,8 @@ An unusable tool surface, or host tools whose root the Agent cannot read, is a
 failed admission, rather than deferred availability. -/
 def allowsStartup : Reason → Bool
   | .agentDisabled | .backendNotConfigured | .backendDisabled
-  | .backendTemporarilyUnavailable | .credentialsRequired => true
-  | .runtimeConfigurationInvalid | .subscriptionNotEntitled | .inferenceProfileInvalid
+  | .backendTemporarilyUnavailable | .credentialsRequired | .inferenceProfileInvalid => true
+  | .runtimeConfigurationInvalid | .subscriptionNotEntitled
   | .toolConfigurationInvalid | .toolSurfaceUnavailable | .workspaceRootReaderMissing
   | .executorStartFailed => false
 

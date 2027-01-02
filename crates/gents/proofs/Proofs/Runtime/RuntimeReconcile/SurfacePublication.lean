@@ -110,6 +110,26 @@ def sendProposal (changed recoveryPending : Bool) : Bool := changed || recoveryP
 slot runs nothing, so a matching configuration does not make it reusable. -/
 def recreateSlot (configurationMatches parked : Bool) : Bool := !configurationMatches || parked
 
+/-- A watcher resync may run without a visibility deadline. Only an open
+window whose deadline is still ahead delays publication. -/
+def settling (now : Nat) (deadline : Option Nat) : Bool :=
+  deadline.any (now < ·)
+
+/-- Once the window closes, a missing sampling record on the agent's profile
+can be published as an unavailable agent. The compaction profile belongs to
+the tool configuration, which still requires all its references at startup. -/
+def waitForReference (sampling compaction settling : Bool) : Bool :=
+  !sampling || compaction || settling
+
+theorem sampling_alone_does_not_block_a_resync (now : Nat) :
+    waitForReference true false (settling now none) = false := rfl
+
+theorem other_references_keep_their_gate (compaction settling : Bool) :
+    waitForReference false compaction settling = true := rfl
+
+theorem compaction_sampling_keeps_its_gate (settling : Bool) :
+    waitForReference true true settling = true := rfl
+
 /-- After a failed reconcile the watcher retries while the change is still
 settling or a recovery is pending; otherwise it goes idle until the next
 event, and a pending recovery would be lost. -/
