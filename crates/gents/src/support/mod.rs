@@ -25,15 +25,37 @@ pub const AGENT_NAME: &str = "test";
 pub const BACKEND_ID: &str = "backend-test";
 pub const DEADLINE_SECS: u64 = 300;
 
-/// Installs a test-writer subscriber when `RUST_LOG` names a filter, so owner
-/// diagnostics are visible for a failing test; absent the variable it is inert.
+/// Fixtures and scoped observers share the one process dispatcher. Keep
+/// observer targets interested even when RUST_LOG excludes them from the
+/// test writer: another thread can register a callsite first (EvalBackoffCancel).
 pub fn init_test_tracing() {
-    if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
-        let _ = tracing_subscriber::fmt()
-            .with_env_filter(filter)
-            .with_test_writer()
+    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
+
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        let writer = tracing_subscriber::EnvFilter::try_from_default_env()
+            .ok()
+            .map(|filter| {
+                tracing_subscriber::fmt::layer()
+                    .with_test_writer()
+                    .with_filter(filter)
+            });
+        let observed = tracing_subscriber::filter::filter_fn(|meta| {
+            let target = meta.target();
+            target.starts_with("gents_eval::runner")
+                || matches!(
+                    target,
+                    "gents::eval"
+                        | gents_store::config_client::write_telemetry::WRITE_ATTEMPT_EVENT_TARGET
+                        | crate::runtime::status::RECONCILE_PHASE_EVENT_TARGET
+                        | gents_session::session::REFUSAL_PROJECTION_EVENT_TARGET
+                )
+        });
+        let _ = tracing_subscriber::registry()
+            .with(tracing_subscriber::layer::Identity::new().with_filter(observed))
+            .with(writer)
             .try_init();
-    }
+    });
 }
 
 pub struct ManagedAgentFixture {

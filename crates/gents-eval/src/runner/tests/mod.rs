@@ -176,43 +176,6 @@ fn runner_target(target: &str) -> bool {
     target.starts_with(RUNNER_TARGET) || target == "gents::eval"
 }
 
-/// Makes the run loop's events visible to a scoped subscriber. tracing caches
-/// one interest per callsite for the whole process, and while a single
-/// dispatcher is registered it computes that interest from the default of
-/// whichever thread reaches the callsite first; another test's thread with no
-/// default caches `never`, which then hides the event from this test's
-/// subscriber. A global default that enables the target is every such
-/// thread's default (TLA+ `EvalBackoffCancel`).
-fn enable_scoped_event_capture() {
-    static INSTALLED: std::sync::Once = std::sync::Once::new();
-    INSTALLED.call_once(|| {
-        tracing::subscriber::set_global_default(RunnerTargetSubscriber)
-            .expect("no other global tracing default in this test binary");
-    });
-}
-
-struct RunnerTargetSubscriber;
-
-impl tracing::Subscriber for RunnerTargetSubscriber {
-    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
-        runner_target(metadata.target())
-    }
-
-    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::Id {
-        tracing::Id::from_u64(1)
-    }
-
-    fn record(&self, _span: &tracing::Id, _values: &tracing::span::Record<'_>) {}
-
-    fn record_follows_from(&self, _span: &tracing::Id, _follows: &tracing::Id) {}
-
-    fn event(&self, _event: &tracing::Event<'_>) {}
-
-    fn enter(&self, _span: &tracing::Id) {}
-
-    fn exit(&self, _span: &tracing::Id) {}
-}
-
 #[derive(Clone, Debug, Default)]
 struct RunnerEvents {
     last: Option<String>,
@@ -278,7 +241,7 @@ async fn runner_when(
 async fn a_marker_written_during_the_backoff_ends_the_wait() {
     use tracing_subscriber::layer::SubscriberExt;
 
-    enable_scoped_event_capture();
+    crate::support::init_test_tracing();
     let (observed, mut events) = nuclei::sync::watch::channel(RunnerEvents::default());
     let subscriber = tracing::Dispatch::new(
         tracing_subscriber::Registry::default().with(ObservesRunner(observed)),
