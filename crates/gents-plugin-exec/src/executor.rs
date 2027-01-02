@@ -565,7 +565,9 @@ impl PluginExecutor {
                 if resolved.is_dir {
                     allowed::ensure_mount_safe(&resolved.target)
                         .map_err(|error| format!("{error:#}"))?;
-                } else if allowed::is_protected(&resolved.target) {
+                } else if allowed::is_protected(&resolved.target)
+                    .map_err(|error| format!("{error:#}"))?
+                {
                     return Err("Runtime permission files cannot be shared with a plugin.".into());
                 }
                 Ok(resolved)

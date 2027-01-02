@@ -51,6 +51,7 @@ pub enum RowAction {
     UseKeys(KeySet),
     UseTheme(Theme),
     ToggleMotion,
+    ToggleSessionsSidebar,
     NotWired,
 }
 

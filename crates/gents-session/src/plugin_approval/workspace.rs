@@ -256,7 +256,7 @@ impl BindingAction {
                     )
                     .map_err(anyhow::Error::from)?;
                 let resolved = located.path();
-                if gents_documents::plugin_allowed::is_protected(&resolved) {
+                if gents_documents::plugin_allowed::is_protected(&resolved)? {
                     return Err(anyhow::anyhow!(
                         "Access to runtime permission state is restricted."
                     )

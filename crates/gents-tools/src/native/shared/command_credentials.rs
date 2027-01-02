@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::CStr;
-use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 use gents_store::client_journal::paths::DesktopPaths;
+use gents_store::local::home::{account_homes, standard_home_dirs};
 
 /// These host credential namespaces are excluded even when a workspace contains
 /// the user's home. Resolved links are also excluded; hard-link aliases outside
@@ -29,6 +29,11 @@ const USER_CREDENTIALS: &[&str] = &[
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
+    /// A linked `shell.json`, Lean `ToolPolicy.OperatorPaths.commandAccess`, by the path given
+    /// and under its folder as resolved. Landlock needs no
+    /// rule for it: a command writes nothing in a folder that holds an excluded path, as the home
+    /// holds its keys.
+    kept: BTreeSet<PathBuf>,
 }
 
 pub(super) async fn capture(
@@ -60,11 +65,12 @@ fn capture_native(
     runtime_home: Option<PathBuf>,
     approval_home: Option<PathBuf>,
 ) -> Result<CredentialProtection> {
-    let mut homes = vec![account_home()?];
-    if let Some(home) = dirs::home_dir() {
-        homes.push(home);
-    }
-    capture_native_in(homes, dirs::data_local_dir(), runtime_home, approval_home)
+    capture_native_in(
+        account_homes()?,
+        dirs::data_local_dir(),
+        runtime_home,
+        approval_home,
+    )
 }
 
 fn capture_native_in(
@@ -80,7 +86,7 @@ fn capture_native_in(
     let mut paths = host_exclusions(&homes, data_local);
     // Inactive homes may have a different configuration schema. Their standard
     // credential paths do not require decoding configuration or walking data.
-    for home in inactive_runtime_homes(&homes)? {
+    for home in standard_home_dirs(&homes)? {
         paths.extend(standard_runtime_credentials(&home)?);
     }
     if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
@@ -145,30 +151,6 @@ fn client_state_credentials(data: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Each account's `~/.gents` and the home the operator's commands open without
-/// `--home` (the remembered folder). An unreadable remembered file fails the
-/// capture rather than leaving that home unprotected. The runtime's own home
-/// adds its full credential set through `runtimes` in `capture_native`.
-#[cfg(not(any(test, feature = "test-home-guard")))]
-fn inactive_runtime_homes(homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    Ok(homes
-        .iter()
-        .map(|account| account.join(".gents"))
-        .chain(Some(gents_store::local::home::default_home_dir()?))
-        .collect())
-}
-
-#[cfg(any(test, feature = "test-home-guard"))]
-fn inactive_runtime_homes(_homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    static NAMESPACE: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
-        tempfile::Builder::new()
-            .prefix("gents-test-credentials-")
-            .tempdir()
-            .unwrap()
-    });
-    Ok(vec![NAMESPACE.path().join("runtime")])
-}
-
 fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
     let mut paths = standard_runtime_credentials(home)?;
     match std::fs::symlink_metadata(gents_store::local::home::init_config_path(home)) {
@@ -192,6 +174,8 @@ fn standard_runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
         home.join(P2P_SECRET_KEY_FILE_NAME),
         home.join(HUB_SECRET_KEY_FILE_NAME),
         gents_store::local::home::init_config_path(home),
+        // The shell runs a command this file names as the person at the terminal.
+        home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME),
         // Maintenance plans/binaries act as the operator and cold backups
         // contain identity keys. Bounded commands cannot inspect or alter them.
         home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME),
@@ -226,11 +210,24 @@ impl CredentialProtection {
     fn capture(paths: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
         let mut protection = Self {
             paths: BTreeSet::new(),
+            kept: BTreeSet::new(),
         };
         let mut inspected = BTreeSet::new();
         let mut hard_links = BTreeMap::new();
         for path in paths {
             let path = std::path::absolute(path).context("resolving credential exclusion")?;
+            if path.file_name() == Some(gents_store::local::home::SHELL_CONFIG_FILE_NAME.as_ref())
+                && path.is_symlink()
+            {
+                // External premise: Seatbelt matches a path as the kernel resolved it.
+                let folder = path.parent().context("credential path has no parent")?;
+                let (_, folder) = resolve_links(folder)?;
+                protection
+                    .kept
+                    .insert(folder.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME));
+                protection.kept.insert(path);
+                continue;
+            }
             protection.paths.insert(path.clone());
             let (links, resolved) = resolve_links(&path)?;
             protection.paths.extend(links);
@@ -246,7 +243,7 @@ impl CredentialProtection {
     pub(super) async fn revalidate(&self, call: &gents_loop::tool::ToolCallEnvelope) -> Result<()> {
         let current = capture(call).await?;
         ensure!(
-            current.paths == self.paths,
+            current.paths == self.paths && current.kept == self.kept,
             "Credential exclusions changed while the command awaited approval. Retry the command."
         );
         Ok(())
@@ -321,7 +318,9 @@ impl CredentialProtection {
         let parents = self
             .paths
             .iter()
+            .chain(&self.kept)
             .flat_map(|path| path.ancestors().skip(1))
+            .chain(self.kept.iter().map(PathBuf::as_path))
             .collect::<BTreeSet<_>>();
         for (index, parent) in parents.iter().enumerate() {
             profile.push_str(&format!(
@@ -476,48 +475,6 @@ fn next_link(existing: &Path, missing: &Path) -> Result<Step> {
         }
     }
     Ok(Step::End(resolved))
-}
-
-/// HOME is a child environment setting, not the OS account boundary. Include the
-/// account record as well so an inherited or tool-selected HOME cannot expose
-/// the account's credentials. getpwuid_r owns only caller-provided storage.
-fn account_home() -> Result<PathBuf> {
-    let mut size = 16 * 1024;
-    loop {
-        let mut buffer = vec![0_u8; size];
-        let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
-        let mut result = std::ptr::null_mut();
-        // SAFETY: passwd and buffer are writable for their declared sizes; the
-        // returned strings remain valid until this caller-owned buffer drops.
-        let status = unsafe {
-            libc::getpwuid_r(
-                libc::getuid(),
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut result,
-            )
-        };
-        if status == libc::ERANGE && size < 1024 * 1024 {
-            size *= 2;
-            continue;
-        }
-        ensure!(
-            status == 0 && !result.is_null(),
-            "Cannot resolve the OS account home for command isolation."
-        );
-        // SAFETY: successful getpwuid_r initialized the passwd and its pw_dir.
-        let pointer = unsafe { (*result).pw_dir };
-        ensure!(!pointer.is_null(), "OS account home is unavailable.");
-        // SAFETY: pw_dir is non-null and points into the live passwd buffer.
-        let directory = unsafe { CStr::from_ptr(pointer) };
-        let directory = PathBuf::from(std::ffi::OsStr::from_bytes(directory.to_bytes()));
-        ensure!(
-            directory.is_absolute(),
-            "OS account home is not an absolute path."
-        );
-        return Ok(directory);
-    }
 }
 
 #[cfg(test)]

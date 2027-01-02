@@ -164,4 +164,103 @@ theorem staged_permission_objects_are_rejected_by_native_paths_and_plugin_mounts
       nativePathRefused .ordinary = false ∧ mountRefused .ordinary = false := by
   decide
 
+/-- One name of a path: which name the host takes it for, and which of its
+spellings this is. A volume that ignores case takes each case of a name for it,
+and Windows also the name with trailing dots or spaces or a stream suffix. -/
+structure Spelled where
+  name : Nat
+  spelling : Nat
+  deriving DecidableEq, Repr
+
+/-- Whether a path that does not exist is a guarded path or lies below one.
+`stored` is its nearest existing ancestor as the volume stored it, so it is
+compared as spelled. Nothing stores how the `missing` names below it are
+spelled, and on a volume that ignores case any spelling creates a guarded one;
+a volume that tells case apart is refused names it would have kept apart. -/
+def missingNamed (guarded stored missing : List Spelled) : Bool :=
+  guarded.isPrefixOf (stored ++ missing) ||
+    (stored.isPrefixOf guarded &&
+      ((guarded.drop stored.length).map Spelled.name).isPrefixOf (missing.map Spelled.name))
+
+theorem any_spelling_of_missing_guarded_names_is_named (stored rest asked below : List Spelled)
+    (h : asked.map Spelled.name = rest.map Spelled.name) :
+    missingNamed (stored ++ rest) stored (asked ++ below) = true := by
+  simp [missingNamed, List.isPrefixOf_iff_prefix, h]
+
+theorem stored_names_are_compared_as_spelled (guarded stored missing : List Spelled)
+    (h : missingNamed guarded stored missing = true) :
+    guarded <+: stored ++ missing ∨ stored <+: guarded := by
+  simp only [missingNamed, Bool.or_eq_true, Bool.and_eq_true, List.isPrefixOf_iff_prefix] at h
+  exact h.imp id And.left
+
+/-- What a guarded path that is a link leads to. -/
+inductive LinkTarget where
+  | file
+  | directory
+  | missing
+  deriving DecidableEq
+
+/-- The object a file shares with operator state through a guarded link: the
+file the link leads to (`isTarget`) or another one. The shell runs nothing from
+a linked `shell.json`, so what that one leads to is not operator state. Any
+other guarded link makes the file it leads to operator state, and one leading to
+no file leaves every object unknown. -/
+def sharedThroughLink (shellSettings : Bool) (leadsTo : LinkTarget) (isTarget : Bool) :
+    Option Bool :=
+  if shellSettings then some false
+  else match leadsTo with
+    | .file => some isTarget
+    | .directory | .missing => none
+
+/-- What the guard of one linked path refuses: the link's own name, what it
+leads to, another file, and a mount of the folder holding what it leads to. -/
+structure LinkRefusals where
+  link : Bool
+  leadsTo : Bool
+  other : Bool
+  folder : MountVerdict
+  deriving DecidableEq
+
+/-- Only a file is refused as what a link leads to: a directory or a missing
+path has no object to share. -/
+def linkedRefusals (shellSettings : Bool) (leadsTo : LinkTarget) : LinkRefusals :=
+  let shared := sharedThroughLink shellSettings leadsTo
+  let aliased := !shellSettings && leadsTo == .file
+  { link := isProtected true (shared false)
+    leadsTo := leadsTo == .file && isProtected false (shared true)
+    other := isProtected false (shared false)
+    folder := mountVerdict true
+      (if shellSettings || leadsTo == .file then .outside else .uninspectable)
+      [if aliased then .sharesOperatorObject else .ordinary] }
+
+theorem a_linked_settings_file_guards_only_its_name (leadsTo : LinkTarget) :
+    linkedRefusals true leadsTo = ⟨true, false, false, .clear⟩ := by
+  cases leadsTo <;> decide
+
+theorem another_link_guards_its_name_and_the_file_it_leads_to :
+    linkedRefusals false .file = ⟨true, true, false, .reserved⟩ := by
+  decide
+
+/-- What a bounded command may do with a path the runtime keeps from it:
+use what a link there leads to, and remove or replace the path itself. -/
+structure CommandAccess where
+  usesTarget : Bool
+  replacesName : Bool
+  deriving DecidableEq
+
+/-- `linked` is whether the path is a link. A linked `shell.json` leaves what it
+leads to alone, whatever that is, since the shell runs nothing from a link; the
+link stays, since a file in its place could name a command. Denying the removal
+and replacement is the OS sandbox's premise. -/
+def commandAccess (shellSettings linked : Bool) : CommandAccess :=
+  { usesTarget := shellSettings && linked, replacesName := false }
+
+theorem no_command_replaces_a_kept_name (shellSettings linked : Bool) :
+    (commandAccess shellSettings linked).replacesName = false := rfl
+
+theorem a_command_uses_only_what_linked_settings_lead_to (shellSettings linked : Bool)
+    (h : (commandAccess shellSettings linked).usesTarget = true) :
+    shellSettings = true ∧ linked = true := by
+  simpa [commandAccess] using h
+
 end ToolPolicy.OperatorPaths

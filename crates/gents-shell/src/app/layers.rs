@@ -49,10 +49,17 @@ impl App {
                 let keys = format!(" Keys      {}", self.keymap.set().name());
                 let theme = format!(" Theme     {}", self.theme.name());
                 let motion = format!(" Motion    {}", if self.motion { "on" } else { "off" });
+                let shown = if self.sessions_wanted {
+                    "shown"
+                } else {
+                    "hidden"
+                };
+                let sessions = format!(" Sessions sidebar  {shown}");
                 vec![
                     item(keys, Tone::Plain, RowAction::OpenMenu(MenuId::KeySets)),
                     item(theme, Tone::Plain, RowAction::OpenMenu(MenuId::Themes)),
                     item(motion, Tone::Plain, RowAction::ToggleMotion),
+                    item(sessions, Tone::Plain, RowAction::ToggleSessionsSidebar),
                 ]
             }
             (MenuId::Themes, ..) => [Theme::Dark, Theme::Light]
@@ -516,6 +523,12 @@ impl App {
                         self.motion = !self.motion;
                         self.save_prefs();
                     }
+                    Some(RowAction::ToggleSessionsSidebar) => {
+                        self.sessions_wanted = !self.sessions_wanted;
+                        self.sessions_start = self.sessions_wanted;
+                        self.recheck_focus();
+                        self.save_prefs();
+                    }
                     Some(RowAction::NotWired) => self.not_wired(),
                     _ => {}
                 }
@@ -617,7 +630,10 @@ mod tests {
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::layout::{EDGE, KEYS_FULL_W};
     use crate::sample::{self, MENUS};
-    use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Prefs, Update};
+    use crate::source::{
+        Day, Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Prefs, Session, SessionState,
+        Update,
+    };
     use crate::testing::{
         buffer, connected, drain, find, kinds, press, screen, shows_words, type_text,
         with_right_pane, with_sample_session,
@@ -1027,6 +1043,7 @@ mod tests {
                 keys: Emacs,
                 theme: Theme::Dark,
                 motion: true,
+                sessions: true,
                 side: None,
             })]
         );
@@ -1060,6 +1077,7 @@ mod tests {
             keys: Regular,
             theme: Theme::Light,
             motion: true,
+            sessions: true,
             side: None,
         };
         assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
@@ -1077,11 +1095,96 @@ mod tests {
             keys: Regular,
             theme: Theme::Dark,
             motion: false,
+            sessions: true,
             side: None,
         };
         assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
         assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::General)]);
         assert!(shows_words(&screen(&app), "Motion off"));
+    }
+
+    fn with_a_session(prefs: Prefs) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = connected(Regular, 132, 36);
+        app.apply_prefs(prefs);
+        app.apply(Update::Sessions(vec![Session {
+            id: "s1".to_string(),
+            name: "earlier work".to_string(),
+            tab: "earlier".to_string(),
+            agent: "a1".to_string(),
+            day: Day::Today,
+            state: SessionState::Idle,
+        }]));
+        (app, intended)
+    }
+
+    fn lists_sessions(app: &App) -> bool {
+        find(&screen(app), "earlier work").is_some()
+    }
+
+    #[test]
+    fn a_shell_saved_with_the_sidebar_hidden_starts_without_it() {
+        let shown = connected(Regular, 132, 36).0.prefs();
+        assert!(lists_sessions(&with_a_session(shown).0));
+
+        let hidden = Prefs {
+            sessions: false,
+            ..shown
+        };
+        let (mut app, intended) = with_a_session(hidden);
+        assert!(!lists_sessions(&app));
+        press(&mut app, "ctrl-b");
+        assert!(lists_sessions(&app));
+        assert_eq!(drain(&intended), [], "ctrl-b saves nothing");
+    }
+
+    #[test]
+    fn the_sessions_sidebar_row_hides_it_here_and_in_the_next_shell() {
+        let start = connected(Regular, 132, 36).0.prefs();
+        let (mut app, intended) = with_a_session(start);
+        app.push_layer(LayerKind::Menu(MenuId::General));
+        assert!(shows_words(&screen(&app), "Sessions sidebar shown"));
+        press(&mut app, "down down down enter");
+        assert!(shows_words(&screen(&app), "Sessions sidebar hidden"));
+        let saved = Prefs {
+            sessions: false,
+            ..start
+        };
+        assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
+        press(&mut app, "esc");
+        assert!(!lists_sessions(&app));
+        assert!(!lists_sessions(&with_a_session(saved).0));
+    }
+
+    #[test]
+    fn a_later_save_keeps_the_saved_sidebar_choice_over_a_ctrl_b() {
+        let start = connected(Regular, 132, 36).0.prefs();
+        let (mut app, intended) = with_a_session(start);
+        press(&mut app, "ctrl-b");
+        assert!(!lists_sessions(&app));
+        app.push_layer(LayerKind::Menu(MenuId::General));
+        assert!(shows_words(&screen(&app), "Sessions sidebar hidden"));
+        press(&mut app, "down down enter");
+        let saved = Prefs {
+            motion: false,
+            ..start
+        };
+        assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
+    }
+
+    #[test]
+    fn switching_nodes_keeps_the_sidebar_as_it_is() {
+        let node = |did: &str| NodeRef {
+            did: did.to_string(),
+            name: did.to_string(),
+            local: false,
+        };
+        let start = connected(Regular, 132, 36).0.prefs();
+        let (mut app, _intended) = with_a_session(start);
+        app.apply(Update::Node(node("did:key:a")));
+        press(&mut app, "ctrl-b");
+        app.apply(Update::Node(node("did:key:b")));
+        assert!(!app.sessions_wanted);
+        assert_eq!(app.prefs(), start);
     }
 
     #[test]
@@ -1106,6 +1209,7 @@ mod tests {
                 keys: Vim,
                 theme: Theme::Dark,
                 motion: true,
+                sessions: true,
                 side: None,
             })]
         );

@@ -441,7 +441,7 @@ impl PluginRunner {
                 allowed::ensure_mount_safe(root)?;
             } else {
                 anyhow::ensure!(
-                    !allowed::is_protected(root),
+                    !allowed::is_protected(root)?,
                     "Runtime permission files cannot be shared with a plugin."
                 );
             }

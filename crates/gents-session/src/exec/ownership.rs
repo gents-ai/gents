@@ -441,6 +441,12 @@ impl std::fmt::Debug for ProcessRecorder {
     }
 }
 
+/// Whether a process of group `pgid` runs, exited ones not counting; `None` where that cannot
+/// be read.
+pub fn group_has_live_member(pgid: i32) -> Option<bool> {
+    platform::group_has_live_member(pgid)
+}
+
 /// The process recorder of the tool call `envelope` serves, if its owner
 /// records the processes it spawns.
 pub fn process_recorder(envelope: &gents_loop::tool::ToolCallEnvelope) -> Option<ProcessRecorder> {
