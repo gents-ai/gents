@@ -217,10 +217,21 @@ fn validate_staging(
 /// Missing targets have already had their existing ancestors canonicalized
 /// by the path owner. Object comparisons retain both handles until the
 /// comparison finishes, including on filesystems that reuse closed file IDs.
-pub fn is_protected(path: &Path) -> bool {
-    guarded()
-        .and_then(|paths| inspect(&paths, path))
-        .unwrap_or(true)
+///
+/// Safety: an error is a path to refuse, as it may be one of those.
+pub fn is_protected(path: &Path) -> anyhow::Result<bool> {
+    told(path, guarded().and_then(|paths| inspect(&paths, path)))
+}
+
+fn told(path: &Path, answer: io::Result<bool>) -> anyhow::Result<bool> {
+    answer.map_err(|cause| {
+        let cause = format!("{:#}", anyhow::Error::from(cause));
+        let path = path.display();
+        tracing::warn!(%path, %cause, "a path is refused: whether it holds the operator's settings cannot be told");
+        anyhow::anyhow!(
+            "cannot tell whether {path} holds the operator's settings, so it is refused: {cause}"
+        )
+    })
 }
 
 /// WASI preopens reject links outside their root. Inspect physical descendants
@@ -439,6 +450,8 @@ fn open_regular_file(path: &Path, _no_follow: bool) -> io::Result<fs::File> {
 
 #[cfg(test)]
 mod tests {
+    use gents_store::local::home::HomeError;
+
     use super::*;
 
     #[test]
@@ -467,5 +480,32 @@ mod tests {
             assert!(!same(asked, true), "{asked:?}");
         }
         assert!(same("gents/Shell.JSON", false));
+    }
+
+    #[test]
+    fn a_refusal_that_cannot_tell_says_why() {
+        let unreadable = HomeError::RememberedHomeRead {
+            path: "/config/gents/home".into(),
+            source: io::ErrorKind::PermissionDenied.into(),
+        };
+        for (cause, said) in [
+            (
+                unreadable,
+                "reading the remembered home file /config/gents/home: permission denied",
+            ),
+            (
+                HomeError::AccountHomeUnresolved,
+                "cannot resolve the OS account's home directory",
+            ),
+        ] {
+            let refusal = told(Path::new("/work/notes.txt"), Err(io::Error::other(cause)));
+            assert_eq!(
+                refusal.unwrap_err().to_string(),
+                format!(
+                    "cannot tell whether /work/notes.txt holds the operator's settings, \
+                     so it is refused: {said}"
+                )
+            );
+        }
     }
 }

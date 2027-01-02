@@ -193,7 +193,7 @@ impl BoundDir {
             );
         }
         anyhow::ensure!(
-            !super::allowed::is_protected(&self.original),
+            !super::allowed::is_protected(&self.original)?,
             "Runtime permission files cannot be shared with a plugin."
         );
         Ok(())
