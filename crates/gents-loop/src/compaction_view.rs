@@ -128,15 +128,48 @@ pub fn compacted_through_sequence(
         .map(|item| &item.message)
         .collect::<Vec<_>>();
     if prefix_view.iter().chain(suffix_view.iter()).eq(full_view) {
-        Some(rows[split - 1].0)
+        rows[..split].iter().map(|(sequence, _)| *sequence).max()
     } else {
         None
     }
 }
 
+/// The prefix lengths of the provider view of `rows` that no session cursor
+/// expresses: loading past it would not leave exactly the rest. Only a notice
+/// can be out of step with its position, so only notices are asked about.
+/// Lean `NoticePlacement.splitCursor`.
+pub fn splits_without_cursor(
+    profile: ProviderInputProfile,
+    rows: &[(u32, Message)],
+    notice: impl Fn(usize) -> bool,
+    kept: impl Fn(usize, u32) -> bool,
+) -> Vec<usize> {
+    let notices = (0..rows.len())
+        .filter(|&index| notice(index))
+        .collect::<Vec<_>>();
+    let messages = rows.iter().map(|(_, message)| message.clone()).collect();
+    let (view, _, _) = provider_view_with_sources(profile, messages);
+    let (mut newest, mut seen) = (0, 0);
+    (1..=view.len())
+        .filter(|&len| {
+            let split = view.get(len).map_or(rows.len(), |item| item.source_index);
+            for (sequence, _) in &rows[seen..split.max(seen)] {
+                newest = newest.max(*sequence);
+            }
+            seen = split.max(seen);
+            notices
+                .iter()
+                .any(|&index| kept(index, newest) != (index >= split))
+        })
+        .collect()
+}
+
+/// `rows` are in provider order and `kept` says whether a history loaded past
+/// a cursor still holds the row at an index.
 pub fn session_cursor_for_reduction(
     profile: ProviderInputProfile,
     rows: &[(u32, Message)],
+    kept: impl Fn(usize, u32) -> bool,
     prior_provider_prefix: usize,
     reduction: ExactReduction<'_>,
 ) -> Result<Option<u32>, CompactionError> {
@@ -169,8 +202,9 @@ pub fn session_cursor_for_reduction(
     Ok(candidate.filter(|cursor| {
         let suffix = rows
             .iter()
-            .filter(|(sequence, _)| sequence > cursor)
-            .map(|(_, message)| message.clone())
+            .enumerate()
+            .filter(|(index, _)| kept(*index, *cursor))
+            .map(|(_, (_, message))| message.clone())
             .collect::<Vec<_>>();
         let suffix_canonical = sanitize_history_for_provider(profile, suffix);
         let suffix_stripped = history::strip_tool_results(suffix_canonical.clone()).0;
@@ -255,7 +289,7 @@ pub fn split_for_summary(
     model: &str,
 ) -> Result<(Vec<Message>, Vec<Message>), CompactionError> {
     let counter = crate::provider_input::ProviderInputCounter::new(provider, wire, model);
-    history::split_messages_for_summary_with_counter(messages, keep_recent_tokens, &counter)
+    history::split_messages_for_summary_with_counter(messages, keep_recent_tokens, &[], &counter)
 }
 
 /// Requires published canonical messages from the session reconstruction owner.

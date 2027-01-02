@@ -1,5 +1,8 @@
 //! A tool that answers every call with one fixed text.
 
+use std::future::Future;
+use std::sync::Arc;
+
 use crate::tool::{BoxFuture, ToolCallEnvelope, ToolDefinition, ToolDyn, ToolError, ToolFootprint};
 
 pub struct FixedTool {
@@ -7,7 +10,10 @@ pub struct FixedTool {
     description: &'static str,
     output: &'static str,
     footprint: ToolFootprint,
+    effect: Option<Arc<Effect>>,
 }
+
+type Effect = dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync;
 
 impl FixedTool {
     pub fn new(name: &'static str, output: &'static str) -> Self {
@@ -16,7 +22,18 @@ impl FixedTool {
             description: name,
             output,
             footprint: ToolFootprint::Barrier,
+            effect: None,
         }
+    }
+
+    /// Runs `effect` with each call's arguments before the call answers.
+    pub fn with_effect<F, Fut>(mut self, effect: F) -> Self
+    where
+        F: Fn(String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.effect = Some(Arc::new(move |args| Box::pin(effect(args))));
+        self
     }
 
     pub fn with_description(mut self, description: &'static str) -> Self {
@@ -55,9 +72,14 @@ impl ToolDyn for FixedTool {
 
     fn call<'a>(
         &'a self,
-        _: String,
+        args: String,
         _context: &'a ToolCallEnvelope,
     ) -> BoxFuture<'a, Result<String, ToolError>> {
-        Box::pin(async { Ok(self.output.into()) })
+        Box::pin(async move {
+            if let Some(effect) = &self.effect {
+                effect(args).await;
+            }
+            Ok(self.output.into())
+        })
     }
 }

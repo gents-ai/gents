@@ -30,11 +30,12 @@ pub(super) struct InferencePreparation<'a> {
     pub(super) context_calibration: &'a ContextCalibration,
     pub(super) request_context_message: &'a Option<Message>,
     pub(super) resume_from_history: bool,
+    pub(super) resume_same_request: bool,
     pub(super) consumed_prompts: &'a Vec<FoldedPrompt>,
     pub(super) folded_prompts: &'a Vec<FoldedPrompt>,
     pub(super) history: &'a [TaggedMessage],
     pub(super) prior_file_activity: &'a gents_inference::compaction::FileActivity,
-    pub(super) wake_notifications: &'a [TaggedMessage],
+    pub(super) current_notices: &'a [super::super::wake_input::CurrentNotice],
     pub(super) in_flight_selection: &'a Arc<super::super::in_flight_selection::InFlightSelection>,
     /// The worker permit of the request this preparation serves, once the
     /// claim has bound it. `None` for a request admitted without a permit.
@@ -49,6 +50,8 @@ pub(super) struct PreparedInference {
     pub(super) loop_config: LoopConfig,
     pub(super) loop_history: Vec<TaggedMessage>,
     pub(super) loop_prompt: TaggedMessage,
+    /// The context this retry appends at its frontier, still to be published.
+    pub(super) frontier_context: Option<Message>,
 }
 
 #[derive(Clone)]
@@ -575,7 +578,7 @@ impl AgentDaemon {
         loop_config.context_message = request_context_message.clone();
         loop_config.resume_from_history = resume_from_history;
         loop_config.folded_prompts = folded_prompts.clone();
-        let (loop_history, loop_prompt) = self
+        let (loop_history, loop_prompt, appended) = self
             .request_frontier(
                 preparation,
                 &mut loop_config,
@@ -602,6 +605,8 @@ impl AgentDaemon {
             loop_config,
             loop_history,
             loop_prompt,
+            // A resumed request already owns its context row.
+            frontier_context: appended.filter(|_| !preparation.resume_same_request),
         })
     }
 
@@ -733,7 +738,7 @@ impl AgentDaemon {
         loop_config: &mut LoopConfig,
         replay: &mut LoopReplayInput,
         prior_file_activity: &Arc<std::sync::Mutex<gents_inference::compaction::FileActivity>>,
-    ) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
+    ) -> Result<(Vec<TaggedMessage>, TaggedMessage, Option<Message>)> {
         let InferencePreparation {
             request,
             request_context_message,
@@ -741,7 +746,7 @@ impl AgentDaemon {
             consumed_prompts,
             folded_prompts,
             history,
-            wake_notifications,
+            current_notices,
             ..
         } = preparation;
         let authored_prompt = request.input.authored_message(&request.content)?;
@@ -762,6 +767,11 @@ impl AgentDaemon {
             )),
             None => (*request_context_message).clone(),
         };
+        let request_context_message = super::super::wake_input::restate_covered(
+            request_context_message,
+            current_notices,
+            history,
+        )?;
         loop_config.context_message = request_context_message.clone();
         let authored_input = |folded: Vec<crate::runtime::agent::loop_stream::FoldedPrompt>| {
             crate::runtime::agent::loop_stream::AuthoredInput {
@@ -801,7 +811,7 @@ impl AgentDaemon {
                 reduction_scope,
             )
             .await?;
-        let (loop_history, loop_prompt) = if let Some((row, lineage_keys)) = restored {
+        let (loop_history, loop_prompt, appended) = if let Some((row, lineage_keys)) = restored {
             let mut messages = row.checkpoint_tagged_messages()?;
             let prompt = messages
                 .pop()
@@ -847,27 +857,26 @@ impl AgentDaemon {
                 reduction_index = row.reduction_index,
                 "restored unconsumed durable provider-context checkpoint"
             );
-            (messages, prompt)
+            (messages, prompt, None)
         } else {
             loop_config.reduction_chain_keys = all_request_reductions
                 .into_iter()
                 .map(|row| row.reduction_key)
                 .collect();
-            let (entry_history, mut entry_prompt) = super::request_entry(
+            let (entry_history, mut entry_prompt, appended) = super::request_entry(
                 history.to_vec(),
                 &authored_prompt,
                 resume_from_history,
                 loop_config.context_message.as_ref(),
                 has_stored_context,
-                wake_notifications,
             )?;
             if resume_from_history {
                 loop_config.context_message = None;
             } else {
                 entry_prompt.user_request_doc_id = Some(request.doc_id.clone());
             }
-            (entry_history, entry_prompt)
+            (entry_history, entry_prompt, appended)
         };
-        Ok((loop_history, loop_prompt))
+        Ok((loop_history, loop_prompt, appended))
     }
 }

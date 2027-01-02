@@ -527,9 +527,12 @@ pub fn pretruncate_tool_results(messages: Vec<Message>, max_chars: usize) -> Vec
         .collect()
 }
 
+/// Splits so that the retained suffix keeps about `keep_recent_tokens`, never
+/// inside a tool pair nor after a prefix length in `unsplittable`.
 pub fn split_messages_for_summary_with_counter(
     messages: Vec<Message>,
     keep_recent_tokens: usize,
+    unsplittable: &[usize],
     counter: &crate::provider_input::ProviderInputCounter,
 ) -> Result<(Vec<Message>, Vec<Message>), super::CompactionError> {
     if messages.len() <= 1 {
@@ -554,13 +557,18 @@ pub fn split_messages_for_summary_with_counter(
     }
 
     let raw_split_index = split_index;
-    let mut split_index = pair_safe_boundary(&messages, raw_split_index);
+    let splits = |boundary: &usize| !unsplittable.contains(boundary);
+    let mut split_index = pair_safe_boundaries(&messages[..raw_split_index])
+        .into_iter()
+        .rev()
+        .find(splits)
+        .unwrap_or(0);
 
     let retained_tokens = counter.estimate_message_request(&messages[split_index..])?;
     if split_index < raw_split_index && retained_tokens > keep_recent_tokens {
         if let Some(next_boundary) = pair_safe_boundaries(&messages)
             .into_iter()
-            .find(|&boundary| boundary > raw_split_index)
+            .find(|boundary| *boundary > raw_split_index && splits(boundary))
         {
             split_index = next_boundary;
         }
@@ -621,7 +629,7 @@ pub fn split_messages_for_summary(
         crate::openai_wire::OpenAiWireApi::ChatCompletions,
         "test-model",
     );
-    split_messages_for_summary_with_counter(messages, keep_recent_tokens, &counter)
+    split_messages_for_summary_with_counter(messages, keep_recent_tokens, &[], &counter)
         .expect("test provider projection should succeed")
 }
 

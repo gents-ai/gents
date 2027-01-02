@@ -206,6 +206,14 @@ def candidatePruneCursorCases : Conformance.Family CandidateCursorInput (Option 
       { name := "entire_history_protected"
         rows := [ ⟨1, .ordinary, none, 1000⟩, ⟨2, .ordinary, none, 1000⟩ ]
         compactionCursor := none, priorPruneCursor := none, activeRequestMinSeq := none, keepRecentTokens := 20000 }
+    , -- 7. Notice 3, published inside call 7, stands behind the turn: the cursor is the turn's newest row
+      { name := "cursor_on_a_moved_notice_covers_the_turn_before_it"
+        rows := [ ⟨1, .ordinary, none, 100⟩, ⟨2, .assistantCall, some 7, 100⟩, ⟨4, .toolResult, some 7, 100⟩, ⟨5, .ordinary, none, 100⟩, ⟨3, .ordinary, none, 100⟩, ⟨6, .ordinary, none, 5000⟩ ]
+        compactionCursor := none, priorPruneCursor := none, activeRequestMinSeq := none, keepRecentTokens := 5000 }
+    , -- 8. The tail holds notice 3, so no cursor may cover it: the turn before it stays too
+      { name := "tail_protects_a_moved_notice"
+        rows := [ ⟨1, .ordinary, none, 100⟩, ⟨2, .assistantCall, some 7, 100⟩, ⟨4, .toolResult, some 7, 100⟩, ⟨5, .ordinary, none, 100⟩, ⟨3, .ordinary, none, 100⟩, ⟨6, .ordinary, none, 100⟩ ]
+        compactionCursor := none, priorPruneCursor := none, activeRequestMinSeq := none, keepRecentTokens := 200 }
     ]
   model := evalCandidateInput
 

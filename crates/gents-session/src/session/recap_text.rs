@@ -146,6 +146,7 @@ mod tests {
     fn sequenced(message: Message) -> SequencedMessage {
         SequencedMessage {
             completion_notice: None,
+            held: None,
             document_id: "doc".into(),
             provider_source: None,
             canonical_header_doc_id: None,

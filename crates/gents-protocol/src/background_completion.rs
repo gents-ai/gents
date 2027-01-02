@@ -23,6 +23,7 @@ pub struct CompletionNotice {
     pub tool_call_doc_id: String,
     pub metadata: crate::rendering::CompletionMetadata,
     pub truncated: bool,
+    pub published_at: String,
 }
 
 impl crate::output::TranscriptMessage {
@@ -52,6 +53,7 @@ impl crate::output::TranscriptMessage {
             tool_call_doc_id: tool_call_doc_id.clone(),
             metadata,
             truncated,
+            published_at: self.created_at.clone(),
         })
     }
 }

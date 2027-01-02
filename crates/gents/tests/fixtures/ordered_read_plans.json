@@ -331,6 +331,30 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/session/notice_placement.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: { $GENTS_scope$, sequence: { _le: $GENTS_upper$ } }, order: { sequence: DESC }, limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "scope": "@session",
+        "upper": "10",
+        "limit": "32"
+      },
+      {
+        "scope": "@session",
+        "upper": "10",
+        "limit": "256"
+      },
+      {
+        "scope": "@session-absent",
+        "upper": "10",
+        "limit": "256"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/session/provider_context_reduction.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { $GENTS_session_scope$ }, order: { sequence: DESC }, limit: 1"
