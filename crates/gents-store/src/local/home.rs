@@ -40,6 +40,8 @@ const INIT_CONFIG_FILE_NAME: &str = "init.json";
 pub enum HomeError {
     #[error("unable to resolve the user's home directory; pass --home")]
     HomeDirUnresolved,
+    #[error("cannot resolve the OS account's home directory")]
+    AccountHomeUnresolved,
     #[error("reading the remembered home file {}", path.display())]
     RememberedHomeRead {
         path: PathBuf,
@@ -263,6 +265,83 @@ pub fn default_home_dir() -> Result<PathBuf> {
     let home = default_home_from(dirs::config_dir().as_deref(), dirs::home_dir().as_deref())?;
     refuse_real_gents_home(&home, "--home");
     Ok(home)
+}
+
+/// The OS account record's home, which no environment setting moves, and `HOME`'s.
+pub fn account_homes() -> Result<Vec<PathBuf>> {
+    #[cfg(unix)]
+    let mut homes = vec![account_record_home()?];
+    #[cfg(not(unix))]
+    let mut homes = Vec::new();
+    homes.extend(dirs::home_dir());
+    Ok(homes)
+}
+
+/// Each account's `~/.gents` and the home the operator's commands open without `--home`: the
+/// homes agents are kept from though the runtime at hand serves none of them. An unreadable
+/// remembered file is an error rather than a home left unguarded.
+#[cfg(not(any(test, feature = "test-home-guard")))]
+pub fn standard_home_dirs(accounts: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    Ok(accounts
+        .iter()
+        .map(|account| account.join(".gents"))
+        .chain(Some(default_home_dir()?))
+        .collect())
+}
+
+/// A test build's standard home is one of its own.
+#[cfg(any(test, feature = "test-home-guard"))]
+pub fn standard_home_dirs(_accounts: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    static NAMESPACE: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
+        tempfile::Builder::new()
+            .prefix("gents-test-credentials-")
+            .tempdir()
+            .unwrap()
+    });
+    Ok(vec![NAMESPACE.path().join("runtime")])
+}
+
+/// `getpwuid_r` owns only caller-provided storage.
+#[cfg(unix)]
+fn account_record_home() -> Result<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut size = 16 * 1024;
+    loop {
+        let mut buffer = vec![0_u8; size];
+        let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
+        let mut result = std::ptr::null_mut();
+        // SAFETY: passwd and buffer are writable for their declared sizes; the
+        // returned strings remain valid until this caller-owned buffer drops.
+        let status = unsafe {
+            libc::getpwuid_r(
+                libc::getuid(),
+                record.as_mut_ptr(),
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &mut result,
+            )
+        };
+        if status == libc::ERANGE && size < 1024 * 1024 {
+            size *= 2;
+            continue;
+        }
+        if status != 0 || result.is_null() {
+            return Err(HomeError::AccountHomeUnresolved);
+        }
+        // SAFETY: successful getpwuid_r initialized the passwd and its pw_dir.
+        let pointer = unsafe { (*result).pw_dir };
+        if pointer.is_null() {
+            return Err(HomeError::AccountHomeUnresolved);
+        }
+        // SAFETY: pw_dir is non-null and points into the live passwd buffer.
+        let directory = unsafe { std::ffi::CStr::from_ptr(pointer) };
+        let directory = PathBuf::from(std::ffi::OsStr::from_bytes(directory.to_bytes()));
+        if !directory.is_absolute() {
+            return Err(HomeError::AccountHomeUnresolved);
+        }
+        return Ok(directory);
+    }
 }
 
 /// Where Gents keeps state about its homes, outside every home.

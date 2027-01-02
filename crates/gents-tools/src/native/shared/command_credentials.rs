@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::CStr;
-use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 use gents_store::client_journal::paths::DesktopPaths;
+use gents_store::local::home::{account_homes, standard_home_dirs};
 
 /// These host credential namespaces are excluded even when a workspace contains
 /// the user's home. Resolved links are also excluded; hard-link aliases outside
@@ -64,11 +64,12 @@ fn capture_native(
     runtime_home: Option<PathBuf>,
     approval_home: Option<PathBuf>,
 ) -> Result<CredentialProtection> {
-    let mut homes = vec![account_home()?];
-    if let Some(home) = dirs::home_dir() {
-        homes.push(home);
-    }
-    capture_native_in(homes, dirs::data_local_dir(), runtime_home, approval_home)
+    capture_native_in(
+        account_homes()?,
+        dirs::data_local_dir(),
+        runtime_home,
+        approval_home,
+    )
 }
 
 fn capture_native_in(
@@ -84,7 +85,7 @@ fn capture_native_in(
     let mut paths = host_exclusions(&homes, data_local);
     // Inactive homes may have a different configuration schema. Their standard
     // credential paths do not require decoding configuration or walking data.
-    for home in inactive_runtime_homes(&homes)? {
+    for home in standard_home_dirs(&homes)? {
         paths.extend(standard_runtime_credentials(&home)?);
     }
     if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
@@ -147,30 +148,6 @@ fn client_state_credentials(data: &Path) -> Vec<PathBuf> {
         .chain(cli.client_records())
         .map(Path::to_owned)
         .collect()
-}
-
-/// Each account's `~/.gents` and the home the operator's commands open without
-/// `--home` (the remembered folder). An unreadable remembered file fails the
-/// capture rather than leaving that home unprotected. The runtime's own home
-/// adds its full credential set through `runtimes` in `capture_native`.
-#[cfg(not(any(test, feature = "test-home-guard")))]
-fn inactive_runtime_homes(homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    Ok(homes
-        .iter()
-        .map(|account| account.join(".gents"))
-        .chain(Some(gents_store::local::home::default_home_dir()?))
-        .collect())
-}
-
-#[cfg(any(test, feature = "test-home-guard"))]
-fn inactive_runtime_homes(_homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    static NAMESPACE: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
-        tempfile::Builder::new()
-            .prefix("gents-test-credentials-")
-            .tempdir()
-            .unwrap()
-    });
-    Ok(vec![NAMESPACE.path().join("runtime")])
 }
 
 fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
@@ -491,48 +468,6 @@ fn next_link(existing: &Path, missing: &Path) -> Result<Step> {
         }
     }
     Ok(Step::End(resolved))
-}
-
-/// HOME is a child environment setting, not the OS account boundary. Include the
-/// account record as well so an inherited or tool-selected HOME cannot expose
-/// the account's credentials. getpwuid_r owns only caller-provided storage.
-fn account_home() -> Result<PathBuf> {
-    let mut size = 16 * 1024;
-    loop {
-        let mut buffer = vec![0_u8; size];
-        let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
-        let mut result = std::ptr::null_mut();
-        // SAFETY: passwd and buffer are writable for their declared sizes; the
-        // returned strings remain valid until this caller-owned buffer drops.
-        let status = unsafe {
-            libc::getpwuid_r(
-                libc::getuid(),
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut result,
-            )
-        };
-        if status == libc::ERANGE && size < 1024 * 1024 {
-            size *= 2;
-            continue;
-        }
-        ensure!(
-            status == 0 && !result.is_null(),
-            "Cannot resolve the OS account home for command isolation."
-        );
-        // SAFETY: successful getpwuid_r initialized the passwd and its pw_dir.
-        let pointer = unsafe { (*result).pw_dir };
-        ensure!(!pointer.is_null(), "OS account home is unavailable.");
-        // SAFETY: pw_dir is non-null and points into the live passwd buffer.
-        let directory = unsafe { CStr::from_ptr(pointer) };
-        let directory = PathBuf::from(std::ffi::OsStr::from_bytes(directory.to_bytes()));
-        ensure!(
-            directory.is_absolute(),
-            "OS account home is not an absolute path."
-        );
-        return Ok(directory);
-    }
 }
 
 #[cfg(test)]

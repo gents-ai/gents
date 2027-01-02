@@ -212,10 +212,7 @@ fn capture_native_denies_the_process_data_folder_outside_every_home() {
         Some(data),
         "dirs did not take the data folder from XDG_DATA_HOME"
     );
-    for home in [Some(account_home().unwrap()), dirs::home_dir()]
-        .into_iter()
-        .flatten()
-    {
+    for home in account_homes().unwrap() {
         assert!(
             !data.starts_with(&home),
             "{} is under the home {}",
@@ -256,7 +253,7 @@ fn capture_native_denies_the_default_data_folder_when_xdg_differs() {
         "the data folder is the default one"
     );
     let snapshot = capture_native(None, None).unwrap().snapshot();
-    for home in [account_home().unwrap(), process_home] {
+    for home in account_homes().unwrap().into_iter().chain([process_home]) {
         assert_client_records_are_protected(&snapshot, &home.join(".local/share"));
         assert_client_records_are_protected(&snapshot, &home.join(".b63-xdg-data"));
     }
@@ -783,7 +780,7 @@ fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
     let updates = account.join(".gents/service-updates/backup");
     std::fs::create_dir_all(&updates).unwrap();
     std::os::unix::fs::symlink("SingletonLock", updates.join("SingletonLock")).unwrap();
-    let sources = inactive_runtime_homes(std::slice::from_ref(&account)).unwrap();
+    let sources = standard_home_dirs(std::slice::from_ref(&account)).unwrap();
     let paths = sources
         .iter()
         .flat_map(|home| standard_runtime_credentials(home).unwrap());

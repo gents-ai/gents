@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::Context as _;
+use gents_store::local::home::{account_homes, standard_home_dirs, SHELL_CONFIG_FILE_NAME};
 use same_file::Handle;
 
 static PROTECTED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -26,7 +27,7 @@ pub fn protect(home: &Path) {
     // those, and `shell.json` may be a link.
     let paths = reserved_paths(&home)
         .into_iter()
-        .chain([home.join(gents_store::local::home::SHELL_CONFIG_FILE_NAME)]);
+        .chain([home.join(SHELL_CONFIG_FILE_NAME)]);
     if let Ok(mut protected) = PROTECTED.lock() {
         for path in paths {
             if !protected.contains(&path) {
@@ -34,6 +35,32 @@ pub fn protect(home: &Path) {
             }
         }
     }
+}
+
+/// What `protect` reserved, and the `shell.json` of each standard home: a plain `gents` runs
+/// what that one names, whichever home this runtime serves. Read each time, as setup may
+/// remember another home meanwhile.
+fn guarded() -> io::Result<Vec<PathBuf>> {
+    let mut paths = PROTECTED
+        .lock()
+        .map_err(|_| io::Error::other("operator path guard is unavailable"))?
+        .clone();
+    let accounts = account_homes().map_err(io::Error::other)?;
+    for home in standard_home_dirs(&accounts).map_err(io::Error::other)? {
+        // Resolved as far as it exists, as the paths compared with it are.
+        let home = home
+            .ancestors()
+            .find_map(|ancestor| {
+                let below = home.strip_prefix(ancestor).ok()?;
+                Some(ancestor.canonicalize().ok()?.join(below))
+            })
+            .unwrap_or_else(|| home.clone());
+        let settings = home.join(SHELL_CONFIG_FILE_NAME);
+        if !paths.contains(&settings) {
+            paths.push(settings);
+        }
+    }
+    Ok(paths)
 }
 
 pub struct CommandProtection {
@@ -191,20 +218,16 @@ fn validate_staging(
 /// by the path owner. Object comparisons retain both handles until the
 /// comparison finishes, including on filesystems that reuse closed file IDs.
 pub fn is_protected(path: &Path) -> bool {
-    let Ok(paths) = PROTECTED.lock().map(|paths| paths.clone()) else {
-        return true;
-    };
-    inspect(&paths, path).unwrap_or(true)
+    guarded()
+        .and_then(|paths| inspect(&paths, path))
+        .unwrap_or(true)
 }
 
 /// WASI preopens reject links outside their root. Inspect physical descendants
 /// without following links; an in-root link's target is visited at its own name.
 /// Namespace changes after the final inspection remain a host filesystem premise.
 pub fn ensure_mount_safe(root: &Path) -> anyhow::Result<()> {
-    let paths = PROTECTED
-        .lock()
-        .map_err(|_| io::Error::other("operator path guard is unavailable"))?
-        .clone();
+    let paths = guarded()?;
     anyhow::ensure!(
         !mount_contains_protected(&paths, root)?,
         "The shared folder contains protected runtime permissions. Choose another file or folder."

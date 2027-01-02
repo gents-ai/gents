@@ -593,6 +593,40 @@ async fn write_only_project_files_remain_overwritable() {
     fixture.assert_clear();
 }
 
+/// A plain `gents` shell runs what `shell.json` names in a standard home, whichever home this
+/// runtime serves.
+#[nuclei::test]
+async fn file_tools_cannot_change_the_shell_settings_of_a_home_the_runtime_does_not_serve() {
+    let served = tempfile::tempdir().unwrap();
+    gents_documents::plugin_allowed::protect(served.path());
+    let other = gents_store::local::home::standard_home_dirs(&[])
+        .unwrap()
+        .remove(0);
+    std::fs::create_dir_all(&other).unwrap();
+    let context = ToolContext::new(other.parent().unwrap().to_owned(), false).unwrap();
+    let call = crate::runtime_context::ToolHostContext::default().call();
+    let writes = |name: &str| {
+        let (tool, call) = (WriteFileTool::new(context.clone()), &call);
+        let args = WriteFileArgs {
+            path: other.join(name).to_str().unwrap().into(),
+            content: "agent".into(),
+            expected_content_hash: None,
+            overwrite: true,
+            raw_json: true,
+        };
+        async move { Tool::call(&tool, args, call).await }
+    };
+
+    let refused = writes("shell.json").await.unwrap_err();
+    assert!(refused.to_string().contains("operator"), "{refused}");
+    assert!(!other.join("shell.json").exists());
+    writes("notes.txt").await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(other.join("notes.txt")).unwrap(),
+        "agent"
+    );
+}
+
 /// The shell runs the command `shell.json` names as the person at the terminal.
 #[nuclei::test]
 async fn file_tools_cannot_change_the_shell_settings() {
