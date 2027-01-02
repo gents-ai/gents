@@ -32,5 +32,6 @@ import Proofs.Clients.ClientShell.NotifyPermission
 import Proofs.Clients.ClientShell.NotifyLength
 import Proofs.Clients.ClientShell.NoticeWithdrawal
 import Proofs.Clients.ClientShell.QuestionReply
+import Proofs.Clients.ClientShell.CommandGroup
 
 import Proofs.Clients.ClientShell.Telemetry

@@ -257,7 +257,7 @@ fn environment_reads_count_runtime_reads_outside_test_items() {
 const TEST_DIRS_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/client_journal/paths.rs", 2, "verifies DesktopPaths::account_data_dir matches the host platform's dirs::home_dir() / dirs::data_local_dir()"),
     ("crates/gents-store/src/local/home/test_guard.rs", 2, "implements refuse_real_gents_home (test-home-guard) by checking resolved paths against dirs::home_dir() / dirs::data_local_dir()"),
-    ("crates/gents-tools/src/native/shared/command_credentials_tests.rs", 7, "verifies capture_native protects the platform's default desktop/CLI client state and XDG_DATA_HOME overrides"),
+    ("crates/gents-tools/src/native/shared/command_credentials_tests.rs", 6, "verifies capture_native protects the platform's default desktop/CLI client state and XDG_DATA_HOME overrides"),
 ];
 
 const DIRS_LOCATORS: &[&str] = &[

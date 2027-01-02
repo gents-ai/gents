@@ -508,7 +508,7 @@ where
 }
 
 #[cfg(unix)]
-fn signal_is_ignored(sig: libc::c_int) -> bool {
+pub(crate) fn signal_is_ignored(sig: libc::c_int) -> bool {
     let mut action = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
     // SAFETY: Passing a null `act` pointer queries the current disposition without modifying it.
     let rc = unsafe { libc::sigaction(sig, std::ptr::null(), action.as_mut_ptr()) };

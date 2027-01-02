@@ -1,9 +1,10 @@
 use std::fs::{self, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::Context as _;
+use gents_store::local::home::{account_homes, standard_home_dirs, SHELL_CONFIG_FILE_NAME};
 use same_file::Handle;
 
 static PROTECTED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -22,7 +23,11 @@ fn reserved_paths(home: &Path) -> [PathBuf; 7] {
 
 pub fn protect(home: &Path) {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
-    let paths = reserved_paths(&home);
+    // Not a `reserved_paths` entry: `CommandProtection` refuses every command over a link among
+    // those, and `shell.json` may be a link.
+    let paths = reserved_paths(&home)
+        .into_iter()
+        .chain([home.join(SHELL_CONFIG_FILE_NAME)]);
     if let Ok(mut protected) = PROTECTED.lock() {
         for path in paths {
             if !protected.contains(&path) {
@@ -30,6 +35,32 @@ pub fn protect(home: &Path) {
             }
         }
     }
+}
+
+/// What `protect` reserved, and the `shell.json` of each standard home: a plain `gents` runs
+/// what that one names, whichever home this runtime serves. Read each time, as setup may
+/// remember another home meanwhile.
+fn guarded() -> io::Result<Vec<PathBuf>> {
+    let mut paths = PROTECTED
+        .lock()
+        .map_err(|_| io::Error::other("operator path guard is unavailable"))?
+        .clone();
+    let accounts = account_homes().map_err(io::Error::other)?;
+    for home in standard_home_dirs(&accounts).map_err(io::Error::other)? {
+        // Resolved as far as it exists, as the paths compared with it are.
+        let home = home
+            .ancestors()
+            .find_map(|ancestor| {
+                let below = home.strip_prefix(ancestor).ok()?;
+                Some(ancestor.canonicalize().ok()?.join(below))
+            })
+            .unwrap_or_else(|| home.clone());
+        let settings = home.join(SHELL_CONFIG_FILE_NAME);
+        if !paths.contains(&settings) {
+            paths.push(settings);
+        }
+    }
+    Ok(paths)
 }
 
 pub struct CommandProtection {
@@ -186,21 +217,28 @@ fn validate_staging(
 /// Missing targets have already had their existing ancestors canonicalized
 /// by the path owner. Object comparisons retain both handles until the
 /// comparison finishes, including on filesystems that reuse closed file IDs.
-pub fn is_protected(path: &Path) -> bool {
-    let Ok(paths) = PROTECTED.lock().map(|paths| paths.clone()) else {
-        return true;
-    };
-    inspect(&paths, path).unwrap_or(true)
+///
+/// Safety: an error is a path to refuse, as it may be one of those.
+pub fn is_protected(path: &Path) -> anyhow::Result<bool> {
+    told(path, guarded().and_then(|paths| inspect(&paths, path)))
+}
+
+fn told(path: &Path, answer: io::Result<bool>) -> anyhow::Result<bool> {
+    answer.map_err(|cause| {
+        let cause = format!("{:#}", anyhow::Error::from(cause));
+        let path = path.display();
+        tracing::warn!(%path, %cause, "a path is refused: whether it holds the operator's settings cannot be told");
+        anyhow::anyhow!(
+            "cannot tell whether {path} holds the operator's settings, so it is refused: {cause}"
+        )
+    })
 }
 
 /// WASI preopens reject links outside their root. Inspect physical descendants
 /// without following links; an in-root link's target is visited at its own name.
 /// Namespace changes after the final inspection remain a host filesystem premise.
 pub fn ensure_mount_safe(root: &Path) -> anyhow::Result<()> {
-    let paths = PROTECTED
-        .lock()
-        .map_err(|_| io::Error::other("operator path guard is unavailable"))?
-        .clone();
+    let paths = guarded()?;
     anyhow::ensure!(
         !mount_contains_protected(&paths, root)?,
         "The shared folder contains protected runtime permissions. Choose another file or folder."
@@ -251,7 +289,29 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     }
     let canonical = match path.canonicalize() {
         Ok(path) => path,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        // A case-insensitive volume gives one name many spellings. Canonicalizing yields the
+        // names the volume stored, but nothing stores the spelling of a missing one, and a write
+        // below a missing guarded name creates it.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let (stored, missing) = path
+                .ancestors()
+                .skip(1)
+                .find_map(|ancestor| {
+                    Some((
+                        ancestor.canonicalize().ok()?,
+                        path.strip_prefix(ancestor).ok()?,
+                    ))
+                })
+                .unwrap_or_else(|| (PathBuf::new(), path));
+            let spelled = stored.join(missing);
+            let asked = folded(missing, cfg!(windows));
+            return Ok(paths.iter().any(|guarded| {
+                spelled.starts_with(guarded)
+                    || guarded
+                        .strip_prefix(&stored)
+                        .is_ok_and(|rest| asked.starts_with(folded(rest, cfg!(windows))))
+            }));
+        }
         Err(error) => return Err(error),
     };
     if paths.iter().any(|guarded| canonical.starts_with(guarded)) {
@@ -262,6 +322,27 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     }
     let target = regular_file(&canonical)?;
     Ok(protected_objects(paths)?.contains(&target))
+}
+
+/// `path` as a volume that ignores case takes it and, with `windows`, as Windows opens it.
+///
+/// External premise: Windows drops the dots and spaces a name ends with, and `name:stream`, as
+/// `name::$DATA`, opens a stream of `name`.
+fn folded(path: &Path, windows: bool) -> PathBuf {
+    path.components()
+        .map(|component| {
+            let mut name = component.as_os_str().to_string_lossy();
+            if windows && matches!(component, Component::Normal(_)) {
+                let file = name.split_once(':').map_or(&*name, |(file, _)| file);
+                name = file.trim_end_matches(['.', ' ']).to_owned().into();
+            }
+            name.to_uppercase()
+        })
+        .collect()
+}
+
+fn is_shell_settings(path: &Path) -> bool {
+    path.file_name() == Some(gents_store::local::home::SHELL_CONFIG_FILE_NAME.as_ref())
 }
 
 fn protected_objects(paths: &[PathBuf]) -> io::Result<Vec<Handle>> {
@@ -278,9 +359,20 @@ fn visit_objects<T>(
     while let Some(guarded) = remaining.pop() {
         let metadata = match fs::symlink_metadata(&guarded) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            // Nothing can exist below what is not a directory.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue
+            }
             Err(error) => return Err(error),
         };
+        if metadata.is_symlink() && is_shell_settings(&guarded) && paths.contains(&guarded) {
+            continue;
+        }
         if canonical_only {
             if metadata.is_symlink() {
                 return Err(io::Error::other(
@@ -362,4 +454,82 @@ fn open_regular_file(path: &Path, _no_follow: bool) -> io::Result<fs::File> {
         ));
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use gents_store::local::home::HomeError;
+
+    use super::*;
+
+    #[test]
+    fn a_name_windows_opens_as_a_guarded_one_folds_to_it_only_there() {
+        let guarded = Path::new("gents/shell.json");
+        let same =
+            |asked: &str, windows| folded(Path::new(asked), windows) == folded(guarded, windows);
+        for asked in [
+            "gents/shell.json.",
+            "gents/shell.json ",
+            "gents/SHELL.JSON . .",
+            "gents/shell.json::$DATA",
+            "gents/shell.json:other",
+            "gents/shell.json. ::$DATA",
+            "gents./shell.json",
+        ] {
+            assert!(same(asked, true), "{asked:?}");
+            assert!(!same(asked, false), "{asked:?}");
+        }
+        for asked in [
+            "gents/shell.jsonl",
+            "gents/shell..json",
+            "gents/ shell.json",
+            "gents/.shell.json",
+        ] {
+            assert!(!same(asked, true), "{asked:?}");
+        }
+        assert!(same("gents/Shell.JSON", false));
+    }
+
+    #[test]
+    fn a_standard_home_below_a_file_refuses_no_other_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let home = root.join("home");
+        fs::write(&home, "").unwrap();
+        let shared = root.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let notes = shared.join("notes.txt");
+        fs::write(&notes, "").unwrap();
+        let paths = [home.join(".gents").join(SHELL_CONFIG_FILE_NAME)];
+
+        assert!(!inspect(&paths, &notes).unwrap());
+        assert!(!mount_contains_protected(&paths, &shared).unwrap());
+    }
+
+    #[test]
+    fn a_refusal_that_cannot_tell_says_why() {
+        let unreadable = HomeError::RememberedHomeRead {
+            path: "/config/gents/home".into(),
+            source: io::ErrorKind::PermissionDenied.into(),
+        };
+        for (cause, said) in [
+            (
+                unreadable,
+                "reading the remembered home file /config/gents/home: permission denied",
+            ),
+            (
+                HomeError::AccountHomeUnresolved,
+                "cannot resolve the OS account's home directory",
+            ),
+        ] {
+            let refusal = told(Path::new("/work/notes.txt"), Err(io::Error::other(cause)));
+            assert_eq!(
+                refusal.unwrap_err().to_string(),
+                format!(
+                    "cannot tell whether /work/notes.txt holds the operator's settings, \
+                     so it is refused: {said}"
+                )
+            );
+        }
+    }
 }

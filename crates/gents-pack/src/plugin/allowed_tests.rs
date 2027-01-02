@@ -86,6 +86,116 @@ fn a_mount_does_not_follow_directory_links_or_cycles() {
     assert!(!protected::mount_contains_protected(&[guarded], &work).unwrap());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_missing_target_differing_only_in_case_is_refused() {
+    let world = world();
+    let alias = world.root.join("work/home-link");
+    std::os::unix::fs::symlink(&world.gents, &alias).unwrap();
+    let paths = [world.gents.join("shell.json")];
+    for name in ["Shell.json", "SHELL.JSON", "\u{17f}hell.json"] {
+        assert!(
+            protected::inspect(&paths, &alias.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(!protected::inspect(&paths, &alias.join("shell.toml")).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_settings_file_is_refused_and_leaves_other_files_usable() {
+    use std::os::unix::fs::symlink;
+    let world = world();
+    let settings = world.gents.join("shell.json");
+    let paths = [settings.clone()];
+    let other = world.root.join("work/a.txt");
+    std::fs::write(world.root.join("docs/file"), "not a folder").unwrap();
+    for target in [
+        world.root.join("docs/x.pdf"),
+        world.root.join("docs/missing"),
+        world.root.join("docs/file/below"),
+        world.root.join("docs"),
+        PathBuf::from("/dev/null"),
+        settings.clone(),
+    ] {
+        symlink(&target, &settings).unwrap();
+        assert!(protected::inspect(&paths, &settings).unwrap(), "{target:?}");
+        assert!(!protected::inspect(&paths, &other).unwrap(), "{target:?}");
+        let mounted = |root: &Path| protected::mount_contains_protected(&paths, root).unwrap();
+        assert!(mounted(&world.gents), "{target:?}");
+        assert!(!mounted(&world.root.join("work")), "{target:?}");
+        std::fs::remove_file(&settings).unwrap();
+    }
+
+    // Every other guarded path still fails closed.
+    let guarded = world.gents.join("guarded");
+    symlink(world.root.join("gone"), &guarded).unwrap();
+    assert!(protected::inspect(&[guarded], &other).is_err());
+}
+
+fn spelled_path(
+    base: &Path,
+    names: &[gents_lean_vocab::families::operator_protection_missing_name::Spelled],
+) -> PathBuf {
+    names.iter().fold(base.to_path_buf(), |path, part| {
+        let name = ["alpha", "beta", "gamma"][usize::try_from(part.name).unwrap()];
+        match part.spelling {
+            0 => path.join(name),
+            _ => path.join(name.to_uppercase()),
+        }
+    })
+}
+
+#[test]
+fn missing_names_conform_to_the_model() {
+    gents_lean_vocab::families::operator_protection_missing_name::replay(|input| {
+        let work = world().root.join("work");
+        let stored = spelled_path(&work, &input.stored);
+        std::fs::create_dir_all(&stored).unwrap();
+        let paths = [spelled_path(&work, &input.guarded)];
+        protected::inspect(&paths, &spelled_path(&stored, &input.missing)).unwrap()
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_operator_paths_conform_to_the_model() {
+    use gents_lean_vocab::families::tool_policy_operator_paths_linked_refusals as family;
+    family::replay(|input: &family::Input<String>| {
+        let world = world();
+        let guarded = world.gents.join(if input.shell_settings {
+            "shell.json"
+        } else {
+            "guarded"
+        });
+        let folder = world.root.join("docs/held");
+        std::fs::create_dir(&folder).unwrap();
+        let target = folder.join("target");
+        let leads_to = input.leads_to.as_str();
+        match leads_to {
+            "file" => std::fs::write(&target, "led to").unwrap(),
+            "directory" => std::fs::create_dir(&target).unwrap(),
+            "missing" => {}
+            other => panic!("unknown link target: {other}"),
+        }
+        std::os::unix::fs::symlink(&target, &guarded).unwrap();
+        let paths = [guarded.clone()];
+        let refused = |path: &Path| protected::inspect(&paths, path).unwrap_or(true);
+        let mounted = match protected::mount_contains_protected(&paths, &folder) {
+            Ok(false) => "clear",
+            Ok(true) => "reserved",
+            Err(_) => "unreadable",
+        };
+        family::LinkRefusals {
+            link: refused(&guarded),
+            leads_to: leads_to == "file" && refused(&target),
+            other: refused(&world.root.join("work/a.txt")),
+            folder: mounted.to_owned(),
+        }
+    });
+}
+
 #[test]
 fn operator_mounts_conform_to_the_model() {
     gents_lean_vocab::families::operator_protection_mount::replay::<String, String, String>(

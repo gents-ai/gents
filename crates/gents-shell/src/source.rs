@@ -14,6 +14,8 @@ pub struct Prefs {
     pub keys: KeySet,
     pub theme: Theme,
     pub motion: bool,
+    /// Whether a shell starts with the sessions sidebar shown.
+    pub sessions: bool,
     /// The docked right panel's share of the window in thousandths, once resized.
     pub side: Option<u16>,
 }
@@ -369,6 +371,8 @@ pub enum Update {
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
     Branch(String),
+    /// The first line of the status command's last run, or none when it showed nothing.
+    CommandStatus(Option<String>),
     /// Where the hands-free conversation is; `None` once it stopped.
     Voice(Option<VoiceState>),
     /// What the user has said in the turn they are speaking, as transcribed so far; empty

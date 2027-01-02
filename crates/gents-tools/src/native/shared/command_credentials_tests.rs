@@ -212,10 +212,7 @@ fn capture_native_denies_the_process_data_folder_outside_every_home() {
         Some(data),
         "dirs did not take the data folder from XDG_DATA_HOME"
     );
-    for home in [Some(account_home().unwrap()), dirs::home_dir()]
-        .into_iter()
-        .flatten()
-    {
+    for home in account_homes().unwrap() {
         assert!(
             !data.starts_with(&home),
             "{} is under the home {}",
@@ -256,7 +253,7 @@ fn capture_native_denies_the_default_data_folder_when_xdg_differs() {
         "the data folder is the default one"
     );
     let snapshot = capture_native(None, None).unwrap().snapshot();
-    for home in [account_home().unwrap(), process_home] {
+    for home in account_homes().unwrap().into_iter().chain([process_home]) {
         assert_client_records_are_protected(&snapshot, &home.join(".local/share"));
         assert_client_records_are_protected(&snapshot, &home.join(".b63-xdg-data"));
     }
@@ -666,6 +663,62 @@ fn credential_aliases_and_unreadable_namespaces_cannot_fall_back() {
     );
 }
 
+#[test]
+fn a_linked_settings_file_is_kept_and_nothing_it_leads_to_is_excluded() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let settings = root.join("shell.json");
+    let kept = root.join("folder");
+    std::fs::create_dir(&kept).unwrap();
+    std::fs::write(root.join("file"), "in the way").unwrap();
+    for target in [
+        root.join("file"),
+        root.join("missing"),
+        root.join("file/below"),
+        kept.clone(),
+        PathBuf::from("/dev/null"),
+    ] {
+        std::os::unix::fs::symlink(&target, &settings).unwrap();
+        let protection = CredentialProtection::capture([settings.clone()]).unwrap();
+        assert_eq!(protection.snapshot(), Vec::<PathBuf>::new(), "{target:?}");
+        assert_eq!(protection.kept, BTreeSet::from([settings.clone()]));
+        std::fs::remove_file(&settings).unwrap();
+    }
+
+    // Under another name a link is a credential like any other.
+    let other = root.join("other");
+    std::os::unix::fs::symlink(&kept, &other).unwrap();
+    let protection = CredentialProtection::capture([other]).unwrap();
+    assert!(protection.snapshot().contains(&kept));
+}
+
+#[test]
+fn command_access_to_kept_names_conforms_to_the_model() {
+    use gents_lean_vocab::families::tool_policy_operator_paths_command_access as family;
+    family::replay(|input| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let name = root.join(if input.shell_settings {
+            "shell.json"
+        } else {
+            "credential"
+        });
+        let target = root.join("target");
+        std::fs::write(&target, "led to").unwrap();
+        if input.linked {
+            std::os::unix::fs::symlink(&target, &name).unwrap();
+        } else {
+            std::fs::write(&name, "kept").unwrap();
+        }
+        let protection = CredentialProtection::capture([name.clone()]).unwrap();
+        let denied = protection.snapshot();
+        family::CommandAccess {
+            uses_target: input.linked && !denied.contains(&target),
+            replaces_name: !denied.contains(&name) && !protection.kept.contains(&name),
+        }
+    });
+}
+
 fn write_identity_config(home: &Path, custom_key: &Path) {
     gents_store::local::home::write_init_config(
         home,
@@ -727,7 +780,7 @@ fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
     let updates = account.join(".gents/service-updates/backup");
     std::fs::create_dir_all(&updates).unwrap();
     std::os::unix::fs::symlink("SingletonLock", updates.join("SingletonLock")).unwrap();
-    let sources = inactive_runtime_homes(std::slice::from_ref(&account)).unwrap();
+    let sources = standard_home_dirs(std::slice::from_ref(&account)).unwrap();
     let paths = sources
         .iter()
         .flat_map(|home| standard_runtime_credentials(home).unwrap());

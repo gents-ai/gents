@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use gents_store::local::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 
 use crate::pack::home_install::{recorded_provenance, InstalledVia};
@@ -148,17 +149,14 @@ impl Approvals {
         nuclei::task::spawn_blocking(move || {
             let parent = path.parent().ok_or(ApprovalsError::Inconsistent)?;
             std::fs::create_dir_all(parent)?;
-            let lease = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(path.with_extension("lock"))?;
-            match lease.try_lock() {
-                Ok(()) => {}
-                Err(std::fs::TryLockError::WouldBlock) => return Err(ApprovalsError::Busy),
-                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
-            }
+            let _lease = take_lease(
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(path.with_extension("lock"))?,
+            )?;
             let mut stored = read(&path)?;
             let index = match stored.nodes.iter().position(|kept| kept.node_did == node) {
                 Some(index) => index,
@@ -276,6 +274,14 @@ fn read(path: &Path) -> Result<Stored, ApprovalsError> {
     }
     check(&stored)?;
     Ok(stored)
+}
+
+fn take_lease(file: File) -> Result<FileLock, ApprovalsError> {
+    match FileLock::try_exclusive(file) {
+        Ok(lease) => Ok(lease),
+        Err(TryLockError::WouldBlock) => Err(ApprovalsError::Busy),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
 }
 
 /// `Configuration.approvalsConsistent`, for each node: each subject names

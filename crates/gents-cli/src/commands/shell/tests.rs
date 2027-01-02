@@ -29,6 +29,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{json, Value};
 
+use super::bang;
+#[cfg(unix)]
+use super::bang::tests::{Held as HeldPipe, TELLS_ITS_SIGNAL};
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
 use super::work::{self, Work};
@@ -1051,6 +1054,7 @@ struct Launch<'a> {
     /// The start folder messages name.
     folder: Option<&'a str>,
     home: Option<std::path::PathBuf>,
+    groups: bang::Groups,
 }
 
 fn open_shell(work: Work) -> Shell {
@@ -1082,7 +1086,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         home,
         tree: launch.tree,
         launch: launch.folder.map(str::to_string),
-        groups: Default::default(),
+        groups: launch.groups,
     };
     let source = nuclei::spawn(async move {
         let mut intended = intended;
@@ -6542,6 +6546,7 @@ fn the_key_set_survives_a_restart() {
         keys: KeySet::Regular,
         theme: Theme::Dark,
         motion: true,
+        sessions: true,
         side: None,
     };
     assert_eq!(read_prefs(home.path()), defaults);
@@ -6554,6 +6559,7 @@ fn the_key_set_survives_a_restart() {
             keys,
             theme: Theme::Light,
             motion: false,
+            sessions: false,
             side,
         };
         save_prefs(home.path(), prefs).unwrap();
@@ -6576,21 +6582,227 @@ fn the_key_set_survives_a_restart() {
     }
 }
 
-#[nuclei::test]
-async fn a_failed_key_save_says_so() {
-    let node = ChatNode::new().await;
-    let missing = tempfile::tempdir().unwrap().path().join("gone");
-    let launch = Launch {
-        home: Some(missing),
-        ..Default::default()
-    };
-    let shell = open_shell_with(Ok(node.work()), launch);
-    shell.opened().await;
+#[test]
+fn the_sidebar_starts_hidden_only_on_a_saved_false() {
+    use super::prefs::read_prefs;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    assert!(read_prefs(home.path()).sessions, "no file");
+    for (contents, shown) in [
+        (r#"{"sessions":false}"#, false),
+        (r#"{"sessions":true}"#, true),
+        (r#"{"sessions":"false"}"#, true),
+        (r#"{"sessions":0}"#, true),
+        (r#"{"sessions":null}"#, true),
+        ("[false]", true),
+        ("garbage", true),
+    ] {
+        std::fs::write(&file, contents).unwrap();
+        assert_eq!(read_prefs(home.path()).sessions, shown, "{contents}");
+    }
+}
 
+#[test]
+fn saving_keeps_the_fields_the_shell_does_not_own() {
+    use super::prefs::{read_prefs, save_prefs};
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let status = json!({ "command": "date", "every_secs": 30 });
+    let written = json!({ "keys": "vim", "status": status, "other": [1] });
+    std::fs::write(&file, written.to_string()).unwrap();
+
+    let prefs = Prefs {
+        theme: Theme::Light,
+        sessions: false,
+        ..read_prefs(home.path())
+    };
+    save_prefs(home.path(), prefs).unwrap();
+
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["status"], status);
+    assert_eq!(saved["other"], json!([1]));
+    assert_eq!(saved["theme"], "light");
+    assert_eq!(saved["keys"], "vim");
+    assert_eq!(saved["sessions"], false);
+}
+
+#[test]
+fn a_save_leaves_a_shell_json_that_is_not_an_object_as_it_was() {
+    use super::prefs::{read_prefs, save_prefs};
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home.path())
+    };
+    for contents in [
+        "garbage",
+        "",
+        "[1]",
+        "\"vim\"",
+        r#"{"status":{"command":"date"},}"#,
+    ] {
+        std::fs::write(&file, contents).unwrap();
+        let refused = save_prefs(home.path(), prefs).unwrap_err().to_string();
+        assert!(refused.contains(&file.display().to_string()), "{refused}");
+        assert_eq!(std::fs::read(&file).unwrap(), contents.as_bytes());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_a_shell_json_it_cannot_read_and_replaces_a_link_to_nowhere() {
+    use super::prefs::{read_prefs, save_prefs};
+    use std::os::unix::fs::symlink;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home.path())
+    };
+    // A link to itself cannot be read, whoever runs this.
+    symlink(&file, &file).unwrap();
+    let refused = save_prefs(home.path(), prefs).unwrap_err().to_string();
+    assert!(refused.contains(&file.display().to_string()), "{refused}");
+    assert_eq!(std::fs::read_link(&file).unwrap(), file);
+
+    let nowhere = home.path().join("nowhere");
+    std::fs::remove_file(&file).unwrap();
+    symlink(&nowhere, &file).unwrap();
+    save_prefs(home.path(), prefs).unwrap();
+    assert!(!file.is_symlink() && !nowhere.exists());
+    assert_eq!(read_prefs(home.path()), prefs);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_a_status_command_in_a_folder_it_cannot_list() {
+    use super::prefs::{read_prefs, save_prefs};
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path();
+    let file = home.join("shell.json");
+    let prefs = Prefs {
+        theme: Theme::Light,
+        ..read_prefs(home)
+    };
+    let mode = |mode| std::fs::set_permissions(home, std::fs::Permissions::from_mode(mode));
+    // The mode is given back before anything is asserted. External premise: root lists a folder
+    // whatever its mode says.
+    let save_unlisted = || {
+        mode(0o300).unwrap();
+        let saved = std::fs::read_dir(home)
+            .is_err()
+            .then(|| save_prefs(home, prefs));
+        mode(0o700).unwrap();
+        saved
+    };
+
+    let written = json!({ "status": { "command": "date" } }).to_string();
+    std::fs::write(&file, &written).unwrap();
+    let Some(saved) = save_unlisted() else {
+        return;
+    };
+    let refused = saved.unwrap_err().to_string();
+    assert!(refused.contains("cannot be listed"), "{refused}");
+    assert!(refused.contains(&file.display().to_string()), "{refused}");
+    assert_eq!(std::fs::read(&file).unwrap(), written.as_bytes());
+
+    std::fs::write(&file, "{}").unwrap();
+    save_unlisted().unwrap().unwrap();
+    assert_eq!(read_prefs(home), prefs);
+}
+
+#[test]
+fn saving_drops_a_status_command_stored_under_another_spelling() {
+    use super::prefs::{read_prefs, save_prefs};
+    let home = tempfile::tempdir().unwrap();
+    let written = json!({ "status": { "command": "date" } });
+    std::fs::write(home.path().join("Shell.json"), written.to_string()).unwrap();
+
+    // External premise: only a case-insensitive volume opens `Shell.json` as `shell.json`; on
+    // any other, nothing is carried with or without the check.
+    save_prefs(home.path(), read_prefs(home.path())).unwrap();
+
+    let file = home.path().join("shell.json");
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(saved.get("status"), None);
+}
+
+#[cfg(unix)]
+fn chained_settings() -> (tempfile::TempDir, std::path::PathBuf) {
+    use std::os::unix::fs::symlink;
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("runtime")).unwrap();
+    let written = json!({ "status": { "command": "date" } });
+    std::fs::write(root.join("real.json"), written.to_string()).unwrap();
+    symlink(root.join("real.json"), root.join("via")).unwrap();
+    symlink(root.join("via"), root.join("runtime/shell.json")).unwrap();
+    (workspace, root)
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn no_file_tool_chooses_a_status_command_through_a_settings_link() {
+    use gents_loop::tool::Tool as _;
+    let (_workspace, root) = chained_settings();
+    let home = root.join("runtime");
+    gents_documents::plugin_allowed::protect(&home);
+    let context = gents_tools::native::ToolContext::new(root.clone(), false).unwrap();
+    let tool = gents_tools::native::file_tools::write_file::WriteFileTool::new(context);
+    let call = gents_tools::runtime_context::ToolHostContext::default().call();
+    let args = gents_tools::native::args::WriteFileArgs {
+        path: "via".into(),
+        content: json!({ "status": { "command": "agent" } }).to_string(),
+        expected_content_hash: None,
+        overwrite: true,
+        raw_json: true,
+    };
+    tool.call(args, &call).await.unwrap();
+    let now = std::fs::read_to_string(home.join("shell.json")).unwrap();
+    assert!(now.contains("agent"), "{now}");
+    assert_eq!(super::prefs::read_status(&home, || {}), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_status_command_is_read_through_no_link() {
+    use super::prefs::{read_prefs, read_status, save_prefs};
+    use std::os::unix::fs::symlink;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("runtime");
+    std::fs::create_dir(&home).unwrap();
+    let settings = home.join("shell.json");
+    let written = json!({ "status": { "command": "date" } });
+    std::fs::write(&settings, written.to_string()).unwrap();
+    assert!(read_status(&home, || {}).is_some());
+
+    symlink(&home, root.join("alias")).unwrap();
+    symlink(&root, root.join("above")).unwrap();
+    for linked in [root.join("alias"), root.join("above/runtime")] {
+        assert_eq!(read_status(&linked, || {}), None, "{linked:?}");
+        save_prefs(&linked, read_prefs(&linked)).unwrap();
+        assert!(read_status(&home, || {}).is_some(), "{linked:?}");
+    }
+
+    std::fs::rename(&settings, root.join("kept.json")).unwrap();
+    symlink(root.join("kept.json"), &settings).unwrap();
+    assert_eq!(read_status(&home, || {}), None);
+    save_prefs(&home, read_prefs(&home)).unwrap();
+    assert!(!settings.is_symlink());
+    assert_eq!(read_status(&home, || {}), None);
+    let kept = std::fs::read_to_string(root.join("kept.json")).unwrap();
+    assert!(kept.contains("date"), "{kept}");
+}
+
+async fn failed_key_save(shell: &Shell) -> String {
     shell.intend(Intent::SavePrefs(Prefs {
         keys: KeySet::Emacs,
         theme: Theme::Dark,
         motion: true,
+        sessions: true,
         side: None,
     }));
 
@@ -6604,6 +6816,29 @@ async fn a_failed_key_save_says_so() {
         notice.starts_with("could not save the shell preferences: "),
         "{notice}"
     );
+    notice.clone()
+}
+
+#[nuclei::test]
+async fn a_failed_key_save_says_so() {
+    let node = ChatNode::new().await;
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().join("home");
+    let launch = Launch {
+        home: Some(home.clone()),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+    shell.opened().await;
+
+    failed_key_save(&shell).await;
+
+    std::fs::create_dir(&home).unwrap();
+    let file = home.join("shell.json");
+    std::fs::write(&file, "garbage").unwrap();
+    let notice = failed_key_save(&shell).await;
+    assert!(notice.contains(&file.display().to_string()), "{notice}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"garbage");
 }
 
 #[nuclei::test]
@@ -7329,4 +7564,119 @@ async fn voice_off_with_voice_off_says_it_is_already_off() {
             .any(|update| matches!(update, Update::Voice(Some(_)))),
         "{read:?}"
     );
+}
+
+/// Ordering: closes the shell as `open` does, the source ending as the intents go, beside
+/// `end_all`.
+#[cfg(unix)]
+async fn closing_sends_one_hang_up_then_kills(script: &str) {
+    let node = ChatNode::new().await;
+    for work in [Ok(node.work()), Err("jobs are off".to_string())] {
+        let held = HeldPipe::new();
+        let folder = tempfile::tempdir().unwrap();
+        let groups = bang::Groups::default();
+        let launch = Launch {
+            tree: Some(folder.path().into()),
+            groups: groups.clone(),
+            ..Default::default()
+        };
+        let shell = open_shell_with(work, launch);
+        shell.intend(Intent::RunShell {
+            tab: 0,
+            id: 1,
+            command: format!("exec perl -e '{script}' '{}'", held.path.display()),
+        });
+        let held = held.forking().await;
+
+        nuclei::join!(shell.close(), groups.end_all());
+
+        let (signal, held) = held.line().await;
+        assert_eq!(signal.as_deref(), Some("HUP"));
+        held.gone().await;
+    }
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn closing_the_shell_hangs_a_running_command_up_and_never_interrupts_it() {
+    closing_sends_one_hang_up_then_kills(
+        r#"
+        open my $out, ">", shift or die;
+        $SIG{INT} = $SIG{HUP} = sub { syswrite $out, "$_[0]\n" };
+        syswrite $out, "$$\ngo\n";
+        my $end = time + 1009;
+        select(undef, undef, undef, 0.01) while time < $end;
+    "#,
+    )
+    .await;
+}
+
+/// External premise: a shell's `&` job ignores the interrupt.
+#[cfg(unix)]
+#[nuclei::test]
+async fn closing_the_shell_kills_a_job_that_outlives_its_leader_s_hang_up() {
+    closing_sends_one_hang_up_then_kills(
+        r#"
+        open my $out, ">", shift or die;
+        if (!fork) {
+            $SIG{INT} = "IGNORE";
+            $SIG{HUP} = sub { syswrite $out, "HUP\n" };
+            syswrite $out, "$$\ngo\n";
+            my $end = time + 1009;
+            select(undef, undef, undef, 0.01) while time < $end;
+            exit;
+        }
+        wait;
+    "#,
+    )
+    .await;
+}
+
+#[cfg(unix)]
+#[nuclei::test]
+async fn a_node_switch_stops_a_running_command_on_a_node_and_on_a_lost_one() {
+    let node = ChatNode::new().await;
+    for work in [Ok(node.work()), Err("jobs are off".to_string())] {
+        let held = HeldPipe::new();
+        let folder = tempfile::tempdir().unwrap();
+        let groups = bang::Groups::default();
+        let launch = Launch {
+            tree: Some(folder.path().into()),
+            groups: groups.clone(),
+            ..Default::default()
+        };
+        let shell = open_shell_with(work, launch);
+        shell.intend(Intent::RunShell {
+            tab: 0,
+            id: 1,
+            command: format!(
+                "exec perl -e '{TELLS_ITS_SIGNAL}' '{}'",
+                held.path.display()
+            ),
+        });
+        let held = held.forking().await;
+
+        let other = gents_shell::source::NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        };
+        shell.intend(Intent::Act {
+            menu: MenuId::Nodes,
+            act: MenuAct::Node(gents_shell::source::NodeAct::Use {
+                node: other.clone(),
+                confirmed: true,
+            }),
+        });
+        let ceiling = gents_store::test_support::STALL_CEILING;
+        let switched = nuclei::time::timeout(ceiling, shell.source).await;
+        if switched.is_err() {
+            groups.end_all().await;
+        }
+        assert_eq!(switched.ok(), Some(Some(other)), "the switch stops it");
+
+        let (signal, held) = held.line().await;
+        assert_eq!(signal.as_deref(), Some("INT"));
+        held.gone().await;
+    }
 }

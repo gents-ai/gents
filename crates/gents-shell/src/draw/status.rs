@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -6,6 +8,7 @@ use ratatui::text::Span;
 use super::theme;
 use crate::app::layers::LayerKind;
 use crate::app::prompt::{choices, several};
+use crate::app::transcript::clip;
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
@@ -305,6 +308,8 @@ fn narrow_hints(
     hints
 }
 
+const COMMAND_STATUS_W: usize = 40;
+
 struct Bar<'a> {
     /// Vim's mode, which leads the row.
     mode: Option<&'static str>,
@@ -315,7 +320,7 @@ struct Bar<'a> {
     hints: Vec<(String, &'static str)>,
     /// Absent in a narrow window, and when a message takes the whole row.
     right: Option<(u16, String)>,
-    node_width: u16,
+    node: Range<u16>,
 }
 
 fn bar(app: &App, area: Rect) -> Bar<'_> {
@@ -338,7 +343,7 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
         .node
         .as_ref()
         .filter(|_| name_room > 0)
-        .map(|node| crate::app::transcript::clip(&node.name, name_room))
+        .map(|node| clip(&node.name, name_room))
         .unwrap_or_default();
     let node_width = Span::raw(&name).width() as u16;
     let right = if name.is_empty() {
@@ -370,14 +375,30 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
         true => narrow_hints(spelled.collect(), room),
         false => whole_hints(spelled.collect(), room),
     };
+    let mut room = room;
+    let node = match wide {
+        true => 0..0,
+        false => right_x..right_x.saturating_add(node_width),
+    };
+    let mut right = (!wide).then_some((right_x, right));
+    if let (Some(shown), Some((x, right))) = (app.command_status.as_deref(), &mut right) {
+        let shown = format!("{} · ", clip(shown, COMMAND_STATUS_W));
+        let width = Span::raw(&shown).width();
+        let used = message.map_or_else(|| hints_width(&hints), |text| Span::raw(text).width());
+        if used + width <= room {
+            *x -= width as u16;
+            room -= width;
+            right.insert_str(0, &shown);
+        }
+    }
     Bar {
         mode,
         hints_x,
         room,
         message,
         hints,
-        right: (!wide).then_some((right_x, right)),
-        node_width,
+        right,
+        node,
     }
 }
 
@@ -417,19 +438,119 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     }
 }
 
-/// Whether column `x` of the status row shows the node's name, which leads the right side.
+/// Whether column `x` of the status row shows the node's name.
 pub fn node_at(app: &App, area: Rect, x: u16) -> bool {
-    let bar = bar(app, area);
-    bar.right
-        .is_some_and(|(start, _)| (start..start.saturating_add(bar.node_width)).contains(&x))
+    bar(app, area).node.contains(&x)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::Receiver;
+
+    use super::node_at;
     use crate::app::App;
     use crate::keys::KeySet::Vim;
-    use crate::source::{Connection, Update};
+    use crate::layout::{layout, Screen, NARROW_W};
+    use crate::source::{Connection, Intent, NodeRef, Update};
     use crate::testing::{find, screen};
+
+    fn node(name: &str) -> NodeRef {
+        NodeRef {
+            did: format!("did:key:{name}"),
+            name: name.to_string(),
+            local: true,
+        }
+    }
+
+    fn ready_on_studio(width: u16, height: u16) -> (App, Receiver<Intent>) {
+        let (mut app, receiver) = crate::testing::connected(Vim, width, height);
+        app.apply(Update::Node(node("studio")));
+        app.apply(Update::Connection(Connection::Ready));
+        app.apply(Update::Branch("main".to_string()));
+        (app, receiver)
+    }
+
+    fn shows(app: &mut App, status: &str) {
+        app.apply(Update::CommandStatus(Some(status.to_string())));
+    }
+
+    #[test]
+    fn the_command_status_leads_the_right_side_until_it_shows_nothing() {
+        let (mut app, _receiver) = ready_on_studio(132, 36);
+        let without = screen(&app);
+
+        shows(&mut app, "12Gi free");
+        let with = screen(&app);
+        let text = "12Gi free · studio · runtime ready · main";
+        assert_eq!(
+            find(&with, text),
+            Some((34, 132 - text.chars().count() as u16 - 3))
+        );
+        let Screen::Shell(panes) = layout(132, 36, app.wanted()) else {
+            panic!("the window holds the shell");
+        };
+        let (_, studio) = find(&with, "studio").expect("the node is named");
+        assert!(node_at(&app, panes.status, studio));
+        assert!(node_at(&app, panes.status, studio + 5));
+        assert!(!node_at(&app, panes.status, studio - 4));
+        assert!(!node_at(&app, panes.status, studio + 6));
+
+        app.apply(Update::CommandStatus(None));
+        assert_eq!(screen(&app), without);
+    }
+
+    #[test]
+    fn the_command_status_takes_at_most_40_columns() {
+        let (mut app, _receiver) = ready_on_studio(200, 36);
+        shows(&mut app, &"x".repeat(500));
+        let text = format!("  {}… · studio · runtime ready", "x".repeat(39));
+        assert!(find(&screen(&app), &text).is_some());
+    }
+
+    #[test]
+    fn the_command_status_is_dropped_before_the_connection_or_a_hint() {
+        const ITEM: &str = "12Gi free";
+        let row = |width: u16, notice: usize, status: Option<&str>| -> Vec<char> {
+            let (mut app, _receiver) = ready_on_studio(width, 24);
+            if notice > 0 {
+                app.apply(Update::Notice("n".repeat(notice)));
+            }
+            app.apply(Update::CommandStatus(status.map(str::to_string)));
+            screen(&app)[22].chars().collect()
+        };
+        let added: Vec<char> = format!("{ITEM} · ").chars().collect();
+        let windows = (40..=132).map(|width| (width, 0));
+        let notices = (1..=132).map(|notice| (132, notice));
+        let (mut shown, mut dropped) = (Vec::new(), Vec::new());
+        for (width, notice) in windows.chain(notices) {
+            let without = row(width, notice, None);
+            let mut with = row(width, notice, Some(ITEM));
+            let Some(start) = with.windows(added.len()).position(|part| part == added) else {
+                assert_eq!(with, without, "width {width}, notice {notice}");
+                dropped.push((width, notice));
+                continue;
+            };
+            let taken = &without[start..start + added.len()];
+            assert!(
+                taken.iter().all(|cell| *cell == ' '),
+                "width {width}, notice {notice}: it covers {taken:?}"
+            );
+            with.splice(start..start + added.len(), taken.iter().copied());
+            assert_eq!(with, without, "width {width}, notice {notice}");
+            shown.push((width, notice));
+        }
+        assert!(shown.contains(&(132, 0)));
+        assert!(dropped.iter().any(|(width, _)| *width >= NARROW_W));
+        assert!(dropped.iter().any(|(_, notice)| *notice > 0));
+    }
+
+    #[test]
+    fn the_command_status_stays_across_a_node_switch() {
+        let (mut app, _receiver) = ready_on_studio(132, 36);
+        shows(&mut app, "12Gi free");
+        app.apply(Update::Node(node("rack-7")));
+        assert!(find(&screen(&app), "12Gi free · rack-7").is_some());
+    }
 
     #[test]
     fn the_status_bar_shows_the_connection() {

@@ -13,6 +13,7 @@ mod sections;
 mod setup;
 pub(crate) mod sharing;
 mod source;
+mod status;
 mod tree;
 mod usage;
 pub(crate) mod voice;
@@ -23,12 +24,16 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 
 pub(crate) use setup::connect_first_sign_in;
 
 use anyhow::Context;
 use edge::Edge as Handle;
+
+/// Safety: no record of these targets may hold a `!` command or its output.
+const SYSTEM_LOG_TARGETS: [&str; 3] = [status::LOG_TARGET, prefs::LOG_TARGET, bang::LOG_TARGET];
 
 /// Runs the shell on `home`'s runtime, over its GraphQL, until the user quits. Its first tab
 /// takes `agent` and sends `prompt`, or opens `session`. Returns the session the center pane
@@ -43,7 +48,11 @@ pub(crate) async fn open(
 ) -> anyhow::Result<Option<String>> {
     let home = home.to_path_buf();
     let (reading, saved, setup) = (home.clone(), home.clone(), home.clone());
-    let prefs = nuclei::task::spawn_blocking(move || prefs::read_prefs(&saved)).await;
+    let (prefs, status) = nuclei::task::spawn_blocking(move || {
+        let log = || gents_service::telemetry::init_system_log("shell", &SYSTEM_LOG_TARGETS);
+        (prefs::read_prefs(&saved), prefs::read_status(&saved, log))
+    })
+    .await;
     let work = work::work_for(&reading).await;
     let config = nuclei::task::spawn_blocking(move || {
         gents_service::home_state::read_finished_init_config(&setup)
@@ -144,6 +153,11 @@ pub(crate) async fn open(
         updates.clone(),
         runtime.clone(),
     ));
+    let closing = nuclei::sync::CancellationToken::new();
+    let status = status.map(|status| {
+        let follow = status::follow(status, status::TIMEOUT, closing.clone(), updates.clone());
+        nuclei::spawn(follow)
+    });
     let ui = nuclei::task::spawn_blocking(move || {
         gents_shell::terminal::run_connected(
             prefs,
@@ -155,10 +169,21 @@ pub(crate) async fn open(
         )
     })
     .await;
-    // The runtime would wait for a `!` command still running, and its children outlive it.
-    groups.end_all().await;
+    closing.cancel();
+    let status = async {
+        if let Some(status) = status {
+            status.await;
+        }
+    };
+    // The runtime would wait for a `!` command still running, and its children outlive it. The
+    // source leaves them to this, so that one hang-up reaches them.
+    end_commands(status, &groups).await;
     source.abort();
     ui.context("running the shell")
+}
+
+async fn end_commands(status: impl Future<Output = ()>, groups: &bang::Groups) {
+    nuclei::join!(status, groups.end_all());
 }
 
 /// The start folder, when it lies inside the tool root: where the shell's messages ask the agent

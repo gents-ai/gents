@@ -3,6 +3,7 @@ import Proofs.Clients.AuthoredOutbox
 import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
 import Proofs.Clients.RuntimeAccess
+import Proofs.Clients.ClientShell.CommandGroup
 import Proofs.Clients.ClientShell.ApprovalKeyGuard
 import Proofs.Clients.ClientShell.ChatReadiness
 import Proofs.Clients.ClientShell.ObservationOrdering
@@ -33,6 +34,14 @@ deriving instance Lean.ToJson for PromptRenderMatch, KeyDecision
 attribute [conformance_function] decideApprovalKey
 
 end ClientShell.ApprovalKeyGuard
+
+namespace ClientShell.CommandGroup
+
+deriving instance Lean.ToJson for Closing, Stop, LetGo
+
+attribute [conformance_function] letGo admits
+
+end ClientShell.CommandGroup
 
 namespace ClientOptimisticSend
 
