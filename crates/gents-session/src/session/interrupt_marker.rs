@@ -493,7 +493,7 @@ mod tests {
         };
 
         required().await.unwrap();
-        for round in 0..2 {
+        for _ in 0..2 {
             let first = closed().await.unwrap().expect("closed");
             let closing = closed().await.unwrap().expect("closed again");
             assert!(closing < first);
@@ -548,7 +548,7 @@ mod tests {
             } else {
                 SessionMarker::Unreadable
             };
-            family::Output {
+            family::ClosingOutput {
                 closed: super::close(input.stored),
                 reopened: super::reopen(input.stored, input.closing),
                 recorded: claim_record(&read, false)

@@ -97,6 +97,8 @@ pub struct RetentionPlan {
     pub sessions: Vec<RetentionPlanRow>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClosedSession {
     pub session_id: String,
     pub session_doc_id: String,
