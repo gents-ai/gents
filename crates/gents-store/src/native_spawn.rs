@@ -164,29 +164,6 @@ fn disable_posix_spawn(_command: &mut std::process::Command) {}
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
-    use std::sync::OnceLock;
-
-    #[derive(Debug, serde::Deserialize)]
-    struct SpawnCase {
-        platform: String,
-        first: String,
-        retry: String,
-        paths: Vec<String>,
-        result: String,
-    }
-
-    fn model_cases() -> &'static [SpawnCase] {
-        static CASES: OnceLock<Vec<SpawnCase>> = OnceLock::new();
-        CASES.get_or_init(|| {
-            let stdout = gents_lean_contract::run_prepared_generator(
-                &gents_lean_contract::proofs_dir().unwrap(),
-                "Proofs.Conformance.NativeSpawn:olean",
-                "Proofs/Conformance/NativeSpawn.lean",
-            )
-            .expect("generate native spawn cases");
-            serde_json::from_str(stdout.trim()).expect("parse native spawn cases")
-        })
-    }
 
     fn platform(name: &str) -> SpawnPlatform {
         match name {
@@ -219,71 +196,42 @@ mod tests {
         }
     }
 
-    /// Drives `spawn_with_fork_fallback` with the case's environment outcomes
-    /// and checks the observed paths and caller result against the model.
-    fn drive(case: &SpawnCase) {
-        let mut command = std::process::Command::new("/usr/bin/true");
-        let forked = Cell::new(false);
-        let paths = RefCell::new(Vec::new());
-        let result = spawn_with_fork_fallback(
-            &mut command,
-            |command| {
-                let on_fork_path = forked.get();
-                paths.borrow_mut().push(if on_fork_path {
-                    "fork_exec"
-                } else {
-                    "posix_spawn"
-                });
-                realize(
-                    if on_fork_path {
-                        &case.retry
+    #[test]
+    fn spawn_fallback_matches_the_lean_model() {
+        use gents_lean_vocab::families::native_spawn_spawn::{self, SpawnOutput};
+        native_spawn_spawn::replay(|input| {
+            let mut command = std::process::Command::new("/usr/bin/true");
+            let forked = Cell::new(false);
+            let paths = RefCell::new(Vec::new());
+            let result = spawn_with_fork_fallback(
+                &mut command,
+                |command| {
+                    let on_fork_path = forked.get();
+                    paths.borrow_mut().push(if on_fork_path {
+                        "fork_exec".to_string()
                     } else {
-                        &case.first
-                    },
-                    command,
-                )
-            },
-            |command| {
-                assert!(!forked.replace(true), "fork path selected twice");
-                disable_posix_spawn(command);
-            },
-            platform(&case.platform),
-        );
-        assert_eq!(*paths.borrow(), case.paths, "{case:?}");
-        assert_eq!(outcome_name(&result), case.result, "{case:?}");
-    }
-
-    fn drive_selected(select: impl Fn(&SpawnCase) -> bool) {
-        let selected = model_cases()
-            .iter()
-            .filter(|case| select(case))
-            .collect::<Vec<_>>();
-        assert!(
-            !selected.is_empty(),
-            "no generated native spawn cases selected"
-        );
-        for case in selected {
-            drive(case);
-        }
-    }
-
-    fn descriptor_bound_case(case: &SpawnCase) -> bool {
-        case.platform == "macos" && case.first == "ebadf"
-    }
-
-    #[test]
-    fn default_spawn_keeps_posix_spawn() {
-        drive_selected(|case| case.first == "ok");
-    }
-
-    #[test]
-    fn descriptor_bound_retries_once_on_fork_path() {
-        drive_selected(descriptor_bound_case);
-    }
-
-    #[test]
-    fn other_spawn_errors_are_not_retried() {
-        drive_selected(|case| case.first != "ok" && !descriptor_bound_case(case));
+                        "posix_spawn".to_string()
+                    });
+                    realize(
+                        if on_fork_path {
+                            &input.retry
+                        } else {
+                            &input.first
+                        },
+                        command,
+                    )
+                },
+                |command| {
+                    assert!(!forked.replace(true), "fork path selected twice");
+                    disable_posix_spawn(command);
+                },
+                platform(&input.platform),
+            );
+            SpawnOutput {
+                paths: paths.into_inner(),
+                result: outcome_name(&result).to_string(),
+            }
+        });
     }
 
     #[test]

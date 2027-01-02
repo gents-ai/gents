@@ -1,11 +1,21 @@
 import Proofs.P2P.Enrollment.AutoRenewal
-import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Family
 
-open Conformance.Contracts
+namespace Conformance.RenewalRetry
 
-def main : IO Unit := do
-  let cases := [1, 60, 3600, 86400, 604800].flatMap fun remaining =>
-    [0, 1, 2, 5, 9].map fun attempts =>
-      "{\"remaining\":" ++ toString remaining ++ ",\"attempts\":" ++ toString attempts ++
-      ",\"delay\":" ++ toString (Enrollment.AutoRenewal.unansweredRetrySeconds remaining attempts) ++ "}"
-  IO.println (jsonArray cases)
+open Lean
+
+structure RetryInput where
+  remaining : Nat
+  attempts : Nat
+  deriving ToJson
+
+@[conformance_family]
+def retry : Conformance.Family RetryInput Nat where
+  inputs :=
+    ([1, 60, 3600, 86400, 604800] : List Nat).flatMap fun remaining =>
+      ([0, 1, 2, 5, 9] : List Nat).map fun attempts =>
+        { remaining, attempts }
+  model := fun i => Enrollment.AutoRenewal.unansweredRetrySeconds i.remaining i.attempts
+
+end Conformance.RenewalRetry

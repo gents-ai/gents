@@ -1744,55 +1744,33 @@ async fn stalled_runtime_snapshot_delays_neither_another_runtime_nor_shutdown() 
 
 #[test]
 fn generated_reconnect_backoff_drives_the_sources() {
-    let output = gents_lean_contract::run_prepared_generator(
-        &gents_lean_contract::proofs_dir().unwrap(),
-        "Proofs.Conformance.RuntimeConnectionBackoff:olean",
-        "Proofs/Conformance/RuntimeConnectionBackoff.lean",
-    )
-    .unwrap();
-    let contract: serde_json::Value = serde_json::from_str(&output).unwrap();
+    use gents_lean_vocab::families::{
+        runtime_connection_backoff_constants, runtime_connection_backoff_reconnects_cases,
+        runtime_connection_backoff_schedule_cases::{self, ScheduleOutput},
+    };
     let origin = |name: &str| match name {
         "source" => remote::Origin::Source,
         "snapshot" => remote::Origin::Snapshot,
         other => panic!("unexpected origin {other}"),
     };
-    let reconnects = contract["reconnects"].as_array().unwrap();
-    assert_eq!(reconnects.len(), 14);
-    for case in reconnects {
-        assert_eq!(
-            remote::reconnects(
-                origin(case["origin"].as_str().unwrap()),
-                lean_event(case["event"].as_str().unwrap())
-            ),
-            case["reconnects"].as_bool().unwrap(),
-            "{case}"
-        );
-    }
-    let schedule = contract["schedule"].as_array().unwrap();
-    assert!(schedule.len() > 100);
-    for case in schedule {
-        let attempts = u32::try_from(case["attempts"].as_u64().unwrap()).unwrap();
-        let connected = case["connectedMs"].as_u64().map(Duration::from_millis);
+    runtime_connection_backoff_reconnects_cases::replay(|input| {
+        remote::reconnects(origin(&input.origin), lean_event(&input.event))
+    });
+    runtime_connection_backoff_schedule_cases::replay(|input| {
+        let attempts = u32::try_from(input.attempts).unwrap();
+        let connected = input.connected_ms.map(Duration::from_millis);
         let attempt = remote::reconnect_attempt(attempts, connected);
-        assert_eq!(
-            u64::from(attempt),
-            case["attempt"].as_u64().unwrap(),
-            "{case}"
-        );
-        assert_eq!(
-            u64::try_from(remote::reconnect_delay(attempt).as_millis()).unwrap(),
-            case["delayMs"].as_u64().unwrap(),
-            "{case}"
-        );
-    }
-    assert_eq!(
-        u64::try_from(remote::RECONNECT_STABLE.as_millis()).unwrap(),
-        contract["stableMs"].as_u64().unwrap()
-    );
-    assert_eq!(
-        u64::from(remote::RETRY_NOW_COUNT),
-        contract["retryNowCount"].as_u64().unwrap()
-    );
+        ScheduleOutput {
+            attempt: u64::from(attempt),
+            delay_ms: u64::try_from(remote::reconnect_delay(attempt).as_millis()).unwrap(),
+        }
+    });
+    runtime_connection_backoff_constants::replay(|_| {
+        runtime_connection_backoff_constants::ConstantsOutput {
+            stable_ms: u64::try_from(remote::RECONNECT_STABLE.as_millis()).unwrap(),
+            retry_now_count: u64::from(remote::RETRY_NOW_COUNT),
+        }
+    });
 }
 
 /// Every reconnect, after a transport failure or a refusal of the source or

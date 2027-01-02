@@ -342,27 +342,18 @@ mod cleanup_tests {
 
     #[test]
     fn cleanup_authority_matches_model() {
-        let raw = gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.RenewalCleanup:olean",
-            "Proofs/Conformance/RenewalCleanup.lean",
-        )
-        .unwrap();
-        let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
-        assert_eq!(cases.len(), 12);
-        for case in cases {
-            let time = |name: &str| Utc.timestamp_opt(case[name].as_i64().unwrap(), 0).unwrap();
-            assert_eq!(
-                may_prune_renewal(
-                    case["owned"].as_bool().unwrap(),
-                    case["verified"].as_bool().unwrap(),
-                    time("expires"),
-                    time("now")
-                ),
-                case["allowed"].as_bool().unwrap(),
-                "{case}"
-            );
-        }
+        gents_lean_vocab::families::renewal_cleanup_cleanup::replay(|input| {
+            let time = |seconds: u64| {
+                Utc.timestamp_opt(i64::try_from(seconds).unwrap(), 0)
+                    .unwrap()
+            };
+            may_prune_renewal(
+                input.owned,
+                input.verified,
+                time(input.expires),
+                time(input.now),
+            )
+        });
     }
 
     #[nuclei::test]

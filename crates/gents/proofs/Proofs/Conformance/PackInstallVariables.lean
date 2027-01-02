@@ -1,7 +1,29 @@
 import Proofs.Documents.Configuration
-import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Family
 
-open Configuration Conformance.Contracts
+namespace Conformance.PackInstallVariables
+
+open Lean Configuration
+
+structure NestedValue where
+  present : Bool
+  value : Option String := none
+  deriving ToJson
+
+private def toNested : Option (Option String) → NestedValue
+  | none => { present := false }
+  | some inner => { present := true, value := inner }
+
+private def fromNested (v : NestedValue) : Option (Option String) :=
+  if v.present then some v.value else none
+
+structure VariablesInput where
+  dependency : Bool
+  installed : Bool
+  previous : NestedValue
+  overrideValue : NestedValue
+  ambient : Option String
+  deriving ToJson
 
 private def previousCases : List (Option (Option String)) :=
   [none, some none, some (some "previous")]
@@ -9,24 +31,23 @@ private def previousCases : List (Option (Option String)) :=
 private def overrideCases : List (Option (Option String)) :=
   [none, some none, some (some "override")]
 
-private def nestedValue (value : Option (Option String)) : String :=
-  match value with
-  | none => "{\"present\":false}"
-  | some inner => "{\"present\":true,\"value\":" ++ jsonOptionalString inner ++ "}"
+@[conformance_family]
+def installVariables : Conformance.Family VariablesInput NestedValue where
+  inputs :=
+    [false, true].flatMap fun dependency =>
+      [false, true].flatMap fun installed =>
+        previousCases.flatMap fun previous =>
+          overrideCases.flatMap fun overrideValue =>
+            ([none, some "ambient"] : List (Option String)).map fun ambient =>
+              {
+                dependency
+                installed
+                previous := toNested previous
+                overrideValue := toNested overrideValue
+                ambient
+              }
+  model := fun i =>
+    toNested (resolvePackInstallVariable i.dependency i.installed
+      (fromNested i.previous) (fromNested i.overrideValue) i.ambient)
 
-private def render (dependency installed : Bool) (previous override : Option (Option String))
-    (ambient : Option String) : String :=
-  "{\"dependency\":" ++ (if dependency then "true" else "false") ++
-    ",\"installed\":" ++ (if installed then "true" else "false") ++
-    ",\"previous\":" ++ nestedValue previous ++
-    ",\"override\":" ++ nestedValue override ++
-    ",\"ambient\":" ++ jsonOptionalString ambient ++
-    ",\"result\":" ++ nestedValue (resolvePackInstallVariable dependency installed previous override ambient) ++ "}"
-
-def main : IO Unit := do
-  let cases := [false, true].flatMap fun dependency =>
-    [false, true].flatMap fun installed =>
-      previousCases.flatMap fun previous =>
-        overrideCases.flatMap fun override =>
-          [none, some "ambient"].map fun ambient => render dependency installed previous override ambient
-  IO.println (jsonArray cases)
+end Conformance.PackInstallVariables

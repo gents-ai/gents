@@ -1,39 +1,4 @@
 use super::*;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct BindCase {
-    bind: String,
-    token_configured: bool,
-    allowed: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RequestCase {
-    authority_matches: bool,
-    token_configured: bool,
-    token_presented: bool,
-    decision: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Cases {
-    binds: Vec<BindCase>,
-    requests: Vec<RequestCase>,
-}
-
-fn model_cases() -> Cases {
-    let stdout = gents_lean_contract::run_prepared_generator(
-        &gents_lean_contract::proofs_dir().unwrap(),
-        "Proofs.Conformance.MetricsScrapeAccess:olean",
-        "Proofs/Conformance/MetricsScrapeAccess.lean",
-    )
-    .unwrap();
-    serde_json::from_str(&stdout).unwrap()
-}
 
 fn bind_addr(bind: &str) -> SocketAddr {
     match bind {
@@ -80,25 +45,18 @@ fn client() -> net::http::Client {
 
 #[test]
 fn generated_bind_cases_match_listener_validation() {
-    let cases = model_cases();
-    assert_eq!(cases.binds.len(), 6);
-    for case in cases.binds {
-        let addr = bind_addr(&case.bind);
-        assert_eq!(
-            ScrapeBind::classify(addr.ip()).allowed(case.token_configured),
-            case.allowed,
-            "{} token={}",
-            case.bind,
-            case.token_configured
-        );
-        let token = case.token_configured.then_some("secret");
+    for case in gents_lean_vocab::families::metrics_scrape_access_binds::cases() {
+        let addr = bind_addr(&case.input.bind);
+        let allowed = ScrapeBind::classify(addr.ip()).allowed(case.input.token_configured);
+        let token = case.input.token_configured.then_some("secret");
         assert_eq!(
             validate_listen_addr(addr, token).is_ok(),
-            case.allowed,
+            allowed,
             "{} token={}",
-            case.bind,
-            case.token_configured
+            case.input.bind,
+            case.input.token_configured
         );
+        case.check(allowed);
     }
     for ip in ["::1", "127.0.0.2"] {
         assert_eq!(
@@ -114,46 +72,53 @@ fn generated_bind_cases_match_listener_validation() {
 
 #[nuclei::test]
 async fn generated_request_cases_bind_real_requests() {
-    let cases = model_cases();
-    assert_eq!(cases.requests.len(), 8);
+    gents_lean_vocab::snapshot().await;
+    let cases = gents_lean_vocab::families::metrics_scrape_access_requests::cases();
     let http = client();
     let open = serve(|addr| stub_router(addr, None)).await;
     let protected = serve(|addr| stub_router(addr, Some("scrape-secret"))).await;
-    for case in cases.requests {
-        let served = if case.token_configured {
+    for case in cases {
+        let served = if case.input.token_configured {
             &protected
         } else {
             &open
         };
         let mut request = http.get(format!("{}/metrics", served.endpoint));
-        if case.token_presented {
+        if case.input.token_presented {
             request = request.bearer_auth("scrape-secret");
         }
-        if !case.authority_matches {
+        if !case.input.authority_matches {
             request = request.header(header::HOST, "attacker.example:9197");
         }
         let response = request.send().await.unwrap();
-        let expected = match case.decision.as_str() {
-            "misdirected" => StatusCode::MISDIRECTED_REQUEST,
-            "unauthorized" => StatusCode::UNAUTHORIZED,
-            "metrics" => StatusCode::OK,
-            other => panic!("unknown decision {other}"),
-        };
-        assert_eq!(
-            response.status(),
-            expected,
-            "authority={} configured={} presented={}",
-            case.authority_matches,
-            case.token_configured,
-            case.token_presented
-        );
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let status = response.status();
         let body = response.text().await.unwrap();
-        assert_eq!(
-            body == "gents_up 1\n",
-            case.decision == "metrics",
-            "refused requests must not reach the exposition"
-        );
+        let decision = match status {
+            StatusCode::MISDIRECTED_REQUEST => {
+                assert_ne!(
+                    body, "gents_up 1\n",
+                    "refused requests must not reach exposition"
+                );
+                "misdirected"
+            }
+            StatusCode::UNAUTHORIZED => {
+                assert_ne!(
+                    body, "gents_up 1\n",
+                    "refused requests must not reach exposition"
+                );
+                "unauthorized"
+            }
+            StatusCode::OK => {
+                assert_eq!(
+                    body, "gents_up 1\n",
+                    "accepted request must reach exposition"
+                );
+                "metrics"
+            }
+            other => panic!("unexpected scrape status {other}"),
+        };
+        case.check(decision.to_owned());
     }
 }
 

@@ -12,20 +12,11 @@ require mathlib from git
 
 def proofRoots : Array Lean.Name := #[
   `Proofs,
-  `Proofs.Conformance.HttpAccess,
-  `Proofs.Conformance.MetricsScrapeAccess,
   `Proofs.Conformance.ClientObservationOrdering,
   `Proofs.Conformance.ClientSessionLoad,
   `Proofs.Conformance.RuntimeConnectionObservation,
-  `Proofs.Conformance.RuntimeConnectionBackoff,
-  `Proofs.Conformance.RenewalCleanup,
-  `Proofs.Conformance.RenewalRetry,
-  `Proofs.Conformance.PackSourceSelection,
-  `Proofs.Conformance.PackInstallVariables,
-  `Proofs.Conformance.PackInstallUpgrade,
   `Proofs.Conformance.PluginDelete,
   `Proofs.Conformance.ClientOptimisticSend,
-  `Proofs.Conformance.JobRead,
   `Proofs.Conformance.GoalClientDelivery,
   `Proofs.Conformance.GoalSessionObservationConformance,
   `Proofs.Conformance.EditorUndo,
@@ -39,8 +30,7 @@ def proofRoots : Array Lean.Name := #[
   `Proofs.Conformance.ClientAuthorityRestart,
   `Proofs.Conformance.EvalRequestOutcome,
   `Proofs.Conformance.ToolArgumentFailure,
-  `Proofs.Conformance.ResponsesTermination,
-  `Proofs.Conformance.NativeSpawn]
+  `Proofs.Conformance.ResponsesTermination]
 
 @[default_target]
 target importClosure pkg : Unit := Job.async do

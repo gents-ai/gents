@@ -224,54 +224,38 @@ pub fn escape_values(value: &mut serde_json::Value) {
 #[cfg(test)]
 mod install_variable_conformance {
     use super::{inspect_install_variables, resolve_install_variable, resolve_upgrade_variable};
-    use serde_json::Value;
 
     #[test]
     fn upgrade_variable_precedence_matches_the_executable_model() {
-        let output = gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.PackInstallUpgrade:olean",
-            "Proofs/Conformance/PackInstallUpgrade.lean",
-        )
-        .unwrap();
-        let cases: Vec<Value> = serde_json::from_str(&output).unwrap();
-        assert_eq!(cases.len(), 4);
-        for case in cases {
-            let previous = case["previous"].as_str().map(str::to_owned);
-            let supplied = case["supplied"].as_str().map(str::to_owned);
-            assert_eq!(
-                resolve_upgrade_variable(previous, supplied),
-                case["result"].as_str().map(str::to_owned)
-            );
-        }
+        gents_lean_vocab::families::pack_install_upgrade_upgrade::replay(|input| {
+            resolve_upgrade_variable(input.previous.clone(), input.supplied.clone())
+        });
     }
 
     #[test]
     fn variable_precedence_matches_the_executable_model() {
-        let output = gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.PackInstallVariables:olean",
-            "Proofs/Conformance/PackInstallVariables.lean",
-        )
-        .unwrap();
-        let cases: Vec<Value> = serde_json::from_str(&output).unwrap();
-        assert_eq!(cases.len(), 72);
-        for case in cases {
-            let nested = |key: &str| {
-                case[key]["present"]
-                    .as_bool()
-                    .unwrap()
-                    .then(|| case[key]["value"].as_str().map(str::to_owned))
-            };
-            let actual = resolve_install_variable(
-                case["dependency"].as_bool().unwrap(),
-                case["installed"].as_bool().unwrap(),
-                nested("previous"),
-                nested("override"),
-                case["ambient"].as_str().map(str::to_owned),
-            );
-            assert_eq!(actual, nested("result"), "{case}");
-        }
+        use gents_lean_vocab::families::pack_install_variables_install_variables::{
+            self, NestedValue,
+        };
+        let nested = |value: &NestedValue| value.present.then(|| value.value.clone());
+        pack_install_variables_install_variables::replay(|input| {
+            match resolve_install_variable(
+                input.dependency,
+                input.installed,
+                nested(&input.previous),
+                nested(&input.override_value),
+                input.ambient.clone(),
+            ) {
+                Some(value) => NestedValue {
+                    present: true,
+                    value,
+                },
+                None => NestedValue {
+                    present: false,
+                    value: None,
+                },
+            }
+        });
     }
 
     #[test]

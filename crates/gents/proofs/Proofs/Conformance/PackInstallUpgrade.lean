@@ -1,12 +1,21 @@
 import Proofs.Documents.Configuration
-import Proofs.Conformance.ContractTypes
+import Proofs.Conformance.Family
 
-open Configuration Conformance.Contracts
+namespace Conformance.PackInstallUpgrade
 
-def main : IO Unit := do
-  let cases := [none, some "old"].flatMap fun previous =>
-    [none, some "new"].map fun supplied =>
-      "{\"previous\":" ++ jsonOptionalString previous ++
-      ",\"supplied\":" ++ jsonOptionalString supplied ++
-      ",\"result\":" ++ jsonOptionalString (resolvePackUpgradeVariable previous supplied) ++ "}"
-  IO.println (jsonArray cases)
+open Lean Configuration
+
+structure UpgradeInput where
+  previous : Option String
+  supplied : Option String
+  deriving ToJson
+
+@[conformance_family]
+def upgrade : Conformance.Family UpgradeInput (Option String) where
+  inputs :=
+    ([none, some "old"] : List (Option String)).flatMap fun previous =>
+      ([none, some "new"] : List (Option String)).map fun supplied =>
+        { previous, supplied }
+  model := fun i => resolvePackUpgradeVariable i.previous i.supplied
+
+end Conformance.PackInstallUpgrade

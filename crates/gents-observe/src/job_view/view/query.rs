@@ -60,64 +60,64 @@ pub async fn get(access: &ConfigAccess, input: JobViewInput) -> Result<JobView, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
-
-    fn cases() -> Value {
-        let output = gents_lean_contract::run_prepared_generator(
-            &gents_lean_contract::proofs_dir().unwrap(),
-            "Proofs.Conformance.JobRead:olean",
-            "Proofs/Conformance/JobRead.lean",
-        )
-        .unwrap();
-        serde_json::from_str(&output).unwrap()
-    }
 
     #[test]
     fn an_absent_or_empty_state_set_keeps_every_state() {
-        let cases = cases();
-        let rows = cases["filters"].as_array().unwrap();
-        assert!(!rows.is_empty());
-        for row in rows {
-            let states = serde_json::from_value(row["states"].clone()).unwrap();
+        gents_lean_vocab::families::job_read_filters::replay(|input| {
+            let states = input.states.as_ref().map(|states| {
+                states
+                    .iter()
+                    .map(|s| serde_json::from_value(serde_json::json!(s)).unwrap())
+                    .collect()
+            });
             let filter = job_filter(JobListInput {
                 states,
                 ..Default::default()
             });
             let StateFilter::States(actual) = filter.state;
-            assert_eq!(
-                serde_json::to_value(actual).unwrap(),
-                row["expected"],
-                "{row}"
-            );
-        }
+            serde_json::from_value(serde_json::to_value(actual).unwrap()).unwrap()
+        });
     }
 
     #[test]
     fn a_view_names_its_row_by_address_or_doc_id_alone() {
-        let cases = cases();
-        let rows = cases["selectors"].as_array().unwrap();
-        assert!(!rows.is_empty());
-        for row in rows {
+        use gents_lean_vocab::families::job_read_selectors::SelectorOutput;
+        gents_lean_vocab::families::job_read_selectors::replay(|input| {
             let input = JobViewInput {
-                address: serde_json::from_value(row["address"].clone()).unwrap(),
-                row_doc_id: serde_json::from_value(row["row_doc_id"].clone()).unwrap(),
+                address: input.address.clone(),
+                row_doc_id: input.row_doc_id.clone(),
                 ..Default::default()
             };
-            let actual = match job_key(input) {
+            match job_key(input) {
                 Ok(JobKey::Address {
                     session_id,
                     tool_call_id,
-                }) => {
-                    json!({"kind": "address", "session_id": session_id, "tool_call_id": tool_call_id})
-                }
-                Ok(JobKey::RowDocId(row_doc_id)) => {
-                    json!({"kind": "row", "row_doc_id": row_doc_id})
-                }
-                Err(JobQueryError::InvalidAddress) => json!({"kind": "invalid_address"}),
-                Err(JobQueryError::InvalidSelector) => json!({"kind": "invalid_selector"}),
+                }) => SelectorOutput {
+                    kind: "address".into(),
+                    session_id: Some(session_id),
+                    tool_call_id: Some(tool_call_id),
+                    row_doc_id: None,
+                },
+                Ok(JobKey::RowDocId(row_doc_id)) => SelectorOutput {
+                    kind: "row".into(),
+                    session_id: None,
+                    tool_call_id: None,
+                    row_doc_id: Some(row_doc_id),
+                },
+                Err(JobQueryError::InvalidAddress) => SelectorOutput {
+                    kind: "invalid_address".into(),
+                    session_id: None,
+                    tool_call_id: None,
+                    row_doc_id: None,
+                },
+                Err(JobQueryError::InvalidSelector) => SelectorOutput {
+                    kind: "invalid_selector".into(),
+                    session_id: None,
+                    tool_call_id: None,
+                    row_doc_id: None,
+                },
                 Err(error) => panic!("{error}"),
-            };
-            assert_eq!(actual, row["expected"], "{row}");
-        }
+            }
+        });
     }
 }

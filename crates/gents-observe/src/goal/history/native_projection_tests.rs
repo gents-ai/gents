@@ -3,46 +3,10 @@ use crate::goal::test_helpers::grant_node_permissions;
 use crate::test_support::doubles::NativeReader;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use std::io::Write;
-
-fn model(facts: &[ReuseFacts]) -> Vec<bool> {
-    let mut source = tempfile::Builder::new().suffix(".lean").tempfile().unwrap();
-    let input = serde_json::to_string(&serde_json::to_string(facts).unwrap()).unwrap();
-    write!(source, "import Proofs.Automation.GoalAutomation.HistoryProjection\ndef main : IO Unit := do\n  let input ← IO.ofExcept (Lean.Json.parse {input})\n  let result ← IO.ofExcept (GoalAutomation.HistoryProjection.evaluate input)\n  IO.println result.compress\n").unwrap();
-    let output = gents_lean_contract::run_prepared_generator(
-        &gents_lean_contract::proofs_dir().unwrap(),
-        "Proofs.Automation.GoalAutomation.HistoryProjection:olean",
-        source.path().to_str().unwrap(),
-    )
-    .unwrap();
-    serde_json::from_str(output.trim()).unwrap()
-}
-
-#[test]
-fn native_projection_reuse_follows_the_executed_model() {
-    let facts = (0..4)
-        .flat_map(|parent_count| {
-            [false, true]
-                .into_iter()
-                .flat_map(move |metadata_complete| {
-                    [false, true]
-                        .into_iter()
-                        .map(move |assignment_written| ReuseFacts {
-                            parent_count,
-                            metadata_complete,
-                            assignment_written,
-                        })
-                })
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        facts.iter().map(ReuseFacts::can_reuse).collect::<Vec<_>>(),
-        model(&facts)
-    );
-}
 
 #[nuclei::test]
 async fn native_goal_projection_matches_full_history_with_fewer_reconstructions() {
+    gents_lean_vocab::snapshot().await;
     let signed_home = gents_documents::test_support::SignedHome::start(
         "goal-history-projection",
         crate::lifecycle_hooks::composition(),
@@ -122,11 +86,30 @@ async fn native_goal_projection_matches_full_history_with_fewer_reconstructions(
         })
     }).await.unwrap();
     node.shutdown().await.expect("node shutdown");
-    let native = facts.iter().map(ReuseFacts::can_reuse).collect::<Vec<_>>();
-    assert_eq!(
-        native,
-        nuclei::task::spawn_blocking(move || model(&facts)).await
-    );
+    let mut modeled = Vec::new();
+    for case in gents_lean_vocab::families::history_projection_reuse::cases() {
+        let fact = ReuseFacts {
+            parent_count: usize::try_from(case.input.parent_count).unwrap(),
+            metadata_complete: case.input.metadata_complete,
+            assignment_written: case.input.assignment_written,
+        };
+        case.check(fact.can_reuse());
+        modeled.push((
+            fact.parent_count,
+            fact.metadata_complete,
+            fact.assignment_written,
+        ));
+    }
+    for fact in &facts {
+        assert!(
+            modeled.contains(&(
+                fact.parent_count,
+                fact.metadata_complete,
+                fact.assignment_written,
+            )),
+            "observed fact outside modeled reuse domain: {fact:?}"
+        );
+    }
     if let Some(path) = std::env::var_os("GENTS_GOAL_HISTORY_PROFILE") {
         nuclei::fs::write(path, serde_json::to_vec_pretty(&profile).unwrap())
             .await

@@ -73,37 +73,33 @@ async fn foreign_pack_install_cannot_take_over_or_orphan_owned_documents() {
 
 #[test]
 fn install_source_selection_matches_lean() {
-    let raw = gents_lean_contract::run_prepared_generator(
-        &gents_lean_contract::proofs_dir().unwrap(),
-        "Proofs.Conformance.PackSourceSelection:olean",
-        "Proofs/Conformance/PackSourceSelection.lean",
-    )
-    .unwrap();
-    let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
-    assert_eq!(cases.len(), 12);
-    let source = |value: &serde_json::Value| match value.as_str() {
+    let registry = || PackSource::Registry {
+        namespace: "acme".into(),
+        name: "demo".into(),
+        version: "1.0.0".into(),
+        artifact_digest: "a".repeat(64),
+    };
+    let source = |value: Option<&str>| match value {
         None => None,
         Some("installed") => Some(PackSource::Installed),
         Some("store") => Some(PackSource::Store),
-        Some("registry") => Some(PackSource::Registry {
-            namespace: "acme".into(),
-            name: "demo".into(),
-            version: "1.0.0".into(),
-            artifact_digest: "a".repeat(64),
-        }),
+        Some("registry") => Some(registry()),
         _ => panic!("unexpected modeled source"),
     };
-    for case in cases {
-        assert_eq!(
-            select_install_source(
-                case["same_digest"].as_bool().unwrap(),
-                source(&case["prior"]).as_ref(),
-                source(&case["proposed"]).as_ref()
-            ),
-            source(&case["selected"]),
-            "{case}"
-        );
-    }
+    let name = |src: Option<PackSource>| match src {
+        None => None,
+        Some(PackSource::Installed) => Some("installed".to_owned()),
+        Some(PackSource::Store) => Some("store".to_owned()),
+        Some(src) if src == registry() => Some("registry".to_owned()),
+        other => panic!("unexpected selected source {other:?}"),
+    };
+    gents_lean_vocab::families::pack_source_selection_selection::replay(|input| {
+        name(select_install_source(
+            input.same_digest,
+            source(input.prior.as_deref()).as_ref(),
+            source(input.proposed.as_deref()).as_ref(),
+        ))
+    });
 }
 
 #[test]
