@@ -4,7 +4,7 @@ use gents_documents::test_support::AdmitAllProfiles;
 use gents_protocol::background_completion::CompletionDelivery;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::session::{
-    KeepReason, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
+    ClosedSession, KeepReason, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
 };
 use gents_protocol::session::{SessionFork, SessionProvenance};
 use gents_protocol::tool_call::ToolCallState;
@@ -1117,12 +1117,16 @@ async fn a_removal_takes_only_closed_sessions_and_everything_filed_under_them() 
             .await;
         }
     }
-    let named = ["gone", "open", "busy"].map(str::to_owned);
-
     let closed = super::close_finished(&home.user_access, &input, &["gone".into(), "busy".into()])
         .await
         .unwrap();
     assert_eq!(closed.len(), 2, "{closed:?}");
+    let mut named = closed;
+    named.push(ClosedSession {
+        session_id: "open".to_owned(),
+        session_doc_id: session_doc_id(&home, "open").await,
+        closing: None,
+    });
     file(
         &home,
         "busy",
@@ -1149,6 +1153,7 @@ async fn a_removal_takes_only_closed_sessions_and_everything_filed_under_them() 
     assert_eq!(count(&home, "AgentRequest").await, 10);
     assert_eq!(count(&home, "AgentSessionInterrupt").await, 3);
 
+    super::reopen(&home.user_access, &named).await.unwrap();
     let markers = home
         .user_access
         .execute("{ AgentSessionInterrupt { generation } }")
@@ -1242,13 +1247,94 @@ async fn an_interrupted_removal_is_finished_by_the_next_run() {
     let closed = super::close_finished(&home.user_access, &input, &named)
         .await
         .unwrap();
-    assert_eq!(closed, ["half"]);
+    let closed_ids: Vec<&str> = closed
+        .iter()
+        .map(|session| session.session_id.as_str())
+        .collect();
+    assert_eq!(closed_ids, ["half"]);
     let removal =
-        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &named)
+        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &closed)
             .await
             .unwrap();
     assert_eq!(removal.removed, ["half"]);
     for collection in ["AgentSession", "AgentRequest", "AgentSessionInterrupt"] {
         assert_eq!(count(&home, collection).await, 0, "{collection}");
     }
+}
+
+#[nuclei::test(threads = 2)]
+async fn only_the_closing_that_stands_removes_or_reopens() {
+    let home = AgentHome::start("retention-removal-closing").await;
+    let node = ConfigAccess::local_as(
+        home.store.node.clone(),
+        home.node_did().parse().expect("node DID"),
+    );
+    let input = input(&home);
+    let node_did = home.node_did();
+    create_session(&home, "twice", &old()).await;
+    let doc = session_doc_id(&home, "twice").await;
+    let doc = doc.as_str();
+    home.agent_access
+        .transact_write("test.retention.marker", |txn| {
+            Box::pin(async move {
+                crate::session::interrupt_marker::create_in_txn(txn, doc, node_did, "twice").await
+            })
+        })
+        .await
+        .expect("create interrupt marker");
+    file(
+        &home,
+        "twice",
+        ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+        json!({
+            "request_id": "twice-0",
+            "purpose": "normal",
+            "requester_did": home.user.did(),
+            "content": "done",
+            "lifecycle_state": "completed",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await;
+    let named = ["twice".to_owned()];
+    let first = super::close_finished(&home.user_access, &input, &named)
+        .await
+        .unwrap();
+    let second = super::close_finished(&home.user_access, &input, &named)
+        .await
+        .unwrap();
+    let removal =
+        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &first)
+            .await
+            .unwrap();
+    assert!(removal.removed.is_empty(), "{removal:?}");
+    assert_eq!(removal.kept, ["twice"]);
+    let markers = || {
+        home.user_access
+            .execute("{ AgentSessionInterrupt { generation } }")
+    };
+    super::reopen(&home.user_access, &first).await.unwrap();
+    let closed = markers().await.unwrap();
+    assert!(
+        closed["data"]["AgentSessionInterrupt"][0]["generation"]
+            .as_i64()
+            .unwrap()
+            < 0,
+        "the earlier closing does not open: {closed}"
+    );
+    super::reopen(&home.user_access, &second).await.unwrap();
+    let opened = markers().await.unwrap();
+    assert!(
+        opened["data"]["AgentSessionInterrupt"][0]["generation"]
+            .as_i64()
+            .unwrap()
+            >= 0,
+        "the standing closing opens: {opened}"
+    );
+    let removal =
+        crate::operations::removal::remove_closed(&home.user_access, &node, &input, &second)
+            .await
+            .unwrap();
+    assert!(removal.removed.is_empty(), "{removal:?}");
+    assert_eq!(removal.kept, ["twice"]);
 }

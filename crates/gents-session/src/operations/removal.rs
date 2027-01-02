@@ -6,7 +6,7 @@ use gents_protocol::graphql::{
     escape_graphql_string, validate_collection_identifier, validate_graphql_name,
 };
 use gents_protocol::operations::session::{
-    RetentionPlanInput, SessionOperationError, SessionRemoval, SessionRemovalInput,
+    ClosedSession, RetentionPlanInput, SessionOperationError, SessionRemoval, SessionRemovalInput,
     SESSION_REMOVAL_PATH,
 };
 use gents_protocol::schemas;
@@ -36,14 +36,12 @@ fn filed_under(parent: &str) -> Vec<(&'static str, String)> {
 }
 
 /// `caller` decides and lists, so its own rights bound the removal; `node`
-/// holds the permission to purge. Kept sessions are opened again first. The
-/// node runs one removal at a time: a session opened late would take a request
-/// that another removal then loses.
+/// holds the permission to purge and reads every marker.
 pub async fn remove_closed(
     caller: &ConfigAccess,
     node: &ConfigAccess,
     input: &RetentionPlanInput,
-    session_ids: &[String],
+    sessions: &[ClosedSession],
 ) -> Result<SessionRemoval, SessionOperationError> {
     let confirmed = caller
         .transact_readonly("session.confirm_removal", |txn| {
@@ -53,12 +51,11 @@ pub async fn remove_closed(
                 };
                 let mut named = Vec::new();
                 for session in decided {
-                    if session_ids.contains(&session.row.session_id) {
-                        let open =
-                            crate::session::interrupt_marker::read_in_txn(txn, &session.doc_id)
-                                .await?
-                                .is_some();
-                        named.push((session.doc_id, session.row, open));
+                    if let Some(closed) = sessions
+                        .iter()
+                        .find(|named| named.session_doc_id == session.doc_id)
+                    {
+                        named.push((closed.clone(), session.row.delete));
                     }
                 }
                 Ok(Some(named))
@@ -70,40 +67,36 @@ pub async fn remove_closed(
             node_did: input.node_did.clone(),
         })?;
     let mut removal = SessionRemoval::default();
-    let mut closed = Vec::new();
-    let mut kept = Vec::new();
-    for (doc_id, row, open) in confirmed {
-        // The caller may see no guard because it may not read it; the node reads every one.
-        if open || !row.delete || open_for_node(node, &doc_id).await? {
-            kept.push(doc_id);
-            removal.kept.push(row.session_id);
-        } else {
-            closed.push((doc_id, row.session_id));
+    for (session, delete) in confirmed {
+        if !delete || !may_remove(node, &session).await? {
+            removal.kept.push(session.session_id);
+            continue;
         }
-    }
-    super::retention::reopen(caller, &kept).await?;
-    for (doc_id, session_id) in closed {
-        let session = [doc_id];
+        let doc_id = [session.session_doc_id];
         // The session goes last: while it exists, an interrupted removal finds its rest again.
-        purge_under(caller, node, schemas::AGENT_SESSION_NAME, &session)
+        purge_under(caller, node, schemas::AGENT_SESSION_NAME, &doc_id)
             .await
             .map_err(SessionOperationError::passthrough)?;
-        node.purge_documents(schemas::AGENT_SESSION_NAME, &session)
+        node.purge_documents(schemas::AGENT_SESSION_NAME, &doc_id)
             .await
             .map_err(SessionOperationError::passthrough_error)?;
-        removal.removed.push(session_id);
+        removal.removed.push(session.session_id);
     }
     Ok(removal)
 }
 
-async fn open_for_node(
+async fn may_remove(
     node: &ConfigAccess,
-    session_doc_id: &str,
+    session: &ClosedSession,
 ) -> Result<bool, SessionOperationError> {
     node.transact_readonly("session.confirm_closed", |txn| {
         Box::pin(async move {
-            let marker = crate::session::interrupt_marker::read_in_txn(txn, session_doc_id).await?;
-            Ok::<_, anyhow::Error>(marker.is_some())
+            crate::session::interrupt_marker::may_remove_in_txn(
+                txn,
+                &session.session_doc_id,
+                session.closing,
+            )
+            .await
         })
     })
     .await
@@ -126,7 +119,7 @@ pub async fn remove(
             let request = SessionRemovalInput {
                 node_did: input.node_did.clone(),
                 older_than_secs: input.older_than_secs,
-                session_ids: closed,
+                sessions: closed.clone(),
             };
             answer = gents_store::config_client::post_runtime_json(
                 endpoint,
@@ -137,6 +130,11 @@ pub async fn remove(
             .await
             .map_err(SessionOperationError::passthrough_error)?;
         }
+        let own: Vec<_> = closed
+            .into_iter()
+            .filter(|session| answer.kept.contains(&session.session_id))
+            .collect();
+        super::retention::reopen(access, &own).await?;
         let kept = group.iter().filter(|id| !answer.removed.contains(id));
         total.kept.extend(kept.cloned());
         total.removed.extend(answer.removed);

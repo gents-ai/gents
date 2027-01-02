@@ -142,39 +142,62 @@ fn is_open(marker: &InterruptMarker) -> bool {
     marker.generation >= 0
 }
 
-/// A closed marker holds its generation as a negative number and turns back
-/// into it (`InterruptGeneration.toggleClosed`). A deleted one never could.
-fn toggle_closed(generation: i64) -> i64 {
-    -1 - generation
+/// Every closing has its own negative number, and a later one replaces it
+/// (`InterruptGeneration.close`).
+fn close(stored: i64) -> i64 {
+    if stored >= 0 {
+        -1 - stored
+    } else {
+        stored - 1
+    }
 }
 
-/// Closes a finished session before its removal. The caller confirms
-/// afterwards that no request slipped in before it. `false`: nothing to close.
-pub async fn close_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
-    let marker = read_stored_in_txn(txn, session_doc_id).await?;
-    let Some(marker) = marker.filter(is_open) else {
+fn reopen(stored: i64, closing: i64) -> Option<i64> {
+    (stored == closing && stored < 0).then_some(-stored)
+}
+
+/// Closes a session before its removal and returns the number of this closing.
+/// `None`: the actor can close no marker.
+pub async fn close_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<Option<i64>> {
+    let Some(marker) = read_stored_in_txn(txn, session_doc_id).await? else {
+        return Ok(None);
+    };
+    let closing = close(marker.generation);
+    let written = write_in_txn(txn, &marker, serde_json::json!({ "generation": closing })).await?;
+    Ok(written.then_some(closing))
+}
+
+/// Opens a session again that this closing closed.
+pub async fn reopen_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    closing: i64,
+) -> Result<bool> {
+    let Some((marker, generation)) = read_stored_in_txn(txn, session_doc_id)
+        .await?
+        .and_then(|marker| reopen(marker.generation, closing).map(|g| (marker, g)))
+    else {
         return Ok(false);
     };
     write_in_txn(
         txn,
         &marker,
-        serde_json::json!({ "generation": toggle_closed(marker.generation) }),
+        serde_json::json!({ "generation": generation }),
     )
     .await
 }
 
-/// Opens a session again whose removal found a request that slipped in.
-pub async fn reopen_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<bool> {
-    let marker = read_stored_in_txn(txn, session_doc_id).await?;
-    let Some(marker) = marker.filter(|marker| !is_open(marker)) else {
-        return Ok(false);
-    };
-    write_in_txn(
-        txn,
-        &marker,
-        serde_json::json!({ "generation": toggle_closed(marker.generation) }),
-    )
-    .await
+/// Whether a run may remove the session: its closing stands, or the marker is
+/// already gone. Only a reader of every marker may ask.
+pub async fn may_remove_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    closing: Option<i64>,
+) -> Result<bool> {
+    Ok(match read_stored_in_txn(txn, session_doc_id).await? {
+        None => true,
+        Some(marker) => !is_open(&marker) && closing == Some(marker.generation),
+    })
 }
 
 /// Reads the marker filed under the session `(node_did, session_id)`, by its
@@ -456,10 +479,10 @@ mod tests {
                     Box::pin(super::close_in_txn(txn, session))
                 })
         };
-        let reopened = || {
+        let reopened = |closing: i64| {
             home.user_access
                 .transact_signed_conflict_rebuild("test.marker.reopen", move |txn| {
-                    Box::pin(super::reopen_in_txn(txn, session))
+                    Box::pin(super::reopen_in_txn(txn, session, closing))
                 })
         };
         let required = || {
@@ -471,8 +494,9 @@ mod tests {
 
         required().await.unwrap();
         for round in 0..2 {
-            assert!(closed().await.unwrap(), "{round}");
-            assert!(!closed().await.unwrap(), "{round}");
+            let first = closed().await.unwrap().expect("closed");
+            let closing = closed().await.unwrap().expect("closed again");
+            assert!(closing < first);
             let refused = required().await.unwrap_err().to_string();
             assert!(refused.contains("takes no new messages"), "{refused}");
             let refused = crate::operations::request::send(
@@ -490,8 +514,9 @@ mod tests {
             .expect_err("a closed session refuses a message");
             let refused = format!("{:#}", anyhow::Error::from(refused));
             assert!(refused.contains("takes no new messages"), "{refused}");
-            assert!(reopened().await.unwrap(), "{round}");
-            assert!(!reopened().await.unwrap(), "{round}");
+            assert!(!reopened(first).await.unwrap());
+            assert!(reopened(closing).await.unwrap());
+            assert!(!reopened(closing).await.unwrap());
             required().await.unwrap();
         }
         let second = ClaimedRequest::client_signed(&home, &home.binding)
@@ -510,13 +535,12 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_marker_refuses_claims_as_lean_decides() {
-        use gents_lean_vocab::families::interrupt_generation_claim_closed_claim as family;
+    fn closing_and_opening_match_lean() {
+        use gents_lean_vocab::families::interrupt_generation_claim_closing as family;
         family::replay(|input| {
-            let open = i64::try_from(input.generation).expect("small generation");
             let marker = InterruptMarker {
                 doc_id: "marker".into(),
-                generation: (0..input.toggles).fold(open, |stored, _| super::toggle_closed(stored)),
+                generation: input.stored,
                 interrupted_at: None,
             };
             let read = if super::is_open(&marker) {
@@ -525,6 +549,8 @@ mod tests {
                 SessionMarker::Unreadable
             };
             family::Output {
+                closed: super::close(input.stored),
+                reopened: super::reopen(input.stored, input.closing),
                 recorded: claim_record(&read, false)
                     .map(|generation| u64::try_from(generation).expect("generations count up")),
             }

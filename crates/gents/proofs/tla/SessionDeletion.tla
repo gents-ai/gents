@@ -5,8 +5,11 @@
 (***************************************************************************
 A session is deleted by listing it, closing its guard document (the mark),
 checking again, then removing every child row and request row, and the
-session last. Several deleters may run at once; the node lets one at a time
-check and remove, and opens a kept session before the next may check.
+session last. Several deleters may run at once. Each closing replaces the
+one before, and only the deleter whose closing still stands may remove the
+session or open it again. A deleter that finds its closing replaced leaves
+the session to the other one: a run goes through its list once and does not
+start over.
 Requests arrive, claim, write children and finish concurrently, and the
 deleter may crash and restart. MayGo stands for the Lean retention decision.
 A request reads the guard document by id, so a mark that commits first aborts
@@ -20,11 +23,11 @@ EXTENDS Naturals
 
 CONSTANTS Requests, Deleters, MaxCrashes, RemoveWithoutConfirm,
           ResumeWithoutConfirm, ClientIgnoresMark, SessionBeforeChildren,
-          NoRestart, NoRemovalLock, ClientReopens
+          NoRestart, ReopenAnyClosing, ConfirmAnyClosing
 
-VARIABLES session, request, child, deleter, lock, crashes, lost, lateAccept
+VARIABLES session, request, child, deleter, closer, crashes, lost, lateAccept
 
-vars == <<session, request, child, deleter, lock, crashes, lost, lateAccept>>
+vars == <<session, request, child, deleter, closer, crashes, lost, lateAccept>>
 
 MayGo == \A r \in Requests : request[r] \notin {"pending", "running"}
 
@@ -33,12 +36,10 @@ Init ==
   /\ request = [r \in Requests |-> "none"]
   /\ child = [r \in Requests |-> 0]
   /\ deleter = [d \in Deleters |-> "idle"]
-  /\ lock = "free"
+  /\ closer = "none"
   /\ crashes = 0
   /\ lost = FALSE
   /\ lateAccept = FALSE
-
-Release(d) == lock' = IF lock = d THEN "free" ELSE lock
 
 Goto(d, state) == deleter' = [deleter EXCEPT ![d] = state]
 
@@ -47,50 +48,43 @@ List(d) ==
   /\ session \in {"open", "marked"}
   /\ MayGo
   /\ Goto(d, "marking")
-  /\ UNCHANGED <<session, request, child, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, request, child, closer, crashes, lost, lateAccept>>
 
 ReadForMark(d) ==
   /\ deleter[d] = "marking"
   /\ Goto(d, IF session # "gone" /\ MayGo THEN "committing" ELSE "idle")
-  /\ UNCHANGED <<session, request, child, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, request, child, closer, crashes, lost, lateAccept>>
 
 Mark(d) ==
   /\ deleter[d] = "committing"
   /\ session' = IF session = "open" THEN "marked" ELSE session
+  /\ closer' = IF session = "gone" THEN closer ELSE d
   /\ Goto(d, CASE session = "gone" -> "idle"
-               [] RemoveWithoutConfirm -> "waitingToRemove"
-               [] OTHER -> "waiting")
-  /\ UNCHANGED <<request, child, lock, crashes, lost, lateAccept>>
-
-Enter(d) ==
-  /\ deleter[d] \in {"waiting", "waitingToRemove"}
-  /\ NoRemovalLock \/ lock = "free"
-  /\ lock' = IF NoRemovalLock THEN lock ELSE d
-  /\ Goto(d, IF deleter[d] = "waiting" THEN "confirming" ELSE "removing")
-  /\ UNCHANGED <<session, request, child, crashes, lost, lateAccept>>
+               [] RemoveWithoutConfirm -> "removing"
+               [] OTHER -> "confirming")
+  /\ UNCHANGED <<request, child, crashes, lost, lateAccept>>
 
 Confirm(d) ==
   /\ deleter[d] = "confirming"
-  /\ IF session # "marked"
-     THEN Goto(d, "idle") /\ Release(d)
-     ELSE IF MayGo
-          THEN Goto(d, "removing") /\ UNCHANGED lock
-          ELSE /\ Goto(d, "reopening")
-               /\ IF ClientReopens THEN Release(d) ELSE UNCHANGED lock
-  /\ UNCHANGED <<session, request, child, crashes, lost, lateAccept>>
+  /\ Goto(d, CASE session # "marked" -> "idle"
+               [] closer # d /\ ~ConfirmAnyClosing -> "yielded"
+               [] MayGo -> "removing"
+               [] OTHER -> "reopening")
+  /\ UNCHANGED <<session, request, child, closer, crashes, lost, lateAccept>>
 
 Reopen(d) ==
   /\ deleter[d] = "reopening"
-  /\ session' = IF session = "marked" THEN "open" ELSE session
+  /\ session' = IF session = "marked" /\ (closer = d \/ ReopenAnyClosing)
+                THEN "open"
+                ELSE session
   /\ Goto(d, "idle")
-  /\ Release(d)
-  /\ UNCHANGED <<request, child, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<request, child, closer, crashes, lost, lateAccept>>
 
 RemoveChild(d, r) ==
   /\ deleter[d] = "removing"
   /\ child[r] > 0
   /\ child' = [child EXCEPT ![r] = 0]
-  /\ UNCHANGED <<session, request, deleter, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, request, deleter, closer, crashes, lost, lateAccept>>
 
 RemoveRequest(d, r) ==
   /\ deleter[d] = "removing"
@@ -98,7 +92,7 @@ RemoveRequest(d, r) ==
   /\ request[r] \in {"pending", "running", "done"}
   /\ request' = [request EXCEPT ![r] = "removed"]
   /\ lost' = (lost \/ request[r] \in {"pending", "running"})
-  /\ UNCHANGED <<session, child, deleter, lock, crashes, lateAccept>>
+  /\ UNCHANGED <<session, child, deleter, closer, crashes, lateAccept>>
 
 RemoveSession(d) ==
   /\ deleter[d] = "removing"
@@ -107,54 +101,56 @@ RemoveSession(d) ==
         /\ (\A r \in Requests : request[r] \in {"none", "removed"}) ) )
   /\ session' = "gone"
   /\ Goto(d, "idle")
-  /\ Release(d)
-  /\ UNCHANGED <<request, child, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<request, child, closer, crashes, lost, lateAccept>>
 
 Crash(d) ==
-  /\ deleter[d] \notin {"idle", "stopped"}
+  /\ deleter[d] \notin {"idle", "stopped", "yielded"}
   /\ crashes < MaxCrashes
   /\ Goto(d, "stopped")
-  /\ Release(d)
   /\ crashes' = crashes + 1
-  /\ UNCHANGED <<session, request, child, lost, lateAccept>>
+  /\ UNCHANGED <<session, request, child, closer, lost, lateAccept>>
 
 Restart(d) ==
   /\ deleter[d] = "stopped"
   /\ ~NoRestart
   /\ Goto(d, CASE session # "marked" -> "idle"
-               [] ResumeWithoutConfirm -> "waitingToRemove"
-               [] OTHER -> "waiting")
-  /\ UNCHANGED <<session, request, child, lock, crashes, lost, lateAccept>>
+               [] ResumeWithoutConfirm -> "removing"
+               [] OTHER -> "confirming")
+  /\ UNCHANGED <<session, request, child, closer, crashes, lost, lateAccept>>
 
 Accept(r) ==
   /\ request[r] = "none"
   /\ (session = "open" \/ (session = "marked" /\ ClientIgnoresMark))
   /\ request' = [request EXCEPT ![r] = "pending"]
   /\ lateAccept' = (lateAccept \/ session = "marked")
-  /\ UNCHANGED <<session, child, deleter, lock, crashes, lost>>
+  /\ UNCHANGED <<session, child, deleter, closer, crashes, lost>>
 
 Claim(r) ==
   /\ request[r] = "pending"
   /\ session = "open"
   /\ request' = [request EXCEPT ![r] = "running"]
-  /\ UNCHANGED <<session, child, deleter, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, child, deleter, closer, crashes, lost, lateAccept>>
+
+Expire(r) ==
+  /\ request[r] = "pending"
+  /\ request' = [request EXCEPT ![r] = "done"]
+  /\ UNCHANGED <<session, child, deleter, closer, crashes, lost, lateAccept>>
 
 Write(r) ==
   /\ request[r] = "running"
   /\ child[r] = 0
   /\ child' = [child EXCEPT ![r] = 1]
-  /\ UNCHANGED <<session, request, deleter, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, request, deleter, closer, crashes, lost, lateAccept>>
 
 Finish(r) ==
   /\ request[r] = "running"
   /\ request' = [request EXCEPT ![r] = "done"]
-  /\ UNCHANGED <<session, child, deleter, lock, crashes, lost, lateAccept>>
+  /\ UNCHANGED <<session, child, deleter, closer, crashes, lost, lateAccept>>
 
 DeleterStep(d) ==
   \/ List(d)
   \/ ReadForMark(d)
   \/ Mark(d)
-  \/ Enter(d)
   \/ Confirm(d)
   \/ Reopen(d)
   \/ \E r \in Requests : RemoveChild(d, r)
@@ -165,6 +161,7 @@ DeleterStep(d) ==
 RequestStep ==
   \/ \E r \in Requests : Accept(r)
   \/ \E r \in Requests : Claim(r)
+  \/ \E r \in Requests : Expire(r)
   \/ \E r \in Requests : Write(r)
   \/ \E r \in Requests : Finish(r)
 
@@ -182,10 +179,9 @@ TypeOK ==
   /\ session \in {"open", "marked", "gone"}
   /\ request \in [Requests -> {"none", "pending", "running", "done", "removed"}]
   /\ child \in [Requests -> 0..1]
-  /\ deleter \in [Deleters -> {"idle", "marking", "committing", "waiting",
-                               "waitingToRemove", "confirming", "reopening",
-                               "removing", "stopped"}]
-  /\ lock \in Deleters \cup {"free"}
+  /\ deleter \in [Deleters -> {"idle", "marking", "committing", "confirming",
+                               "reopening", "removing", "stopped", "yielded"}]
+  /\ closer \in Deleters \cup {"none"}
   /\ crashes \in 0..MaxCrashes
   /\ lost \in BOOLEAN
   /\ lateAccept \in BOOLEAN

@@ -2,7 +2,7 @@ use gents::runtime::agent::DocumentRuntimeOptions;
 use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents_inference::test_support::scripted_backend::ScriptedBackend;
 use gents_protocol::operations::session::{
-    RetentionPlanInput, SessionRemoval, SessionRemovalInput, SESSION_REMOVAL_PATH,
+    ClosedSession, RetentionPlanInput, SessionRemoval, SessionRemovalInput, SESSION_REMOVAL_PATH,
 };
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
@@ -61,6 +61,20 @@ async fn sessions(access: &ConfigAccess) -> Vec<String> {
     ids
 }
 
+async fn document_id(access: &ConfigAccess, session_id: &str) -> String {
+    let answer = access
+        .execute(&format!(
+            r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(session_id)
+        ))
+        .await
+        .unwrap();
+    answer["data"]["AgentSession"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 #[nuclei::test]
 async fn the_administrator_removes_finished_sessions_through_the_running_node() {
     let backend = ScriptedBackend::start("default", vec![]).unwrap();
@@ -94,7 +108,11 @@ async fn the_administrator_removes_finished_sessions_through_the_running_node() 
     let request = SessionRemovalInput {
         node_did: home.home.node_did().to_owned(),
         older_than_secs: 0,
-        session_ids: vec!["removed".to_owned()],
+        sessions: vec![ClosedSession {
+            session_id: "removed".to_owned(),
+            session_doc_id: document_id(&home.home.user_access, "removed").await,
+            closing: None,
+        }],
     };
 
     let refused = outsider_endpoint
@@ -127,7 +145,7 @@ async fn the_administrator_removes_finished_sessions_through_the_running_node() 
         &home.home.user_access,
         &owner_endpoint,
         &plan,
-        &request.session_ids,
+        &["removed".to_owned()],
     )
     .await
     .unwrap();

@@ -97,19 +97,26 @@ pub struct RetentionPlan {
     pub sessions: Vec<RetentionPlanRow>,
 }
 
+pub struct ClosedSession {
+    pub session_id: String,
+    pub session_doc_id: String,
+    /// The number of the closing. None when an earlier run removed the marker.
+    pub closing: Option<i64>,
+}
+
 /// Asks for the removal of sessions the caller has closed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRemovalInput {
     pub node_did: String,
     pub older_than_secs: u64,
-    pub session_ids: Vec<String>,
+    pub sessions: Vec<ClosedSession>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRemoval {
     pub removed: Vec<String>,
-    /// Named, but in use again or still open; the node opened them again.
+    /// Named, but in use again, open or closed by another run; the caller opens its own again.
     pub kept: Vec<String>,
 }
 

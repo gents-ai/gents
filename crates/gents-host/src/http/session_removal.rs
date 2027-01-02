@@ -25,7 +25,6 @@ pub async fn remove(
         Ok((_, access)) => access,
         Err(response) => return *response,
     };
-    let _one_at_a_time = state.session_removal.lock().await;
     // The age is judged by this clock, so a caller's wrong clock removes nothing.
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return failure(
@@ -39,13 +38,8 @@ pub async fn remove(
         now: now.as_secs(),
         include_kept: true,
     };
-    match gents_session::operations::removal::remove_closed(
-        &caller,
-        &node,
-        &plan,
-        &input.session_ids,
-    )
-    .await
+    match gents_session::operations::removal::remove_closed(&caller, &node, &plan, &input.sessions)
+        .await
     {
         Ok(removal) => success(removal),
         Err(error) => refusal(error),

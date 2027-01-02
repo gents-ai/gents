@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use gents_protocol::background_completion::owes_completion_delivery;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::session::{
-    KeepReason, RetentionPlan, RetentionPlanInput, RetentionPlanRow, SessionOperationError,
+    ClosedSession, KeepReason, RetentionPlan, RetentionPlanInput, RetentionPlanRow,
+    SessionOperationError,
 };
 use gents_protocol::owed_delivery::{OwedSettlement, OwedSubject};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
@@ -145,7 +146,7 @@ pub async fn close_finished(
     access: &ConfigAccess,
     input: &RetentionPlanInput,
     session_ids: &[String],
-) -> Result<Vec<String>, SessionOperationError> {
+) -> Result<Vec<ClosedSession>, SessionOperationError> {
     access
         .transact_signed_conflict_rebuild("session.close_finished", |txn| {
             Box::pin(async move {
@@ -155,9 +156,14 @@ pub async fn close_finished(
                 let mut closed = Vec::new();
                 for session in decided {
                     if session.row.delete && session_ids.contains(&session.row.session_id) {
-                        crate::session::interrupt_marker::close_in_txn(txn, &session.doc_id)
-                            .await?;
-                        closed.push(session.row.session_id);
+                        let closing =
+                            crate::session::interrupt_marker::close_in_txn(txn, &session.doc_id)
+                                .await?;
+                        closed.push(ClosedSession {
+                            session_id: session.row.session_id,
+                            session_doc_id: session.doc_id,
+                            closing,
+                        });
                     }
                 }
                 Ok(Some(closed))
@@ -173,16 +179,23 @@ pub async fn close_finished(
 /// Opens sessions again that were closed for a removal that kept them.
 pub(super) async fn reopen(
     access: &ConfigAccess,
-    session_doc_ids: &[String],
+    sessions: &[ClosedSession],
 ) -> Result<(), SessionOperationError> {
-    if session_doc_ids.is_empty() {
+    if sessions.is_empty() {
         return Ok(());
     }
     access
         .transact_signed_conflict_rebuild("session.reopen", |txn| {
             Box::pin(async move {
-                for doc_id in session_doc_ids {
-                    crate::session::interrupt_marker::reopen_in_txn(txn, doc_id).await?;
+                for session in sessions {
+                    if let Some(closing) = session.closing {
+                        crate::session::interrupt_marker::reopen_in_txn(
+                            txn,
+                            &session.session_doc_id,
+                            closing,
+                        )
+                        .await?;
+                    }
                 }
                 Ok::<_, anyhow::Error>(())
             })
