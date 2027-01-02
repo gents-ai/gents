@@ -236,22 +236,9 @@ def read_report_summary(report, case_id):
 
 def slot_report(eval_home, run_id, spec):
     view = load(eval_home / "eval" / "runs" / run_id / "report.json")
-    report = view["report"]
-    run = report["run"]
-    for key, required in (("run_id", run_id), ("split", spec["split"]),
-                          ("seed_base", spec["seed_base"]), ("trials_per_case", 1)):
-        if run[key] != required:
-            raise ValueError(f"report {key} does not match the planned slot")
-    if run["definition"]["definition_id"] != spec["definition_id"]:
+    registry.validate_slot_report(view, run_id, spec)
+    if view["report"]["run"]["definition"]["definition_id"] != spec["definition_id"]:
         raise ValueError("report definition does not match the planned slot")
-    if len(report["cells"]) != 1 or report["cells"][0]["cell_id"] != "engineer":
-        raise ValueError("expected one engineer cell in the report")
-    cell = report["cells"][0]
-    if len(cell["slots"]) != 1:
-        raise ValueError("expected one trial in the report")
-    trial = cell["slots"][0]
-    if trial["case_id"] != spec["case_id"] or trial["trial_index"] != 0:
-        raise ValueError("report trial does not match the planned case and index")
     return view
 
 

@@ -424,7 +424,7 @@ def contained_row(entry, view, seed_base=None):
     }
 
 
-def keep_run_record(run_dir, out, summary):
+def keep_run_record(run_dir, out, summary, seed_base):
     """Copies what the run recorded about itself into OUT, removes the run's exports, and returns each
     finished slot's report view."""
     views = {}
@@ -441,10 +441,14 @@ def keep_run_record(run_dir, out, summary):
         report = pathlib.Path(state.get("export") or "/nonexistent") / "home/eval/runs" / str(state.get("run_id")) / "report.json"
         if entry.get("state") == "done" and report.is_file() and not report.is_symlink():
             (out / "trials").mkdir(parents=True, exist_ok=True)
-            shutil.copy(report, out / "trials" / f"{entry['slot']}.report.json")
+            retained = out / "trials" / f"{entry['slot']}.report.json"
+            shutil.copy(report, retained)
             try:
-                views[entry["slot"]] = json.loads(report.read_text())
-            except ValueError:
+                view = json.loads(retained.read_bytes())
+                spec = {**entry, "seed_base": seed_base + entry["trial_index"]}
+                suites.validate_slot_report(view, state["run_id"], spec)
+                views[entry["slot"]] = view
+            except (ValueError, KeyError, TypeError):
                 pass
     shutil.rmtree(run_dir, ignore_errors=True)
     return views
@@ -480,7 +484,7 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
     result["stopped_at_deadline"] = not finished
     summary_path = run_dir / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.is_file() else None
-    views = keep_run_record(run_dir, out, summary)
+    views = keep_run_record(run_dir, out, summary, args.seed_base)
     if summary is None:
         result.update(outcome="error", reason="the contained run left no summary; see container/orchestrator.log")
         return None
@@ -777,10 +781,13 @@ def run(args):
     return finish(result, out, base_url, started, args)
 
 
+SUBJECT_SETTINGS = {"agent_memory": "default", "reasoning_effort": "high"}
+
+
 def base_result(args, model):
     result = {"scope": args.scope, "model": model, "gents_revision": revision(), "trials": args.trials,
               "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "seed_base": args.seed_base,
-              "agent_memory": "default", "reasoning_effort": "high",
+              **SUBJECT_SETTINGS,
               "sampling": TARGET_SAMPLING if args.scope in ("smoke", "ladder") else CONTAINED_SAMPLING,
               **MODES[args.scope]}
     if args.scope == "smoke":
@@ -915,6 +922,7 @@ def smoke_grades(path):
     result = json.loads(path.read_text())
     source = result["smoke_source"]
     if (result["scope"] != "smoke" or result["trials"] != SMOKE_TRIALS
+            or any(result.get(k) != v for k, v in (SUBJECT_SETTINGS | MODES["smoke"]).items())
             or result["sampling"] != TARGET_SAMPLING or not result["model"]
             or not source["run_id"] or not source["run_attempt"]
             or source["sha"] != result["gents_revision"]
@@ -982,7 +990,7 @@ def qualify_smoke(args):
         raise ValueError("expected seven consecutive UTC days of graded smoke runs")
     false = set(args.false_failure)
     regressions = set(args.regression)
-    if false & regressions or (false | regressions) != failed:
+    if len(args.false_failure) + len(args.regression) != len(failed) or (false | regressions) != failed:
         raise ValueError(f"classify each failed run exactly once: {sorted(failed)}")
     control, failures = smoke_grades(args.denied_control)
     if (control["smoke_source"]["event_name"] != "workflow_dispatch"
