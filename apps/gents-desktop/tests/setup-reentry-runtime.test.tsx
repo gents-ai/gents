@@ -421,6 +421,24 @@ describe("setup re-entry at the provider step", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("identifies the computer that tried model discovery for a remote node", async () => {
+    const { api, app } = harness();
+    const remote = { ...deployment, nodeDid: "did:key:zRemote", local: false };
+    publish(app, [remote]);
+    api.listProviderAccounts.mockResolvedValue([account]);
+    api.discoverInferenceModels.mockRejectedValue(new Error("Provider unreachable"));
+    renderIn(
+      app,
+      <SetupScreen initialStep="inference" nodeDid={remote.nodeDid} onDone={vi.fn()} />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Model discovery from this computer failed. Provider unreachable",
+    );
+    expect(api.discoverInferenceModels).toHaveBeenCalledWith(
+      expect.objectContaining({ nodeDid: remote.nodeDid }),
+    );
+  });
+
   it("skips the runtime gate for a remote node", async () => {
     const { api, app } = harness();
     const remote = { ...deployment, nodeDid: "did:key:zRemote", local: false };

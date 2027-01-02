@@ -216,6 +216,7 @@ export function SkillEditor({
         <PathRow
           id={id("sourceDirectory")}
           label="Source directory"
+          local={deployment.local}
           description="Where the skill's files live."
           value={d.draft.sourceDirectory}
           onChange={(v) => d.set("sourceDirectory", v)}

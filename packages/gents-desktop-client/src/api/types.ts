@@ -292,7 +292,7 @@ export type DesktopApiAdapter = {
   recoverHome?: (nodeDid: string) => Promise<void>;
   /** Whether this device is a backup of a shared home it can take over. */
   homeRecoveryAvailable?: (nodeDid: string) => Promise<boolean>;
-  listWorkspace: (subpath?: string | null) => Promise<WorkspaceListingView>;
+  listWorkspace: (nodeDid: string, subpath?: string | null) => Promise<WorkspaceListingView>;
   fetchRequestTimeline: (
     nodeDid: string,
     requestId: string,

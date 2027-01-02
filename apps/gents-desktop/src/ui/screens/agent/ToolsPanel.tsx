@@ -243,11 +243,13 @@ export function ToolsEditor({
       2,
     ),
   };
+  const workspaceRoot = (value: string) =>
+    deployment.local ? optionalAbsolutePath(ROOT, value) : value.trim() || null;
   const d = useDraft(
     saved,
     async (next) => {
       if (limitError) throw new Error(limitError);
-      const root = optionalAbsolutePath(ROOT, next.root);
+      const root = workspaceRoot(next.root);
       const advanced = parseAdvancedTools(
         next.advanced,
         deployment,
@@ -301,7 +303,7 @@ export function ToolsEditor({
     {
       isNew: draftMode !== undefined,
       problems: (next) => ({
-        root: problemOf(() => optionalAbsolutePath(ROOT, next.root)),
+        root: problemOf(() => workspaceRoot(next.root)),
         advanced: problemOf(() =>
           parseAdvancedTools(next.advanced, deployment, next.pendingTargets),
         ),
@@ -375,6 +377,7 @@ export function ToolsEditor({
         <PathRow
           id={id("root")}
           label={ROOT}
+          local={deployment.local}
           description="The directory file and command tools are confined to."
           value={d.draft.root}
           onChange={(v) => d.set("root", v)}

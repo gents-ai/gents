@@ -99,6 +99,7 @@ function Editor({
     },
     { isNew: draft !== undefined, problems: endpointProblems },
   );
+  const origin = deployment.local ? "" : " from this computer";
   const test = async () => {
     const problem = Object.values(d.problems).find(Boolean);
     if (problem) {
@@ -113,11 +114,11 @@ function Editor({
       });
       toast(
         result.error
-          ? `Test failed: ${result.error}`
-          : `${result.status} · ${result.toolCount} tools`,
+          ? `Test${origin} failed: ${result.error}`
+          : `${result.status}${origin} · ${result.toolCount} tools`,
       );
     } catch (error) {
-      toast(`Test failed: ${errorText(error)}`);
+      toast(`Test${origin} failed: ${errorText(error)}`);
     }
   };
   const id = (f: string) => `${service.service_id}-${f}`;
@@ -205,7 +206,7 @@ function Editor({
       </Group>
       <div className="mb-3 flex justify-end">
         <Button variant="outline" onClick={test}>
-          Test connection
+          Test connection{origin}
         </Button>
       </div>
       <DraftActions

@@ -344,7 +344,14 @@ export function InferenceSetup({
       dispatch({ type: "modelsDiscovered", discovery: current });
     } catch (cause) {
       if (currentDiscoveryKey.current !== requestKey) return;
-      dispatch({ type: "failed", error: setupErrorMessage(cause) });
+      const message = setupErrorMessage(cause);
+      dispatch({
+        type: "failed",
+        error:
+          setupDeployment?.local === false
+            ? `Model discovery from this computer failed. ${message}`
+            : message,
+      });
     } finally {
       dispatch({ type: "opEnded" });
     }
@@ -638,6 +645,11 @@ export function InferenceSetup({
           discover: () => void discoverModels(),
         }}
       />
+      {setupDeployment?.local === false && (
+        <p className="text-sm text-muted-foreground">
+          This computer connects to the provider to find models.
+        </p>
+      )}
       <ModelChoice
         choice={form.model}
         defaultBackendName={formDefaultBackendName}

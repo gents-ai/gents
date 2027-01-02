@@ -205,7 +205,7 @@ async fn chat_body(
         content,
         input: gents_protocol::request_input::RequestInput {
             question_reply,
-            cwd: chat_folder(request.cwd.as_deref())?,
+            cwd: chat_folder(core, node_did, request.cwd.as_deref())?,
             captured_context,
             attachments,
             ..Default::default()
@@ -224,13 +224,23 @@ pub async fn retry_request(
     Ok(core.retry_request(&parent).await?.into())
 }
 
-pub(super) fn chat_folder(raw: Option<&str>) -> Result<Option<String>> {
+pub(super) fn chat_folder(
+    core: &ClientRuntime,
+    node_did: &str,
+    raw: Option<&str>,
+) -> Result<Option<String>> {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let path = std::path::Path::new(raw);
-    if !path.is_absolute() || !path.is_dir() {
-        bail!("The chat folder must be an existing folder on this computer.");
+    if core
+        .runtime_connections()
+        .iter()
+        .any(|record| record.node_did == node_did && record.local_node_home.is_some())
+    {
+        let path = std::path::Path::new(raw);
+        if !path.is_absolute() || !path.is_dir() {
+            bail!("The chat folder must be an existing folder on this computer.");
+        }
     }
     Ok(Some(raw.to_string()))
 }

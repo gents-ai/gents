@@ -70,6 +70,37 @@ async fn a_resend_of_a_landed_request_confirms_before_any_new_send_check() {
 }
 
 #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn remote_chat_preserves_a_folder_the_desktop_cannot_open() {
+    let served = served_desktop().await;
+    let mut remote = served.core.runtime_connections().remove(0);
+    remote.local_node_home = None;
+    served.core.connect_runtime(remote).await.unwrap();
+    let request = ChatSendRequest {
+        agent_did: Some(served.agent.agent_did.clone()),
+        content: "Read the remote workspace".into(),
+        ..resend(served.node_did(), "remote-session", "remote-request")
+    };
+    let result = send_chat_message(&served.core, request.clone())
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.publication,
+        crate::types::ChatPublication::Delivered
+    ));
+    let response = served
+        .runtime
+        .user_access()
+        .execute(&format!("{{ AgentRequest {{ {SIGNED_REQUEST_FIELDS} }} }}"))
+        .await
+        .unwrap();
+    let row: AgentRequestRow =
+        serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
+    gents_store::identity::request_receipt::verify_request_receipt_signature(&row).unwrap();
+    assert_eq!(row.input.unwrap().cwd, request.cwd);
+    served.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity() {
     let served = served_desktop().await;
     let node = served.node_did().to_owned();

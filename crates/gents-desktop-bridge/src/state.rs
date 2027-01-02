@@ -360,15 +360,35 @@ pub fn resolve_policy(
     })
 }
 
-pub fn require_node_home(
-    state: &State<'_, DesktopAppState>,
-) -> Result<PathBuf, gents_store::client_error::BridgeError> {
-    state.policy.node_home.clone().ok_or_else(|| {
-        gents_store::client_error::BridgeError::new(
-            gents_store::client_error::BridgeErrorCode::Unsupported,
-            "local node home is not available under PairedRemoteOnly bootstrap policy",
+pub(crate) fn local_node(
+    state: &DesktopAppState,
+    node_did: &str,
+) -> Result<
+    (
+        gents_service::state::StoredInitConfig,
+        gents_store::config_client::GraphqlEndpoint,
+    ),
+    gents_store::client_error::BridgeError,
+> {
+    use gents_store::client_error::{BridgeError, BridgeErrorCode};
+
+    let core =
+        current_core(state).ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    let unavailable = || {
+        BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            "Select a node on this computer to use its workspace.",
         )
-    })
+    };
+    let home = state.policy.node_home.as_deref().ok_or_else(unavailable)?;
+    let endpoint = core
+        .local_home_operator_endpoint(node_did, home)
+        .map_err(|_| unavailable())?;
+    let config = gents_service::home_state::read_init_config(home)
+        .map_err(|_| unavailable())?
+        .filter(|config| config.node_did.trim() == node_did)
+        .ok_or_else(unavailable)?;
+    Ok((config, endpoint))
 }
 
 pub fn snapshot_grants(state: &State<'_, DesktopAppState>) -> SnapshotGrants {

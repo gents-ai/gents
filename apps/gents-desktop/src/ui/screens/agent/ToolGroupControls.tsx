@@ -522,7 +522,8 @@ export function ToolGroupControls({
                 }
               />
               <RemoteToolNames
-                key={JSON.stringify(registry)}
+                key={JSON.stringify([deployment.nodeDid, registry])}
+                local={deployment.local}
                 id={`remote-tools-${service.mcp_service_id}`}
                 label={`${name} tool names`}
                 selected={service.tool_names ?? []}

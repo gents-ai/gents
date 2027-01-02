@@ -453,11 +453,14 @@ describe("canonical tool selections", () => {
       error: "service handshake failed",
     });
     const user = userEvent.setup();
-    renderIn(app, <ToolsPanel deployment={deployment} item="tools-a" />);
+    const remote = { ...deployment, nodeDid: "did:key:remote", local: false };
+    renderIn(app, <ToolsPanel deployment={remote} item="tools-a" />);
     await user.click(screen.getByRole("checkbox", { name: "Service A" }));
-    await user.click(screen.getByRole("button", { name: "Discover remote tools" }));
+    await user.click(
+      screen.getByRole("button", { name: "Discover remote tools from this computer" }),
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "service handshake failed",
+      "Discovery from this computer failed. service handshake failed",
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveToolsConfig.mock.calls[0][0].document.remote.services[0]).toEqual({

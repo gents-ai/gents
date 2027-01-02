@@ -1,4 +1,5 @@
 import { Profiler } from "react";
+import * as nativeShell from "@/lib/nativeShell";
 import {
   act,
   fireEvent,
@@ -2621,6 +2622,27 @@ describe("configuration panels", () => {
       "Top-p must be between 0 and 1",
     );
     expect(api.applyConfigComponents).not.toHaveBeenCalled();
+  });
+
+  it("submits the remote node's path without offering a local folder picker", async () => {
+    const { api, app } = harness();
+    const picker = vi.spyOn(nativeShell, "canPickDirectory").mockReturnValue(true);
+    try {
+      const remote = { ...deployment, local: false, nodeDid: "did:key:remote" };
+      renderIn(app, <ToolsPanel deployment={remote} item="tools-a" />);
+      expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+      const path = String.raw`\\fileserver\share\repo`;
+      const user = await replace("Workspace root", path);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(api.saveToolsConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          node_did: remote.nodeDid,
+          host: expect.objectContaining({ root: path }),
+        }),
+      });
+    } finally {
+      picker.mockRestore();
+    }
   });
 
   it("rejects relative roots and malformed advanced tool configuration", async () => {

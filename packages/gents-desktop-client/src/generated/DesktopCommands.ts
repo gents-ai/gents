@@ -359,7 +359,7 @@ export type DesktopCommands = {
   desktop_workflow_dynamic: { args: { selector: string }; result: DynamicWorkflowView };
   desktop_workflow_promote: { args: { request: WorkflowPromoteRequest }; result: WorkflowPromoteView };
   desktop_workflows_dynamic: { args: Record<string, never>; result: DynamicWorkflowsView };
-  desktop_workspace_list: { args: { subpath?: string | null }; result: WorkspaceListingView };
+  desktop_workspace_list: { args: { nodeDid: string; subpath?: string | null }; result: WorkspaceListingView };
   desktop_workspace_permissions: { args: { request: WorkspacePermissionsRequest }; result: WorkspacePermissionsState };
   desktop_workspace_permissions_forget_commands: { args: { request: ChatPermissionsForgetCommandsRequest }; result: WorkspacePermissionsState };
   desktop_workspace_permissions_save: { args: { request: ChatPermissionsSaveRequest }; result: WorkspacePermissionsState };

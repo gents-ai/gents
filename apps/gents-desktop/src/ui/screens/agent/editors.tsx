@@ -622,6 +622,7 @@ export function ChoiceRow({
 }
 
 export function PathRow({
+  local,
   id,
   label,
   description,
@@ -634,6 +635,7 @@ export function PathRow({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  local: boolean;
 }) {
   const [picking, setPicking] = useState(false);
   const choose = async () => {
@@ -658,10 +660,10 @@ export function PathRow({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={blurOnEnter}
-          placeholder={placeholder ?? "~/Projects/…"}
+          placeholder={placeholder ?? (local ? "~/Projects/…" : "Path on the node")}
           className="min-w-0 flex-1 font-mono text-xs"
         />
-        {canPickDirectory() && (
+        {local && canPickDirectory() && (
           <Button
             variant="quiet"
             size="icon"
