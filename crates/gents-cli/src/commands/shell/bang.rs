@@ -866,8 +866,8 @@ pub(super) mod tests {
         );
     }
 
-    /// Runs `command` and, once it says it is forking, ends it with `ending`, `RUNS` times over.
-    /// Returns how each run ended.
+    /// Runs `command` `RUNS` times at once and, as each says it is forking, ends it with
+    /// `ending`. Returns how each run ended.
     async fn ended_while_forking<F>(
         command: &str,
         ending: impl Fn(Groups, CancellationToken) -> F,
@@ -875,8 +875,8 @@ pub(super) mod tests {
     where
         F: std::future::Future<Output = ()>,
     {
-        let mut ends = Vec::new();
-        for _ in 0..RUNS {
+        let ending = &ending;
+        futures_util::future::join_all((0..RUNS).map(|_| async move {
             let held = Held::new();
             let command = held.by(command);
             let folder = tempfile::tempdir().unwrap();
@@ -903,11 +903,11 @@ pub(super) mod tests {
             let ((), held) = nuclei::join!(running, cutting);
             held.gone().await;
             match output_and_end(told(&inputs)).1 {
-                Update::ShellEnded { end, .. } => ends.push(end),
+                Update::ShellEnded { end, .. } => end,
                 other => panic!("{other:?}"),
             }
-        }
-        ends
+        }))
+        .await
     }
 
     #[nuclei::test]
