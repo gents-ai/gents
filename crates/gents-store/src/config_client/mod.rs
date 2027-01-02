@@ -274,6 +274,8 @@ pub use txn::{count_statements, StatementCounts};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use txn::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 
+#[cfg(feature = "http-server")]
+pub(crate) use delegation::mint_beside_node;
 #[cfg(any(test, feature = "test-fixtures"))]
 #[doc(hidden)]
 pub use delegation::{mint_expired_for_test, mint_with_lifetime_for_test};

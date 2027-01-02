@@ -510,6 +510,13 @@ fn policy_ids_match_the_lean_model() {
     );
 }
 
+#[test]
+fn the_built_in_definer_matches_the_lean_model() {
+    gents_lean_vocab::families::document_acp_choice_built_in_definer::replay(|input| {
+        super::built_in_definer(input.client)
+    });
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RecordLayout {
