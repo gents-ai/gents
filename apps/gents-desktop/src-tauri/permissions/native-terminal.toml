@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "native-terminal"
+description = "Allow the main view to run a shell for the person on this computer. None starts until they have allowed it in a system dialog."
+commands.allow = ["terminal_allow", "terminal_disallow", "terminal_open", "terminal_now", "terminal_input", "terminal_drawn", "terminal_resize", "terminal_close", "terminal_reset"]

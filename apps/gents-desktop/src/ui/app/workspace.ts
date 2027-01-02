@@ -81,12 +81,10 @@ function hasTabIn(docks: Record<string, DockState>, id: string): boolean {
   return Object.values(docks).some((dock) => dock.tabs.includes(id));
 }
 
+/* as closing a tab does, even while another dock has one: what a panel keeps
+   for each session ends with that session's tab */
 function notifyEvictedTabs(evicted: readonly string[]) {
-  if (evicted.length === 0) return;
-  const docks = store.getState().docks;
-  for (const id of new Set(evicted)) {
-    if (!hasTabIn(docks, id)) getSurface(id)?.onClose?.();
-  }
+  for (const id of new Set(evicted)) getSurface(id)?.onClose?.();
 }
 
 const store = createStore<WorkspaceState>()(

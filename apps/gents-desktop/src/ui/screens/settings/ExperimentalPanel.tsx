@@ -5,11 +5,17 @@ import { Button } from "@gents/ui/components/button";
 import { FieldRow } from "@gents/ui/components/field";
 import { Input } from "@gents/ui/components/input";
 import { Switch } from "@gents/ui/components/switch";
-import { FLAGS } from "@/ui/lib/flags";
+import { FLAGS, type FlagId } from "@/ui/lib/flags";
 import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import { preferences, usePreferences, useRelaunchPending } from "@/ui/preferences";
 import { Group } from "@/ui/screens/agent/rows";
 import { Hint } from "@/ui/screens/Hint";
+import { allowShells } from "@/ui/screens/shells";
+
+async function choose(id: FlagId, on: boolean) {
+  if (id === "terminal" && on && !(await allowShells())) return;
+  preferences.setFlag(id, on ? "on" : "off");
+}
 
 export function ExperimentalPanel() {
   const settings = usePreferences((p) => p.flags);
@@ -106,9 +112,7 @@ export function ExperimentalPanel() {
               <Switch
                 aria-label={f.name}
                 checked={on}
-                onCheckedChange={(checked) =>
-                  preferences.setFlag(f.id, checked ? "on" : "off")
-                }
+                onCheckedChange={(checked) => void choose(f.id, checked)}
               />
             </FieldRow>
           );

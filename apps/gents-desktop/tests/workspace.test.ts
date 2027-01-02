@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dockScope, restoreWorkspace, workspace } from "@/ui/app/workspace";
+import { registerSurface } from "@/ui/app/surfaces";
 const A = "session:a";
 
 describe("the workspace store", () => {
@@ -123,6 +124,27 @@ describe("each session's dock", () => {
     workspace.openSurface("session:199", "trace");
     workspace.visit("session:another");
     expect(workspace.dock("session:199").tabs).toEqual(["trace"]);
+  });
+
+  it("tells a forgotten dock's panels, even while another dock has them open", () => {
+    const onClose = vi.fn();
+    const remove = registerSurface({
+      id: "kept",
+      title: "Kept",
+      icon: () => null,
+      placements: ["dock"],
+      render: () => null,
+      onClose,
+    });
+    workspace.visit("session:first");
+    workspace.openSurface("session:first", "kept");
+    for (let i = 0; i < 199; i += 1) workspace.visit(`session:${i}`);
+    workspace.openSurface("session:198", "kept");
+    expect(onClose).not.toHaveBeenCalled();
+    workspace.visit("session:another");
+    expect(workspace.dock("session:first").tabs).toEqual([]);
+    expect(onClose).toHaveBeenCalledOnce();
+    remove();
   });
 });
 

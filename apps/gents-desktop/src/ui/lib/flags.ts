@@ -74,6 +74,18 @@ export const FLAGS = [
     restart: true,
   },
   {
+    id: "terminal",
+    name: "Terminal",
+    description:
+      "A Terminal panel beside a session, running your own shell on this computer. Sessions on other computers don't have one yet. macOS only.",
+    default: false,
+    owner: "david-on-github",
+    removeBy: "2027-04-01",
+    removeWhen:
+      "The panel runs on the node's own terminal (#5028) and ships to everyone, or is removed.",
+    restart: true,
+  },
+  {
     id: "sharing",
     name: "Invitations",
     description:

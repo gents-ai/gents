@@ -41,7 +41,8 @@
         "product-telemetry",
         "run-on-startup",
         "scan-qr",
-        "system-clock"
+        "system-clock",
+        "terminal"
       ]
     }
   },

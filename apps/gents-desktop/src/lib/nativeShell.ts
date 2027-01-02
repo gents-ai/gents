@@ -1,6 +1,6 @@
 /* The only app module that imports Tauri; the bridge's commands go through
    the client package. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
@@ -533,6 +533,62 @@ export function browserCloseTab(tab: string, seq: number): Promise<void> {
 
 export function browserClose(seq: number): Promise<void> {
   return invoke("browser_close", { seq });
+}
+
+/** The program in front in a shell, and the folder the shell is in. */
+export type TerminalNow = { program: string | null; cwd: string | null };
+
+/** Bytes a shell wrote, or its end. */
+export type TerminalEvent = ArrayBuffer | { exit: number };
+
+/** Whether the person allows a terminal, asking them in a system dialog if
+    they haven't yet. The answer is kept until `terminalDisallow`. */
+export function terminalAllow(): Promise<boolean> {
+  return invoke("terminal_allow");
+}
+
+/** Forgets that they allowed it, and ends every shell. */
+export function terminalDisallow(): Promise<void> {
+  return invoke("terminal_disallow");
+}
+
+/** Starts a shell on this computer (`bridge/terminal.rs`). It asks as
+    `terminalAllow` does, and rejects if they decline. Answers with the folder it started in, the home folder when
+    `cwd` isn't there. */
+export function terminalOpen(
+  request: { id: string; cwd: string | null; cols: number; rows: number },
+  onEvent: (event: TerminalEvent) => void,
+): Promise<TerminalNow> {
+  const events = new Channel<TerminalEvent>();
+  events.onmessage = onEvent;
+  return invoke("terminal_open", { ...request, events });
+}
+
+export function terminalNow(id: string): Promise<TerminalNow> {
+  return invoke("terminal_now", { id });
+}
+
+export function terminalInput(id: string, data: string): Promise<void> {
+  return invoke("terminal_input", { id, data });
+}
+
+/** Reports output as drawn; the shell waits when too much is not. */
+export function terminalDrawn(id: string, bytes: number): Promise<void> {
+  return invoke("terminal_drawn", { id, bytes });
+}
+
+export function terminalResize(id: string, cols: number, rows: number): Promise<void> {
+  return invoke("terminal_resize", { id, cols, rows });
+}
+
+/** Ends a shell and what still runs in it. */
+export function terminalClose(id: string): Promise<void> {
+  return invoke("terminal_close", { id });
+}
+
+/** Ends every shell, such as those a reloaded page left. */
+export function terminalReset(): Promise<void> {
+  return invoke("terminal_reset");
 }
 
 /** One file to open, picked in the system's dialog. */

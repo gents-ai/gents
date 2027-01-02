@@ -16,10 +16,11 @@ export type LogTerminal = {
 const token = (style: CSSStyleDeclaration, name: string) =>
   style.getPropertyValue(name).trim() || undefined;
 
-/* the app's colors, read from the document root as they stand now */
-export function terminalTheme(): ITheme {
+/* the app's colors, read from the document root as they stand now; `ground`
+   is what the terminal lies on */
+export function terminalTheme(ground = "--surface"): ITheme {
   const style = getComputedStyle(document.documentElement);
-  const background = token(style, "--surface");
+  const background = token(style, ground);
   return {
     background,
     foreground: token(style, "--text"),
@@ -33,8 +34,18 @@ export function terminalTheme(): ITheme {
   };
 }
 
-const fontFamily = () =>
+export const fontFamily = () =>
   token(getComputedStyle(document.documentElement), "--face-mono") ?? "monospace";
+
+/** Calls back when the app's theme changes; returns what stops it. */
+export function onThemeChange(changed: () => void) {
+  const themes = new MutationObserver(changed);
+  themes.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+  return () => themes.disconnect();
+}
 
 /* lines the reader has scrolled up from the newest; 0 while following */
 const aboveFoot = (term: Terminal) =>
@@ -81,12 +92,8 @@ export async function openTerminal(
   fit.fit();
   const sizes = new ResizeObserver(() => fit.fit());
   sizes.observe(host);
-  const themes = new MutationObserver(() => {
+  const themes = onThemeChange(() => {
     term.options.theme = terminalTheme();
-  });
-  themes.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
   });
   let disposed = false;
   /* the place a reopened log was left at, given back after its first write */
@@ -116,7 +123,7 @@ export async function openTerminal(
     dispose() {
       disposed = true;
       sizes.disconnect();
-      themes.disconnect();
+      themes();
       term.dispose();
     },
   };

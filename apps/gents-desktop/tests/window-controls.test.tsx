@@ -19,6 +19,7 @@ vi.mock("@/lib/nativeShell", async (actual) => ({
 }));
 vi.mock("@/lib/shellPlatform", () => ({
   headerIsWindowBar: () => true,
+  isMacTauriShell: () => false,
   isWindowsTauriShell: () => true,
 }));
 
