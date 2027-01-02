@@ -1199,7 +1199,7 @@ theorem tenant_projection_matches_configuration_owner_and_grants_no_schema_chang
         · simp only [↓reduceIte, List.mem_map, Prod.mk.injEq] at h
           rcases h with ⟨x, hx, _, rfl⟩
           exact hx
-      rcases hQMem with (((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h)
+      rcases hQMem with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h)
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
@@ -1208,7 +1208,6 @@ theorem tenant_projection_matches_configuration_owner_and_grants_no_schema_chang
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · rcases h with ⟨⟨_, _⟩, _, hSub⟩; have := hEmit hSub; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · rcases h with ⟨⟨_, _⟩, _, hSub⟩; have := hEmit hSub; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
-      · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
       · have := hEmit h; simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢; tauto
     refine ⟨?_, ?_, ?_⟩
     · intro p hp hIn

@@ -10,7 +10,6 @@ import Proofs.Conformance.EnrollmentCandidateSealingKey
 import Proofs.Conformance.EventDelivery
 import Proofs.Conformance.GoalEdit
 import Proofs.Conformance.GraphqlName
-import Proofs.Conformance.Identity.ApplicationPairingAccess
 import Proofs.Conformance.Identity.ClientAgentJournal
 import Proofs.Conformance.Identity.HouseholdATools
 import Proofs.Conformance.Identity.WorkspaceCallbackSelection

@@ -1884,3 +1884,65 @@ async fn creator_upgrade_with_codeclaring_dependency_preserves_introduced_by_pac
 
     node.shutdown().await.unwrap();
 }
+
+async fn replicating_store(name: &str) -> gents_store::test_support::TestStore {
+    use gents_store::test_support::transport::{test_p2p_config, TestP2pAdmission};
+
+    let store = gents_store::test_support::TestStore::start_configured(
+        name,
+        gents_store::node_extension::Extensions::none(),
+        std::sync::Arc::new(|home, builder| {
+            builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), home))
+        }),
+    )
+    .await;
+    store
+        .node
+        .add_collection("type ReplicatedScratch { title: String }")
+        .await
+        .unwrap();
+    store
+}
+
+#[nuclei::test]
+async fn application_collection_users_names_the_peer_a_live_replicator_carries_it_to() {
+    let home = replicating_store("collection-users-replicating-home").await;
+    let peer = replicating_store("collection-users-replicating-peer").await;
+    let owner = home.node.node_identity_did().unwrap().to_owned();
+    let access = ConfigAccess::local_as(home.node.clone(), identity::Did::new(&owner).unwrap());
+    let unused = application_collection_users(&access, None, &owner, "ReplicatedScratch", None)
+        .await
+        .unwrap();
+    assert!(unused.is_empty(), "{unused:?}");
+
+    let peer_address = gents_store::test_support::transport::wait_for_listen_addr(&peer.node).await;
+    gents_store::node_access::operations(&home.node)
+        .unwrap()
+        .add_replicator(
+            vec!["ReplicatedScratch".into()],
+            Some(&peer_address),
+            Default::default(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .unwrap();
+
+    let users = application_collection_users(&access, None, &owner, "ReplicatedScratch", None)
+        .await
+        .unwrap();
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert!(
+        users[0].user.starts_with("replication to peer"),
+        "{users:?}"
+    );
+    assert!(
+        users[0]
+            .release_with
+            .contains(r#"{"collections":["ReplicatedScratch"]}"#),
+        "{users:?}"
+    );
+
+    home.node.shutdown().await.unwrap();
+    peer.node.shutdown().await.unwrap();
+}

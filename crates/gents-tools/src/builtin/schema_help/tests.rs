@@ -1318,13 +1318,6 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
             ),
             "event source \"scratch-events\"",
         ),
-        (
-            "PeerPairingDesired",
-            format!(
-                r#"mutation {{ create_PeerPairingDesired(input: {{peer_id:"peer-a",node_did:"{did}",actor_did:"{did}",source:"manual",template:"client",replicator_addresses:["addr"],collections:["Scratch"]}}) {{_docID}} }}"#
-            ),
-            "P2P pairing with peer \"peer-a\"",
-        ),
     ];
     for (collection, mutation, expected) in references {
         let id = write(mutation).await;

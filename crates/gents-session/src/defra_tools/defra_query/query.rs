@@ -124,7 +124,6 @@ pub const AGENT_CONFIG_QUERY_COLLECTIONS: &[&str] = &[
     "PeerRegistry",
     "PeerPairingDesired",
     "PeerPairingApplied",
-    "DataPlanePairingDesired",
 ];
 
 pub fn expand_collection_scope_aliases<'a>(

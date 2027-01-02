@@ -15,7 +15,6 @@ use serde::Deserialize;
 
 use super::{DiffOp, PairingApplied, PairingDesired};
 
-pub use desired::merge_layered_desired;
 pub use reconcile::{
     observe_owned_pairing_live_matches, reconcile_peer_tick, update_applied_after_success,
 };
@@ -110,7 +109,6 @@ pub struct LoadedPairingDesired {
 pub struct PairingTickOutcome {
     pub peer_id: String,
     pub ops_applied: Vec<DiffOp>,
-    pub ensured_replicators: Vec<String>,
     pub desired_read_failed: bool,
     pub peer_active: bool,
     pub live_route_matches: bool,
@@ -129,13 +127,11 @@ pub struct PairingSweepSnapshot {
     pub peer_ids: BTreeSet<String>,
     pub applied: BTreeMap<String, LoadedPairingApplied>,
     pub doc_peers: RapidHashMap<String, String>,
-    pub data_plane_doc_peers: Option<RapidHashMap<String, String>>,
 }
 
 #[derive(Debug, Default)]
 pub struct PairingChangedDocPeers {
     pub matched: RapidHashMap<String, String>,
-    pub data_plane_matched: RapidHashMap<String, String>,
     pub ignored_doc_ids: RapidHashSet<String>,
 }
 
@@ -190,14 +186,12 @@ pub trait PairingStateStore: Send + Sync {
             peer_ids,
             applied,
             doc_peers,
-            data_plane_doc_peers: None,
         })
     }
 
     async fn lookup_changed_doc_peers(
         &self,
         _peer_desired_docs: &[String],
-        _data_plane_docs: &[String],
         _applied_docs: &[String],
     ) -> Result<Option<PairingChangedDocPeers>> {
         Ok(None)

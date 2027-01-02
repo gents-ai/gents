@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use defra_node::defra_pinc::parse_public_peer_addr;
+use gents_protocol::peer_schema::is_managed_collection;
 use rapidhash::RapidHashMap;
 
 use super::super::templates::PairingFilters;
@@ -7,9 +8,7 @@ use super::super::{
     compute_owned_pairing_diff, owned_pairing_live_matches, DiffOp, PairingApplied, PairingDesired,
     RemoteP2pAdmin, RemoteReplicator,
 };
-use super::remote_topology::{
-    apply_op, ensure_replicator_after_reconnect, read_actual, read_actual_with_cached,
-};
+use super::remote_topology::{apply_op, read_actual, read_actual_with_cached};
 use super::{
     EnrollmentRouteGeneration, LoadedPairingApplied, PairingStateStore, PairingTickOutcome,
 };
@@ -25,20 +24,11 @@ pub async fn reconcile_peer_tick(
     store: &dyn PairingStateStore,
     peer_id: &str,
 ) -> Result<PairingTickOutcome> {
-    reconcile_peer_tick_with_replay(admin, store, peer_id, false).await
-}
-
-pub(super) async fn reconcile_peer_tick_with_replay(
-    admin: &dyn RemoteP2pAdmin,
-    store: &dyn PairingStateStore,
-    peer_id: &str,
-    force_replay: bool,
-) -> Result<PairingTickOutcome> {
     let prepared = prepare_pairing_peer(
         admin,
         store,
         peer_id.to_string(),
-        force_replay,
+        false,
         &std::collections::BTreeSet::new(),
         None,
         PrefetchedActivePeers::FetchLive,
@@ -248,7 +238,6 @@ pub(super) async fn reconcile_prepared_peer(
         return Ok(PairingTickOutcome {
             peer_id,
             ops_applied: Vec::new(),
-            ensured_replicators: Vec::new(),
             desired_read_failed: true,
             peer_active: false,
             live_route_matches: false,
@@ -256,7 +245,7 @@ pub(super) async fn reconcile_prepared_peer(
     };
     let ReadyPairing {
         mut desired,
-        mut enrollment_generation,
+        enrollment_generation,
         applied: mut applied_record,
         reconnected,
         force_replay,
@@ -281,13 +270,12 @@ pub(super) async fn reconcile_prepared_peer(
         desired_state = PairingDesired::default();
     }
     let mut ops = std::collections::VecDeque::from(compute_owned_pairing_diff(
+        &is_managed_collection,
         &desired_state,
         &actual.state,
         &applied_record.state,
     ));
     let mut ops_applied = Vec::new();
-    let mut ensured_replicators = Vec::new();
-    let mut rederived = 0;
 
     if (!ops.is_empty() || reconnected || force_replay)
         && applied_record.enrollment != Default::default()
@@ -296,84 +284,36 @@ pub(super) async fn reconcile_prepared_peer(
         persist_applied_record(store, &peer_id, &mut applied_record).await?;
     }
 
-    if (reconnected || force_replay)
-        && desired_state.uses_agent_target_template()
-        && fresh_enrollment_generation_or_close(store, enrollment_generation.as_ref()).await
-    {
-        for address in desired_state
-            .replicator_addresses
-            .intersection(&actual.state.replicator_addresses)
-        {
-            let diff_reinstalls_address = ops.iter().any(|op| {
-                matches!(
-                    op,
-                    DiffOp::InstallReplicator(candidate)
-                        | DiffOp::TeardownReplicator(candidate)
-                        if candidate == address
-                )
-            });
-            if diff_reinstalls_address {
-                continue;
-            }
-            ensure_replicator_after_reconnect(admin, address, &desired_state).await?;
-            ensured_replicators.push(address.clone());
-        }
-    }
-
     while let Some(op) = ops.pop_front() {
+        let held = admin.peer_replicators().hold(op.address()).await;
         if desired.is_some()
             && !fresh_enrollment_generation_or_close(store, enrollment_generation.as_ref()).await
         {
+            drop(held);
             desired = None;
             desired_state = PairingDesired::default();
             actual = read_actual(admin, &applied_record.state.replicator_addresses)
                 .await
                 .context("reload live pairing state after enrollment authority closed")?;
             ops = std::collections::VecDeque::from(compute_owned_pairing_diff(
+                &is_managed_collection,
                 &desired_state,
                 &actual.state,
                 &applied_record.state,
             ));
             continue;
         }
-        // An install pushes every document of its collections and the
-        // transport checks no grant, so its scope is derived from authority
-        // read after the operations before it, not at preparation
-        // (`tla/PairingGrantRevocation.tla`); a teardown is rechecked too so
-        // a route is not removed for a change that has since been undone.
-        if desired.is_some() {
-            let fresh = store
-                .load_desired_with_authority(&peer_id)
-                .await
-                .context("recheck pairing authority before install")?;
-            if fresh.state != desired {
-                rederived += 1;
-                anyhow::ensure!(
-                    rederived <= MAX_REDERIVED_ROUTES,
-                    "pairing authority for {peer_id} kept changing during one reconcile; \
-                     installing nothing until the next sweep"
-                );
-                desired = fresh.state;
-                enrollment_generation = fresh.enrollment_generation;
-                desired_state = desired.clone().unwrap_or_default();
-                actual = read_actual(admin, &applied_record.state.replicator_addresses)
-                    .await
-                    .context("reload live pairing state after pairing authority changed")?;
-                ops = std::collections::VecDeque::from(compute_owned_pairing_diff(
-                    &desired_state,
-                    &actual.state,
-                    &applied_record.state,
-                ));
-                continue;
-            }
-        }
-        apply_op(admin, &op, &desired_state, &actual).await?;
+        let live = read_actual(admin, &applied_record.state.replicator_addresses)
+            .await
+            .context("read live pairing state under the peer's replicator hold")?;
+        apply_op(admin, &held, &op, &desired_state, &live).await?;
+        drop(held);
         update_applied_after_success(&mut applied_record.state, &op, &desired_state);
         persist_applied_record(store, &peer_id, &mut applied_record).await?;
         ops_applied.push(op);
     }
 
-    let verified_actual = if ops_applied.is_empty() && ensured_replicators.is_empty() {
+    let verified_actual = if ops_applied.is_empty() {
         actual
     } else {
         *cached_replicators = None;
@@ -382,6 +322,7 @@ pub(super) async fn reconcile_prepared_peer(
             .context("verify live pairing state after reconcile")?
     };
     let live_route_matches = owned_pairing_live_matches(
+        &is_managed_collection,
         &desired_state,
         &verified_actual.state,
         &applied_record.state,
@@ -410,14 +351,11 @@ pub(super) async fn reconcile_prepared_peer(
     Ok(PairingTickOutcome {
         peer_id,
         ops_applied,
-        ensured_replicators,
         desired_read_failed: false,
         peer_active: active_before || reconnected,
         live_route_matches,
     })
 }
-
-const MAX_REDERIVED_ROUTES: usize = 4;
 
 async fn fresh_enrollment_generation_or_close(
     store: &dyn PairingStateStore,
@@ -443,7 +381,12 @@ pub async fn observe_owned_pairing_live_matches(
     applied: &PairingApplied,
 ) -> Result<bool> {
     let actual = read_actual(admin, &applied.replicator_addresses).await?;
-    Ok(owned_pairing_live_matches(desired, &actual.state, applied))
+    Ok(owned_pairing_live_matches(
+        &is_managed_collection,
+        desired,
+        &actual.state,
+        applied,
+    ))
 }
 
 async fn persist_applied_record(
@@ -489,7 +432,8 @@ pub fn update_applied_after_success(
             applied.replicator_addresses.insert(address.clone());
             applied.replicator_filter = desired.replicator_filter.clone();
         }
-        DiffOp::TeardownReplicator(address) => {
+        DiffOp::WithdrawReplicator(address) if desired.replicator_addresses.contains(address) => {}
+        DiffOp::WithdrawReplicator(address) | DiffOp::TeardownReplicator(address) => {
             applied.replicator_addresses.remove(address);
             if applied.replicator_addresses.is_empty() {
                 applied.replicator_filter = PairingFilters::default();

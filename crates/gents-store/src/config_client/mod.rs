@@ -22,7 +22,6 @@ pub mod access_classification_fixture;
 #[cfg(all(test, feature = "embedded-node"))]
 mod agent_signer_conformance;
 mod application_failure;
-mod application_pairing;
 #[cfg(feature = "embedded-node")]
 pub mod assignment_receiver;
 #[cfg(feature = "embedded-node")]

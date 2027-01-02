@@ -112,6 +112,23 @@ pub fn to_replication_filters(
         .collect()
 }
 
+/// The predicate a live replicator filter stands for: the transport reports an
+/// equality scope either as a bare field and value or as a condition map.
+pub fn live_filter_predicate(
+    filter: &defra_p2p_adapter::ReplicationFilter,
+) -> Option<FilterPredicate> {
+    if let Some(conditions) = &filter.conditions {
+        return Some(FilterPredicate::Predicate(conditions.clone()));
+    }
+    (!filter.field.is_empty()).then(|| {
+        let mut operation = Map::new();
+        operation.insert("_eq".to_owned(), filter.value.clone());
+        let mut conditions = Map::new();
+        conditions.insert(filter.field.clone(), Value::Object(operation));
+        FilterPredicate::Predicate(conditions)
+    })
+}
+
 pub fn single_string_eq(filter: &FilterPredicate) -> Option<(&str, &str)> {
     let FilterPredicate::Predicate(conditions) = filter else {
         return None;
@@ -144,7 +161,6 @@ const MACHINE_RULES: &[CollectionRule] = &[CollectionRule {
 
 pub const MACHINE_TEMPLATE: &str = "machine";
 pub const CLIENT_TEMPLATE: &str = "client";
-pub const APP_COLLECTIONS_TEMPLATE: &str = "app-collections";
 
 static BUILTIN_TEMPLATES: &[ScopeTemplate] = &[
     ScopeTemplate {
@@ -157,12 +173,6 @@ static BUILTIN_TEMPLATES: &[ScopeTemplate] = &[
         id: CLIENT_TEMPLATE,
         collections: CLIENT_COLLECTIONS,
         scope: Scope::ClientRoute,
-        delivery: Delivery::Push,
-    },
-    ScopeTemplate {
-        id: APP_COLLECTIONS_TEMPLATE,
-        collections: &[],
-        scope: Scope::PerCollection(&[]),
         delivery: Delivery::Push,
     },
 ];
@@ -257,7 +267,6 @@ pub async fn admit_app_collections_with(
             })?;
         decide_app_collection(AppCollectionFacts {
             managed: false,
-            has_policy: identity.policy_resource.is_some(),
             is_view,
         })
         .map_err(|refusal| AppCollectionAdmissionError::Refused {

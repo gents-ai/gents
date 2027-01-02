@@ -17,12 +17,11 @@ use gents_store::identity::NodeIdentity;
 
 use super::super::enrollment_reconcile::EnrollmentAuthorityHandle;
 use super::super::graphql_helpers::graphql_nullable_string_literal;
-use super::super::templates::APP_COLLECTIONS_TEMPLATE;
 use super::super::PairingDesired;
-use super::desired::{data_plane_desired_from_pairing_row, merge_layered_desired};
+use super::desired::data_plane_desired_from_pairing_row;
 use super::enrollment::{
-    enrollment_base_row, enrollment_entry_is_fresh_at, local_data_plane_row,
-    materialized_enrollment_entry, MaterializedDataPlaneEntry,
+    enrollment_base_row, enrollment_entry_is_fresh_at, materialized_enrollment_entry,
+    MaterializedDataPlaneEntry,
 };
 use super::rows::{
     graphql_nullable_filter_literal, graphql_nullable_string_array, AppliedStateRow,
@@ -159,24 +158,8 @@ impl GraphqlPairingStateStore {
         &self,
         peer_id: &str,
     ) -> Result<Option<(MaterializedDataPlaneEntry, EnrollmentRouteGeneration)>> {
-        Ok(self
-            .data_plane_authorization(peer_id)
-            .await?
-            .map(|(entry, generation, _)| (entry, generation)))
-    }
-
-    async fn data_plane_authorization(
-        &self,
-        peer_id: &str,
-    ) -> Result<
-        Option<(
-            MaterializedDataPlaneEntry,
-            EnrollmentRouteGeneration,
-            Option<String>,
-        )>,
-    > {
         let now = Utc::now();
-        let (entry, generation, network_id) = if let Some(enrollment) = self.enrollment.as_ref() {
+        let (entry, generation) = if let Some(enrollment) = self.enrollment.as_ref() {
             let fence = match enrollment.fresh_peer_authorization(peer_id).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => return Ok(None),
@@ -190,7 +173,6 @@ impl GraphqlPairingStateStore {
                 }
             };
             let generation = EnrollmentRouteGeneration::from(&fence);
-            let network_id = Some(fence.network_id.clone());
             let entry = EnrollmentEndpointEntry {
                 desired_id: fence.member_peer.clone(),
                 peer_id: fence.member_peer,
@@ -200,7 +182,7 @@ impl GraphqlPairingStateStore {
                 authorization_sequence: fence.authorization_sequence,
                 authorization_expires_at: fence.authorization_expires_at,
             };
-            (entry, generation, network_id)
+            (entry, generation)
         } else if let Some(exact) = self.exact_enrollment.as_ref() {
             let generation = EnrollmentRouteGeneration {
                 member_did: exact.node_did.clone(),
@@ -210,7 +192,7 @@ impl GraphqlPairingStateStore {
                 authorization_sequence: exact.authorization_sequence,
                 authorization_expires_at: exact.authorization_expires_at.clone(),
             };
-            (exact.clone(), generation, None)
+            (exact.clone(), generation)
         } else {
             return Ok(None);
         };
@@ -219,78 +201,8 @@ impl GraphqlPairingStateStore {
         }
         Ok(
             materialized_enrollment_entry(&[entry], peer_id, self.identity.did())
-                .map(|entry| (entry, generation, network_id)),
+                .map(|entry| (entry, generation)),
         )
-    }
-
-    async fn admitted_overlay(
-        &self,
-        peer_id: &str,
-        overlays: Vec<serde_json::Value>,
-        entry: &MaterializedDataPlaneEntry,
-        network_id: Option<&str>,
-    ) -> Option<PairingStateRow> {
-        let [row] = overlays.as_slice() else {
-            if overlays.len() > 1 {
-                tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                    peer_id,
-                    count = overlays.len(),
-                    "several application overlays name this peer; none contributes"
-                );
-            }
-            return None;
-        };
-        let decision = match (
-            super::super::overlay_binding::OverlayRecord::from_row(row),
-            network_id,
-        ) {
-            (Some(record), Some(network_id)) => {
-                let current = super::super::overlay_binding::CurrentAuthorization {
-                    network_id: network_id.to_owned(),
-                    member_did: entry.endpoint.node_did.clone(),
-                    member_peer: entry.endpoint.peer_id.clone(),
-                    sequence: entry.endpoint.authorization_sequence,
-                };
-                match self.runtime_access() {
-                    Ok(reader) => {
-                        super::super::overlay_binding::evaluate_overlay(
-                            &reader,
-                            self.identity.did(),
-                            Some(self.identity.as_ref()),
-                            &record,
-                            Some(&current),
-                        )
-                        .await
-                    }
-                    Err(error) => Err(
-                        super::super::overlay_binding::OverlayInactive::Unverifiable(format!(
-                            "{error:#}"
-                        )),
-                    ),
-                }
-            }
-            (None, _) => Err(
-                super::super::overlay_binding::OverlayInactive::Unverifiable(
-                    "malformed overlay".into(),
-                ),
-            ),
-            (_, None) => Err(super::super::overlay_binding::OverlayInactive::EnrollmentNotFresh),
-        };
-        if let Err(reason) = decision {
-            tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                peer_id,
-                reason = reason.code(),
-                %reason,
-                "application overlay contributes nothing (enrollment route unaffected)"
-            );
-            return None;
-        }
-        serde_json::from_value::<PairingStateRow>(row.clone())
-            .map_err(|error| {
-                tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                    peer_id, %error, "application overlay row is malformed");
-            })
-            .ok()
     }
 
     async fn filter_owned_applied_rows(
@@ -423,29 +335,10 @@ impl PairingStateStore for GraphqlPairingStateStore {
                     )
                     .filter(Filter::eq(fields::peer_pairing_desired::PEER_ID, peer_id)),
                 )
-                .plain(
-                    &Query::select(
-                        Selection::doc_id()
-                            .field(fields::data_plane_pairing_desired::ACTOR_DID)
-                            .field(fields::data_plane_pairing_desired::PEER_ID)
-                            .field(fields::data_plane_pairing_desired::NODE_DID)
-                            .field(fields::data_plane_pairing_desired::COLLECTIONS)
-                            .field(fields::data_plane_pairing_desired::REPLICATOR_ADDRESSES)
-                            .field(fields::data_plane_pairing_desired::TEMPLATE)
-                            .field(fields::data_plane_pairing_desired::SOURCE)
-                            .field(fields::data_plane_pairing_desired::ENROLLMENT_MEMBER_DID)
-                            .field(fields::data_plane_pairing_desired::ENROLLMENT_SEQUENCE)
-                            .field(fields::data_plane_pairing_desired::ENROLLMENT_NETWORK_ID),
-                    )
-                    .filter(Filter::eq(
-                        fields::data_plane_pairing_desired::PEER_ID,
-                        peer_id,
-                    )),
-                )
                 .render()
         };
         let runtime = identity::Did::new(self.identity.did())?;
-        let (response, overlays) =
+        let response =
             self.runtime_access()?
                 .transact_readonly("p2p.query_pairing_desired", |txn| {
                     let query = &query;
@@ -474,85 +367,25 @@ impl PairingStateStore for GraphqlPairingStateStore {
                                 "desired pairing has another native owner"
                             );
                         }
-                        let mut candidates = Vec::new();
-                        for row in
-                            rows::<serde_json::Value>(&response, "DataPlanePairingDesired")?
-                        {
-                            let doc = row["_docID"].as_str().map(str::to_owned);
-                            let actor = row["actor_did"]
-                                .as_str()
-                                .and_then(|actor| identity::Did::new(actor).ok());
-                            match (doc, actor) {
-                                (Some(doc), Some(actor)) if &actor != runtime => {
-                                    candidates.push((doc, actor, row));
-                                }
-                                (doc, _) => tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                                    doc_id = ?doc,
-                                    "pairing overlay has no document ID or Agent author; skipped"
-                                ),
-                            }
-                        }
-                        let mut overlays = Vec::new();
-                        if !candidates.is_empty() {
-                            let ids = candidates
-                                .iter()
-                                .map(|(doc, _, _)| doc.clone())
-                                .collect::<Vec<_>>();
-                            let owners =
-                                txn.document_owners("DataPlanePairingDesired", &ids).await?;
-                            for (doc, actor, row) in candidates {
-                                if owners.iter().any(|owner| {
-                                    owner.doc_id == doc
-                                        && owner.visible
-                                        && owner.owner.as_ref() == Some(&actor)
-                                }) {
-                                    overlays.push(row);
-                                } else {
-                                    tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                                        doc_id = %doc,
-                                        "pairing overlay has another native owner; skipped"
-                                    );
-                                }
-                            }
-                        }
-                        Ok::<_, anyhow::Error>((response, overlays))
+                        Ok::<_, anyhow::Error>(response)
                     })
                 })
                 .await?;
         let materialized_entry = self
-            .data_plane_authorization(&raw_peer_id)
+            .data_plane_materialized_entry(&raw_peer_id)
             .await
             .with_context(|| format!("checking enrollment authority for {raw_peer_id}"))?;
-        let Some((entry, generation, network_id)) = materialized_entry else {
+        let Some((entry, generation)) = materialized_entry else {
             return Ok(LoadedPairingDesired::default());
         };
-        let base = first_row::<PairingStateRow>(&response, "PeerPairingDesired")?
+        let state = first_row::<PairingStateRow>(&response, "PeerPairingDesired")?
             .and_then(|row| enrollment_base_row(row, &entry, self.identity.did()))
             .map(|row| {
                 data_plane_desired_from_pairing_row(row, &entry.endpoint, self.identity.did())
             })
             .transpose()?;
-        let data_plane = self
-            .admitted_overlay(&raw_peer_id, overlays, &entry, network_id.as_deref())
-            .await
-            .and_then(|row| local_data_plane_row(row, &entry, self.identity.did()))
-            .and_then(|row| {
-                data_plane_desired_from_pairing_row(row, &entry.endpoint, self.identity.did())
-                    .map_err(|error| {
-                        tracing::warn!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                            peer_id = %raw_peer_id, %error,
-                            "application overlay could not be converted; skipped");
-                    })
-                    .ok()
-            })
-            .filter(|overlay| overlay.template_ids.contains(APP_COLLECTIONS_TEMPLATE));
         Ok(LoadedPairingDesired {
-            state: merge_layered_desired(
-                self.identity.did(),
-                &entry.endpoint.node_did,
-                base,
-                data_plane,
-            ),
+            state,
             enrollment_generation: Some(generation),
         })
     }
@@ -613,9 +446,6 @@ impl PairingStateStore for GraphqlPairingStateStore {
                 .plain(&Query::select(
                     Selection::doc_id().field(fields::peer_pairing_desired::PEER_ID),
                 ))
-                .plain(&Query::select(
-                    Selection::doc_id().field(fields::data_plane_pairing_desired::PEER_ID),
-                ))
                 .plain(&Query::select(Self::applied_select()).filter(Filter::eq(
                     fields::peer_pairing_applied::NODE_DID,
                     self.identity.did(),
@@ -638,20 +468,10 @@ impl PairingStateStore for GraphqlPairingStateStore {
             .await?;
         let mut peer_ids = BTreeSet::new();
         let mut doc_peers = RapidHashMap::default();
-        let mut data_plane_doc_peers = RapidHashMap::default();
         for row in rows::<PeerIdRow>(&response, "PeerPairingDesired")? {
             if !row.peer_id.trim().is_empty() {
                 if let Some(doc_id) = row.doc_id {
                     doc_peers.insert(doc_id, row.peer_id.clone());
-                }
-                peer_ids.insert(row.peer_id);
-            }
-        }
-        for row in rows::<PeerIdRow>(&response, "DataPlanePairingDesired")? {
-            if !row.peer_id.trim().is_empty() {
-                if let Some(doc_id) = row.doc_id {
-                    doc_peers.insert(doc_id.clone(), row.peer_id.clone());
-                    data_plane_doc_peers.insert(doc_id, row.peer_id.clone());
                 }
                 peer_ids.insert(row.peer_id);
             }
@@ -667,17 +487,15 @@ impl PairingStateStore for GraphqlPairingStateStore {
             peer_ids,
             applied,
             doc_peers,
-            data_plane_doc_peers: Some(data_plane_doc_peers),
         })
     }
 
     async fn lookup_changed_doc_peers(
         &self,
         peer_desired_docs: &[String],
-        data_plane_docs: &[String],
         applied_docs: &[String],
     ) -> Result<Option<PairingChangedDocPeers>> {
-        if peer_desired_docs.is_empty() && data_plane_docs.is_empty() && applied_docs.is_empty() {
+        if peer_desired_docs.is_empty() && applied_docs.is_empty() {
             return Ok(Some(PairingChangedDocPeers::default()));
         }
         let query = {
@@ -691,17 +509,6 @@ impl PairingStateStore for GraphqlPairingStateStore {
                     .filter(Filter::any_of(
                         fields::peer_pairing_desired::DOC_ID,
                         peer_desired_docs.iter().map(String::as_str),
-                    )),
-                );
-            }
-            if !data_plane_docs.is_empty() {
-                set = set.plain(
-                    &Query::select(
-                        Selection::doc_id().field(fields::data_plane_pairing_desired::PEER_ID),
-                    )
-                    .filter(Filter::any_of(
-                        fields::data_plane_pairing_desired::DOC_ID,
-                        data_plane_docs.iter().map(String::as_str),
                     )),
                 );
             }
@@ -733,17 +540,6 @@ impl PairingStateStore for GraphqlPairingStateStore {
                 if let Some(doc_id) = row.doc_id {
                     if !row.peer_id.trim().is_empty() {
                         result.matched.insert(doc_id, row.peer_id);
-                    } else {
-                        result.ignored_doc_ids.insert(doc_id);
-                    }
-                }
-            }
-        }
-        if !data_plane_docs.is_empty() {
-            for row in rows::<PeerIdRow>(&response, "DataPlanePairingDesired")? {
-                if let Some(doc_id) = row.doc_id {
-                    if !row.peer_id.trim().is_empty() {
-                        result.data_plane_matched.insert(doc_id, row.peer_id);
                     } else {
                         result.ignored_doc_ids.insert(doc_id);
                     }
@@ -893,18 +689,10 @@ impl PairingStateStore for GraphqlPairingStateStore {
     }
 
     async fn list_peer_ids(&self) -> Result<BTreeSet<String>> {
-        let query = r#"{
-            PeerPairingDesired { peer_id }
-            DataPlanePairingDesired { peer_id }
-        }"#;
+        let query = r#"{ PeerPairingDesired { peer_id } }"#;
         let response = self.runtime_query(query).await?;
         let mut ids = BTreeSet::new();
         for row in rows::<PeerIdRow>(&response, "PeerPairingDesired")? {
-            if !row.peer_id.trim().is_empty() {
-                ids.insert(row.peer_id);
-            }
-        }
-        for row in rows::<PeerIdRow>(&response, "DataPlanePairingDesired")? {
             if !row.peer_id.trim().is_empty() {
                 ids.insert(row.peer_id);
             }

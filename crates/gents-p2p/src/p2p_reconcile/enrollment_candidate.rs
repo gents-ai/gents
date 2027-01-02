@@ -119,7 +119,7 @@ pub async fn request_renewal_offer(
     )
     .await?;
     push_enrollment_document(
-        &p2p,
+        node,
         server_ticket,
         server_peer,
         admin_did,
@@ -262,7 +262,7 @@ async fn request_enrollment_fields(
             (request, document_id)
         }
     };
-    push_enrollment_request(&p2p, &offer, &request.request_id, &document_id).await?;
+    push_enrollment_request(node, &offer, &request.request_id, &document_id).await?;
     Ok(request)
 }
 
@@ -917,13 +917,13 @@ fn enrollment_request_input_for_publisher(
 }
 
 pub async fn push_enrollment_request(
-    p2p: &Arc<dyn P2POperations>,
+    node: &Arc<EmbeddedNode>,
     offer: &EnrollmentOfferRecord,
     request_id: &str,
     document_id: &str,
 ) -> Result<()> {
     push_enrollment_document(
-        p2p,
+        node,
         &offer.server_ticket,
         &offer.server_peer,
         &offer.admin_did,
@@ -934,8 +934,18 @@ pub async fn push_enrollment_request(
     .await
 }
 
+/// Delivers one enrollment document to `server_peer` over a route that
+/// carries it, installing one for the push when the peer's replicator does
+/// not.
+///
+/// External premise: the transport holds one replicator per peer and adding
+/// one sets its collections and filters to exactly the ones given. The push
+/// holds the peer's replicator, names what it carries beside the document's
+/// collection and removes only that collection afterwards, so a renewal toward
+/// an enrolled peer leaves its enrollment route and application collections
+/// replicating (TLA+ `NativeReplicationRevocation`, `PushKeepsCarried`).
 pub(super) async fn push_enrollment_document(
-    p2p: &Arc<dyn P2POperations>,
+    node: &Arc<EmbeddedNode>,
     server_ticket: &str,
     server_peer: &str,
     admin_did: &str,
@@ -943,22 +953,60 @@ pub(super) async fn push_enrollment_document(
     filter: (&str, &str),
     document_id: &str,
 ) -> Result<()> {
-    // Before approval there is no authority-backed data route, so install the
-    // smallest possible bootstrap route (one authenticated server, one
-    // immutable enrollment request) and remove it before this operation
-    // returns; the signed enrollment reconciler owns every durable route
-    // after approval.
+    let p2p = gents_store::node_access::operations(node).context("runtime P2P is unavailable")?;
+    let admin = super::EmbeddedRemoteP2pAdmin::new(node.clone());
+    let held = super::RemoteP2pAdmin::peer_replicators(&admin)
+        .hold(server_peer)
+        .await;
     let mut conditions = Map::new();
     conditions.insert(filter.0.to_string(), json!({ "_eq": filter.1 }));
-    let filters = BTreeMap::from([(
+    let mut filters = BTreeMap::from([(
         collection.to_string(),
         ReplicationFilter::predicate(conditions),
     )]);
+    let mut installed = vec![collection.to_string()];
+    let mut carries_collection = false;
+    for carried in crate::operations::replication::carried(&admin, Some(held.peer_id()))
+        .await
+        .context("reading the replicator the enrollment document is pushed beside")?
+    {
+        let mut carried_filters = carried.filters;
+        carried_filters.remove(collection);
+        filters
+            .extend(super::to_replication_filters(&carried_filters).map_err(anyhow::Error::msg)?);
+        for (_, name) in carried.named {
+            if name == collection {
+                carries_collection = true;
+            } else {
+                installed.push(name);
+            }
+        }
+    }
+    let pushed = vec![P2pDocumentRequest {
+        collection: collection.to_string(),
+        doc_id: document_id.to_string(),
+    }];
+    if carries_collection {
+        return match timeout(
+            ENROLLMENT_P2P_TIMEOUT,
+            p2p.push_documents_to_peer(server_peer, pushed),
+        )
+        .await
+        {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => {
+                Err(anyhow::Error::msg(error).context("pushing enrollment request to server"))
+            }
+            Err(_) => Err(anyhow::anyhow!(
+                "timed out pushing enrollment request to server"
+            )),
+        };
+    }
     let collections = vec![collection.to_string()];
     let install = timeout(
         ENROLLMENT_P2P_TIMEOUT,
         p2p.add_replicator(
-            collections.clone(),
+            installed,
             Some(server_ticket),
             filters,
             Vec::new(),
@@ -980,13 +1028,7 @@ pub(super) async fn push_enrollment_document(
     let delivery_error = if install_error.is_none() {
         match timeout(
             ENROLLMENT_P2P_TIMEOUT,
-            p2p.push_documents_to_peer(
-                server_peer,
-                vec![P2pDocumentRequest {
-                    collection: collection.to_string(),
-                    doc_id: document_id.to_string(),
-                }],
-            ),
+            p2p.push_documents_to_peer(server_peer, pushed),
         )
         .await
         {

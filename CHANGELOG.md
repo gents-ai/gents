@@ -6,6 +6,16 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- P2P application replication is native: `DataPlanePairingDesired`, its
+  `application_pairings` policy resource and `db p2p pairings
+  preview|apply|revoke` (and `gents runtime p2p pairings applications|remove`)
+  are removed. A Node administrator replicates application collections to an
+  enrolled peer with `db p2p collections add|remove|pull|list` and fetches
+  collection versions with `db p2p schema sync`; collections with a document
+  policy replicate under the shared policy. The pairing reconciler manages only
+  Gents-managed collections on an enrolled peer's replicator and removes the
+  whole replicator when the enrollment is revoked or expires.
+
 ## 1.0.0-rc8 - 2026-12-15
 
 - Desktop installer bundling fix: moved the `live-runner` test harness

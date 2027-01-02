@@ -9,6 +9,7 @@ deriving instance ToJson for Replicator, Sweep
 
 structure Input where
   name : String
+  managed : List String := Conformance.PairingOwnedDiff.managedCollections
   replicators : List Replicator
   applied : Applied
   sweeps : List Sweep
@@ -44,10 +45,10 @@ private def view (replicator : Replicator) : LiveView :=
     collections := ordered replicator.collections
     filter := replicator.filter.map fun scopes => byCollection (scopes.map (·.scope)) }
 
-private def run : World → List Sweep → List TickOutput
+private def run (managed : String → Bool) : World → List Sweep → List TickOutput
   | _, [] => []
   | world, sweep :: rest =>
-      let outcome := tick sweep world
+      let outcome := tick managed sweep world
       { readFailed := outcome.readFailed
         dialed := outcome.dialed
         peerActive := outcome.peerActive
@@ -56,7 +57,7 @@ private def run : World → List Sweep → List TickOutput
         applied := ordered (texts outcome.world.applied.routes)
         appliedFilter := byCollection outcome.world.applied.filter
         live := (outcome.world.replicators.map view).mergeSort
-          fun a b => !decide (b.address < a.address) } :: run outcome.world rest
+          fun a b => !decide (b.address < a.address) } :: run managed outcome.world rest
 
 private def home : String := "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bb"
 private def away : String := "7fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bc"
@@ -158,11 +159,29 @@ private def inputs : List Input :=
       sweeps := [reads (some (wiring [unparsed]))] }
   , { name := "applied_route_the_transport_lost_is_reinstalled"
       replicators := [], applied := { routes := [unparsed], filter := [] }
-      sweeps := [reads (some (wiring [unparsed]))] } ]
+      sweeps := [reads (some (wiring [unparsed]))] }
+  , { name := "application_collection_on_an_enrolled_route_is_left_alone"
+      replicators := [held first ["AgentRequest", "Note"]]
+      applied := { routes := [first], filter := [] }
+      sweeps := [reads (some (wiring [first])) [home], reads (some (wiring [first])) [home]] }
+  , { name := "repair_keeps_the_application_collection"
+      replicators := [held first ["Network", "Note"]]
+      applied := { routes := [first], filter := [] }
+      sweeps := [reads (some (wiring [first])) [home], reads (some (wiring [first])) [home]] }
+  , { name := "moved_endpoint_carries_the_application_collection"
+      replicators := [held first ["AgentRequest", "Note"]]
+      applied := { routes := [first], filter := [] }
+      sweeps := [reads (some (wiring [second])) [home], reads (some (wiring [second])) [home]] }
+  , { name := "revoked_enrollment_tears_down_the_application_collection"
+      replicators := [held first ["AgentRequest", "Note"]]
+      applied := { routes := [first], filter := [] }
+      sweeps := [reads (some (wiring [first])) [home], reads none [home]] } ]
 
 @[conformance_family]
 def cases : Family Input Output where
   inputs := inputs
-  model := fun i => { ticks := run { replicators := i.replicators, applied := i.applied } i.sweeps }
+  model := fun i =>
+    { ticks := run i.managed.contains { replicators := i.replicators, applied := i.applied }
+        i.sweeps }
 
 end Conformance.PairingTick

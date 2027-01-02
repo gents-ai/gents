@@ -1021,7 +1021,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
 }
 
 /// Whether a [`CollectionUser`] is another installed pack declaring the
-/// collection or a node document / relation / pairing using it.
+/// collection, or a node document, relation or live replicator using it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CollectionUserKind {
@@ -1038,16 +1038,10 @@ pub struct CollectionUser {
     pub release_with: String,
 }
 
-const PAIRINGS: [&str; 3] = [
-    "PeerPairingDesired",
-    "DataPlanePairingDesired",
-    "PeerPairingApplied",
-];
-
 /// Everything `access` can see on node `node_did` that names application
 /// collection `name`: datastore surface entries, the pages granted those
-/// surfaces, event sources, installed packs declaring it, and P2P pairings
-/// that replicate it. Empty means nothing does.
+/// surfaces, event sources, installed packs declaring it, and the peers this
+/// node's live replicators carry it to. Empty means nothing does.
 pub async fn application_collection_users(
     access: &ConfigAccess,
     home: Option<&Path>,
@@ -1055,7 +1049,7 @@ pub async fn application_collection_users(
     name: &str,
     ignoring_pack: Option<&str>,
 ) -> Result<Vec<CollectionUser>> {
-    let (surfaces, sources, pages, pairings) = access
+    let (surfaces, sources, pages) = access
         .transact_readonly("collection_use.read", |txn| {
             Box::pin(async move {
                 let gents_documents::ApplicationCollectionUsers {
@@ -1065,26 +1059,7 @@ pub async fn application_collection_users(
                 } = ConfigReferences::load_in_txn(txn, node_did)
                     .await?
                     .application_collection_users(name)?;
-                let mut pairings = Vec::new();
-                for pairing in PAIRINGS {
-                    let response = txn
-                        .execute(&format!("{{ {pairing} {{ peer_id collections }} }}"))
-                        .await?;
-                    for row in response["data"][pairing]
-                        .as_array()
-                        .with_context(|| format!("{pairing} query did not return rows"))?
-                    {
-                        let replicated = row["collections"]
-                            .as_array()
-                            .is_some_and(|names| names.iter().any(|value| value == name));
-                        if replicated {
-                            pairings.push(row["peer_id"].as_str().unwrap_or_default().to_owned());
-                        }
-                    }
-                }
-                pairings.sort();
-                pairings.dedup();
-                anyhow::Ok((surfaces, sources, pages, pairings))
+                anyhow::Ok((surfaces, sources, pages))
             })
         })
         .await?;
@@ -1206,15 +1181,39 @@ pub async fn application_collection_users(
             ),
         });
     }
-    for peer in pairings {
+    for peer in replicating_peers(access, name).await? {
         users.push(CollectionUser {
             kind: CollectionUserKind::NodeDocument,
-            user: format!("P2P pairing with peer {peer:?} replicates it"),
-            release_with: r#"p2p ["help"]: end the pairing or stop replicating the collection"#
-                .to_owned(),
+            user: format!("replication to peer {peer:?}"),
+            release_with: format!(
+                r#"db ["p2p","collections","remove","{peer}"] with options {{"collections":["{name}"]}}"#
+            ),
         });
     }
     Ok(users)
+}
+
+/// The peers this node's live replicators carry application collection `name`
+/// to. A node without a running P2P transport replicates nothing.
+async fn replicating_peers(access: &ConfigAccess, name: &str) -> Result<Vec<String>> {
+    let Some(node) = access.local_node().filter(|node| node.p2p_arc().is_some()) else {
+        return Ok(Vec::new());
+    };
+    let admin = gents_p2p::p2p_reconcile::EmbeddedRemoteP2pAdmin::new(node.clone());
+    Ok(
+        gents_p2p::operations::replication::peer_replications(&admin, None)
+            .await
+            .context("read live replicators for collection use")?
+            .into_iter()
+            .filter(|replication| {
+                replication
+                    .collections
+                    .iter()
+                    .any(|carried| carried == name)
+            })
+            .map(|replication| replication.peer_id)
+            .collect(),
+    )
 }
 
 /// The collections of one installed pack: the ones its SDL declares and the

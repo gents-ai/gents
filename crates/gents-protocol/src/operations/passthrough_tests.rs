@@ -43,9 +43,6 @@ fn passthrough(wrapper: &str) -> Box<dyn std::error::Error + Send + Sync> {
             Box::new(inference::InferenceOperationError::Passthrough(passed()))
         }
         "registry_error_passthrough" => Box::new(p2p::RegistryError::Passthrough(passed())),
-        "application_pairing_error_passthrough" => {
-            Box::new(p2p::ApplicationPairingError::Passthrough(passed()))
-        }
         "pack_operation_error_passthrough" => {
             Box::new(pack::PackOperationError::Passthrough(passed()))
         }

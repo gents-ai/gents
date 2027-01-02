@@ -122,6 +122,9 @@ pub(crate) struct MockAdmin {
     pub(crate) active_peers_calls: Mutex<usize>,
     pub(crate) list_replicators_calls: Mutex<usize>,
     pub(crate) resolve_collection_name_calls: Mutex<usize>,
+    pub(crate) allowed_peers: Mutex<Vec<String>>,
+    pub(crate) denied_peers: Mutex<Vec<String>>,
+    pub(crate) peer_replicators: crate::p2p_reconcile::PeerReplicators,
 }
 
 #[async_trait]
@@ -189,7 +192,9 @@ impl RemoteP2pAdmin for MockAdmin {
         drop(remaining_failures);
         let resolved_filters = mock_live_filters(filters);
         for address in addresses {
-            self.replicators.lock().unwrap().insert(
+            let mut replicators = self.replicators.lock().unwrap();
+            replicators.retain(|held, _| !mock_same_peer(held, address));
+            replicators.insert(
                 address.clone(),
                 RemoteReplicator {
                     id: Some(format!("id-{address}")),
@@ -198,6 +203,7 @@ impl RemoteP2pAdmin for MockAdmin {
                     filters: Some(resolved_filters.clone()),
                 },
             );
+            drop(replicators);
             self.emitted
                 .lock()
                 .unwrap()
@@ -227,13 +233,62 @@ impl RemoteP2pAdmin for MockAdmin {
                 (replicator.id.as_deref() == Some(id) || address == id).then(|| address.clone())
             });
         if let Some(key) = key {
-            self.replicators.lock().unwrap().remove(&key);
+            let mut replicators = self.replicators.lock().unwrap();
+            let emptied = replicators.get_mut(&key).is_none_or(|replicator| {
+                replicator
+                    .collections
+                    .retain(|held| !collections.contains(held));
+                if let Some(filters) = replicator.filters.as_mut() {
+                    filters.retain(|held, _| !collections.contains(held));
+                }
+                collections.is_empty() || replicator.collections.is_empty()
+            });
+            if emptied {
+                replicators.remove(&key);
+            }
+            drop(replicators);
+            self.emitted.lock().unwrap().push(if emptied {
+                DiffOp::TeardownReplicator(key)
+            } else {
+                DiffOp::WithdrawReplicator(key)
+            });
+        }
+        Ok(())
+    }
+
+    async fn allow_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()> {
+        self.allowed_peers.lock().unwrap().push(peer_id.to_owned());
+        Ok(())
+    }
+
+    async fn deny_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()> {
+        self.denied_peers.lock().unwrap().push(peer_id.to_owned());
+        let mut replicators = self.replicators.lock().unwrap();
+        let removed: Vec<_> = replicators
+            .keys()
+            .filter(|held| {
+                held.as_str() == peer_id
+                    || defra_node::defra_pinc::parse_public_peer_addr(held)
+                        .is_ok_and(|(held, _)| held.as_str() == peer_id)
+            })
+            .cloned()
+            .collect();
+        for address in removed {
+            let replicator = replicators.remove(&address).expect("listed above");
+            self.deleted_replicator_collections
+                .lock()
+                .unwrap()
+                .push(replicator.collections);
             self.emitted
                 .lock()
                 .unwrap()
-                .push(DiffOp::TeardownReplicator(key));
+                .push(DiffOp::TeardownReplicator(address));
         }
         Ok(())
+    }
+
+    fn peer_replicators(&self) -> &crate::p2p_reconcile::PeerReplicators {
+        &self.peer_replicators
     }
 
     async fn resolve_collection_id(&self, name: &str) -> RemoteP2pAdminResult<Option<String>> {
@@ -249,9 +304,18 @@ impl RemoteP2pAdmin for MockAdmin {
     }
 }
 
+/// The transport holds one replicator per peer.
+fn mock_same_peer(left: &str, right: &str) -> bool {
+    use defra_node::defra_pinc::parse_public_peer_addr;
+    left == right
+        || matches!(
+            (parse_public_peer_addr(left), parse_public_peer_addr(right)),
+            (Ok((left, _)), Ok((right, _))) if left == right
+        )
+}
+
 pub(crate) struct MockStore {
     pub(crate) desired: Mutex<Result<Option<PairingDesired>, String>>,
-    pub(crate) desired_reads: Mutex<VecDeque<PairingDesired>>,
     pub(crate) applied: Mutex<PairingApplied>,
     pub(crate) saved: Mutex<Vec<PairingApplied>>,
     pub(crate) deleted: Mutex<usize>,
@@ -266,7 +330,6 @@ impl Default for MockStore {
     fn default() -> Self {
         Self {
             desired: Mutex::new(Ok(None)),
-            desired_reads: Mutex::new(VecDeque::new()),
             applied: Mutex::new(PairingApplied::default()),
             saved: Mutex::new(Vec::new()),
             deleted: Mutex::new(0),
@@ -286,32 +349,11 @@ impl MockStore {
             ..Default::default()
         }
     }
-
-    pub(crate) fn with_desired_reads(
-        reads: impl Into<VecDeque<PairingDesired>>,
-        applied: PairingApplied,
-    ) -> Self {
-        Self {
-            desired_reads: Mutex::new(reads.into()),
-            applied: Mutex::new(applied),
-            ..Default::default()
-        }
-    }
 }
 
 #[async_trait]
 impl PairingStateStore for MockStore {
     async fn load_desired(&self, _peer_id: &str) -> Result<Option<PairingDesired>> {
-        let mut reads = self.desired_reads.lock().unwrap();
-        if !reads.is_empty() {
-            let read = if reads.len() > 1 {
-                reads.pop_front()
-            } else {
-                reads.front().cloned()
-            };
-            return Ok(read);
-        }
-        drop(reads);
         self.desired
             .lock()
             .unwrap()
@@ -410,7 +452,6 @@ pub(crate) struct CountingScopedStore {
     pub(crate) sweep_snapshot_calls: Mutex<usize>,
     pub(crate) load_applied_many_calls: Mutex<usize>,
     pub(crate) doc_peers: Mutex<RapidHashMap<String, String>>,
-    pub(crate) data_plane_doc_peers: Mutex<Option<RapidHashMap<String, String>>>,
     pub(crate) completed_sweeps: Mutex<usize>,
     pub(crate) sweep_completed: Option<Arc<nuclei::sync::Notify>>,
     pub(crate) persist_applied_notified: Option<Arc<nuclei::sync::Notify>>,
@@ -482,31 +523,19 @@ impl PairingStateStore for CountingScopedStore {
             peer_ids,
             applied,
             doc_peers: self.doc_peers.lock().unwrap().clone(),
-            data_plane_doc_peers: self.data_plane_doc_peers.lock().unwrap().clone(),
         })
     }
 
     async fn lookup_changed_doc_peers(
         &self,
         peer_desired_docs: &[String],
-        data_plane_docs: &[String],
         applied_docs: &[String],
     ) -> Result<Option<PairingChangedDocPeers>> {
         let doc_peers = self.doc_peers.lock().unwrap();
-        let data_plane = self.data_plane_doc_peers.lock().unwrap();
         let mut result = PairingChangedDocPeers::default();
         for doc_id in peer_desired_docs.iter().chain(applied_docs) {
             if let Some(peer_id) = doc_peers.get(doc_id) {
                 result.matched.insert(doc_id.clone(), peer_id.clone());
-            }
-        }
-        if let Some(map) = data_plane.as_ref() {
-            for doc_id in data_plane_docs {
-                if let Some(peer_id) = map.get(doc_id) {
-                    result
-                        .data_plane_matched
-                        .insert(doc_id.clone(), peer_id.clone());
-                }
             }
         }
         Ok(Some(result))

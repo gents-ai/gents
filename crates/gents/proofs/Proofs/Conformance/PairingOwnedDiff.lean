@@ -10,6 +10,7 @@ deriving instance ToJson for Address, Scope, LiveForm, LiveScope, LiveRoute, Des
 
 structure Input where
   name : String
+  managed : List String
   desired : Desired
   live : List LiveRoute
   applied : Applied
@@ -52,8 +53,19 @@ private def owned (filter : List Scope := []) (collections : List String := [])
     (routes : List Address := [route]) : Desired × Applied :=
   ({ routes, collections, filter }, { routes, filter })
 
+/-- The collections the cases treat as Gents-managed; `Note` and `Recipe` stand
+for application collections. -/
+def managedCollections : List String :=
+  ["AgentRequest", "Network", "NodeDirectoryEntry", "PeerRegistry"]
+
+private def note : Scope := ⟨"Note", "author", "did:key:phone"⟩
+
 private def scenario (name : String) (wiring : Desired × Applied) (live : List LiveRoute) : Input :=
-  { name, desired := wiring.1, live, applied := wiring.2 }
+  { name, managed := managedCollections, desired := wiring.1, live, applied := wiring.2 }
+
+private def direct (name : String) (desired : Desired) (live : List LiveRoute)
+    (applied : Applied) : Input :=
+  { name, managed := managedCollections, desired, live, applied }
 
 private def inputs : List Input :=
   [ scenario "scalar_report_certifies_scope" (owned [phone]) [reporting route [phone] .scalar]
@@ -74,14 +86,14 @@ private def inputs : List Input :=
       [{ bare route with filterUnobserved := true }]
   , scenario "unobservable_filter_keeps_unscoped_route" (owned)
       [{ bare route with filterUnobserved := true }]
-  , { name := "unobservable_filter_on_unowned_route_is_uncertified"
-      desired := { routes := [route], collections := [], filter := [phone] }
-      live := [{ bare route with filterUnobserved := true }]
-      applied := { routes := [], filter := [phone] } }
-  , { name := "applied_scope_change_repairs"
-      desired := { routes := [route], collections := [], filter := [phone] }
-      live := [reporting route [phone] .predicate]
-      applied := { routes := [route], filter := [stranger] } }
+  , direct "unobservable_filter_on_unowned_route_is_uncertified"
+      { routes := [route], collections := [], filter := [phone] }
+      [{ bare route with filterUnobserved := true }]
+      { routes := [], filter := [phone] }
+  , direct "applied_scope_change_repairs"
+      { routes := [route], collections := [], filter := [phone] }
+      [reporting route [phone] .predicate]
+      { routes := [route], filter := [stranger] }
   , scenario "identity_observation_keeps_dialable_route" (owned)
       [{ bare route with observed := some [identity home] }]
   , scenario "own_observation_keeps_route" (owned) [{ bare route with observed := some [route] }]
@@ -107,37 +119,60 @@ private def inputs : List Input :=
   , scenario "carried_collections_grown_repairs" (owned [] ["Network"])
       [{ bare route with collections := some ["AgentRequest", "Network"] }]
   , scenario "unreported_collections_keep_route" (owned [] ["Network"]) [bare route]
-  , { name := "only_applied_extras_are_torn_down"
-      desired := { routes := [], collections := [], filter := [] }
-      live := [bare manual, bare route]
-      applied := { routes := [route], filter := [] } }
-  , { name := "applied_extra_absent_from_live_is_torn_down"
-      desired := { routes := [], collections := [], filter := [] }
-      live := []
-      applied := { routes := [route], filter := [] } }
-  , { name := "unowned_live_route_is_not_repaired"
-      desired := { routes := [route], collections := ["Network"], filter := [] }
-      live := [{ bare route with collections := some [] }]
-      applied := { routes := [], filter := [] } }
+  , direct "only_applied_extras_are_torn_down"
+      { routes := [], collections := [], filter := [] }
+      [bare manual, bare route]
+      { routes := [route], filter := [] }
+  , direct "applied_extra_absent_from_live_is_torn_down"
+      { routes := [], collections := [], filter := [] }
+      []
+      { routes := [route], filter := [] }
+  , direct "unowned_live_route_is_not_repaired"
+      { routes := [route], collections := ["Network"], filter := [] }
+      [{ bare route with collections := some [] }]
+      { routes := [], filter := [] }
   , scenario "missing_route_is_installed" (owned) []
-  , { name := "extras_then_repairs_then_installs"
-      desired := { routes := [route, other], collections := ["Network"], filter := [] }
-      live := [{ bare route with collections := some [] }, bare manual]
-      applied := { routes := [manual, route], filter := [] } }
-  , { name := "every_drifted_route_is_repaired_in_address_order"
-      desired := { routes := [other, route], collections := [], filter := [phone] }
-      live := [bare other, bare route]
-      applied := { routes := [other, route], filter := [phone] } }
-  , { name := "nothing_desired_nothing_applied"
-      desired := { routes := [], collections := [], filter := [] }
-      live := [bare manual]
-      applied := { routes := [], filter := [] } } ]
+  , direct "extras_then_repairs_then_installs"
+      { routes := [route, other], collections := ["Network"], filter := [] }
+      [{ bare route with collections := some [] }, bare manual]
+      { routes := [manual, route], filter := [] }
+  , direct "every_drifted_route_is_repaired_in_address_order"
+      { routes := [other, route], collections := [], filter := [phone] }
+      [bare other, bare route]
+      { routes := [other, route], filter := [phone] }
+  , scenario "application_collections_beside_managed_ones_are_not_drift"
+      (owned [] ["Network"])
+      [{ bare route with collections := some ["Note", "Network", "Recipe"] }]
+  , scenario "application_scope_beside_the_owned_scope_is_not_drift" (owned [phone])
+      [{ bare route with collections := some ["Note"]
+                         filter := some [⟨phone, .predicate⟩, ⟨note, .scalar⟩] }]
+  , scenario "managed_drift_beside_application_collections_withdraws_only"
+      (owned [] ["Network"])
+      [{ bare route with collections := some ["Note", "AgentRequest", "Network"] }]
+  , scenario "application_collections_alone_repair_the_owned_route" (owned [] ["Network"])
+      [{ bare route with collections := some ["Note"] }]
+  , direct "moved_peer_withdraws_the_old_route"
+      { routes := [moved], collections := ["Network"], filter := [] }
+      [{ bare route with collections := some ["Note", "Network"] }]
+      { routes := [route], filter := [] }
+  , direct "departed_peer_tears_down_application_collections_too"
+      { routes := [], collections := [], filter := [] }
+      [{ bare route with collections := some ["Note", "Network"] }]
+      { routes := [route], filter := [] }
+  , direct "another_peer_staying_does_not_keep_a_departed_route"
+      { routes := [other], collections := ["Network"], filter := [] }
+      [{ bare route with collections := some ["Note", "Network"] }, bare other]
+      { routes := [other, route], filter := [] }
+  , direct "nothing_desired_nothing_applied"
+      { routes := [], collections := [], filter := [] }
+      [bare manual]
+      { routes := [], filter := [] } ]
 
 @[conformance_family]
 def cases : Family Input Output where
   inputs := inputs
   model := fun i =>
-    { ops := ownedDiff i.desired i.live i.applied
-      liveMatches := liveMatches i.desired i.live i.applied }
+    { ops := ownedDiff i.managed.contains i.desired i.live i.applied
+      liveMatches := liveMatches i.managed.contains i.desired i.live i.applied }
 
 end Conformance.PairingOwnedDiff

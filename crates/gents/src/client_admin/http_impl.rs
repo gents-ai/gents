@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use defra_node::Node as EmbeddedNode;
 use gents_p2p::p2p_reconcile::{
     resolve_embedded_collection_id, to_replication_filters, CollectionNameCache, PairingFilters,
-    RemoteP2pAdmin, RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
+    PeerReplicators, RemoteP2pAdmin, RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
 };
 
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
@@ -30,6 +30,7 @@ pub struct HttpRemoteP2pAdmin {
     actor: Option<Arc<PrincipalIdentity>>,
     local_resolver: Option<Arc<EmbeddedNode>>,
     collection_names: CollectionNameCache,
+    peer_replicators: PeerReplicators,
 }
 
 impl HttpRemoteP2pAdmin {
@@ -78,6 +79,7 @@ impl HttpRemoteP2pAdmin {
             actor,
             local_resolver: None,
             collection_names: CollectionNameCache::default(),
+            peer_replicators: PeerReplicators::default(),
         })
     }
 
@@ -265,6 +267,18 @@ impl RemoteP2pAdmin for HttpRemoteP2pAdmin {
         Ok(())
     }
 
+    async fn allow_peer(&self, _peer_id: &str) -> RemoteP2pAdminResult<()> {
+        Err(no_peer_admission())
+    }
+
+    async fn deny_peer(&self, _peer_id: &str) -> RemoteP2pAdminResult<()> {
+        Err(no_peer_admission())
+    }
+
+    fn peer_replicators(&self) -> &PeerReplicators {
+        &self.peer_replicators
+    }
+
     async fn resolve_collection_id(&self, name: &str) -> RemoteP2pAdminResult<Option<String>> {
         let Some(node) = self.local_resolver.as_ref() else {
             return Ok(None);
@@ -278,6 +292,15 @@ impl RemoteP2pAdmin for HttpRemoteP2pAdmin {
         };
         self.collection_names.resolve_name(node, id)
     }
+}
+
+/// External premise: the pinned DefraDB HTTP API serves no peer admission
+/// route, so only an embedded node allows or denies a peer.
+fn no_peer_admission() -> RemoteP2pAdminError {
+    RemoteP2pAdminError::LocalError(
+        "the DefraDB HTTP API has no peer admission; allow or deny a peer on the embedded node"
+            .into(),
+    )
 }
 
 pub(crate) fn signing_payload(method: &str, path: &str, body: &[u8]) -> Vec<u8> {

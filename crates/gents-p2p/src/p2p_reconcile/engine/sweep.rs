@@ -18,19 +18,7 @@ use super::reconcile::{
 };
 use super::{GraphqlPairingStateStore, PairingStateStore, MAX_CONCURRENT_PEER_PREPARATIONS};
 
-/// An application overlay contributes only while its author is an enabled
-/// Agent holding the P2P mutation grant, and a standing replicator keeps
-/// pushing until a sweep removes it, so the author's Agent, context and tools
-/// wake the reconciler as the pairing documents do rather than waiting for the
-/// periodic sweep (`tla/PairingGrantRevocation.tla`, `StrictNoLeak`).
-const PAIRING_STATE_COLLECTIONS: [&str; 6] = [
-    "PeerPairingDesired",
-    "DataPlanePairingDesired",
-    "PeerPairingApplied",
-    "Agent",
-    "AgentContext",
-    "Tools",
-];
+const PAIRING_STATE_COLLECTIONS: [&str; 2] = ["PeerPairingDesired", "PeerPairingApplied"];
 
 pub async fn run_pairing_reconciler(
     node: Arc<EmbeddedNode>,
@@ -66,11 +54,7 @@ pub async fn run_pairing_reconciler(
 
 struct PairingCollectionIds {
     peer_desired: Option<String>,
-    data_plane_desired: Option<String>,
     peer_applied: Option<String>,
-    agent: Option<String>,
-    agent_context: Option<String>,
-    tools: Option<String>,
 }
 
 impl PairingCollectionIds {
@@ -81,23 +65,11 @@ impl PairingCollectionIds {
                 .await
                 .ok()
                 .flatten(),
-            data_plane_desired: admin
-                .resolve_collection_id("DataPlanePairingDesired")
-                .await
-                .ok()
-                .flatten(),
             peer_applied: admin
                 .resolve_collection_id("PeerPairingApplied")
                 .await
                 .ok()
                 .flatten(),
-            agent: admin.resolve_collection_id("Agent").await.ok().flatten(),
-            agent_context: admin
-                .resolve_collection_id("AgentContext")
-                .await
-                .ok()
-                .flatten(),
-            tools: admin.resolve_collection_id("Tools").await.ok().flatten(),
         }
     }
 }
@@ -105,7 +77,6 @@ impl PairingCollectionIds {
 #[derive(Default)]
 struct PairingDocIndex {
     doc_peers: RapidHashMap<String, String>,
-    data_plane_doc_peers: Option<RapidHashMap<String, String>>,
 }
 
 async fn resolve_target_peers(
@@ -118,9 +89,7 @@ async fn resolve_target_peers(
         return None;
     }
     let mut peer_desired_docs = Vec::new();
-    let mut data_plane_docs = Vec::new();
     let mut applied_docs = Vec::new();
-    let mut overlay_sources_changed = false;
     for batch in batches {
         for change in &batch.changes {
             if change.doc_id.trim().is_empty() {
@@ -129,15 +98,8 @@ async fn resolve_target_peers(
             let cid = Some(change.collection_id.as_str());
             if cid == admin_ids.peer_desired.as_deref() {
                 peer_desired_docs.push(change.doc_id.clone());
-            } else if cid == admin_ids.data_plane_desired.as_deref() {
-                data_plane_docs.push(change.doc_id.clone());
             } else if cid == admin_ids.peer_applied.as_deref() {
                 applied_docs.push(change.doc_id.clone());
-            } else if cid == admin_ids.agent.as_deref()
-                || cid == admin_ids.agent_context.as_deref()
-                || cid == admin_ids.tools.as_deref()
-            {
-                overlay_sources_changed = true;
             } else {
                 return None;
             }
@@ -145,9 +107,9 @@ async fn resolve_target_peers(
     }
 
     let mut target_peers = RapidHashSet::default();
-    if !peer_desired_docs.is_empty() || !data_plane_docs.is_empty() || !applied_docs.is_empty() {
+    if !peer_desired_docs.is_empty() || !applied_docs.is_empty() {
         let resolved = match store
-            .lookup_changed_doc_peers(&peer_desired_docs, &data_plane_docs, &applied_docs)
+            .lookup_changed_doc_peers(&peer_desired_docs, &applied_docs)
             .await
         {
             Ok(Some(resolved)) => resolved,
@@ -172,27 +134,6 @@ async fn resolve_target_peers(
                 target_peers.insert(peer_id);
             }
         }
-        for doc_id in &data_plane_docs {
-            if let Some(peer_id) = resolved.data_plane_matched.get(doc_id) {
-                index.doc_peers.insert(doc_id.clone(), peer_id.clone());
-                if let Some(map) = index.data_plane_doc_peers.as_mut() {
-                    map.insert(doc_id.clone(), peer_id.clone());
-                }
-                target_peers.insert(peer_id.clone());
-            } else if resolved.ignored_doc_ids.contains(doc_id) {
-                continue;
-            } else {
-                let peer_id = index.doc_peers.remove(doc_id)?;
-                if let Some(map) = index.data_plane_doc_peers.as_mut() {
-                    map.remove(doc_id);
-                }
-                target_peers.insert(peer_id);
-            }
-        }
-    }
-    if overlay_sources_changed {
-        let map = index.data_plane_doc_peers.as_ref()?;
-        target_peers.extend(map.values().cloned());
     }
     Some(target_peers)
 }
@@ -508,7 +449,6 @@ async fn sweep_pairings_after_drops_with_scope(
             let snapshot = store.load_sweep_snapshot().await?;
             if let Some(index) = doc_index {
                 index.doc_peers = snapshot.doc_peers;
-                index.data_plane_doc_peers = snapshot.data_plane_doc_peers;
             }
             (snapshot.peer_ids, snapshot.applied)
         }
@@ -592,7 +532,7 @@ async fn sweep_pairings_after_drops_with_scope(
         .await
         {
             Ok(outcome) => {
-                if !outcome.ops_applied.is_empty() || !outcome.ensured_replicators.is_empty() {
+                if !outcome.ops_applied.is_empty() {
                     cached_replicators = None;
                 }
                 if outcome.desired_read_failed {
@@ -607,13 +547,6 @@ async fn sweep_pairings_after_drops_with_scope(
                         peer_id = %outcome.peer_id,
                         ops = ?outcome.ops_applied,
                         "pairing reconcile applied operations"
-                    );
-                }
-                if !outcome.ensured_replicators.is_empty() {
-                    tracing::info!(target: "gents::runtime::agent::p2p_reconcile::engine",
-                        peer_id = %outcome.peer_id,
-                        replicators = ?outcome.ensured_replicators,
-                        "replayed agent-target replicators after peer reconnect"
                     );
                 }
                 (true, outcome.peer_active)

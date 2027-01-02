@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::Utc;
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::RenewalIntent;
@@ -206,9 +206,8 @@ pub(super) async fn resend_member_intent(
             && intent.predecessor_sequence == approval.authorization_sequence,
         "renewal intent does not match the current enrollment"
     );
-    let p2p = gents_store::node_access::operations(node).context("runtime P2P is unavailable")?;
     push_enrollment_document(
-        &p2p,
+        node,
         &approval.server_ticket,
         &approval.server_peer,
         &approval.admin_did,

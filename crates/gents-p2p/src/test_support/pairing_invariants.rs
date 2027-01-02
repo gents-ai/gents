@@ -96,6 +96,7 @@ fn pending_owned_ops(snapshot: &ObservedSnapshot) -> Vec<crate::p2p_reconcile::D
         .map(|address| (address.clone(), live_filter.clone()))
         .collect();
     compute_owned_pairing_diff(
+        &gents_protocol::peer_schema::is_managed_collection,
         &snapshot.desired,
         &RuntimePairingActual {
             replicator_addresses: snapshot.actual.replicator_addresses.clone(),

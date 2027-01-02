@@ -302,18 +302,13 @@ pub struct Pairing {
     pub collections: Vec<String>,
     pub replicator_addresses: Vec<String>,
     pub profiles: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub overlay_collections: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub overlay_profiles: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
-    /// The signed enrollment generation this route materializes; absent on a
-    /// local overlay row.
+    /// The signed enrollment generation this route materializes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enrollment_authorization_sequence: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -342,53 +337,4 @@ pub struct PairingReaderTarget {
     pub node_did: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_did: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApplicationPairingStatus {
-    Active,
-    Inactive,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApplicationPairing {
-    #[serde(rename = "_docID")]
-    pub doc_id: String,
-    pub peer_id: String,
-    #[serde(default)]
-    pub node_did: Option<String>,
-    #[serde(default)]
-    pub actor_did: Option<String>,
-    #[serde(default)]
-    pub collections: Vec<String>,
-    #[serde(default)]
-    pub template: Option<String>,
-    #[serde(default)]
-    pub enrollment_member_did: Option<String>,
-    #[serde(default)]
-    pub enrollment_sequence: Option<i64>,
-    #[serde(default)]
-    pub enrollment_network_id: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-    pub status: ApplicationPairingStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inactive_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inactive_detail: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ApplicationPairingRemoved {
-    pub peer_id: String,
-    pub removed: Vec<String>,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ApplicationPairingError {
-    #[error("an application pairing status is malformed")]
-    Malformed(#[source] serde_json::Error),
-    #[error(transparent)]
-    Passthrough(crate::error_chain::PassedThrough),
 }

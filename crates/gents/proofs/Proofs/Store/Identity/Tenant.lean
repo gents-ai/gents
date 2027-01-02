@@ -312,13 +312,6 @@ def tenantPolicy : List ResourceDefinition :=
         , permission "update" [] []
         , permission "delete" [] [] ]
       create := some ("parent", "attest") }
-  , { name := "application_pairings"
-      relations := [⟨"parent", ["nodes"], []⟩]
-      permissions :=
-        [ permission "read" [] [("parent", "read")]
-        , permission "update" [] []
-        , permission "delete" [] [("parent", "delete")] ]
-      create := some ("parent", "update") }
   , { name := "pairing_observations"
       relations :=
         [ ⟨"parent", ["nodes"], []⟩
@@ -1972,7 +1965,7 @@ theorem every_tenant_child_resource_has_create_gate :
 /-- **Complete Policy Create-Gate Audit (`every_parented_resource_has_create_gate`):**
 EVERY resource in `tenantPolicy` that declares a `"parent"` relation (including
 all Node-tier operational/transport resources: `operations`, `owed_deliveries`,
-`application_pairings`, `pairing_observations`, `discovery`, `scoped_discovery`,
+`pairing_observations`, `discovery`, `scoped_discovery`,
 `enrollment_records`, `command_task_runs`, `tenant_registrations`,
 `shared_inference_backends`, `blob_cache`, `tool_service_registries`, `tenants`,
 and every tenant-tier & lineage resource) has an explicit `create` gate on its
@@ -5513,7 +5506,6 @@ def singleHouseholdState : State :=
       [ ⟨"nodes", "node", "user"⟩
       , ⟨"operations", "op-row", "runtime"⟩
       , ⟨"owed_deliveries", "owed", "runtime"⟩
-      , ⟨"application_pairings", "pair", "worker"⟩
       , ⟨"pairing_observations", "pobs", "runtime"⟩
       , ⟨"device_groups", "dgrp", "user"⟩
       , ⟨"discovery", "disc", "runtime"⟩
@@ -5548,7 +5540,6 @@ def singleHouseholdState : State :=
       , ⟨"nodes", "node", "attestor", .actor "runtime"⟩
       , ⟨"operations", "op-row", "parent", .object "nodes" "node"⟩
       , ⟨"owed_deliveries", "owed", "parent", .object "nodes" "node"⟩
-      , ⟨"application_pairings", "pair", "parent", .object "nodes" "node"⟩
       , ⟨"pairing_observations", "pobs", "parent", .object "nodes" "node"⟩
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
@@ -5592,7 +5583,6 @@ def singleTenantState : State :=
       , ⟨"tenant_registrations", "default-tenant", "user"⟩
       , ⟨"operations", "op-row", "runtime"⟩
       , ⟨"owed_deliveries", "owed", "runtime"⟩
-      , ⟨"application_pairings", "pair", "worker"⟩
       , ⟨"pairing_observations", "pobs", "runtime"⟩
       , ⟨"device_groups", "dgrp", "user"⟩
       , ⟨"discovery", "disc", "runtime"⟩
@@ -5631,7 +5621,6 @@ def singleTenantState : State :=
       , ⟨"tenant_registrations", "default-tenant", "parent", .object "nodes" "node"⟩
       , ⟨"operations", "op-row", "parent", .object "nodes" "node"⟩
       , ⟨"owed_deliveries", "owed", "parent", .object "nodes" "node"⟩
-      , ⟨"application_pairings", "pair", "parent", .object "nodes" "node"⟩
       , ⟨"pairing_observations", "pobs", "parent", .object "nodes" "node"⟩
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
@@ -5695,7 +5684,6 @@ def householdRefinementMatrix : List (String × String × List String) :=
   [ ("nodes", "node", ["read", "update", "delete", "manage_agents", "attest"])
   , ("operations", "op-row", ["read", "update", "delete"])
   , ("owed_deliveries", "owed", ["read", "update", "delete"])
-  , ("application_pairings", "pair", ["read", "update", "delete"])
   , ("pairing_observations", "pobs", ["read", "update", "delete"])
   , ("device_groups", "dgrp", ["read", "update", "delete"])
   , ("discovery", "disc", ["read", "update", "delete"])

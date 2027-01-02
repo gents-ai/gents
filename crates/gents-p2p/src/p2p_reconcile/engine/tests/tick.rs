@@ -16,6 +16,7 @@ async fn peer_tick_matches_lean() {
     #[serde(rename_all = "snake_case")]
     enum OpKind {
         Install,
+        Withdraw,
         Teardown,
     }
 
@@ -111,6 +112,25 @@ async fn peer_tick_matches_lean() {
 
     for case in family::cases::<LiveForm, OpKind>() {
         let input = &case.input;
+        let named = input
+            .replicators
+            .iter()
+            .flat_map(|replicator| &replicator.collections)
+            .chain(
+                input
+                    .sweeps
+                    .iter()
+                    .filter_map(|sweep| sweep.desired.as_ref())
+                    .flat_map(|desired| &desired.collections),
+            );
+        for collection in named {
+            assert_eq!(
+                gents_protocol::peer_schema::is_managed_collection(collection),
+                input.managed.contains(collection),
+                "{}: {collection} is managed in the model and in production alike",
+                input.name
+            );
+        }
         let mut admin = MockAdmin::default();
         for replicator in &input.replicators {
             admin
@@ -153,15 +173,13 @@ async fn peer_tick_matches_lean() {
                 ops: outcome
                     .ops_applied
                     .into_iter()
-                    .map(|op| match op {
-                        DiffOp::InstallReplicator(address) => family::Op {
-                            kind: OpKind::Install,
-                            address,
-                        },
-                        DiffOp::TeardownReplicator(address) => family::Op {
-                            kind: OpKind::Teardown,
-                            address,
-                        },
+                    .map(|op| {
+                        let (kind, address) = match op {
+                            DiffOp::InstallReplicator(address) => (OpKind::Install, address),
+                            DiffOp::WithdrawReplicator(address) => (OpKind::Withdraw, address),
+                            DiffOp::TeardownReplicator(address) => (OpKind::Teardown, address),
+                        };
+                        family::Op { kind, address }
                     })
                     .collect(),
                 live_matches: outcome.live_route_matches,

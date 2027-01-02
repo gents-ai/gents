@@ -67,20 +67,3 @@ pub(super) fn enrollment_base_row(
     row.template = Some(super::super::templates::CLIENT_TEMPLATE.to_string());
     Some(row)
 }
-
-pub(super) fn local_data_plane_row(
-    mut row: PairingStateRow,
-    entry: &MaterializedDataPlaneEntry,
-    self_did: &str,
-) -> Option<PairingStateRow> {
-    let source = row.source.as_deref()?.trim();
-    if source.is_empty() || source == entry.source {
-        return None;
-    }
-    // A local data-plane document may choose only the non-protocol collection
-    // overlay; enrollment remains the transport and identity gate.
-    row.peer_id = Some(entry.endpoint.peer_id.clone());
-    row.node_did = Some(self_did.to_string());
-    row.replicator_addresses = Some(vec![entry.endpoint.address.clone()]);
-    Some(row)
-}

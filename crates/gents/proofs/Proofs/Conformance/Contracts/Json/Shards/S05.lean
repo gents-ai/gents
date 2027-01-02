@@ -1,5 +1,5 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
-import Proofs.Conformance.ApplicationPairing
+import Proofs.Conformance.P2pReplication
 import Proofs.Conformance.AuxiliaryOutput
 import Proofs.Conformance.CaptureScope
 import Proofs.Conformance.Contracts.Json.ClaudePlatform

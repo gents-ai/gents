@@ -322,9 +322,8 @@ pub(super) async fn respond_to_renewal_intent(
     };
     let projection = store.load_projection().await?;
     let active = projection.current_for_renewal_intent(intent, Utc::now())?;
-    let p2p = gents_store::node_access::operations(node).context("runtime P2P is unavailable")?;
     push_enrollment_document(
-        &p2p,
+        node,
         &active.request.candidate_ticket,
         &intent.member_peer,
         &intent.member_did,

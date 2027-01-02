@@ -2,14 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::p2p_reconcile::engine::desired::DataPlaneRefusal;
 use crate::p2p_reconcile::engine::enrollment::{
-    enrollment_base_row, local_data_plane_row, materialized_enrollment_entry,
+    enrollment_base_row, materialized_enrollment_entry,
 };
 use crate::p2p_reconcile::engine::{
-    data_plane_desired_from_pairing_row, merge_layered_desired, EnrollmentEndpointEntry,
-    PairingStateRow,
+    data_plane_desired_from_pairing_row, EnrollmentEndpointEntry, PairingStateRow,
 };
-use crate::p2p_reconcile::{equality_filter, single_string_eq, FilterPredicate, PairingDesired};
-use std::collections::BTreeSet;
+use crate::p2p_reconcile::{single_string_eq, PairingDesired};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -29,7 +27,6 @@ macro_rules! row_codec {
                 peer_id: row.route_key.clone(),
                 node_did: row.node_did.clone(),
                 replicator_addresses: (!row.addresses.is_empty()).then(|| row.addresses.clone()),
-                collections: None,
                 template: row.template.clone(),
                 source: row.source.clone(),
                 enrollment_request_digest: row.request_digest.clone(),
@@ -101,9 +98,6 @@ fn data_plane_desired_matches_lean() {
                     DataPlaneRefusal::MissingRouteKey => Refusal::MissingRouteKey,
                     DataPlaneRefusal::UndirectedRouteKey(_) => Refusal::UndirectedRouteKey,
                     DataPlaneRefusal::UnsignedPeer { .. } => Refusal::UnsignedPeer,
-                    DataPlaneRefusal::ApplicationCollections { .. } => {
-                        panic!("a modeled row names no application collections")
-                    }
                 }),
                 desired: None,
             },
@@ -148,109 +142,6 @@ fn pairing_row_ownership_matches_lean() {
                 .as_ref()
                 .and_then(|entry| enrollment_base_row(stored(&input.row), entry, &input.self_did))
                 .map(modeled),
-            overlay: entry
-                .as_ref()
-                .and_then(|entry| local_data_plane_row(stored(&input.row), entry, &input.self_did))
-                .map(modeled),
         }
     });
-}
-
-#[test]
-fn layered_desired_merge_matches_lean() {
-    use gents_lean_vocab::families::pairing_data_plane_merge as family;
-    desired_codec!(family);
-
-    fn layer(desired: &family::Desired) -> PairingDesired {
-        PairingDesired {
-            replicator_addresses: desired.addresses.iter().cloned().collect(),
-            replicator_collections: desired.collections.iter().cloned().collect(),
-            replicator_filter: desired
-                .filter
-                .iter()
-                .map(|scope| {
-                    (
-                        scope.collection.clone(),
-                        equality_filter(&scope.field, &scope.value),
-                    )
-                })
-                .collect(),
-            template_ids: desired.templates.iter().cloned().collect(),
-        }
-    }
-
-    family::replay(|input| family::MergeOutput {
-        merged: merge_layered_desired(
-            &input.local_did,
-            &input.peer_did,
-            input.base.as_ref().map(layer),
-            input.data_plane.as_ref().map(layer),
-        )
-        .map(modeled),
-    });
-}
-
-fn set(values: &[&str]) -> BTreeSet<String> {
-    values.iter().map(|value| value.to_string()).collect()
-}
-
-fn merge_desired(
-    base: Option<PairingDesired>,
-    data_plane: Option<PairingDesired>,
-) -> Option<PairingDesired> {
-    merge_layered_desired("did:key:local", "did:key:peer", base, data_plane)
-}
-
-#[test]
-fn layered_desired_merge_prefers_signed_data_plane_filter() {
-    let base_filter = equality_filter("requester_did", "did:key:phone");
-    let data_filter = FilterPredicate::predicate(
-        serde_json::json!({ "lifecycle_state": { "_in": ["pending", "processing"] } })
-            .as_object()
-            .expect("object")
-            .clone(),
-    );
-    let layer = |filter| PairingDesired {
-        replicator_addresses: set(&["addr"]),
-        replicator_collections: set(&["AgentRequest"]),
-        replicator_filter: [("AgentRequest".to_string(), filter)].into_iter().collect(),
-        template_ids: BTreeSet::new(),
-    };
-
-    let merged = merge_desired(
-        Some(layer(base_filter.clone())),
-        Some(layer(data_filter.clone())),
-    )
-    .expect("merged desired state");
-
-    assert_eq!(
-        merged.replicator_filter.get("AgentRequest"),
-        Some(&data_filter)
-    );
-}
-
-/// Lean `base_preserved` and `data_plane_filters_preserved`: merging keeps
-/// the control layer's replication and adds the data-plane layer's.
-#[test]
-fn data_plane_layer_adds_replication_beside_control_pairing() {
-    let base = PairingDesired {
-        replicator_addresses: set(&["addr-b"]),
-        replicator_collections: set(&["ControlA", "ControlB"]),
-        replicator_filter: Default::default(),
-        template_ids: set(&["machine"]),
-    };
-    let data_plane = PairingDesired {
-        replicator_addresses: set(&["addr-b"]),
-        replicator_collections: set(&["ChangeProposed"]),
-        replicator_filter: Default::default(),
-        template_ids: set(&["client"]),
-    };
-    let merged = merge_desired(Some(base.clone()), Some(data_plane)).expect("merged");
-    assert!(merged.replicator_collections.contains("ControlA"));
-    assert!(merged.replicator_collections.contains("ChangeProposed"));
-    assert!(
-        merged.replicator_filter.is_empty(),
-        "both layers unscoped => no filter"
-    );
-    assert!(merged.template_ids.contains("machine"));
 }

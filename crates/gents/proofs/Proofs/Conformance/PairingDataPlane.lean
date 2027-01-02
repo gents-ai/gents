@@ -99,7 +99,6 @@ structure OwnershipInput where
 structure OwnershipOutput where
   admitted : Option Endpoint
   base : Option Row
-  overlay : Option Row
   deriving ToJson
 
 private def witness : Row :=
@@ -123,13 +122,7 @@ private def ownershipInputs : List OwnershipInput :=
       { witness with requestDigest := some "other" }
   , ownershipCase "enrollment_row_of_another_expiry_has_no_owner"
       { witness with expiresAt := some "2099-09-30T00:00:00Z" }
-  , ownershipCase "local_writer_owns_a_row_of_any_other_source"
-      { blank with source := some "operator", template := some "machine" }
-  , ownershipCase "local_row_keeps_its_template_and_nothing_else"
-      { blank with source := some "operator", template := some "machine"
-                   nodeDid := some "did:key:attacker", addresses := ["attacker-address"]
-                   routeKey := some "attacker" }
-  , ownershipCase "local_row_carrying_a_generation_is_still_local"
+  , ownershipCase "row_of_another_source_has_no_owner"
       { witness with source := some "operator" }
   , ownershipCase "row_without_a_source_has_no_owner" blank
   , ownershipCase "row_with_a_blank_source_has_no_owner" { blank with source := some " " }
@@ -147,51 +140,6 @@ def ownership : Family OwnershipInput OwnershipOutput where
   model := fun i =>
     let entry := admitted i.entries i.key i.selfDid
     { admitted := entry
-      base := entry.bind (enrollmentBase i.row · i.selfDid)
-      overlay := entry.bind (localOverlay i.row · i.selfDid) }
-
-structure MergeInput where
-  name : String
-  localDid : String
-  peerDid : String
-  base : Option Desired
-  dataPlane : Option Desired
-  deriving ToJson
-
-structure MergeOutput where
-  merged : Option Desired
-  deriving ToJson
-
-private def control : Desired :=
-  { addresses := ["base-address"], collections := ["ControlB", "ControlA"]
-    filter := [⟨"ControlA", "node_did", "did:key:base"⟩], templates := ["machine"] }
-
-private def data : Desired :=
-  { addresses := ["signed-address"], collections := ["AgentRequest"]
-    filter := [⟨"AgentRequest", "node_did", "did:key:a"⟩], templates := ["client"] }
-
-private def mergeCase (name : String) (base dataPlane : Option Desired)
-    (peerDid : String := "did:key:peer") : MergeInput :=
-  { name, localDid := self, peerDid, base, dataPlane }
-
-private def mergeInputs : List MergeInput :=
-  [ mergeCase "no_layer_is_no_wiring" none none
-  , mergeCase "base_layer_alone" (some control) none
-  , mergeCase "data_plane_layer_alone" none (some data)
-  , mergeCase "layers_union_and_the_signed_address_wins" (some control) (some data)
-  , mergeCase "data_plane_scope_replaces_the_base_scope_of_its_collection" (some control)
-      (some { data with collections := ["ControlA"]
-                        filter := [⟨"ControlA", "node_did", "did:key:a"⟩] })
-  , mergeCase "addressless_data_plane_keeps_the_base_address" (some control)
-      (some { data with addresses := [] })
-  , mergeCase "shared_template_is_kept_once" (some control)
-      (some { data with templates := ["machine"] })
-  , mergeCase "self_peer_has_no_base_layer" (some control) none self
-  , mergeCase "self_peer_keeps_only_its_data_plane_layer" (some control) (some data) self ]
-
-@[conformance_family]
-def merge : Family MergeInput MergeOutput where
-  inputs := mergeInputs
-  model := fun i => { merged := mergeLayered i.localDid i.peerDid i.base i.dataPlane }
+      base := entry.bind (enrollmentBase i.row · i.selfDid) }
 
 end Conformance.PairingDataPlane

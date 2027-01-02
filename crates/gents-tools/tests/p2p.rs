@@ -208,21 +208,52 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         json!({"argv":["pairings","get",candidate_peer]}),
     )
     .await;
-    assert_eq!(paired["outcome"]["desired"], json!([]));
     assert_eq!(
-        paired["observations"]["enrolled_peers"][0]["peer_id"],
+        paired["outcome"]["enrolled_peers"][0]["peer_id"],
         candidate_peer
     );
-    let unbound = call_raw(
-        &server_tool,
+    let listed = call(
+        &server_readonly,
+        json!({"argv":["collections","list",candidate_peer]}),
+    )
+    .await;
+    assert!(listed["outcome"]["peers"].is_array(), "{listed}");
+    let read_only = call_raw(
+        &server_readonly,
         json!({
-            "argv": ["pairings", "preview", candidate_peer],
-            "options": {"peer_did": candidate.node_identity.did(), "collections": ["DeploymentNote"]}
+            "argv": ["collections", "add", candidate_peer],
+            "options": {"collections": ["DeploymentNote"]}
         }),
     )
     .await
     .unwrap_err();
-    assert!(unbound.contains("not registered"), "{unbound}");
+    assert!(read_only.contains("mutations are disabled"), "{read_only}");
+    let managed = call_raw(
+        &server_tool,
+        json!({
+            "argv": ["collections", "remove", candidate_peer],
+            "options": {"collections": ["PeerRegistry"]}
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(managed.contains("Gents-managed collection"), "{managed}");
+    let unregistered = call_raw(
+        &server_tool,
+        json!({
+            "argv": ["collections", "pull", "DeploymentNote"]
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(unregistered.contains("not registered"), "{unregistered}");
+    let malformed = call_raw(
+        &server_tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[]}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(malformed.contains("version_ids must hold"), "{malformed}");
 }
 
 #[nuclei::test]
@@ -287,7 +318,56 @@ async fn p2p_administration_admits_as_the_lean_model() {
 }
 
 #[nuclei::test]
-async fn help_scopes_pairing_to_explicit_application_opt_in() {
+async fn schema_sync_answers_with_the_versions_this_node_holds() {
+    let db = gents_session::test_support::test_p2p_db("engineer-p2p-schema-sync").await;
+    let elsewhere =
+        gents_session::test_support::test_p2p_db("engineer-p2p-schema-sync-elsewhere").await;
+    db.node
+        .add_collection("type SyncHeld { name: String }")
+        .await
+        .unwrap();
+    elsewhere
+        .node
+        .add_collection("type SyncElsewhere { name: String }")
+        .await
+        .unwrap();
+    let held = db
+        .node
+        .get_collection("SyncHeld")
+        .unwrap()
+        .unwrap()
+        .version_id;
+    let unheld = elsewhere
+        .node
+        .get_collection("SyncElsewhere")
+        .unwrap()
+        .unwrap()
+        .version_id;
+    let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, true);
+
+    let partial = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[held, unheld]}}),
+    )
+    .await;
+    assert_eq!(partial["outcome"]["confirmed_version_ids"], json!([held]));
+    assert_eq!(partial["outcome"]["missing_version_ids"], json!([unheld]));
+    assert_eq!(partial["next_call"], json!({"argv":["p2p","status"]}));
+
+    let whole = call(
+        &tool,
+        json!({"argv":["schema","sync"],"options":{"version_ids":[held]}}),
+    )
+    .await;
+    assert_eq!(whole["outcome"]["missing_version_ids"], json!([]));
+    assert_eq!(
+        whole["next_call"],
+        json!({"argv":["schema","collection","list"]})
+    );
+}
+
+#[nuclei::test]
+async fn help_scopes_replication_to_administered_collections() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-discovery").await;
     let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, false);
     for argv in [json!(["help", "sync"]), json!(["help", "documents"])] {
@@ -304,13 +384,22 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
     let scope = call(&tool, json!({"argv":["help","scope"]})).await;
     assert_eq!(scope["outcome"]["grant"], json!({"mutations": false}));
     let scope_help = scope["outcome"]["help"].as_str().unwrap();
-    assert!(scope_help.contains("explicitly paired"), "{scope_help}");
-    assert!(scope_help.contains("never paired"), "{scope_help}");
+    assert!(
+        scope_help.contains("Enrollment alone starts no application sync"),
+        "{scope_help}"
+    );
+    assert!(scope_help.contains("never replicated"), "{scope_help}");
+    let collections = call(&tool, json!({"argv":["help","collections"]})).await;
+    let collections_help = collections["outcome"]["help"].as_str().unwrap();
+    assert!(
+        collections_help.contains("reader and writer"),
+        "{collections_help}"
+    );
     let pairings = call(&tool, json!({"argv":["help","pairings"]})).await;
     assert!(pairings["outcome"]["help"]
         .as_str()
         .unwrap()
-        .contains("Enrollment never starts it"));
+        .contains("Read-only view of enrollment routes"));
     let status = call(&tool, json!({"argv":["status"]})).await;
     assert_eq!(status["outcome"]["node_did"], db.node_identity.did());
     assert!(status["observations"]["sync"].get("pending_dags").is_some());
@@ -989,11 +1078,12 @@ async fn p2p_help_flags_and_options_validation() {
         false,
     );
 
-    let pairings_help = call(&tool, json!({"argv":["pairings","apply","--help"]})).await;
-    let pairings_text = pairings_help["outcome"]["help"].as_str().unwrap();
+    let collections_help = call(&tool, json!({"argv":["collections","add","--help"]})).await;
+    let collections_text = collections_help["outcome"]["help"].as_str().unwrap();
     assert!(
-        pairings_text.contains("pairings") && !pairings_text.contains("pairings apply"),
-        "read-only pairings help must not advertise mutating verbs: {pairings_help}"
+        collections_text.contains("collections")
+            && !collections_text.contains(r#""collections","add""#),
+        "read-only collections help must not advertise mutating verbs: {collections_help}"
     );
     let mutating_tool = P2pTool::new(
         store.node.clone(),
@@ -1001,17 +1091,18 @@ async fn p2p_help_flags_and_options_validation() {
         None,
         true,
     );
-    let mutating_pairings_help = call(
+    let mutating_collections_help = call(
         &mutating_tool,
-        json!({"argv":["pairings","apply","--help"]}),
+        json!({"argv":["collections","add","--help"]}),
     )
     .await;
+    let mutating_text = mutating_collections_help["outcome"]["help"]
+        .as_str()
+        .unwrap();
     assert!(
-        mutating_pairings_help["outcome"]["help"]
-            .as_str()
-            .unwrap()
-            .contains("pairings apply"),
-        "{mutating_pairings_help}"
+        mutating_text.contains(r#""collections","add""#)
+            && mutating_text.contains("config policy grant"),
+        "{mutating_collections_help}"
     );
 
     let network_help = call(&tool, json!({"argv":["network","get","--help"]})).await;
@@ -1074,6 +1165,8 @@ async fn db_p2p_help_advertises_mutate_only_as_the_lean_model() {
         let mut combined = String::new();
         for topic in [
             json!(["help", "p2p"]),
+            json!(["help", "p2p", "collections"]),
+            json!(["help", "p2p", "schema"]),
             json!(["help", "p2p", "pairings"]),
             json!(["help", "p2p", "enrollment"]),
         ] {
@@ -1089,9 +1182,10 @@ async fn db_p2p_help_advertises_mutate_only_as_the_lean_model() {
                 combined.push('\n');
             }
         }
-        let advertises_mutating = combined.contains("pairings\",\"apply")
-            || combined.contains("pairings apply")
-            || combined.contains("pairings\",\"revoke")
+        let advertises_mutating = combined.contains("collections\",\"add")
+            || combined.contains("collections\",\"remove")
+            || combined.contains("collections\",\"pull")
+            || combined.contains("schema\",\"sync")
             || combined.contains("enrollment\",\"offer")
             || combined.contains("enrollment\",\"approve")
             || combined.contains("enrollment\",\"deny")

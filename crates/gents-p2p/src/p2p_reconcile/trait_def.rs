@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::peer_replicator::PeerReplicators;
 use super::templates::PairingFilters;
 
 #[derive(Debug, Error)]
@@ -63,6 +64,17 @@ pub trait RemoteP2pAdmin: Send + Sync {
 
     async fn delete_replicator(&self, id: &str, collections: &[String])
         -> RemoteP2pAdminResult<()>;
+
+    /// Admits the peer to this node's transport again after [`Self::deny_peer`].
+    async fn allow_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()>;
+
+    /// External premise (pinned DefraDB `deny_peer`): bars the peer in both
+    /// directions, ends its sessions, removes every replicator toward it with
+    /// its retry markers, and rolls back an add that races it.
+    async fn deny_peer(&self, peer_id: &str) -> RemoteP2pAdminResult<()>;
+
+    /// The owner every writer of a peer's replicator holds the peer through.
+    fn peer_replicators(&self) -> &PeerReplicators;
 
     async fn resolve_collection_id(&self, name: &str) -> RemoteP2pAdminResult<Option<String>>;
 

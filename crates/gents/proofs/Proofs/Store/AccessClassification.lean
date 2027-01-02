@@ -774,7 +774,6 @@ inductive PassthroughWrapper where
   | goalOperationErrorPassthrough
   | inferenceOperationErrorPassthrough
   | registryErrorPassthrough
-  | applicationPairingErrorPassthrough
   | packOperationErrorPassthrough
   | agentPermissionErrorPassthrough
   | questionOperationErrorPassthrough
