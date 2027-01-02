@@ -30,7 +30,14 @@ class SnapshotTests(unittest.TestCase):
                 "pid": os.getpid(), "attempt": 0, "written_at": "2000-01-01T00:00:00Z",
                 "stage_id": "setup", "live": {"input_tokens": None, "tool_calls": 3}}}}
             progress["slots"]["retained"] = dict(progress["slots"]["active"], trial_index=1)
-            (run / "progress.json").write_text(json.dumps(progress))
+
+            def publish():
+                staged = run / "staged"
+                staged.write_text(json.dumps(progress))
+                os.utime(staged, (1700000000, 1700000000))
+                staged.replace(run / "progress.json")
+
+            publish()
             snapshots = viewer.Snapshots(root)
             index = snapshots.runs()[0]
             self.assertEqual(index["counts"], {"running": 1, "pass": 1})
@@ -47,14 +54,14 @@ class SnapshotTests(unittest.TestCase):
             (run / "progress.json").write_text("{")
             self.assertEqual(snapshots.runs()[0]["counts"], index["counts"])
             progress["slots"]["active"]["pid"] = -1
-            (run / "progress.json").write_text(json.dumps(progress))
+            publish()
             self.assertEqual(snapshots.runs()[0]["counts"], {"abandoned": 1, "pass": 1})
             incomplete = snapshots.runs(index["key"])[0]["slots"][0]
             self.assertTrue(incomplete["worker_unobserved"])
             self.assertEqual(incomplete["live"]["tool_calls"], 3)
             self.assertEqual(incomplete["stage"], "setup")
             progress["slots"]["retained"]["attempt"] = 1
-            (run / "progress.json").write_text(json.dumps(progress))
+            publish()
             retry = snapshots.runs(index["key"])[0]["slots"][1]
             self.assertEqual(retry["state"], "running")
             self.assertEqual(retry["class"], "pass")
