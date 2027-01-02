@@ -274,7 +274,7 @@ async fn write_documents(
 
 #[nuclei::test]
 async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
-    crate::test_support::root::enable_scoped_event_capture();
+    crate::support::init_test_tracing();
     let fixture = held_runtime_fixture(
         "control-watcher",
         "backend-control",
@@ -547,7 +547,7 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
 
 #[nuclei::test]
 async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
-    crate::test_support::root::enable_scoped_event_capture();
+    crate::support::init_test_tracing();
     let fixture = held_runtime_fixture(
         "control-watcher-health",
         "backend-measured",
@@ -639,7 +639,7 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
 
 #[nuclei::test]
 async fn control_watcher_recovers_after_resolve_error() {
-    crate::test_support::root::enable_scoped_event_capture();
+    crate::support::init_test_tracing();
     let fixture = held_runtime_fixture(
         "control-watcher-recover",
         "backend-control-recover",
@@ -1074,7 +1074,7 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
 
 #[nuclei::test]
 async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
-    crate::test_support::root::enable_scoped_event_capture();
+    crate::support::init_test_tracing();
     let fixture = held_runtime_fixture(
         "control-watcher-batch-coalesce",
         "backend-batch-coalesce",
