@@ -26,7 +26,7 @@ attribute [conformance_function]
   mayFinish
   policyTransition
 
--- Canonical 1.0 Native Staged Store Migration conformance functions (13 functions + 2 families = 15)
+-- Canonical 1.0 Native Staged Store Migration conformance functions (13 functions + 3 families = 16)
 attribute [conformance_function]
   classifyManifest
   classifyPromotedJournal
@@ -75,6 +75,18 @@ def rc9UpgradePlanFamily : Conformance.Family Rc9UpgradePlanInput (Option Upgrad
       ]
     model := fun i =>
       rc9UpgradePlan i.fromLineage i.fromContract i.toLineage i.toContract i.provider }
+
+structure HomeDeploymentInput where
+  mode : Option Deployment.DeploymentMode
+  deriving BEq, DecidableEq, Repr, Lean.ToJson
+
+@[conformance_family]
+def homeDeploymentFamily : Conformance.Family HomeDeploymentInput HomeDeployment :=
+  { inputs :=
+      [ none, some .local, some .soloVera, some .sharedVeraActive, some .sharedVeraBackup
+      , some .sharedVeraExternalHost, some .sharedVeraExternalFollower, some .veraHomeClient
+      ].map fun mode => { mode }
+    model := fun i => HomeDeployment.ofDeploymentMode i.mode }
 
 @[conformance_family]
 def rc9CreateGatesFamily :

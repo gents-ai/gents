@@ -21,6 +21,7 @@ pub enum DeploymentMode {
     SharedVeraBackup,
     SharedVeraExternalHost,
     SharedVeraExternalFollower,
+    VeraHomeClient,
 }
 
 impl DeploymentMode {
@@ -31,18 +32,19 @@ impl DeploymentMode {
             | Self::SharedVeraActive
             | Self::SharedVeraBackup
             | Self::SharedVeraExternalHost
-            | Self::SharedVeraExternalFollower => AcpProvider::Vera,
+            | Self::SharedVeraExternalFollower
+            | Self::VeraHomeClient => AcpProvider::Vera,
         }
     }
 
     pub fn is_shared(self) -> bool {
-        !matches!(self, Self::Local | Self::SoloVera)
+        !matches!(self, Self::Local | Self::SoloVera | Self::VeraHomeClient)
     }
 
     pub fn is_external(self) -> bool {
         matches!(
             self,
-            Self::SharedVeraExternalHost | Self::SharedVeraExternalFollower
+            Self::SharedVeraExternalHost | Self::SharedVeraExternalFollower | Self::VeraHomeClient
         )
     }
 }
@@ -143,7 +145,9 @@ pub fn admit_deployment_migration(
                 DeploymentMigrationVerdict::RefuseSharedBackupRequiresRePair
             }
         }
-        DeploymentMode::SharedVeraExternalHost | DeploymentMode::SharedVeraExternalFollower => {
+        DeploymentMode::SharedVeraExternalHost
+        | DeploymentMode::SharedVeraExternalFollower
+        | DeploymentMode::VeraHomeClient => {
             DeploymentMigrationVerdict::RefuseExternalClusterGoverned
         }
     }

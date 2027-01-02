@@ -9,8 +9,9 @@ use crate::identity::{IdentityError, KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::{
     BackendAdmission, BackendProtectionError, FreshBackendStore, ProtectedBackendStore,
 };
-use crate::local::document_acp::DocumentAcp;
+use crate::local::document_acp::{self, DocumentAcp, VeraConnection};
 use crate::local::store_key::{StoreEncryption, StoreKey, StoreKeyCustodyChoice, StoreKeyError};
+use crate::local::store_migration::{agreed_home_deployment, StoreMigrationError};
 use crate::local::{ProjectedPlugin, ToolSourcePolicy};
 use crate::node_extension::Extensions;
 
@@ -44,6 +45,13 @@ pub struct HomeServing {
     pub durability: storage::backends::DurabilityMode,
     pub edge: Option<edge::Edge>,
     pub release_wait: Duration,
+    /// Where the home decides document access. A home this serving creates
+    /// is created so; a home that exists opens only when its store records
+    /// the same (`DocumentAcpChoice.admit`).
+    pub document_acp: DocumentAcp,
+    /// How a Vera home this serving creates is shared. A home that exists
+    /// keeps the connection its store records.
+    pub connection: VeraConnection,
 }
 
 impl Default for HomeServing {
@@ -54,6 +62,8 @@ impl Default for HomeServing {
             durability: storage::backends::DurabilityMode::default(),
             edge: None,
             release_wait: STORE_RELEASE_WAIT,
+            document_acp: DocumentAcp::Local,
+            connection: VeraConnection::default(),
         }
     }
 }
@@ -84,6 +94,8 @@ pub enum ServedHomeError {
     Custody(#[from] serde_json::Error),
     #[error(transparent)]
     Protection(#[from] BackendProtectionError),
+    #[error(transparent)]
+    Deployment(#[from] StoreMigrationError),
     #[error(transparent)]
     Node(#[from] defra_node::Error),
     #[error("{0}")]
@@ -182,6 +194,17 @@ impl ServedHome {
             return Err(unavailable());
         }
         let fresh_store = if fresh {
+            if serving.connection.is_creator() {
+                return Err(BackendProtectionError::WrongVeraAccount.into());
+            }
+            document_acp::ensure_creatable(
+                &data_path,
+                serving.document_acp,
+                &serving.connection,
+                identity.as_ref(),
+            )
+            .await
+            .map_err(BackendProtectionError::from)?;
             Some(FreshBackendStore::observe(&data_path, &store_lock).await?)
         } else {
             None
@@ -196,14 +219,21 @@ impl ServedHome {
                     .join()
                     .await
                     .map_err(|error| ServedHomeError::Join(error.to_string()))??;
-            fresh_store
+            let fresh_store = fresh_store
                 .with_durability(serving.durability)
-                .with_release_wait(serving.release_wait)
-                .initialize(
+                .with_release_wait(serving.release_wait);
+            let fresh_store = match &serving.edge {
+                Some(edge) => fresh_store.with_edge(edge.clone()),
+                None => fresh_store,
+            };
+            fresh_store
+                .initialize_with_connection(
                     &store_key,
                     &identity,
                     &::identity::Did::new(owner.did())?,
-                    DocumentAcp::Local,
+                    serving.document_acp,
+                    &serving.connection,
+                    None,
                 )
                 .await?;
         }
@@ -362,11 +392,16 @@ async fn start(
     serving: &HomeServing,
     projection: NodeProjection,
 ) -> Result<(Arc<defra_node::Node>, String, BackendAdmission)> {
-    let mut protected = ProtectedBackendStore::open(data_path, key, lock)
-        .await?
+    let protected = ProtectedBackendStore::open(data_path, key, lock).await?;
+    let inspected = data_path.to_owned();
+    nuclei::task::spawn_blocking(move || agreed_home_deployment(&inspected))
+        .join()
+        .await
+        .map_err(|error| ServedHomeError::Join(error.to_string()))??;
+    let mut protected = protected
         .with_durability(serving.durability)
         .with_release_wait(serving.release_wait)
-        .preflight(key, &identity, DocumentAcp::Local)
+        .preflight(key, &identity, serving.document_acp)
         .await?;
     if let Some(edge) = &serving.edge {
         protected = protected.with_edge(edge.clone());

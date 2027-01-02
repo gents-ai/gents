@@ -112,6 +112,9 @@ fn store_migration_contract_matches_lean_model() {
             input.signer_ready,
         )
     });
+    families::store_migration_home_deployment_family::replay(|input| {
+        HomeDeployment::of_deployment_mode(input.mode)
+    });
     families::store_migration_compose_strategy::replay(|input| compose_strategy(input.a, input.b));
     families::store_migration_rc9_upgrade_plan_family::replay(|input| {
         rc9_upgrade_plan(

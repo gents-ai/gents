@@ -11,11 +11,20 @@ a home on an external Vera cluster runs no node of its own (`external`), so
 it accepts only a start that hosts none, and only when the cluster's light
 client reports the deployment the record names (`sameDeployment`: the
 anchor's genesis and deployment for a device that joined, the trusted
-deployment for the one that bootstrapped the home). Every other device takes
+deployment for the one that bootstrapped the home). A client of the embedded
+home another node hosts is `external` in the same way: it hosts no node, and
+`sameDeployment` is the genesis of the home trust its record keeps and the
+deployment the home's endpoint itself reports. Every other device takes
 its part on the embedded node it hosts, so it accepts only a start that hosts
 one; its record names that node's deployment, so `sameDeployment` holds.
-External premise: the provider checks finality with the recorded consensus
-key before it reports a read. -/
+External premises: a provider checks finality before it reports a read, a
+device of an external cluster under the recorded consensus key, and a client
+of an embedded home under the committees of the recorded home trust from
+epoch 0, where the consensus key and the pinned genesis are not consulted.
+The deployment a provider's delegation audience names is the one it was
+configured with, so it proves nothing of the endpoint; `vera_nodeStatus`
+reports the chain identifier of the node that answers, and a client compares
+that with its record before its node is built. -/
 def acceptsDeployment (external hosted sameDeployment : Bool) : Bool :=
   external != hosted && sameDeployment
 
@@ -214,7 +223,8 @@ definition and the counter it is added under, which is 0 on every home
 (`counter`); vera.rs derives it from the definition, a nonce and the
 creator, and every embedded Vera deployment is seeded with the built-in
 policies under vera.rs' genesis creator and a fixed nonce per policy
-(`seeded`). The two sets differ, so the bundled SDL is rendered with the
+(`seeded`), so every node that verifies against one deployment, its host and
+its clients alike, names one ID per policy. The two sets differ, so the bundled SDL is rendered with the
 home's set wherever it is loaded, and every check of a binding compares
 against that set. -/
 inductive PolicyIds where
