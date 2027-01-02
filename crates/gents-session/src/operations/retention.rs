@@ -173,23 +173,16 @@ pub async fn close_finished(
 /// Opens sessions again that were closed for a removal that kept them.
 pub(super) async fn reopen(
     access: &ConfigAccess,
-    node_did: &str,
-    session_ids: &[String],
+    session_doc_ids: &[String],
 ) -> Result<(), SessionOperationError> {
-    if session_ids.is_empty() {
+    if session_doc_ids.is_empty() {
         return Ok(());
     }
     access
         .transact_signed_conflict_rebuild("session.reopen", |txn| {
             Box::pin(async move {
-                for session_id in session_ids {
-                    let doc_id = crate::request::interrupt::session_doc_id_in_txn(
-                        txn, node_did, session_id, None,
-                    )
-                    .await?;
-                    if let Some(doc_id) = doc_id {
-                        crate::session::interrupt_marker::reopen_in_txn(txn, &doc_id).await?;
-                    }
+                for doc_id in session_doc_ids {
+                    crate::session::interrupt_marker::reopen_in_txn(txn, doc_id).await?;
                 }
                 Ok::<_, anyhow::Error>(())
             })

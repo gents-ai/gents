@@ -71,15 +71,17 @@ pub async fn remove_closed(
         })?;
     let mut removal = SessionRemoval::default();
     let mut closed = Vec::new();
+    let mut kept = Vec::new();
     for (doc_id, row, open) in confirmed {
         // The caller may see no guard because it may not read it; the node reads every one.
         if open || !row.delete || open_for_node(node, &doc_id).await? {
+            kept.push(doc_id);
             removal.kept.push(row.session_id);
         } else {
             closed.push((doc_id, row.session_id));
         }
     }
-    super::retention::reopen(caller, &input.node_did, &removal.kept).await?;
+    super::retention::reopen(caller, &kept).await?;
     for (doc_id, session_id) in closed {
         let session = [doc_id];
         // The session goes last: while it exists, an interrupted removal finds its rest again.

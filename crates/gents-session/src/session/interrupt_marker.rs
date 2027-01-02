@@ -434,10 +434,6 @@ mod tests {
     #[nuclei::test(threads = 2)]
     async fn a_closed_marker_refuses_requests_until_it_is_reopened() {
         use crate::test_support::{AgentHome, ClaimedRequest, Stage};
-        use gents_protocol::request_admission::{
-            AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
-        };
-        use gents_store::identity::NodeIdentity as _;
 
         let home = AgentHome::start("closed-interrupt-marker").await;
         let first = ClaimedRequest::client_signed(&home, &home.binding)
@@ -479,28 +475,20 @@ mod tests {
             assert!(!closed().await.unwrap(), "{round}");
             let refused = required().await.unwrap_err().to_string();
             assert!(refused.contains("takes no new messages"), "{refused}");
-            let blocked = AgentRequestCreate::base(
-                RequestPurpose::Normal,
-                "session-closed",
-                RequestScope::new(
-                    home.node_did(),
-                    home.user.did(),
-                    &home.binding.agent_did,
-                    "session-closed",
-                ),
-                "blocked",
-                "interactive",
-                "2026-01-01T00:00:00Z",
-                AgentRequestAdmissionRecord::client(home.user.did()),
-            );
-            let refused = crate::request::lifecycle::client::reserve_client_targets(
+            let refused = crate::operations::request::send(
                 &home.user_access,
-                &blocked,
+                &home.user,
+                gents_protocol::operations::request::MessageSendInput {
+                    node_did: home.node_did().to_owned(),
+                    session_id: Some("session-closed".to_owned()),
+                    agent_did: Some(home.binding.agent_did.clone()),
+                    content: "blocked".to_owned(),
+                    ..Default::default()
+                },
             )
             .await
-            .err()
-            .expect("a closed session refuses a request")
-            .to_string();
+            .expect_err("a closed session refuses a message");
+            let refused = format!("{:#}", anyhow::Error::from(refused));
             assert!(refused.contains("takes no new messages"), "{refused}");
             assert!(reopened().await.unwrap(), "{round}");
             assert!(!reopened().await.unwrap(), "{round}");
