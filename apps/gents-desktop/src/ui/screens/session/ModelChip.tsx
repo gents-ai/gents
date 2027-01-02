@@ -4,6 +4,7 @@ import { cn } from "@gents/ui/lib/utils";
 import type { NodeView } from "@/hooks/fleetStore";
 import { useNodeConfigReadOnly } from "@/ui/hooks/useClient";
 import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { nameBesideLogo } from "@/ui/lib/provider";
 import { href } from "@/ui/lib/router";
 import { ProviderLogo } from "@/ui/screens/ProviderLogo";
 import { type ComposerModel, composerModel } from "./composerModel";
@@ -96,7 +97,7 @@ function ModelPopover({
       >
         {logo(CHIP_LOGO)}
         <span className={CHIP_NAME} title={shown.name}>
-          {shown.name}
+          {nameBesideLogo(shown.name, provider)}
         </span>
         {shown.effort && <span className={CHIP_EFFORT}>{shown.effort}</span>}
       </PopoverTrigger>

@@ -171,10 +171,14 @@ export function DockTabs({
       el.removeEventListener("scroll", measure);
     };
   }, [strip, view.tabs.length]);
+  /* the tab focused by a press. WebKit rings what a script focuses, which is
+     for whoever goes by keys: they get it with their first one */
+  const [pressed, setPressed] = useState<string | null>(null);
   const onPress = (e: React.PointerEvent<HTMLElement>, id: string, index: number) => {
     reorder.handle(index).onPointerDown(e);
     if (e.button !== 0) return;
     tabEls.current.get(id)?.focus({ preventScroll: true });
+    setPressed(id);
     activate(id);
   };
   const refocus = useRef(false);
@@ -185,6 +189,7 @@ export function DockTabs({
   });
   const onTabKey = (e: React.KeyboardEvent<HTMLElement>, index: number) => {
     const n = view.tabs.length;
+    setPressed(null);
     if (e.key === "Delete") {
       e.preventDefault();
       refocus.current = true;
@@ -268,6 +273,8 @@ export function DockTabs({
                 style={reorder.style(index)}
                 className={cn(
                   "group/tab flex h-8 w-56 min-w-18 shrink items-center rounded-lg pr-1 pl-2.5 text-xs transition-colors select-none",
+                  pressed !== s.id &&
+                    "ring-ring ring-inset has-[[role=tab]:focus-visible]:ring-2",
                   active
                     ? "bg-accent text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -289,8 +296,9 @@ export function DockTabs({
                   aria-keyshortcuts="Delete"
                   tabIndex={active ? 0 : -1}
                   onKeyDown={(e) => onTabKey(e, index)}
+                  onBlur={() => setPressed(null)}
                   onClick={() => activate(s.id)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 outline-none"
                 >
                   <s.icon className="size-4 shrink-0" />
                   <span
