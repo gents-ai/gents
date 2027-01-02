@@ -26,6 +26,29 @@ const USER_CREDENTIALS: &[&str] = &[
     ".config/gcloud",
 ];
 
+#[derive(Debug, PartialEq, Eq)]
+enum CredentialTarget {
+    Inspect(PathBuf),
+    /// Denied by subtree without walking descendants: store encryption upgrade
+    /// directories hold full engine trees that mutate during staging.
+    Subtree(PathBuf),
+}
+
+#[cfg(test)]
+impl CredentialTarget {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Inspect(path) | Self::Subtree(path) => path,
+        }
+    }
+}
+
+impl From<PathBuf> for CredentialTarget {
+    fn from(path: PathBuf) -> Self {
+        Self::Inspect(path)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct CredentialProtection {
     paths: BTreeSet<PathBuf>,
@@ -85,11 +108,17 @@ fn capture_native_in(
     }
     if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
         let config = PathBuf::from(config);
-        paths.extend([config.join("gh"), config.join("gcloud")]);
+        paths.extend([
+            CredentialTarget::Inspect(config.join("gh")),
+            CredentialTarget::Inspect(config.join("gcloud")),
+        ]);
     }
     if let Some(cargo) = std::env::var_os("CARGO_HOME").filter(|value| !value.is_empty()) {
         let cargo = PathBuf::from(cargo);
-        paths.extend([cargo.join("credentials"), cargo.join("credentials.toml")]);
+        paths.extend([
+            CredentialTarget::Inspect(cargo.join("credentials")),
+            CredentialTarget::Inspect(cargo.join("credentials.toml")),
+        ]);
     }
     for home in runtimes {
         paths.extend(runtime_credentials(&home)?);
@@ -97,7 +126,7 @@ fn capture_native_in(
     CredentialProtection::capture(paths)
 }
 
-fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<PathBuf> {
+fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<CredentialTarget> {
     let mut paths = homes
         .iter()
         .flat_map(|home| account_credentials(home))
@@ -108,11 +137,11 @@ fn host_exclusions(homes: &[PathBuf], data_local: Option<PathBuf>) -> Vec<PathBu
     paths
 }
 
-fn account_credentials(account: &Path) -> Vec<PathBuf> {
+fn account_credentials(account: &Path) -> Vec<CredentialTarget> {
     let data_dirs = account_data_dirs(account, DesktopPaths::account_data_dir(account));
     USER_CREDENTIALS
         .iter()
-        .map(|name| account.join(name))
+        .map(|name| CredentialTarget::Inspect(account.join(name)))
         .chain(
             data_dirs
                 .iter()
@@ -134,14 +163,21 @@ fn account_data_dirs(account: &Path, derived: PathBuf) -> Vec<PathBuf> {
     vec![derived]
 }
 
-fn client_state_credentials(data: &Path) -> Vec<PathBuf> {
+fn client_state_credentials(data: &Path) -> Vec<CredentialTarget> {
     let desktop = DesktopPaths::for_data_dir(data);
     let cli = desktop.cli_client();
     desktop
         .client_records()
         .into_iter()
         .chain(cli.client_records())
-        .map(Path::to_owned)
+        .map(|path| CredentialTarget::Inspect(path.to_owned()))
+        .chain(
+            desktop
+                .encryption_upgrade_artifacts()
+                .into_iter()
+                .chain(cli.encryption_upgrade_artifacts())
+                .map(CredentialTarget::Subtree),
+        )
         .collect()
 }
 
@@ -169,13 +205,17 @@ fn inactive_runtime_homes(_homes: &[PathBuf]) -> Result<Vec<PathBuf>> {
     Ok(vec![NAMESPACE.path().join("runtime")])
 }
 
-fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
+fn runtime_credentials(home: &Path) -> Result<Vec<CredentialTarget>> {
     let mut paths = standard_runtime_credentials(home);
     match std::fs::symlink_metadata(gents_store::local::home::init_config_path(home)) {
         Ok(_) => {
             let config = gents_store::local::home::read_init_config::<serde_json::Value, serde_json::Value>(home)?
                 .context("Runtime identity configuration changed during command isolation. Retry the command.")?;
-            paths.extend(config.key_path.map(PathBuf::from));
+            paths.extend(
+                config
+                    .key_path
+                    .map(|path| CredentialTarget::Inspect(PathBuf::from(path))),
+            );
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error).context("inspecting runtime identity configuration"),
@@ -183,36 +223,60 @@ fn runtime_credentials(home: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn standard_runtime_credentials(home: &Path) -> Vec<PathBuf> {
-    vec![
-        gents_store::local::home::keys_dir(home),
-        home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
-        home.join(gents_store::local::home::P2P_SECRET_KEY_TMP_FILE_NAME),
-        home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
-        home.join(gents_store::local::home::HUB_SECRET_KEY_TMP_FILE_NAME),
-        gents_store::local::home::init_config_path(home),
+fn standard_runtime_credentials(home: &Path) -> Vec<CredentialTarget> {
+    let mut paths = vec![
+        CredentialTarget::Inspect(gents_store::local::home::keys_dir(home)),
+        CredentialTarget::Inspect(home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)),
+        CredentialTarget::Inspect(
+            home.join(gents_store::local::home::P2P_SECRET_KEY_TMP_FILE_NAME),
+        ),
+        CredentialTarget::Inspect(home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)),
+        CredentialTarget::Inspect(
+            home.join(gents_store::local::home::HUB_SECRET_KEY_TMP_FILE_NAME),
+        ),
+        CredentialTarget::Inspect(gents_store::local::home::init_config_path(home)),
         // Maintenance plans/binaries act as the operator and cold backups
         // contain identity keys. Bounded commands cannot inspect or alter them.
-        home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME),
-    ]
+        CredentialTarget::Inspect(home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME)),
+    ];
+    paths.extend(
+        gents_store::local::store_key::upgrade::upgrade_artifact_paths(
+            &gents_store::local::home::default_data_dir(home),
+        )
+        .into_iter()
+        .map(CredentialTarget::Subtree),
+    );
+    paths
 }
 
 impl CredentialProtection {
-    fn capture(paths: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
+    fn capture<I, T>(paths: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<CredentialTarget>,
+    {
         let mut protection = Self {
             paths: BTreeSet::new(),
         };
         let mut inspected = BTreeSet::new();
         let mut hard_links = BTreeMap::new();
-        for path in paths {
+        for target in paths {
+            let (path, inspect_subtree) = match target.into() {
+                CredentialTarget::Inspect(path) => (path, true),
+                CredentialTarget::Subtree(path) => (path, false),
+            };
             let path = std::path::absolute(path).context("resolving credential exclusion")?;
             protection.paths.insert(path.clone());
             let (links, resolved) = resolve_links(&path)?;
             protection.paths.extend(links);
             protection.paths.insert(resolved.clone());
-            protection
-                .inspect(&resolved, &mut inspected, &mut hard_links)
-                .with_context(|| format!("inspecting credential exclusion {}", path.display()))?;
+            if inspect_subtree {
+                protection
+                    .inspect(&resolved, &mut inspected, &mut hard_links)
+                    .with_context(|| {
+                        format!("inspecting credential exclusion {}", path.display())
+                    })?;
+            }
         }
         validate_hard_link_coverage(&hard_links)?;
         Ok(protection)

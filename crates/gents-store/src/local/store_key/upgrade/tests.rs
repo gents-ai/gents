@@ -341,3 +341,16 @@ async fn a_sidecar_that_cannot_be_copied_keeps_the_original_and_can_retry() -> R
     encrypt_existing(&data, &record, &key).await?;
     assert_contents(&data, &key, &entries).await
 }
+
+#[test]
+fn upgrade_artifact_paths_name_the_staging_retired_and_journal_siblings() {
+    let home = Path::new("/h");
+    assert_eq!(
+        upgrade_artifact_paths(&home.join("data")),
+        [
+            home.join("data.encryption-stage"),
+            home.join("data.encryption-source"),
+            home.join("data.encryption-upgrade.json"),
+        ]
+    );
+}

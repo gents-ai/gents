@@ -14,7 +14,10 @@ use gents_session::workspace::sandbox::{SandboxBackend, SANDBOX_EXEC};
 #[test]
 fn standard_runtime_credentials_include_p2p_and_hub_secret_keys() {
     let home = Path::new("/tmp/gents-home");
-    let paths = standard_runtime_credentials(home);
+    let paths = standard_runtime_credentials(home)
+        .into_iter()
+        .map(|target| target.path().to_owned())
+        .collect::<Vec<_>>();
     assert!(paths.contains(&home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)));
     assert!(paths.contains(&home.join(format!(
         "{}.tmp",
@@ -57,10 +60,10 @@ fn default_cli_client_state(account: &Path) -> DesktopPaths {
     default_desktop_state(account).cli_client()
 }
 
-fn assert_each_is_listed(records: [&Path; 5], exclusions: &[PathBuf]) {
+fn assert_each_is_listed(records: [&Path; 5], exclusions: &[CredentialTarget]) {
     for record in records {
         assert!(
-            exclusions.iter().any(|excluded| excluded == record),
+            exclusions.iter().any(|excluded| excluded.path() == record),
             "{} is not a credential exclusion of its account: {exclusions:?}",
             record.display()
         );
@@ -123,8 +126,10 @@ fn capture_native_in_denies_the_client_state_under_a_custom_data_folder() {
         }
         for directory in [desktop.root(), cli.root()] {
             assert!(
-                snapshot.iter().all(|excluded| excluded != directory),
-                "{} is excluded as a whole directory: {snapshot:?}",
+                snapshot
+                    .iter()
+                    .all(|excluded| !directory.starts_with(excluded)),
+                "{} is excluded by an ancestor or whole-directory entry: {snapshot:?}",
                 directory.display()
             );
         }
@@ -731,4 +736,598 @@ fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
         snapshot.iter().all(|path| !path.starts_with(&account)),
         "the test namespace never reaches the account's backup tree: {snapshot:?}"
     );
+}
+
+const ENCRYPTION_UPGRADE_NODE_ARTIFACTS: [&str; 3] = [
+    "node.encryption-stage",
+    "node.encryption-source",
+    "node.encryption-upgrade.json",
+];
+
+const ENCRYPTION_UPGRADE_DATA_ARTIFACTS: [&str; 3] = [
+    "data.encryption-stage",
+    "data.encryption-source",
+    "data.encryption-upgrade.json",
+];
+
+#[test]
+fn encryption_upgrade_artifacts_are_excluded_for_client_state_and_runtime_homes() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let data = root.join("data");
+    let runtime_home = root.join("runtime");
+
+    let client_targets = client_state_credentials(&data);
+    let desktop_root = data.join("gents/desktop");
+    let cli_root = desktop_root.join("cli");
+    for base in [&desktop_root, &cli_root] {
+        for name in ENCRYPTION_UPGRADE_NODE_ARTIFACTS {
+            let expected = CredentialTarget::Subtree(base.join(name));
+            assert!(
+                client_targets.contains(&expected),
+                "missing client encryption-upgrade artifact: {}",
+                expected.path().display()
+            );
+        }
+    }
+
+    let runtime_targets = standard_runtime_credentials(&runtime_home);
+    for name in ENCRYPTION_UPGRADE_DATA_ARTIFACTS {
+        let expected = CredentialTarget::Subtree(runtime_home.join(name));
+        assert!(
+            runtime_targets.contains(&expected),
+            "missing runtime encryption-upgrade artifact: {}",
+            expected.path().display()
+        );
+    }
+    assert!(
+        runtime_targets
+            .iter()
+            .all(|target| !runtime_home.join("data").starts_with(target.path())),
+        "runtime data directory or an ancestor must not be excluded"
+    );
+
+    let snapshot = capture_native_in(
+        vec![home.clone()],
+        Some(data),
+        Some(runtime_home.clone()),
+        None,
+    )
+    .unwrap()
+    .snapshot();
+    let default_desktop = default_desktop_state(&home);
+    for base in [
+        desktop_root.clone(),
+        cli_root.clone(),
+        default_desktop.root().to_owned(),
+        default_desktop.root().join("cli"),
+    ] {
+        for name in ENCRYPTION_UPGRADE_NODE_ARTIFACTS {
+            let artifact = base.join(name);
+            assert!(
+                snapshot.contains(&artifact),
+                "missing client encryption-upgrade artifact in capture snapshot: {}",
+                artifact.display()
+            );
+        }
+    }
+    for name in ENCRYPTION_UPGRADE_DATA_ARTIFACTS {
+        let artifact = runtime_home.join(name);
+        assert!(
+            snapshot.contains(&artifact),
+            "missing runtime encryption-upgrade artifact in capture snapshot: {}",
+            artifact.display()
+        );
+    }
+    let inactive_homes = inactive_runtime_homes(std::slice::from_ref(&home)).unwrap();
+    assert_eq!(
+        inactive_homes.len(),
+        1,
+        "test-home-guard isolates inactive_runtime_homes to a single synthetic home"
+    );
+    for inactive in inactive_homes {
+        let canonical = inactive
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(inactive.file_name().unwrap());
+        for name in ENCRYPTION_UPGRADE_DATA_ARTIFACTS {
+            let artifact = canonical.join(name);
+            assert!(
+                snapshot.contains(&artifact),
+                "missing inactive runtime encryption-upgrade artifact in capture snapshot: {}",
+                artifact.display()
+            );
+        }
+    }
+    for live_store in [
+        desktop_root.join("node"),
+        cli_root.join("node"),
+        runtime_home.join("data"),
+    ] {
+        assert!(
+            !snapshot
+                .iter()
+                .any(|excluded| live_store.starts_with(excluded)),
+            "live store directory or an ancestor must not be excluded: {}",
+            live_store.display()
+        );
+    }
+}
+
+async fn stage_real_retired_encryption_source(data: &Path, key_file: &Path) {
+    use gents_store::local::store_key::{upgrade, StoreEncryption, StoreKeyCustodyChoice};
+    use storage::corekv::Store;
+    use storage::RegolithStore;
+
+    std::fs::create_dir_all(data.parent().unwrap()).unwrap();
+    let store = RegolithStore::open(data).unwrap();
+    let mut txn = store.new_txn(false).await.unwrap();
+    txn.set(b"secret-key", b"pre-encryption-secret")
+        .await
+        .unwrap();
+    txn.commit().await.unwrap();
+    store.close().await.unwrap();
+    drop(store);
+    let sidecar = data.join("nested/sidecar.txt");
+    std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+    std::fs::write(&sidecar, "fixture sidecar").unwrap();
+
+    let record = StoreEncryption::prepare(
+        StoreKeyCustodyChoice::File,
+        key_file,
+        &upgrade::staging_path(data),
+    )
+    .unwrap();
+    upgrade::begin(data, &record).unwrap();
+    let key = record
+        .initialize(key_file, &upgrade::key_store_path(data).unwrap())
+        .unwrap();
+    upgrade::encrypt_existing(data, &record, &key)
+        .await
+        .unwrap();
+}
+
+#[cfg(target_os = "macos")]
+fn assert_seatbelt_denies_artifacts(profile: &str, parameters: &[String], artifacts: &[PathBuf]) {
+    for artifact in artifacts {
+        let expected = artifact.to_str().unwrap();
+        let param = parameters
+            .iter()
+            .find_map(|entry| {
+                let (name, value) = entry.strip_prefix("-D")?.split_once('=')?;
+                (name.starts_with("CREDENTIAL_") && value == expected).then_some(name)
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing CREDENTIAL_n parameter for {}: {parameters:?}",
+                    artifact.display()
+                )
+            });
+        let rule = format!("(deny file-read* file-write* file-link (subpath (param \"{param}\")))");
+        assert!(
+            profile.contains(&rule),
+            "missing seatbelt deny rule {rule} in profile"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn capture_protects_populated_encryption_upgrade_artifacts_without_walking_store_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let account = root.join("user");
+    let data_local = root.join("data");
+    let runtime_home = root.join("runtime");
+
+    let desktop = DesktopPaths::for_data_dir(&data_local);
+    stage_real_retired_encryption_source(desktop.node_data_dir(), desktop.store_key_path()).await;
+    stage_real_retired_encryption_source(
+        &runtime_home.join("data"),
+        &gents_store::local::store_key::home_key_file(&runtime_home),
+    )
+    .await;
+
+    let desktop_root = data_local.join("gents/desktop");
+    let cli_root = desktop_root.join("cli");
+    for stage in [
+        desktop_root.join("node.encryption-stage"),
+        cli_root.join("node.encryption-stage"),
+        runtime_home.join("data.encryption-stage"),
+    ] {
+        std::fs::create_dir_all(&stage).unwrap();
+        std::fs::write(stage.join("partial.sst"), "staged data").unwrap();
+    }
+    std::fs::create_dir_all(cli_root.join("node.encryption-source")).unwrap();
+    std::fs::write(
+        cli_root.join("node.encryption-source/MANIFEST"),
+        "cli plaintext manifest",
+    )
+    .unwrap();
+    std::fs::write(
+        cli_root.join("node.encryption-upgrade.json"),
+        r#"{"version":1}"#,
+    )
+    .unwrap();
+
+    assert!(desktop_root
+        .join("node.encryption-source/MANIFEST")
+        .is_file());
+    assert!(runtime_home
+        .join("data.encryption-source/MANIFEST")
+        .is_file());
+
+    let expected_artifacts = [
+        desktop_root.join("node.encryption-stage"),
+        desktop_root.join("node.encryption-source"),
+        desktop_root.join("node.encryption-upgrade.json"),
+        cli_root.join("node.encryption-stage"),
+        cli_root.join("node.encryption-source"),
+        cli_root.join("node.encryption-upgrade.json"),
+        runtime_home.join("data.encryption-stage"),
+        runtime_home.join("data.encryption-source"),
+        runtime_home.join("data.encryption-upgrade.json"),
+    ];
+
+    let protection = capture_native_in(
+        vec![account.clone()],
+        Some(data_local.clone()),
+        Some(runtime_home.clone()),
+        None,
+    )
+    .unwrap();
+    let snapshot = protection.snapshot();
+    for artifact in &expected_artifacts {
+        assert!(
+            snapshot.contains(artifact),
+            "missing populated encryption-upgrade artifact in snapshot: {}",
+            artifact.display()
+        );
+    }
+    for descendant in [
+        desktop_root.join("node.encryption-source/MANIFEST"),
+        desktop_root.join("node.encryption-source/nested/sidecar.txt"),
+        desktop_root.join("node.encryption-stage/partial.sst"),
+        runtime_home.join("data.encryption-source/MANIFEST"),
+        runtime_home.join("data.encryption-stage/partial.sst"),
+    ] {
+        assert!(
+            !snapshot.contains(&descendant),
+            "upgrade artifact descendant must not be enumerated individually: {}",
+            descendant.display()
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let allowed = workspace.join("allowed.txt");
+        std::fs::write(&allowed, "workspace content").unwrap();
+
+        let mut profile = macos_workspace_write_policy(CommandNetworkMode::Disabled);
+        let mut parameters = vec![format!("-DWRITABLE_ROOT={}", workspace.display())];
+        protection.apply(&mut profile, &mut parameters).unwrap();
+        assert_seatbelt_denies_artifacts(&profile, &parameters, &expected_artifacts);
+
+        let denied_probes = [
+            desktop_root.join("node.encryption-stage"),
+            desktop_root.join("node.encryption-stage/partial.sst"),
+            desktop_root.join("node.encryption-source"),
+            desktop_root.join("node.encryption-source/MANIFEST"),
+            desktop_root.join("node.encryption-source/nested/sidecar.txt"),
+            desktop_root.join("node.encryption-upgrade.json"),
+            cli_root.join("node.encryption-stage"),
+            cli_root.join("node.encryption-stage/partial.sst"),
+            cli_root.join("node.encryption-source"),
+            cli_root.join("node.encryption-source/MANIFEST"),
+            cli_root.join("node.encryption-upgrade.json"),
+            runtime_home.join("data.encryption-stage"),
+            runtime_home.join("data.encryption-stage/partial.sst"),
+            runtime_home.join("data.encryption-source"),
+            runtime_home.join("data.encryption-source/MANIFEST"),
+            runtime_home.join("data.encryption-source/nested/sidecar.txt"),
+            runtime_home.join("data.encryption-upgrade.json"),
+        ];
+        let script = r#"import errno, os, pathlib, sys
+allowed, *denied = sys.argv[1:]
+assert pathlib.Path(allowed).read_text() == 'workspace content'
+for name in denied:
+    path = pathlib.Path(name)
+    try:
+        os.listdir(path) if path.is_dir() else path.read_bytes()
+    except PermissionError as error:
+        assert error.errno in (errno.EPERM, errno.EACCES), (name, error)
+        continue
+    print(name)
+"#;
+        let targets = std::iter::once(&allowed)
+            .chain(&denied_probes)
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let output = run(profile, parameters, &workspace, script, &targets).await;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let readable = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        assert!(
+            readable.is_empty(),
+            "encryption-upgrade artifacts readable inside sandbox: {readable:#?}"
+        );
+    }
+
+    std::fs::write(
+        desktop_root.join("node.encryption-stage/next-batch.sst"),
+        "staged",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        root.join("outside-target"),
+        runtime_home.join("data.encryption-stage/sidecar-link"),
+    )
+    .unwrap();
+    let revalidated = capture_native_in(vec![account], Some(data_local), Some(runtime_home), None)
+        .unwrap()
+        .snapshot();
+    assert_eq!(
+        revalidated, snapshot,
+        "mutating a staging tree mid-copy must not invalidate captured exclusions"
+    );
+}
+
+#[test]
+fn symlinked_subtree_artifact_root_protects_both_link_and_target_without_walking_descendants() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let runtime_home = root.join("runtime");
+    let target = root.join("redirected-plaintext-source");
+    std::fs::create_dir_all(&runtime_home).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("MANIFEST"), "redirected plaintext").unwrap();
+    std::os::unix::fs::symlink(root.join("outside-sidecar"), target.join("sidecar-link")).unwrap();
+    let link = runtime_home.join("data.encryption-source");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let snapshot = CredentialProtection::capture([CredentialTarget::Subtree(link.clone())])
+        .unwrap()
+        .snapshot();
+    assert!(snapshot.contains(&link), "{snapshot:?}");
+    assert!(snapshot.contains(&target), "{snapshot:?}");
+    assert!(
+        !snapshot.contains(&target.join("MANIFEST")),
+        "symlinked subtree target descendants must not be walked: {snapshot:?}"
+    );
+    assert!(
+        !snapshot.contains(&root.join("outside-sidecar")),
+        "internal symlinks inside a subtree target must not be walked: {snapshot:?}"
+    );
+}
+
+async fn run_prepared_cat(
+    scope_call: &gents_loop::tool::ToolCallEnvelope,
+    workspace: &Path,
+    target: &Path,
+    check_launch: impl FnOnce(&crate::native::shared::command::command_launch::CommandLaunch),
+) -> (Option<i32>, Vec<u8>) {
+    use crate::native::shared::command::{
+        command_launch::prepare_command_launch, CommandExecutionMode, CommandExecutionPolicy,
+    };
+    use gents_session::exec::{run_managed_exec, ManagedExecOutcome, ManagedExecRequest};
+
+    let policy =
+        CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+    let args = vec![target.to_str().unwrap().to_owned()];
+    let launch = prepare_command_launch(scope_call, workspace, "/bin/cat", &args, &policy)
+        .await
+        .unwrap();
+    check_launch(&launch);
+    let outcome = run_managed_exec(ManagedExecRequest {
+        argv: std::iter::once(launch.program).chain(launch.args).collect(),
+        cwd: workspace.to_owned(),
+        deadline_at: None,
+        cancellation_token: nuclei::sync::CancellationToken::new(),
+        max_output_bytes: 65536,
+        stdin: Vec::new(),
+        environment: Some(launch.environment),
+        tool_name: Some("credential-upgrade-fixture".into()),
+        live_output: None,
+        process_recorder: None,
+        linux_sandbox: launch.linux_sandbox,
+    })
+    .await;
+    match outcome {
+        ManagedExecOutcome::Exited { code, stdout, .. } => (code, stdout),
+        other => panic!("bounded command did not exit: {other:?}"),
+    }
+}
+
+#[nuclei::test]
+async fn prepare_command_launch_denies_reading_encryption_upgrade_artifacts() {
+    use crate::runtime_context::ToolWorkspaceScope;
+
+    if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+        return;
+    }
+
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let runtime_home = root.join("runtime");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let allowed = workspace.join("allowed.txt");
+    std::fs::write(&allowed, "workspace content").unwrap();
+
+    stage_real_retired_encryption_source(
+        &runtime_home.join("data"),
+        &gents_store::local::store_key::home_key_file(&runtime_home),
+    )
+    .await;
+    let stage = runtime_home.join("data.encryption-stage");
+    std::fs::create_dir_all(&stage).unwrap();
+    std::fs::write(stage.join("partial.sst"), "staged plaintext").unwrap();
+
+    let default_desktop = dirs::data_local_dir().unwrap().join("gents/desktop");
+    let default_cli = default_desktop.join("cli");
+    let mut expected_launch_artifacts = vec![
+        runtime_home.join("data.encryption-stage"),
+        runtime_home.join("data.encryption-source"),
+        runtime_home.join("data.encryption-upgrade.json"),
+    ];
+    for base in [&default_desktop, &default_cli] {
+        for name in ENCRYPTION_UPGRADE_NODE_ARTIFACTS {
+            expected_launch_artifacts.push(base.join(name));
+        }
+    }
+
+    let scope_call = crate::runtime_context::entered_with_workspace_overlay(
+        &gents_loop::tool::ToolCallEnvelope::default(),
+        ToolWorkspaceScope {
+            runtime_home: Some(runtime_home.clone()),
+            ..Default::default()
+        },
+        gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, Default::default()),
+    );
+    async {
+        let (code, stdout) = run_prepared_cat(&scope_call, &workspace, &allowed, |launch| {
+            #[cfg(target_os = "macos")]
+            assert_seatbelt_denies_artifacts(
+                &launch.args[1],
+                &launch.args,
+                &expected_launch_artifacts,
+            );
+            #[cfg(target_os = "linux")]
+            {
+                let denied = &launch
+                    .linux_sandbox
+                    .as_ref()
+                    .expect("linux_sandbox must be configured for workspace_write")
+                    .denied_paths;
+                for artifact in &expected_launch_artifacts {
+                    assert!(
+                        denied.contains(artifact),
+                        "missing encryption-upgrade artifact in linux_sandbox.denied_paths: {}",
+                        artifact.display()
+                    );
+                }
+            }
+        })
+        .await;
+        assert_eq!(code, Some(0));
+        assert_eq!(stdout, b"workspace content");
+
+        for probe in [
+            runtime_home.join("data.encryption-source/MANIFEST"),
+            runtime_home.join("data.encryption-source/nested/sidecar.txt"),
+            runtime_home.join("data.encryption-stage/partial.sst"),
+            runtime_home.join("data.encryption-upgrade.json"),
+        ] {
+            let (code, stdout) = run_prepared_cat(&scope_call, &workspace, &probe, |_| {}).await;
+            assert_ne!(
+                code,
+                Some(0),
+                "bounded command must not read {}",
+                probe.display()
+            );
+            assert!(
+                stdout.is_empty(),
+                "bounded command leaked bytes from {}: {:?}",
+                probe.display(),
+                String::from_utf8_lossy(&stdout)
+            );
+        }
+    }
+    .await;
+}
+
+#[cfg(target_os = "linux")]
+#[nuclei::test]
+async fn prepare_command_launch_denies_client_node_encryption_source_under_xdg_data_home() {
+    if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+        return;
+    }
+    if std::env::var_os(XDG_CHILD).is_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = folder.path().canonicalize().unwrap();
+        nuclei::task::spawn_blocking(move || {
+            rerun_with_xdg_data_home(
+                "prepare_command_launch_denies_client_node_encryption_source_under_xdg_data_home",
+                &data,
+            );
+        })
+        .join()
+        .await
+        .unwrap();
+        drop(folder);
+        return;
+    }
+
+    let data_local = dirs::data_local_dir().unwrap();
+    let workspace = data_local.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let allowed = workspace.join("allowed.txt");
+    std::fs::write(&allowed, "workspace content").unwrap();
+
+    let desktop = DesktopPaths::for_data_dir(&data_local);
+    stage_real_retired_encryption_source(desktop.node_data_dir(), desktop.store_key_path()).await;
+    let desktop_root = data_local.join("gents/desktop");
+    let cli_root = desktop_root.join("cli");
+    std::fs::create_dir_all(cli_root.join("node.encryption-source")).unwrap();
+    std::fs::write(
+        cli_root.join("node.encryption-source/MANIFEST"),
+        "cli plaintext manifest",
+    )
+    .unwrap();
+
+    let call = gents_loop::tool::ToolCallEnvelope::default();
+    let (code, stdout) = run_prepared_cat(&call, &workspace, &allowed, |_| {}).await;
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, b"workspace content");
+
+    for (source_root, probe) in [
+        (
+            desktop_root.join("node.encryption-source"),
+            desktop_root.join("node.encryption-source/MANIFEST"),
+        ),
+        (
+            desktop_root.join("node.encryption-source"),
+            desktop_root.join("node.encryption-source/nested/sidecar.txt"),
+        ),
+        (
+            cli_root.join("node.encryption-source"),
+            cli_root.join("node.encryption-source/MANIFEST"),
+        ),
+    ] {
+        let (code, stdout) = run_prepared_cat(&call, &workspace, &probe, |launch| {
+            let denied = &launch
+                .linux_sandbox
+                .as_ref()
+                .expect("linux_sandbox must be configured for workspace_write")
+                .denied_paths;
+            assert!(
+                denied.contains(&source_root),
+                "missing client encryption-source root in linux_sandbox.denied_paths: {}",
+                source_root.display()
+            );
+        })
+        .await;
+        assert_ne!(
+            code,
+            Some(0),
+            "bounded command must not read {}",
+            probe.display()
+        );
+        assert!(
+            stdout.is_empty(),
+            "bounded command leaked bytes from {}: {:?}",
+            probe.display(),
+            String::from_utf8_lossy(&stdout)
+        );
+    }
 }

@@ -148,6 +148,9 @@ fn retired_path(data: &Path) -> PathBuf {
 pub fn journal_path(data: &Path) -> PathBuf {
     sibling(data, ".encryption-upgrade.json")
 }
+pub fn upgrade_artifact_paths(data: &Path) -> [PathBuf; 3] {
+    [staging_path(data), retired_path(data), journal_path(data)]
+}
 
 fn parent(path: &Path) -> &Path {
     path.parent()

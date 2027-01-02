@@ -156,6 +156,10 @@ impl DesktopPaths {
         ]
     }
 
+    pub fn encryption_upgrade_artifacts(&self) -> [PathBuf; 3] {
+        crate::local::store_key::upgrade::upgrade_artifact_paths(&self.node_data_dir)
+    }
+
     pub fn client_state_entries(&self) -> Vec<PathBuf> {
         vec![
             self.node_data_dir.clone(),
@@ -259,6 +263,29 @@ mod tests {
         assert_eq!(
             DesktopPaths::for_data_dir(&data).root(),
             data.join("gents").join("desktop")
+        );
+    }
+
+    #[test]
+    fn encryption_upgrade_artifacts_sit_beside_the_node_data_dir() {
+        let root = Path::new("/h/desktop");
+        let desktop = DesktopPaths::from_root(root);
+        assert_eq!(
+            desktop.encryption_upgrade_artifacts(),
+            [
+                root.join("node.encryption-stage"),
+                root.join("node.encryption-source"),
+                root.join("node.encryption-upgrade.json"),
+            ]
+        );
+        let cli = root.join("cli");
+        assert_eq!(
+            desktop.cli_client().encryption_upgrade_artifacts(),
+            [
+                cli.join("node.encryption-stage"),
+                cli.join("node.encryption-source"),
+                cli.join("node.encryption-upgrade.json"),
+            ]
         );
     }
 }
