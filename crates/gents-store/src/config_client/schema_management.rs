@@ -265,6 +265,40 @@ impl ConfigAccess {
         }
     }
 
+    /// Removes the named documents with their whole history for good. No
+    /// document policy is asked, only the `truncate-collection` permission.
+    pub async fn purge_documents(&self, collection: &str, doc_ids: &[String]) -> Result<usize> {
+        crate::graphql::validate_collection_identifier(collection)?;
+        if doc_ids.is_empty() {
+            return Ok(0);
+        }
+        match self {
+            Self::Local(local) => {
+                let collection = collection.to_owned();
+                let doc_ids = doc_ids.to_vec();
+                let context = local.request_context();
+                local
+                    .run_owned(move |node| async move {
+                        let mut ids = Vec::with_capacity(doc_ids.len());
+                        for doc_id in &doc_ids {
+                            ids.push(
+                                document::DocID::from_string(doc_id)
+                                    .map_err(db::Error::from)
+                                    .map_err(defra_node::Error::from)?,
+                            );
+                        }
+                        node.txn_registry()
+                            .purge_by_doc_ids_as(&context, &collection, &ids)
+                            .await
+                            .map_err(defra_node::Error::from)
+                            .map_err(Into::into)
+                    })
+                    .await
+            }
+            Self::Graphql(_) => Err(ConfigClientError::PurgeUnsupported),
+        }
+    }
+
     /// Deletes every version of each of `collections`, its name and its
     /// definition blocks from this node.
     ///
@@ -447,5 +481,53 @@ mod tests {
         let receipt = result.unwrap();
         assert_eq!(receipt["committed"], true);
         assert!(receipt["VersionID"].is_null());
+    }
+}
+
+#[cfg(all(test, feature = "embedded-node"))]
+mod purge_tests {
+    use crate::config_client::ConfigAccess;
+    use crate::node_extension::Extensions;
+    use crate::test_support::TestStore;
+
+    async fn titles(access: &ConfigAccess) -> Vec<serde_json::Value> {
+        access.execute("{ Book { title } }").await.unwrap()["data"]["Book"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    #[nuclei::test]
+    async fn a_purge_removes_only_the_named_documents() {
+        let store = TestStore::start("purge-named-documents", Extensions::none()).await;
+        let owner = ConfigAccess::local_as(
+            store.node.clone(),
+            store.node.node_identity_did().unwrap().parse().unwrap(),
+        );
+        owner
+            .add_collection("type Book { title: String }")
+            .await
+            .unwrap();
+        let mut ids = Vec::new();
+        for title in ["gone", "kept"] {
+            let created = owner
+                .write(
+                    "test.purge.create",
+                    &format!(
+                        r#"mutation {{ create_Book(input: {{ title: "{title}" }}) {{ _docID }} }}"#
+                    ),
+                )
+                .await
+                .unwrap();
+            ids.push(crate::graphql::created_doc_id(&created, "Book").unwrap());
+        }
+
+        assert_eq!(owner.purge_documents("Book", &[]).await.unwrap(), 0);
+        assert_eq!(owner.purge_documents("Book", &ids[..1]).await.unwrap(), 1);
+        assert_eq!(
+            titles(&owner).await,
+            [serde_json::json!({ "title": "kept" })]
+        );
+        assert_eq!(owner.purge_documents("Book", &ids[..1]).await.unwrap(), 0);
     }
 }

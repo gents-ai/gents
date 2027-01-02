@@ -75,8 +75,7 @@ impl Source {
         Ok(())
     }
 
-    /// Claims the admitted request `request_id` as the session's Agent, as its runtime starts it,
-    /// after giving the session the interrupt marker a claim reads.
+    /// Claims the admitted request `request_id` as the session's Agent, as its runtime starts it.
     pub(crate) async fn claim(&self, request_id: &str) {
         let runtime = &self.home.home;
         let agent = gents_store::identity::resolve_agent_identity(
@@ -90,29 +89,6 @@ impl Source {
             agent.as_ref(),
         )
         .unwrap();
-        let session = access
-            .execute(r#"{ AgentSession(filter: {session_id: {_eq: "chat"}}) { _docID } }"#)
-            .await
-            .unwrap();
-        let session_doc = session["data"]["AgentSession"][0]["_docID"]
-            .as_str()
-            .unwrap();
-        let node_did = self.node_did.as_str();
-        access
-            .transact_write("test.goal_input.interrupt_marker", |txn| {
-                Box::pin(async move {
-                    gents_session::session::interrupt_marker::create_in_txn(
-                        txn,
-                        session_doc,
-                        node_did,
-                        "chat",
-                    )
-                    .await
-                    .map(|_| ())
-                })
-            })
-            .await
-            .unwrap();
         let response = access
             .execute(&format!(
                 r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{request_id}"}}}}) {{ {} }} }}"#,

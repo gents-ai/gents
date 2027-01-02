@@ -166,6 +166,64 @@ theorem a_claim_that_runs_is_covered (read : MarkerRead) (createsSession : Bool)
 theorem an_unreadable_marker_refuses_the_claim (createsSession : Bool) :
     claimRecord .unreadable createsSession = none := rfl
 
+/-- Closes a marker before its session is removed. A closed marker holds a
+negative number, and every closing has its own, so a later one replaces it.
+Closing instead of deleting lets the session open again, because DefraDB never
+creates a deleted document again. -/
+def close (stored : Int) : Int := if 0 ≤ stored then -1 - stored else stored - 1
+
+/-- Opens a marker again, for the run whose closing still stands. -/
+def reopen (stored closing : Int) : Option Int :=
+  if stored = closing ∧ stored < 0 then some (-stored) else none
+
+/-- A closed marker reads like one the reader cannot read. -/
+def storedRead (stored : Int) : MarkerRead :=
+  if 0 ≤ stored then .found stored.toNat else .unreadable
+
+theorem a_closing_closes (stored : Int) : close stored < 0 := by
+  unfold close
+  split <;> omega
+
+theorem closing_a_closed_marker (stored : Int) (h : stored < 0) :
+    close stored = stored - 1 := by
+  unfold close
+  rw [if_neg (by omega)]
+
+/-- With `a_reopened_marker_closes_anew`: closings only count down, so none
+ever stands again once it is replaced or opened. -/
+theorem a_later_closing_replaces_it (stored : Int) :
+    close (close stored) < close stored := by
+  rw [closing_a_closed_marker _ (a_closing_closes stored)]
+  omega
+
+theorem a_reopened_marker_closes_anew (closing opened : Int)
+    (h : reopen closing closing = some opened) : close opened < closing := by
+  unfold reopen at h
+  split at h
+  · rename_i both
+    have value : -closing = opened := Option.some.inj h
+    subst value
+    unfold close
+    rw [if_pos (by omega)]
+    omega
+  · cases h
+
+theorem only_the_standing_closing_reopens (stored closing : Int) (h : stored ≠ closing) :
+    reopen stored closing = none := by
+  unfold reopen
+  rw [if_neg (fun both => h both.1)]
+
+theorem an_open_marker_reads_its_generation (g : Generation) :
+    storedRead (g : Int) = .found g := by
+  simp [storedRead]
+
+/-- Nothing runs in a closed session. -/
+theorem a_closed_marker_refuses_the_claim (stored : Int) (createsSession : Bool) :
+    claimRecord (storedRead (close stored)) createsSession = none := by
+  have closed := a_closing_closes stored
+  have h : ¬ (0 ≤ close stored) := by omega
+  simp [storedRead, h, claimRecord]
+
 /-- A request claimed before the interrupt committed was active at the commit,
 so it is interrupted. -/
 theorem claimed_then_interrupted (g : Generation) :

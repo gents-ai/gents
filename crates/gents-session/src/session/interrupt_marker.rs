@@ -88,8 +88,17 @@ pub async fn create_in_txn(
 /// whose id it never changes, and then read by its own id, so the read is
 /// validated at commit (`TransactionFence.pointRead`): a transaction that saw
 /// a generation an interrupt has since bumped conflicts and runs again.
-/// `None` when the actor reads no marker of the session.
+/// `None` when the actor reads no marker of the session, or a closed one.
 pub async fn read_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+) -> Result<Option<InterruptMarker>> {
+    Ok(read_stored_in_txn(txn, session_doc_id)
+        .await?
+        .filter(is_open))
+}
+
+async fn read_stored_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
 ) -> Result<Option<InterruptMarker>> {
@@ -105,6 +114,91 @@ pub async fn read_in_txn(
         "interrupt marker names another session"
     );
     marker_of(&row).map(Some)
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("session {session_id} takes no new messages: it is being removed, or this caller cannot read its interrupt marker; start a new session")]
+pub struct SessionTakesNoRequests {
+    pub session_id: String,
+}
+
+/// Removing a session starts by closing its marker. Reading it by id here
+/// makes a removal and a new request that run at once exclude each other.
+pub async fn require_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    session_id: &str,
+) -> Result<()> {
+    if read_in_txn(txn, session_doc_id).await?.is_none() {
+        return Err(SessionTakesNoRequests {
+            session_id: session_id.to_owned(),
+        }
+        .into());
+    }
+    Ok(())
+}
+
+fn is_open(marker: &InterruptMarker) -> bool {
+    marker.generation >= 0
+}
+
+/// Every closing has its own negative number, and a later one replaces it
+/// (`InterruptGeneration.close`).
+fn close(stored: i64) -> i64 {
+    if stored >= 0 {
+        -1 - stored
+    } else {
+        stored - 1
+    }
+}
+
+fn reopen(stored: i64, closing: i64) -> Option<i64> {
+    (stored == closing && stored < 0).then_some(-stored)
+}
+
+/// Closes a session before its removal and returns the number of this closing.
+/// `None`: the actor can close no marker.
+pub async fn close_in_txn(txn: &ConfigApplyTxn<'_>, session_doc_id: &str) -> Result<Option<i64>> {
+    let Some(marker) = read_stored_in_txn(txn, session_doc_id).await? else {
+        return Ok(None);
+    };
+    let closing = close(marker.generation);
+    let written = write_in_txn(txn, &marker, serde_json::json!({ "generation": closing })).await?;
+    Ok(written.then_some(closing))
+}
+
+/// Opens a session again that this closing closed.
+pub async fn reopen_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    closing: i64,
+) -> Result<bool> {
+    let Some((marker, generation)) = read_stored_in_txn(txn, session_doc_id)
+        .await?
+        .and_then(|marker| reopen(marker.generation, closing).map(|g| (marker, g)))
+    else {
+        return Ok(false);
+    };
+    write_in_txn(
+        txn,
+        &marker,
+        serde_json::json!({ "generation": generation }),
+    )
+    .await
+}
+
+/// Whether a run may remove the session: its closing stands, or the marker is
+/// already gone. Ask as a reader of the session, who reads its marker too
+/// (`SessionInterrupt.the_marker_is_read_by_the_session_readers`).
+pub async fn may_remove_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    closing: Option<i64>,
+) -> Result<bool> {
+    Ok(match read_stored_in_txn(txn, session_doc_id).await? {
+        None => true,
+        Some(marker) => !is_open(&marker) && closing == Some(marker.generation),
+    })
 }
 
 /// Reads the marker filed under the session `(node_did, session_id)`, by its
@@ -283,6 +377,36 @@ pub fn claim_record(read: &SessionMarker, creates_session: bool) -> Option<i64> 
     }
 }
 
+/// `false` when the actor's update wrote nothing: document ACP refused it.
+async fn write_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    marker: &InterruptMarker,
+    input: serde_json::Value,
+) -> Result<bool> {
+    let response = txn
+        .execute_client_signed_update(
+            &format!(
+                r#"mutation($input: AgentSessionInterruptMutationInputArg!) {{ update_AgentSessionInterrupt(docID: "{}", input: $input) {{ _docID }} }}"#,
+                escape_graphql_string(&marker.doc_id)
+            ),
+            &serde_json::json!({ "input": input }),
+            gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
+        )
+        .await?;
+    let rows = response["data"]["update_AgentSessionInterrupt"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        rows.len() == 1 && rows[0]["_docID"] == marker.doc_id.as_str(),
+        "interrupt marker update wrote another document"
+    );
+    Ok(true)
+}
+
 /// Writes one past `marker.generation`; the marker is the only document the
 /// interrupt writes. `None` when the actor's update wrote nothing: document
 /// ACP refused it.
@@ -292,27 +416,10 @@ pub async fn bump_in_txn(
     at: &str,
 ) -> Result<Option<InterruptMarker>> {
     let generation = bump(marker.generation);
-    let response = txn
-        .execute_client_signed_update(
-            &format!(
-                r#"mutation($input: AgentSessionInterruptMutationInputArg!) {{ update_AgentSessionInterrupt(docID: "{}", input: $input) {{ _docID }} }}"#,
-                escape_graphql_string(&marker.doc_id)
-            ),
-            &serde_json::json!({"input": {"generation": generation, "interrupted_at": at}}),
-            gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
-        )
-        .await?;
-    let rows = response["data"]["update_AgentSessionInterrupt"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if rows.is_empty() {
+    let input = serde_json::json!({"generation": generation, "interrupted_at": at});
+    if !write_in_txn(txn, marker, input).await? {
         return Ok(None);
     }
-    anyhow::ensure!(
-        rows.len() == 1 && rows[0]["_docID"] == marker.doc_id.as_str(),
-        "interrupt marker update wrote another document"
-    );
     Ok(Some(InterruptMarker {
         doc_id: marker.doc_id.clone(),
         generation,
@@ -348,12 +455,107 @@ pub(crate) async fn parent_owed(
 mod tests {
     use super::{claim_record, InterruptMarker, SessionMarker};
 
+    #[nuclei::test(threads = 2)]
+    async fn a_closed_marker_refuses_requests_until_it_is_reopened() {
+        use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+
+        let home = AgentHome::start("closed-interrupt-marker").await;
+        let first = ClaimedRequest::client_signed(&home, &home.binding)
+            .ids("request-before", "session-closed")
+            .drive(Stage::Submitted)
+            .await;
+        let sessions = home
+            .user_access
+            .execute(
+                r#"{ AgentSession(filter: { session_id: { _eq: "session-closed" } }) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        let session = sessions["data"]["AgentSession"][0]["_docID"]
+            .as_str()
+            .unwrap();
+        let closed = || {
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.close", move |txn| {
+                    Box::pin(super::close_in_txn(txn, session))
+                })
+        };
+        let reopened = |closing: i64| {
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.reopen", move |txn| {
+                    Box::pin(super::reopen_in_txn(txn, session, closing))
+                })
+        };
+        let required = || {
+            home.user_access
+                .transact_signed_conflict_rebuild("test.marker.require", move |txn| {
+                    Box::pin(super::require_in_txn(txn, session, "session-closed"))
+                })
+        };
+
+        required().await.unwrap();
+        for _ in 0..2 {
+            let first = closed().await.unwrap().expect("closed");
+            let closing = closed().await.unwrap().expect("closed again");
+            assert!(closing < first);
+            let refused = required().await.unwrap_err().to_string();
+            assert!(refused.contains("takes no new messages"), "{refused}");
+            let refused = crate::operations::request::send(
+                &home.user_access,
+                &home.user,
+                gents_protocol::operations::request::MessageSendInput {
+                    node_did: home.node_did().to_owned(),
+                    session_id: Some("session-closed".to_owned()),
+                    agent_did: Some(home.binding.agent_did.clone()),
+                    content: "blocked".to_owned(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect_err("a closed session refuses a message");
+            let refused = format!("{:#}", anyhow::Error::from(refused));
+            assert!(refused.contains("takes no new messages"), "{refused}");
+            assert!(!reopened(first).await.unwrap());
+            assert!(reopened(closing).await.unwrap());
+            assert!(!reopened(closing).await.unwrap());
+            required().await.unwrap();
+        }
+        let second = ClaimedRequest::client_signed(&home, &home.binding)
+            .ids("request-after", "session-closed")
+            .drive(Stage::Submitted)
+            .await;
+        assert_ne!(first.doc_id, second.doc_id);
+    }
+
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "snake_case")]
     enum Read {
         Found,
         NoSession,
         Unreadable,
+    }
+
+    #[test]
+    fn closing_and_opening_match_lean() {
+        use gents_lean_vocab::families::interrupt_generation_claim_closing as family;
+        family::replay(|input| {
+            let marker = InterruptMarker {
+                doc_id: "marker".into(),
+                generation: input.stored,
+                interrupted_at: None,
+            };
+            let read = if super::is_open(&marker) {
+                SessionMarker::Found(marker)
+            } else {
+                SessionMarker::Unreadable
+            };
+            family::ClosingOutput {
+                closed: super::close(input.stored),
+                reopened: super::reopen(input.stored, input.closing),
+                recorded: claim_record(&read, false)
+                    .map(|generation| u64::try_from(generation).expect("generations count up")),
+            }
+        });
     }
 
     #[test]

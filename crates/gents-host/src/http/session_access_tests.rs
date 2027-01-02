@@ -30,6 +30,58 @@ async fn session_visible(access: &ConfigAccess, session_doc: &str) -> bool {
         == 1
 }
 
+/// Serves the runtime's own routes over `home` and returns the server's base URL.
+pub(in crate::http) async fn serve_contract(home: &AgentRuntimeHome) -> String {
+    let (activation_runtime, activation_observation) = empty_activation_state();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let graphql = format!("http://{addr}/api/v0/graphql");
+    let routers = runtime_contract_router(
+        RouterIdentity {
+            advertised_graphql: None,
+            graphql: graphql.clone(),
+            p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
+            node_name: "session-access-http".into(),
+            node_did: home.home.node_did().to_owned(),
+            node_identity: Some(home.home.store.node_identity.clone()),
+            document_acp: DocumentAcp::Local,
+        },
+        ToolSurface {
+            tool_ceiling: "readwrite".into(),
+            tool_root: Ok(None),
+            cli_tools: Vec::new(),
+            home: None,
+            store_dir: None,
+            mcp: None,
+        },
+        EnrollmentHandles {
+            offer_issuer: crate::http::enrollment::empty_issuer_handle(),
+            decisions: crate::http::enrollment::empty_decision_service_handle(),
+            p2p_admission: None,
+        },
+        RuntimeActivation {
+            runtime: activation_runtime,
+            observation: activation_observation,
+            replicated_schema: Default::default(),
+            serve_lifecycle: Default::default(),
+        },
+        None,
+        16,
+    );
+    assert!(routers
+        .scrape_state
+        .observation_node
+        .set(home.home.store.node.clone())
+        .is_ok());
+    let app = routers.contract;
+    nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    })
+    .detach();
+    format!("http://{addr}")
+}
+
 #[nuclei::test]
 async fn session_access_http_routes_validate_authorize_grant_and_revoke() {
     let backend = ScriptedBackend::start("default", vec![]).unwrap();
@@ -79,52 +131,8 @@ async fn session_access_http_routes_validate_authorize_grant_and_revoke() {
         .await;
     }
 
-    let (activation_runtime, activation_observation) = empty_activation_state();
-    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
-    let graphql = format!("http://{addr}/api/v0/graphql");
-    let routers = runtime_contract_router(
-        RouterIdentity {
-            advertised_graphql: None,
-            graphql: graphql.clone(),
-            p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
-            node_name: "session-access-http".into(),
-            node_did: home.home.node_did().to_owned(),
-            node_identity: Some(home.home.store.node_identity.clone()),
-            document_acp: DocumentAcp::Local,
-        },
-        ToolSurface {
-            tool_ceiling: "readwrite".into(),
-            tool_root: Ok(None),
-            cli_tools: Vec::new(),
-            home: None,
-            store_dir: None,
-            mcp: None,
-        },
-        EnrollmentHandles {
-            offer_issuer: crate::http::enrollment::empty_issuer_handle(),
-            decisions: crate::http::enrollment::empty_decision_service_handle(),
-            p2p_admission: None,
-        },
-        RuntimeActivation {
-            runtime: activation_runtime,
-            observation: activation_observation,
-            replicated_schema: Default::default(),
-            serve_lifecycle: Default::default(),
-        },
-        None,
-        16,
-    );
-    assert!(routers
-        .scrape_state
-        .observation_node
-        .set(home.home.store.node.clone())
-        .is_ok());
-    let app = routers.contract;
-    let _server = nuclei::spawn(async move {
-        gents_store::http_server::serve_router(listener, app)
-            .await
-            .unwrap();
-    });
+    let base = serve_contract(&home).await;
+    let graphql = format!("{base}/api/v0/graphql");
 
     let reference = SessionRef {
         node_did: home.home.node_did().to_owned(),
@@ -134,8 +142,8 @@ async fn session_access_http_routes_validate_authorize_grant_and_revoke() {
     let owner_endpoint = crate::test_support::user_endpoint(&graphql, &home.home.user);
     let outsider_endpoint = crate::test_support::user_endpoint(&graphql, &outsider);
     let client = net::http::Client::new(gents_store::test_support::test_edge());
-    let grant_url = format!("http://{addr}{SESSION_ACCESS_GRANT_PATH}");
-    let revoke_url = format!("http://{addr}{SESSION_ACCESS_REVOKE_PATH}");
+    let grant_url = format!("{base}{SESSION_ACCESS_GRANT_PATH}");
+    let revoke_url = format!("{base}{SESSION_ACCESS_REVOKE_PATH}");
 
     let invalid_input = SessionAccessInput {
         session: reference.clone(),

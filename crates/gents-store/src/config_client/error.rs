@@ -379,6 +379,8 @@ pub enum ConfigClientError {
         "the pinned DefraDB HTTP API does not expose collection materialization; use the schema tool on the runtime node"
     )]
     MaterializeUnsupported,
+    #[error("the pinned DefraDB HTTP API does not purge documents; run this on the node itself")]
+    PurgeUnsupported,
     #[error("schema HTTP request requires an HTTP endpoint")]
     SchemaEndpointRequired,
     #[error("schema operation at {url}")]

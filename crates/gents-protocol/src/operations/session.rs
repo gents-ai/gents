@@ -97,6 +97,31 @@ pub struct RetentionPlan {
     pub sessions: Vec<RetentionPlanRow>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClosedSession {
+    pub session_id: String,
+    pub session_doc_id: String,
+    /// The number of the closing. None when an earlier run removed the marker.
+    pub closing: Option<i64>,
+}
+
+/// Asks for the removal of sessions the caller has closed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionRemovalInput {
+    pub node_did: String,
+    pub older_than_secs: u64,
+    pub sessions: Vec<ClosedSession>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRemoval {
+    pub removed: Vec<String>,
+    /// Named, but in use again, open or closed by another run; the caller opens its own again.
+    pub kept: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionListInput {
     pub node_did: Option<String>,
@@ -391,6 +416,7 @@ impl SessionAccessRole {
 
 pub const SESSION_ACCESS_GRANT_PATH: &str = "/sessions/access/grant";
 pub const SESSION_ACCESS_REVOKE_PATH: &str = "/sessions/access/revoke";
+pub const SESSION_REMOVAL_PATH: &str = "/sessions/remove";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

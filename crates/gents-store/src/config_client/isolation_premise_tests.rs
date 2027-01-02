@@ -119,6 +119,12 @@ enum Owner {
     ClientSigned,
 }
 
+#[derive(Clone, Copy)]
+enum T2Write {
+    Update,
+    Delete,
+}
+
 /// T1 runs `decide` in its transaction owner; `concurrent` (T2) commits after
 /// T1's first mutation and before T1's commit.
 async fn race<W>(access: &ConfigAccess, owner: Owner, decide: &Decide, concurrent: W) -> Observed
@@ -203,13 +209,14 @@ async fn absent_key_race(
     (observed, keys)
 }
 
-/// T1 reads document A by `selector`, writes document B; T2 updates A.
+/// T1 reads document A by `selector`, writes document B; T2 updates or deletes A.
 async fn read_a_write_b(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
     owner: Owner,
     tag: &str,
     selector: &'static str,
+    t2_write: T2Write,
 ) -> Observed {
     let key_a = format!("{tag}-a");
     let key_b = format!("{tag}-b");
@@ -238,8 +245,9 @@ async fn read_a_write_b(
         let b = b.clone();
         Box::pin(async move {
             let found = txn.execute(&read).await?;
-            let n = rows(&found, "IsolationProbe")[0]["n"]
-                .as_i64()
+            let n = rows(&found, "IsolationProbe")
+                .first()
+                .and_then(|row| row["n"].as_i64())
                 .unwrap_or(-1);
             txn.execute(&format!(
                 "mutation {{ update_IsolationProbe(docID: \"{b}\", input: {{n: {}}}) {{ _docID }} }}",
@@ -249,16 +257,15 @@ async fn read_a_write_b(
             Ok(())
         })
     });
-    race(
-        access,
-        owner,
-        &decide,
-        write(
-            node,
-            format!("mutation {{ update_IsolationProbe(docID: \"{a}\", input: {{n: 5}}) {{ _docID }} }}"),
+    let concurrent = match t2_write {
+        T2Write::Update => format!(
+            "mutation {{ update_IsolationProbe(docID: \"{a}\", input: {{n: 5}}) {{ _docID }} }}"
         ),
-    )
-    .await
+        T2Write::Delete => {
+            format!("mutation {{ delete_IsolationProbe(docID: \"{a}\") {{ _docID }} }}")
+        }
+    };
+    race(access, owner, &decide, write(node, concurrent)).await
 }
 
 /// T1 reads the members of `grp = grp` and writes an unrelated document C; T2
@@ -525,7 +532,32 @@ async fn embedded_isolation_premises() {
         ("pt-docids", "docIDs", 2),
         ("pt-filter-key", "filter", 1),
     ] {
-        let observed = read_a_write_b(&node, &access, Owner::Embedded, tag, selector).await;
+        let observed = read_a_write_b(
+            &node,
+            &access,
+            Owner::Embedded,
+            tag,
+            selector,
+            T2Write::Update,
+        )
+        .await;
+        assert_eq!(observed.attempts, expected_attempts, "{tag}: {observed:?}");
+    }
+
+    for (tag, selector, expected_attempts) in [
+        ("del-docid", "docID", 2),
+        ("del-filter-id", "_docID filter", 2),
+        ("del-docids", "docIDs", 2),
+    ] {
+        let observed = read_a_write_b(
+            &node,
+            &access,
+            Owner::Embedded,
+            tag,
+            selector,
+            T2Write::Delete,
+        )
+        .await;
         assert_eq!(observed.attempts, expected_attempts, "{tag}: {observed:?}");
     }
 
@@ -815,8 +847,33 @@ async fn client_signed_isolation_premises() {
     assert_eq!((observed.attempts, keys), (2, 1), "{observed:?}");
     assert!(observed.result.is_ok(), "{observed:?}");
 
-    let observed = read_a_write_b(&node, &access, Owner::ClientSigned, "cs-pt", "docID").await;
+    let observed = read_a_write_b(
+        &node,
+        &access,
+        Owner::ClientSigned,
+        "cs-pt",
+        "docID",
+        T2Write::Update,
+    )
+    .await;
     assert_eq!(observed.attempts, 2, "{observed:?}");
+
+    for (tag, selector) in [
+        ("cs-del-docid", "docID"),
+        ("cs-del-docids", "docIDs"),
+        ("cs-del-filter-id", "_docID filter"),
+    ] {
+        let observed = read_a_write_b(
+            &node,
+            &access,
+            Owner::ClientSigned,
+            tag,
+            selector,
+            T2Write::Delete,
+        )
+        .await;
+        assert_eq!(observed.attempts, 2, "{tag}: {observed:?}");
+    }
 
     let observed =
         set_read_then_member_changes(&node, &access, Owner::ClientSigned, "cs-set-leave", "leave")

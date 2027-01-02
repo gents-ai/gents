@@ -91,7 +91,7 @@ pub(super) async fn deregister(
     }
 }
 
-fn runtime_node_access(
+pub(super) fn runtime_node_access(
     state: &RuntimeHttpState,
 ) -> Result<(Arc<gents::defra_node::Node>, ConfigAccess), Box<Response>> {
     let Some(node) = state.observation_node() else {

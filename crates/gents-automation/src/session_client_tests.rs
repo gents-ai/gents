@@ -662,7 +662,9 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
                     &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": node_did, "session_id": "legacy-http-session", "requester_did": requester, "agent_did": agent, "created_at": "2026-11-04T00:00:00Z", "relationships_pending": true})).await}),
                     gents_protocol::schemas::AGENT_SESSION,
                 ).await?;
-                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, "AgentSession")?)
+                let doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
+                gents_session::session::interrupt_marker::create_in_txn(txn, &doc, node_did, "legacy-http-session").await?;
+                Ok::<_, anyhow::Error>(doc)
             })
         }).await.unwrap();
     let mut legacy = request.clone();

@@ -115,8 +115,8 @@ async fn session_access_target(
 
 async fn session_prune(args: SessionPruneArgs) -> Result<()> {
     anyhow::ensure!(
-        args.dry_run,
-        "deleting is not available yet; use --dry-run to see the list"
+        args.dry_run || args.delete,
+        "say what to do: --dry-run shows the list, --delete deletes the listed sessions for good"
     );
     let (access, _) = resolve_config_access_for(
         args.home.as_deref(),
@@ -142,11 +142,42 @@ async fn session_prune(args: SessionPruneArgs) -> Result<()> {
         now: u64::try_from(chrono::Utc::now().timestamp())?,
         include_kept: args.all,
     };
-    let plan = gents_session::operations::retention::plan(&access, &input)
-        .await
-        .map_err(OperationFailure::from);
+    let result = if args.delete {
+        prune_listed(&access, &input).await
+    } else {
+        gents_session::operations::retention::plan(&access, &input)
+            .await
+            .map_err(OperationFailure::from)
+            .map_err(anyhow::Error::from)
+            .and_then(|plan| Ok(serde_json::to_value(plan)?))
+    };
     close_offline_access(access).await;
-    print_json(&plan?)
+    print_json(&result?)
+}
+
+async fn prune_listed(
+    access: &gents_store::config_client::ConfigAccess,
+    input: &RetentionPlanInput,
+) -> Result<serde_json::Value> {
+    // An offline access also has an endpoint, but only a running node serves the removal.
+    let gents_store::config_client::ConfigAccess::Graphql(endpoint) = access else {
+        anyhow::bail!(
+            "deleting sessions needs the running node; start it with `gents runtime server`"
+        );
+    };
+    let plan = gents_session::operations::retention::plan(access, input)
+        .await
+        .map_err(OperationFailure::from)?;
+    let listed: Vec<String> = plan
+        .sessions
+        .into_iter()
+        .filter(|row| row.delete)
+        .map(|row| row.session_id)
+        .collect();
+    let removal = gents_session::operations::removal::remove(access, endpoint, input, &listed)
+        .await
+        .map_err(OperationFailure::from)?;
+    Ok(serde_json::to_value(removal)?)
 }
 
 async fn session_list(args: SessionListArgs) -> Result<()> {
