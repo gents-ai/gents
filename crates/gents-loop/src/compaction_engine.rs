@@ -324,6 +324,7 @@ impl ProviderReductionEngine {
                 split_messages_for_summary_with_counter(
                     prepared_messages.clone(),
                     options.keep_recent_tokens,
+                    &options.unsplittable,
                     counter,
                 )?
             };

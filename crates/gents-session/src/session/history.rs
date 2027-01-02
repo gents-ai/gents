@@ -69,6 +69,9 @@ pub(crate) async fn load_history_through_sequence(
     .collect())
 }
 
+/// The history a request's provider input starts from, in provider order.
+/// `after_sequence` is the compaction cursor: rows it covers are left out,
+/// except notices that follow rows published after it.
 #[cfg(feature = "embedded-node")]
 pub async fn load_sequenced_history_for_request(
     node: &std::sync::Arc<EmbeddedNode>,
@@ -83,20 +86,36 @@ pub async fn load_sequenced_history_for_request(
         identity::Did::new(request.agent_did.clone())?,
     );
     let started = std::time::Instant::now();
-    let history = super::output::sequenced::load_sequenced_messages_using(
+    let after = match after_sequence {
+        Some(cursor) => super::notice_placement::load_floor(
+            &access,
+            &request.node_did,
+            &request.session_id,
+            request.requester_did.as_deref(),
+            cursor,
+        )
+        .await?
+        .checked_sub(1),
+        None => None,
+    };
+    let mut history = super::output::sequenced::load_sequenced_messages_using(
         super::output::access::ReadAccess::Config(&access),
         &request.session_id,
         &request.node_did,
         request.requester_did.as_deref(),
         super::output::sequenced::SequencedMessageFilter {
             through_sequence,
-            after_sequence,
+            after_sequence: after,
             exclude_request_doc_id: (!include_request_input).then_some(request.doc_id.as_str()),
             replay_profile: Some(provider_profile),
             output_reads: super::output::sequenced::OutputReads::default(),
         },
     )
     .await?;
+    history = super::notice_placement::place_history(&access, &request.doc_id, history).await?;
+    if let Some(cursor) = after_sequence {
+        history.retain(|row| super::kept_after(row.sequence, row.held.as_ref(), cursor));
+    }
     tracing::info!(
         request_doc_id = %request.doc_id,
         elapsed_ms = started.elapsed().as_millis() as u64,
@@ -105,10 +124,12 @@ pub async fn load_sequenced_history_for_request(
     Ok(history)
 }
 
+/// Whether the request already holds its authored row under `input`.
 #[cfg(feature = "embedded-node")]
 pub async fn resumed_request_has_published_input(
     node: &std::sync::Arc<EmbeddedNode>,
     request: &gents_protocol::row::AgentRequest,
+    input: &str,
 ) -> Result<bool> {
     let access = gents_store::config_client::ConfigAccess::local_as(
         node.clone(),
@@ -120,7 +141,7 @@ pub async fn resumed_request_has_published_input(
         request.requester_did.as_deref(),
     );
     let key = gents_store::graphql::escape_graphql_string(
-        &gents_protocol::output::rows::authored_message_key(&request.doc_id, "prompt"),
+        &gents_protocol::output::rows::authored_message_key(&request.doc_id, input),
     );
     let fields = gents_protocol::output::rows::AGENT_MESSAGE_FIELDS;
     let response = access

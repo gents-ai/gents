@@ -115,11 +115,20 @@ def retryEntryMessages (i : RetryEntryInput) : List Nat :=
   PromptAssembly.CurrentInput.entryWithContext i.resume i.history i.authored 10 i.context
     i.has_stored_context (i.history.getLast? == some 4)
 
-/-- The provider entry a request starts from: production `request_entry`. -/
+structure RetryEntryFrontierOutput where
+  messages : List Nat
+  published : Option Nat
+  deriving Lean.ToJson
+
+/-- The provider entry a request starts from and the context it publishes:
+production `request_entry`. -/
 @[conformance_family]
-def retryEntryFrontier : Family RetryEntryInput (List Nat) where
+def retryEntryFrontier : Family RetryEntryInput RetryEntryFrontierOutput where
   inputs := retryEntryInputs
-  model := retryEntryMessages
+  model := fun i =>
+    { messages := retryEntryMessages i
+      published := PromptAssembly.CurrentInput.publishedFrontierContext i.resume
+        i.has_stored_context i.context }
 
 structure RetryEntryPublication where
   publish : Bool
@@ -157,75 +166,116 @@ def currentInputSelection : Family CurrentInputCase (List Nat) where
   inputs := currentInputCases
   model := CurrentInputCase.retainedIndices
 
-deriving instance Lean.ToJson for WakeInputRow
+deriving instance Lean.ToJson for WakeInputCase
 
-structure WakeInputWire where
-  name : String
-  claimed : List String
-  acknowledged : List String
-  rows : List WakeInputRow
-  notifications : List WakeInputRow
-  deriving Lean.ToJson
-
-def WakeInputWire.ofCase (c : WakeInputCase) : WakeInputWire :=
-  { name := c.name, claimed := c.claimed, acknowledged := c.acknowledged
-    rows := c.history, notifications := c.notifications }
-
-def WakeInputWire.currentKeys (i : WakeInputWire) : List String :=
+def WakeInputCase.currentKeys (i : WakeInputCase) : List String :=
   PromptAssembly.CurrentInput.wakeNotificationKeys i.claimed i.acknowledged
 
-def WakeInputWire.expectedOrder (i : WakeInputWire) : List String :=
-  (PromptAssembly.CurrentInput.wakeEntry
-    (fun row => row.notificationKey.any i.currentKeys.contains) i.rows i.notifications).map
-      (·.header)
+/-- The notification keys a wake still owes: production `current_keys`. -/
+@[conformance_family]
+def wakeInputProjection : Family WakeInputCase (List String) where
+  inputs := wakeInputCases
+  model := WakeInputCase.currentKeys
 
-structure WakeInputOutput where
-  currentKeys : List String
-  expectedOrder : List String
+structure WakeNoticeViewOutput where
+  action : String
+  basis : String
+  stale : String
+  showAnswer : Bool
   deriving Lean.ToJson
 
-/-- The notification keys a wake still owes and the provider order of its
-history and notifications: production `current_keys` and `project`. -/
 @[conformance_family]
-def wakeInputProjection : Family WakeInputWire WakeInputOutput where
-  inputs := wakeInputCases.map .ofCase
-  model := fun i => { currentKeys := i.currentKeys, expectedOrder := i.expectedOrder }
-
-@[conformance_family]
-def wakeNoticeView : Family PromptAssembly.CurrentInput.Notice PromptAssembly.CurrentInput.NoticeView where
-  inputs := [false, true].flatMap fun ack =>
-    [false, true].flatMap fun delegated =>
+def wakeNoticeView : Family PromptAssembly.CurrentInput.LiveNotice WakeNoticeViewOutput where
+  inputs := [false, true].flatMap fun delegated =>
     [false, true].flatMap fun completed =>
     ["unknown", "active", "blocked", "complete"].flatMap fun goal =>
     [false, true].flatMap fun superseded =>
-    [false, true].map fun recovering => ⟨ack, delegated, completed, goal, superseded, recovering⟩
-  model := PromptAssembly.CurrentInput.noticeView
+    [false, true].map fun recovering => ⟨delegated, completed, goal, superseded, recovering⟩
+  model := fun i =>
+    let view := PromptAssembly.CurrentInput.noticeView i
+    { action := view.action, basis := view.basis, stale := view.stale
+      showAnswer := PromptAssembly.CurrentInput.showsAnswer i.delegated i.completed }
 
-structure WakeProviderOrderInput where
-  wake : WakeInputWire
-  /-- The headers whose content the served daemon's captured provider input
-  can locate. -/
-  observable : List String
+structure SightWire where
+  through : Option Nat
+  claimedAt : Option Nat
   deriving Lean.ToJson
 
+def SightWire.ofSight : Sight → SightWire
+  | .through sequence => ⟨some sequence, none⟩
+  | .claimedAt time => ⟨none, some time⟩
+  | .unknown => ⟨none, none⟩
+
+structure NoticePlacementInput where
+  name : String
+  sights : List SightWire
+  current : Nat
+  rows : List PromptAssembly.NoticePlacement.Row
+  deriving Lean.ToJson
+
+def NoticePlacementInput.ofCase (c : NoticePlacementCase) : NoticePlacementInput :=
+  { name := c.name, sights := c.sights.map .ofSight, current := c.current, rows := c.rows }
+
+structure NoticePlacementOutput where
+  order : List Nat
+  /-- The provider rows left by a compaction cursor at each row's sequence. -/
+  loaded : List (List Nat)
+  /-- The cursor of each split of the provider rows, after one row and up. -/
+  splits : List (Option Nat)
+  /-- Where a history read past a cursor at each row's sequence starts. -/
+  floors : List Nat
+  firstSent : List Nat
+  deriving Lean.ToJson
+
+/-- Where each notice stands, what a compaction cursor leaves and which splits
+it expresses: production `place_notices`, `first_sent`, `kept_after`,
+`splits_without_cursor` and `LoadFloor`. -/
+@[conformance_family]
+def noticePlacement : Family NoticePlacementInput NoticePlacementOutput where
+  inputs := NoticePlacementCase.cases.map .ofCase
+  model := fun i =>
+    let witness := (NoticePlacementCase.cases.find? (·.name == i.name)).getD
+      ⟨i.name, [], 0, []⟩
+    { order := witness.order
+    , loaded := witness.rows.map fun row => witness.loaded row.sequence
+    , splits := witness.splits
+    , floors := witness.rows.map fun row =>
+        PromptAssembly.NoticePlacement.loadFloor witness.rows row.sequence
+    , firstSent := witness.firstSent }
+
+structure WakeProviderOrderInput where
+  placement : NoticePlacementInput
+  /-- The rows whose content the served daemon's captured provider input can
+  locate, by sequence. -/
+  labels : List String
+  deriving Lean.ToJson
+
+/-- A notification published before a wake, and one published while it runs:
+the request that published the running call sees neither, the wake the first,
+its successor both. Labels are by sequence; an empty label is not located. -/
+def successorWake : NoticePlacementCase :=
+  ⟨"successor_wake", [.claimedAt 0, .through 2, .claimedAt 9], 2,
+    [⟨0, 0, none⟩, ⟨1, 0, some 1⟩, ⟨2, 0, none⟩, ⟨3, 1, none⟩, ⟨4, 0, some 4⟩,
+     ⟨5, 1, none⟩]⟩
+
+def successorWakeLabels : List String :=
+  ["", "notification-a", "", "", "notification-b", "answer-0"]
+
 /-- A served daemon runs a background wake and then its successor; the
-successor's captured provider input is ordered. Only the successor scenario is
-built: it is the case whose previous wake left an answer and a new
-notification behind. -/
+successor's captured provider input is ordered. -/
 @[conformance_family]
 def wakeInputProviderOrder : Family WakeProviderOrderInput (List String) where
-  inputs := (wakeInputCases.filter (·.name == "successor_wake_moves_only_new_notification")).map
-    fun c => { wake := .ofCase c, observable := ["notification-a", "notification-b", "answer-0"] }
-  model := fun i => i.wake.expectedOrder.filter i.observable.contains
+  inputs := [{ placement := .ofCase successorWake, labels := successorWakeLabels }]
+  model := fun i =>
+    (successorWake.order.map fun sequence => i.labels.getD sequence "").filter (· != "")
 
 /-- A served node claims a background wake whose session also holds a
 notification imported from another session. Only that case is built: it is
 the case about a claimed key whose notification came from elsewhere. -/
 @[conformance_family]
-def wakeInputClaimedKeys : Family WakeInputWire (List String) where
-  inputs := (wakeInputCases.filter (·.name == "imported_notification_stays_in_history")).map
-    .ofCase
-  model := WakeInputWire.currentKeys
+def wakeInputClaimedKeys : Family WakeInputCase (List String) where
+  inputs := wakeInputCases.filter (·.name == "imported_notification_is_not_claimed")
+  model := WakeInputCase.currentKeys
 
 deriving instance Lean.ToJson for PromptAssemblyItemCase, PromptAssemblyRowCase,
   PromptAssembly.Content.OrderMode, PromptAssemblyAssistantOrderCase

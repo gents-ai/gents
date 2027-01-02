@@ -39,6 +39,9 @@ pub struct ReductionOptions {
     /// Tokens of the user messages the checkpoint keeps beside its summary.
     pub kept_reserve_tokens: usize,
     pub mode: ReductionMode,
+    /// Prefix lengths of the history a summary must not split after, because no
+    /// session cursor expresses them.
+    pub unsplittable: Vec<usize>,
     /// The request has signed thinking to replay, so the reduction compacts its
     /// open tool loop whole (Lean `Compaction.ReplayShape.closeLoop`).
     pub close_loop: bool,
@@ -89,6 +92,7 @@ impl std::fmt::Debug for ReductionOptions {
             .field("keep_recent_tokens", &self.keep_recent_tokens)
             .field("kept_reserve_tokens", &self.kept_reserve_tokens)
             .field("mode", &self.mode)
+            .field("unsplittable", &self.unsplittable)
             .field("close_loop", &self.close_loop)
             .field("instructions", &self.instructions.len())
             .field("request_context", &self.request_context.is_some())
@@ -119,6 +123,7 @@ impl Default for ReductionOptions {
             keep_recent_tokens: 20000,
             kept_reserve_tokens: 0,
             mode: ReductionMode::Summarize,
+            unsplittable: Vec::new(),
             close_loop: false,
             instructions: Vec::new(),
             request_context: None,

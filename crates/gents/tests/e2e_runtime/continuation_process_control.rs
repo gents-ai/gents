@@ -22,7 +22,7 @@ use crate::support::snapshots::{
     fetch_compaction_entry_snapshots_for_session, fetch_tool_call_snapshots_for_session,
 };
 
-const WAKE: &str = "Review the background execution results above";
+const WAKE: &str = gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT;
 
 fn is_wake(body: &Value) -> bool {
     body["input"]

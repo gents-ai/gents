@@ -305,18 +305,22 @@ pub fn candidate_prune_cursor(
         .collect();
     let raw_cut = raw_tail_cut_length(&eligible, keep_recent_tokens);
     for k in (1..=raw_cut).rev() {
-        let prefix = &eligible[..k];
-        let suffix = &eligible[k..];
-        let Some(last) = prefix.last() else {
+        let (prefix, suffix) = eligible.split_at(k);
+        if !matches!(prefix[k - 1].kind, CandidateRowKind::Ordinary) {
+            continue;
+        }
+        // Rows are in provider order, where a notice stands behind rows
+        // published after it: the cursor is the prefix's newest sequence and
+        // must cover nothing past it.
+        let Some(seq) = prefix.iter().map(|row| row.sequence).max() else {
             continue;
         };
-        if !matches!(last.kind, CandidateRowKind::Ordinary) {
+        if suffix.iter().any(|row| row.sequence <= seq)
+            || !pending_empty(prefix)
+            || !no_split_tool_calls(prefix, suffix)
+        {
             continue;
         }
-        if !pending_empty(prefix) || !no_split_tool_calls(prefix, suffix) {
-            continue;
-        }
-        let seq = last.sequence;
         if compaction_cursor.is_some_and(|cc| seq <= cc) {
             continue;
         }

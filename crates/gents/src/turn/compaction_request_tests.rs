@@ -363,10 +363,15 @@ async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
         .enumerate()
         .map(|(index, message)| ((index + 1) as u32, message))
         .collect::<Vec<_>>();
-    let compacted_through_sequence =
-        session_cursor_for_reduction(GROUPED_PROFILE, &sequence_rows, 0, reduction)
-            .unwrap()
-            .expect("exact reduction must resolve to a durable cursor");
+    let compacted_through_sequence = session_cursor_for_reduction(
+        GROUPED_PROFILE,
+        &sequence_rows,
+        |index, cursor| sequence_rows[index].0 > cursor,
+        0,
+        reduction,
+    )
+    .unwrap()
+    .expect("exact reduction must resolve to a durable cursor");
     let state = session::load_prompt_compaction_state_with_access(
         &access,
         "session-1",

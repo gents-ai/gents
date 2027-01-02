@@ -287,26 +287,34 @@ interleavings so a cursor never splits a call from its result. -/
 def noSplitToolCalls (prefixRows suffixRows : List MessageRow) : Bool :=
   decide ((PromptAssembly.callsIn prefixRows ∩ PromptAssembly.resolvedIn suffixRows) = ∅)
 
+/-- The cursor of a split: the newest sequence of its prefix. Rows are in
+provider order, where a notice stands behind rows published after it
+(`PromptAssembly.NoticePlacement`), so the prefix's last row need not hold it. -/
+def splitSequence (prefixRows : List MessageRow) : Option Nat :=
+  (prefixRows.map (·.sequence)).max?
+
 /-- Whether splitting `eligible` at prefix length `k` yields a valid, pair-closed,
-non-context turn boundary strictly past `compactionCursor` and `priorPruneCursor`
-and strictly before `activeRequestMinSeq` (which excludes both the active request
-and any failed retry parent's published rows). -/
+non-context turn boundary whose cursor covers exactly the prefix, is strictly past
+`compactionCursor` and `priorPruneCursor` and strictly before
+`activeRequestMinSeq` (which excludes both the active request and any failed retry
+parent's published rows). -/
 def validCandidateSplit
     (eligible : List MessageRow) (k : Nat)
     (isRuntimeContext : MessageRow → Bool)
     (compactionCursor priorPruneCursor activeRequestMinSeq : Option Nat) : Bool :=
   let prefixRows := eligible.take k
   let suffixRows := eligible.drop k
-  match prefixRows.getLast? with
-  | none => false
-  | some last =>
+  match prefixRows.getLast?, splitSequence prefixRows with
+  | some last, some cursor =>
       PromptView.endsAtTurnBoundary prefixRows &&
         !isRuntimeContext last &&
         decide (pendingAfter ∅ prefixRows = ∅) &&
         noSplitToolCalls prefixRows suffixRows &&
-        compactionCursor.all (· < last.sequence) &&
-        priorPruneCursor.all (· < last.sequence) &&
-        activeRequestMinSeq.all (last.sequence < ·)
+        (suffixRows.all fun row => decide (cursor < row.sequence)) &&
+        compactionCursor.all (· < cursor) &&
+        priorPruneCursor.all (· < cursor) &&
+        activeRequestMinSeq.all (cursor < ·)
+  | _, _ => false
 
 def findCandidateCursor
     (eligible : List MessageRow)
@@ -317,7 +325,7 @@ def findCandidateCursor
   | k + 1 =>
       if validCandidateSplit eligible (k + 1) isRuntimeContext compactionCursor
           priorPruneCursor activeRequestMinSeq then
-        (eligible.take (k + 1)).getLast?.map (·.sequence)
+        splitSequence (eligible.take (k + 1))
       else
         findCandidateCursor eligible isRuntimeContext compactionCursor
           priorPruneCursor activeRequestMinSeq k
@@ -342,7 +350,7 @@ private theorem findCandidateCursor_spec
     ∃ k, k ≤ limit ∧
       validCandidateSplit eligible k isRuntimeContext compactionCursor
         priorPruneCursor activeRequestMinSeq = true ∧
-      (eligible.take k).getLast?.map (·.sequence) = some c := by
+      splitSequence (eligible.take k) = some c := by
   induction limit with
   | zero => simp [findCandidateCursor] at h
   | succ k ih =>
@@ -368,14 +376,15 @@ theorem candidatePruneCursor_properties
       PromptView.endsAtTurnBoundary p = true ∧
       pendingAfter ∅ p = ∅ ∧
       noSplitToolCalls p s = true ∧
+      (∀ r ∈ p, r.sequence ≤ c) ∧
+      (∀ r ∈ s, c < r.sequence) ∧
       compactionCursor.all (· < c) = true ∧
       priorPruneCursor.all (· < c) = true ∧
       activeRequestMinSeq.all (c < ·) = true ∧
-      Compaction.Cursor.namesStoredMessage (msgs.map (·.sequence)) c = true ∧
-      p.getLast?.map (·.sequence) = some c := by
+      Compaction.Cursor.namesStoredMessage (msgs.map (·.sequence)) c = true := by
   unfold candidatePruneCursor at h
   dsimp only at h ⊢
-  obtain ⟨k, hk, hval, hlast⟩ := findCandidateCursor_spec
+  obtain ⟨k, hk, hval, hcursor⟩ := findCandidateCursor_spec
     (msgs.filter fun r => activeRequestMinSeq.all (r.sequence < ·))
     isRuntimeContext compactionCursor priorPruneCursor activeRequestMinSeq
     (rawTailCutLength (msgs.filter fun r => activeRequestMinSeq.all (r.sequence < ·))
@@ -384,75 +393,43 @@ theorem candidatePruneCursor_properties
   cases hget : (eligible.take k).getLast? with
   | none => simp [validCandidateSplit, hget] at hval
   | some last =>
-      rw [hget] at hlast
-      simp only [Option.map_some', Option.some.injEq] at hlast
-      subst hlast
-      simp only [validCandidateSplit, hget, Bool.and_eq_true, decide_eq_true_eq] at hval
-      have hmemP : last ∈ eligible.take k := List.mem_of_getLast? hget
-      have hmemElig : last ∈ eligible := List.mem_of_mem_take hmemP
-      have hmemMsgs : last ∈ msgs := (List.mem_filter.mp hmemElig).1
-      have hnamed : Compaction.Cursor.namesStoredMessage (msgs.map (·.sequence)) last.sequence = true := by
+      simp only [validCandidateSplit, hget, hcursor, Bool.and_eq_true, decide_eq_true_eq,
+        List.all_eq_true] at hval
+      obtain ⟨⟨⟨⟨⟨⟨⟨hBoundary, _⟩, hPending⟩, hSplit⟩, hSuffix⟩, hCompaction⟩, hPrune⟩,
+        hActive⟩ := hval
+      obtain ⟨hMem, hMax⟩ := List.max?_eq_some_iff'.mp hcursor
+      have hnamed : Compaction.Cursor.namesStoredMessage (msgs.map (·.sequence)) c = true := by
         rw [Compaction.Cursor.namesStoredMessage_iff]
-        exact List.mem_map.mpr ⟨last, hmemMsgs, rfl⟩
-      exact ⟨k, hk, hval.1.1.1.1.1.1, hval.1.1.1.1.2, hval.1.1.1.2, hval.1.1.2, hval.1.2,
-        hval.2, hnamed, by simp [hget]⟩
+        obtain ⟨row, hRow, rfl⟩ := List.mem_map.mp hMem
+        exact List.mem_map.mpr
+          ⟨row, (List.mem_filter.mp (List.mem_of_mem_take hRow)).1, rfl⟩
+      exact ⟨k, hk, hBoundary, hPending, hSplit,
+        fun r hr => hMax _ (List.mem_map.mpr ⟨r, hr, rfl⟩), hSuffix, hCompaction, hPrune,
+        hActive, hnamed⟩
 
 theorem candidatePruneCursor_protects_tail
     (msgs : List MessageRow) (rowTokens : MessageRow → Nat)
     (isRuntimeContext : MessageRow → Bool)
     (compactionCursor priorPruneCursor activeRequestMinSeq : Option Nat)
     (keepRecentTokens c : Nat)
-    (hInc : ∀ i j, (hi : i < msgs.length) → (hj : j < msgs.length) → i < j →
-      msgs[i].sequence < msgs[j].sequence)
     (h : candidatePruneCursor msgs rowTokens isRuntimeContext compactionCursor
           priorPruneCursor activeRequestMinSeq keepRecentTokens = some c) :
     let eligible := msgs.filter fun r => activeRequestMinSeq.all (r.sequence < ·)
     let rawCut := rawTailCutLength eligible rowTokens keepRecentTokens
     ∀ r ∈ eligible.drop rawCut, c < r.sequence := by
   dsimp only
-  obtain ⟨k, hk, _, _, _, _, _, _, _, hlast⟩ :=
+  obtain ⟨k, hk, _, _, _, _, hSuffix, _⟩ :=
     candidatePruneCursor_properties msgs rowTokens isRuntimeContext compactionCursor
       priorPruneCursor activeRequestMinSeq keepRecentTokens c h
   set eligible := msgs.filter fun r => activeRequestMinSeq.all (r.sequence < ·)
   set rawCut := rawTailCutLength eligible rowTokens keepRecentTokens
-  have hEligInc : ∀ i j, (hi : i < eligible.length) → (hj : j < eligible.length) → i < j →
-      eligible[i].sequence < eligible[j].sequence := by
-    have hSub : eligible.Sublist msgs := List.filter_sublist msgs
-    have hPair : msgs.Pairwise (fun a b => a.sequence < b.sequence) :=
-      List.pairwise_iff_getElem.mpr fun i j hi hj hij => hInc i j hi hj hij
-    have hEligPair : eligible.Pairwise (fun a b => a.sequence < b.sequence) :=
-      hPair.sublist hSub
-    exact List.pairwise_iff_getElem.mp hEligPair
   intro r hr
-  obtain ⟨idx, hidx, hrEq⟩ := List.getElem_of_mem hr
-  rw [List.length_drop] at hidx
-  have hTailIdx : rawCut + idx < eligible.length := by omega
-  have hrAt : eligible[rawCut + idx] = r := by
-    simpa [List.getElem_drop] using hrEq
-  cases htake : (eligible.take k).getLast? with
-  | none =>
-      have hlast' : (eligible.take k).getLast?.map (·.sequence) = some c := hlast
-      rw [htake] at hlast'
-      simp at hlast'
-  | some last =>
-      have hlast' : (eligible.take k).getLast?.map (·.sequence) = some c := hlast
-      rw [htake] at hlast'
-      simp only [Option.map_some', Option.some.injEq] at hlast'
-      subst hlast'
-      obtain ⟨init, hInitEq⟩ := List.getLast?_eq_some_iff.mp htake
-      have hLenEq : (eligible.take k).length = init.length + 1 := by
-        rw [hInitEq]; simp
-      have hLeK : (eligible.take k).length ≤ k := List.length_take_le k eligible
-      have hLeElig : (eligible.take k).length ≤ eligible.length := List.length_take_le' k eligible
-      have hLastIdx : init.length < eligible.length := by omega
-      have hLastInTake : (eligible.take k)[init.length]'(by omega) = last := by
-        simp [hInitEq]
-      have hLastEq : eligible[init.length] = last := by
-        simpa [List.getElem_take] using hLastInTake
-      have hLtIdx : init.length < rawCut + idx := by omega
-      have hSeqLt := hEligInc init.length (rawCut + idx) hLastIdx hTailIdx hLtIdx
-      rw [hLastEq, hrAt] at hSeqLt
-      exact hSeqLt
+  apply hSuffix
+  have hDrop : eligible.drop rawCut = (eligible.drop k).drop (rawCut - k) := by
+    rw [List.drop_drop]
+    congr 1
+    omega
+  exact List.mem_of_mem_drop (hDrop ▸ hr)
 
 /-! ### Durable `PruneEntry` CAS & Idempotence (reusing `ImmutableEntry`) -/
 

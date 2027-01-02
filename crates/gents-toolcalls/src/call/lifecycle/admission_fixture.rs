@@ -20,6 +20,8 @@ pub struct PublishedAdmissionOptions {
     pub await_mode: AwaitMode,
     pub start_running: bool,
     pub request_created_at: Option<String>,
+    /// The parent request's correlation, which its session messages inherit.
+    pub correlation: Option<String>,
     pub tool_name: Option<String>,
     pub paired_client: bool,
     /// Publish the row with a fixture `JobPin`, so it loads as
@@ -37,6 +39,7 @@ impl Default for PublishedAdmissionOptions {
             await_mode: AwaitMode::Foreground,
             start_running: true,
             request_created_at: None,
+            correlation: None,
             tool_name: None,
             paired_client: false,
             job_pin: false,
@@ -604,25 +607,24 @@ pub async fn published_admission_with_owner(
             .add_actor_relationship("Agent", agent_doc, "session_writer", &actor)
             .await?;
         let client = signed_home.store.client_access(&paired);
+        let mut spec = gents_session::request::lifecycle::RequestSpec::new(
+            gents_protocol::request_admission::RequestPurpose::Normal,
+            gents_session::request::lifecycle::RequestIdentity {
+                request_id: format!("request-{name}"),
+                node_did: node_did.clone(),
+                requester_did: Some(paired.did().to_owned()),
+                agent_did: binding.agent_did.clone(),
+                session_id: format!("session-{name}"),
+                content: "spawn".into(),
+                execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                created_at,
+            },
+            gents_protocol::request_admission::AgentRequestAdmissionRecord::client(paired.did()),
+        );
+        spec.trigger_lineage.correlation = options.correlation;
         let create = gents_session::request::lifecycle::build_signed_client_request(
             &client,
-            gents_session::request::lifecycle::RequestSpec::new(
-                gents_protocol::request_admission::RequestPurpose::Normal,
-                gents_session::request::lifecycle::RequestIdentity {
-                    request_id: format!("request-{name}"),
-                    node_did: node_did.clone(),
-                    requester_did: Some(paired.did().to_owned()),
-                    agent_did: binding.agent_did.clone(),
-                    session_id: format!("session-{name}"),
-                    content: "spawn".into(),
-                    execution_origin:
-                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                    created_at,
-                },
-                gents_protocol::request_admission::AgentRequestAdmissionRecord::client(
-                    paired.did(),
-                ),
-            ),
+            spec,
             gents_session::request::lifecycle::RequestSigner::Identity(&paired),
         )
         .await?;
@@ -652,6 +654,7 @@ pub async fn published_admission_with_owner(
                 .ids(&format!("request-{name}"), &format!("session-{name}"))
                 .content("spawn")
                 .created_at(&created_at)
+                .spec(|spec| spec.trigger_lineage.correlation = options.correlation)
                 .deadline_secs(FIXTURE_DEADLINE_SECS)
                 .batch_interval(Duration::from_millis(1))
                 .drive(gents_session::test_support::Stage::Executing)
@@ -825,7 +828,7 @@ pub async fn materialize_session_message(
             .doc_id()
             .expect("accepted session-message row")
             .to_owned(),
-        correlation: None,
+        correlation: caller.caused_by_correlation.clone(),
     };
     let target = gents_protocol::request_lifecycle::SessionMessageTarget {
         node_did: target_node_did.to_owned(),

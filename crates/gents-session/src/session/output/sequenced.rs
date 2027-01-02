@@ -263,7 +263,8 @@ pub async fn load_sequenced_messages_using(
         )
         .map(str::to_owned);
         messages.push(SequencedMessage {
-            completion_notice: reconstructed.header.message.completion_notice(),
+            completion_notice: reconstructed.origin.message.completion_notice(),
+            held: None,
             document_id: reconstructed.header.doc_id,
             provider_source,
             canonical_header_doc_id: Some(reconstructed.origin.doc_id),

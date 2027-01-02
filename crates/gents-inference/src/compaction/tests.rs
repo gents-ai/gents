@@ -2828,6 +2828,7 @@ fn split_crossing_oversized_tool_pair_preserves_fitting_recent_suffix() {
         gents_loop::compaction::history::split_messages_for_summary_with_counter(
             messages.clone(),
             keep_recent,
+            &[],
             &counter,
         )
         .expect("split succeeds");

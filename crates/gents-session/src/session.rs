@@ -25,6 +25,8 @@ mod fork_publication_tests;
 mod history;
 pub mod interrupt_marker;
 pub mod message_times;
+mod notice_placement;
+pub use notice_placement::{first_sent, kept_after};
 #[cfg(test)]
 mod model_test_support;
 pub mod observations;
@@ -241,6 +243,9 @@ pub struct SequencedMessage {
     /// Original native block positions, before any provider-view rewrite.
     pub block_indices: Vec<usize>,
     pub sequence: u32,
+    /// Compaction cursors that leave this notice in the history although they
+    /// cover its sequence: they cover rows it now follows.
+    pub held: Option<std::ops::Range<u32>>,
     pub message: Message,
     /// The request whose content the user wrote in this row. Compaction keeps such rows and never recognises them by text.
     pub user_request_doc_id: Option<String>,

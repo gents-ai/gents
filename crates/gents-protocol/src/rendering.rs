@@ -16,7 +16,7 @@ pub(super) fn xml_escape_attr(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-pub(super) fn xml_escape_text(value: &str) -> String {
+pub fn xml_escape_text(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match xml_text_replacement(character) {

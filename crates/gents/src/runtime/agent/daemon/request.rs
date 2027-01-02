@@ -139,10 +139,16 @@ impl AgentDaemon {
         } = inputs;
         let prepare::PromptAssembly {
             request_context_message,
+            current_notices,
             folded_prompts,
-            wake_notifications,
             ..
         } = assembly;
+        // The context sent also states in full what a compaction covered.
+        let request_context_message = super::wake_input::restate_covered(
+            request_context_message.clone(),
+            current_notices,
+            &built.messages,
+        )?;
         let request_context_message = request_context_message.as_ref();
         let mut config = crate::turn::completion_factory::loop_config_for_request(
             &self.agent_config,
@@ -158,13 +164,12 @@ impl AgentDaemon {
         let has_stored_context = provider_history
             .iter()
             .any(|row| row.current_request_context);
-        let (provider_history, prompt) = super::inference::request_entry(
+        let (provider_history, prompt, _) = super::inference::request_entry(
             provider_history,
             &request.input.authored_message(&request.content)?,
             resume_from_history,
             request_context_message,
             has_stored_context,
-            wake_notifications,
         )?;
         let mut provider_history = gents_loop::loop_stream::stored_history(
             gents_loop::loop_stream::HistoryReader::AdmissionEstimate,

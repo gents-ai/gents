@@ -166,6 +166,7 @@ fn session_cursor_rejects_modified_unstripped_tool_output_with_same_stub() {
     let verbatim_cursor = session_cursor_for_reduction(
         profile,
         &canonical_rows,
+        |index, cursor| canonical_rows[index].0 > cursor,
         0,
         ExactReduction {
             compacted_prefix: &canonical_msgs[..3],
@@ -181,6 +182,7 @@ fn session_cursor_rejects_modified_unstripped_tool_output_with_same_stub() {
     let stripped_cursor = session_cursor_for_reduction(
         profile,
         &canonical_rows,
+        |index, cursor| canonical_rows[index].0 > cursor,
         0,
         ExactReduction {
             compacted_prefix: &stripped_msgs[..3],
@@ -200,6 +202,7 @@ fn session_cursor_rejects_modified_unstripped_tool_output_with_same_stub() {
     let error = session_cursor_for_reduction(
         profile,
         &canonical_rows,
+        |index, cursor| canonical_rows[index].0 > cursor,
         0,
         ExactReduction {
             compacted_prefix: &forged_msgs[..3],

@@ -44,55 +44,114 @@ def CurrentInputCase.retainedIndices (witness : CurrentInputCase) : List Nat :=
 example : currentInputCases[0]?.map CurrentInputCase.retainedIndices = some [0, 3, 4, 5] := by
   native_decide
 
-structure WakeInputRow where
-  header : String
-  notificationKey : Option String
-  deriving Repr
-
 structure WakeInputCase where
   name : String
   claimed : List String
   acknowledged : List String
-  rows : List WakeInputRow
-  retainedHeaders : Option (List String) := none
   deriving Repr
 
-def WakeInputCase.currentKeys (witness : WakeInputCase) : List String :=
-  PromptAssembly.CurrentInput.wakeNotificationKeys witness.claimed witness.acknowledged
-
-def WakeInputCase.history (witness : WakeInputCase) : List WakeInputRow :=
-  witness.rows.filter fun row => witness.retainedHeaders.all (·.contains row.header)
-
-def WakeInputCase.notifications (witness : WakeInputCase) : List WakeInputRow :=
-  witness.rows.filter fun row => row.notificationKey.any witness.currentKeys.contains
-
-def WakeInputCase.expectedOrder (witness : WakeInputCase) : List String :=
-  (PromptAssembly.CurrentInput.wakeEntry
-    (fun row => row.notificationKey.any witness.currentKeys.contains)
-    witness.history witness.notifications).map (·.header)
-
 def wakeInputCases : List WakeInputCase :=
-  [ ⟨"successor_wake_moves_only_new_notification", ["a", "b"], ["a"],
-      [⟨"notification-a", some "a"⟩, ⟨"review-0", none⟩,
-       ⟨"notification-b", some "b"⟩, ⟨"answer-0", none⟩], none⟩
-  , ⟨"first_wake_keeps_notifications_together", ["a", "b"], [],
-      [⟨"notification-a", some "a"⟩, ⟨"answer-before", none⟩,
-       ⟨"notification-b", some "b"⟩], none⟩
-  , ⟨"unclaimed_notification_stays_in_history", ["a"], ["a"],
-      [⟨"notification-a", some "a"⟩, ⟨"notification-b", some "b"⟩,
-       ⟨"answer", none⟩], none⟩
-  , ⟨"empty_claim_does_not_reorder", [], [],
-      [⟨"prompt", none⟩, ⟨"answer", none⟩], none⟩
-  , ⟨"several_new_notifications_keep_append_order", ["a", "b", "c"], ["a"],
-      [⟨"notification-a", some "a"⟩, ⟨"notification-b", some "b"⟩,
-       ⟨"notification-c", some "c"⟩, ⟨"answer", none⟩], none⟩
-  , ⟨"compacted_notification_remains_current_input", ["a", "b"], ["a"],
-      [⟨"notification-a", some "a"⟩, ⟨"notification-b", some "b"⟩,
-       ⟨"answer", none⟩], some ["answer"]⟩
-  , ⟨"imported_notification_stays_in_history", ["a"], [],
-      [⟨"imported-notification", some "imported"⟩, ⟨"notification-a", some "a"⟩,
-       ⟨"answer", none⟩], none⟩
+  [ ⟨"successor_wake_owes_only_new_notification", ["a", "b"], ["a"]⟩
+  , ⟨"first_wake_owes_every_notification", ["a", "b"], []⟩
+  , ⟨"acknowledged_claim_owes_nothing", ["a"], ["a"]⟩
+  , ⟨"empty_claim_owes_nothing", [], []⟩
+  , ⟨"several_new_notifications_keep_claim_order", ["a", "b", "c"], ["a"]⟩
+  , ⟨"imported_notification_is_not_claimed", ["a"], []⟩
   ]
+
+abbrev Sight := PromptAssembly.NoticePlacement.Sight
+
+/-- A session log with what each request, by index, had read. -/
+structure NoticePlacementCase where
+  name : String
+  sights : List Sight
+  current : Nat
+  rows : List PromptAssembly.NoticePlacement.Row
+
+namespace NoticePlacementCase
+
+private def own (sequence owner : Nat) : PromptAssembly.NoticePlacement.Row :=
+  ⟨sequence, owner, none⟩
+
+private def notice (sequence published : Nat) : PromptAssembly.NoticePlacement.Row :=
+  ⟨sequence, 0, some published⟩
+
+def sight (witness : NoticePlacementCase) (request : Nat) : Sight :=
+  witness.sights.getD request .unknown
+
+def order (witness : NoticePlacementCase) : List Nat :=
+  (PromptAssembly.NoticePlacement.providerRows witness.sight witness.current witness.rows).map
+    (·.sequence)
+
+def loaded (witness : NoticePlacementCase) (cursor : Nat) : List Nat :=
+  (PromptAssembly.NoticePlacement.loadedRows witness.sight witness.current (some cursor)
+    witness.rows).map (·.sequence)
+
+/-- `loaded` over only the rows a history read past `cursor` fetches. -/
+def loadedFromFloor (witness : NoticePlacementCase) (cursor : Nat) : List Nat :=
+  let floor := PromptAssembly.NoticePlacement.loadFloor witness.rows cursor
+  (PromptAssembly.NoticePlacement.loadedRows witness.sight witness.current (some cursor)
+    (witness.rows.filter fun row => decide (floor ≤ row.sequence))).map (·.sequence)
+
+def splits (witness : NoticePlacementCase) : List (Option Nat) :=
+  (List.range witness.order.length).map fun k =>
+    PromptAssembly.NoticePlacement.splitCursor witness.sight witness.current witness.rows (k + 1)
+
+def firstSent (witness : NoticePlacementCase) : List Nat :=
+  (PromptAssembly.NoticePlacement.firstSent witness.sight witness.current witness.rows).map
+    (·.sequence)
+
+def cases : List NoticePlacementCase :=
+  [ ⟨"wake_then_user_turn", [.claimedAt 0, .through 3, .claimedAt 9], 2,
+      [own 0 0, notice 1 1, own 2 1, own 3 1]⟩
+  , ⟨"notice_during_turn_before_reply", [.claimedAt 0, .claimedAt 5], 1,
+      [own 0 0, notice 1 1, own 2 0, own 3 1]⟩
+  , ⟨"notice_between_call_and_result", [.claimedAt 0, .claimedAt 5], 1,
+      [own 0 0, own 1 0, notice 2 1, own 3 0, own 4 0, own 5 1]⟩
+  , ⟨"several_notices_at_once", [.claimedAt 0, .through 5], 1,
+      [own 0 0, own 1 0, notice 2 1, notice 3 2, own 4 0, notice 5 3, own 6 1]⟩
+  , ⟨"running_turn_does_not_read_its_notice", [.claimedAt 0], 0,
+      [own 0 0, own 1 0, notice 2 1, own 3 0]⟩
+  , ⟨"notice_in_the_claim_window", [.claimedAt 1, .claimedAt 9], 1,
+      [notice 0 2, own 1 0, own 2 0, own 3 1]⟩
+  , ⟨"wake_reads_through_its_snapshot", [.claimedAt 0, .through 2], 1,
+      [own 0 0, notice 1 1, own 2 0, own 3 1]⟩
+  , ⟨"retry_reads_what_the_failed_turn_did_not", [.claimedAt 0, .claimedAt 5], 1,
+      [own 0 0, notice 1 1, own 2 0]⟩
+  , ⟨"notice_read_by_the_next_turn_only", [.claimedAt 0, .claimedAt 1, .claimedAt 9], 2,
+      [own 0 0, own 1 1, notice 2 3, own 3 1, own 4 2, own 5 2]⟩
+  , ⟨"unknown_owner_has_read_everything", [.unknown, .claimedAt 9], 1,
+      [notice 0 2, own 1 0, own 2 1]⟩
+  , ⟨"clock_steps_back_between_call_and_result", [.claimedAt 5, .claimedAt 9], 1,
+      [own 0 0, own 1 0, notice 2 1, own 3 0, own 4 1]⟩
+  , ⟨"publisher_clock_ahead_of_the_next_claim", [.claimedAt 0, .claimedAt 9, .claimedAt 30], 2,
+      [own 0 0, notice 1 20, own 2 1, own 3 1, own 4 2]⟩
+  , ⟨"split_right_after_a_moved_notice", [.claimedAt 0, .claimedAt 9], 1,
+      [own 0 0, notice 1 1, own 2 0, own 3 1, own 4 1]⟩
+  , ⟨"first_turn_to_send_its_notices", [.claimedAt 0, .claimedAt 9], 1,
+      [own 0 0, notice 1 1, own 2 0, notice 3 2]⟩
+  , ⟨"held_notice_behind_earlier_turns",
+      [.claimedAt 0, .claimedAt 2, .claimedAt 4, .claimedAt 9], 3,
+      [own 0 0, notice 1 1, own 2 1, own 3 2, notice 4 5, own 5 2, own 6 2, own 7 3]⟩
+  ]
+
+/-- A cursor at any row loads the same reading from its floor as from the
+start. -/
+example : cases.all (fun witness => witness.rows.all fun row =>
+    witness.loaded row.sequence == witness.loadedFromFloor row.sequence) = true := by
+  native_decide
+
+/-- No cursor expresses a split right after a notice that moved past a turn;
+one expresses the split behind the turn that follows it. -/
+example :
+    let witness : NoticePlacementCase :=
+      ⟨"split", [.claimedAt 0, .claimedAt 9], 1,
+        [own 0 0, notice 1 1, own 2 0, own 3 1]⟩
+    witness.order = [0, 2, 1, 3] ∧
+      witness.splits = [some 0, some 2, none, some 3] := by
+  native_decide
+
+end NoticePlacementCase
 
 /-- A content item, flattened for emission. `value` is the text/reasoning index
 for `text`/`other`, and the tool-call id for `call`. -/

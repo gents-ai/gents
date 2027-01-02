@@ -492,7 +492,8 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
         },
     })
     .to_string();
-    const WAKE_INPUT_MARKER: &str = "Review the background execution results above.";
+    const WAKE_INPUT_MARKER: &str =
+        gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT;
     let backend = ScriptedBackend::start_with_plans(
         "wake-backoff-model",
         vec![
