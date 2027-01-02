@@ -247,6 +247,23 @@ fn parks() -> Vec<Act> {
     vec![Act::Unavailable, Act::Unavailable]
 }
 
+fn settle_tool(
+    children: Children,
+    output: &'static str,
+) -> Arc<Vec<Box<dyn gents_loop::tool::ToolDyn>>> {
+    Arc::new(vec![Box::new(
+        FixedTool::new(SETTLE_TOOL, output).with_effect(move |args| {
+            let children = children.clone();
+            async move {
+                let args: serde_json::Value = serde_json::from_str(&args).unwrap();
+                children
+                    .settle(usize::try_from(args["child"].as_u64().unwrap()).unwrap())
+                    .await;
+            }
+        }),
+    )])
+}
+
 /// One session served by a daemon, with delegated children whose results
 /// arrive while it runs.
 struct Notices {
@@ -366,18 +383,7 @@ impl Notices {
             .unwrap()
             .with_replay_issuer(issuer);
         daemon.provider_family = Some(BackendProviderKind::AnthropicApiKey.as_str().into());
-        let settling = children.clone();
-        daemon.loop_tools = Arc::new(vec![Box::new(
-            FixedTool::new(SETTLE_TOOL, "child settled").with_effect(move |args| {
-                let children = settling.clone();
-                async move {
-                    let args: serde_json::Value = serde_json::from_str(&args).unwrap();
-                    children
-                        .settle(usize::try_from(args["child"].as_u64().unwrap()).unwrap())
-                        .await;
-                }
-            }),
-        )]);
+        daemon.loop_tools = settle_tool(children.clone(), "child settled");
         let watcher = gents_session::request::watcher::DefraWatcher::for_agents(
             node.clone(),
             &did,
@@ -863,6 +869,100 @@ async fn a_compaction_split_right_after_a_moved_notice_is_stored() {
         session.served.broken.is_empty(),
         "{}",
         session.served.broken.join("\n")
+    );
+    session.shutdown().await;
+}
+
+/// A notice published inside a call stands behind its turn's rows and holds an
+/// older sequence than the call's result, so a cursor through it would cover
+/// the call alone.
+#[nuclei::test]
+async fn a_prune_cursor_at_a_moved_notice_keeps_the_call_with_its_result() {
+    use gents_protocol::message::{AssistantContent, Message, UserContent};
+    let mut session = Notices::new("notice-prune", 2).await;
+    // Each result alone clears the reclaim floor.
+    session.served.daemon.loop_tools =
+        settle_tool(session.children.clone(), "settled ".repeat(1_024).leak());
+    // Queued before any result arrives, each runs ahead of the results' wakes.
+    let first = session.user_turn("user-1").await;
+    let second = session.user_turn("user-2").await;
+    let third = session.user_turn("user-3").await;
+    for (name, child, request) in [("user-1", 0, first), ("user-2", 1, second)] {
+        session
+            .served
+            .turn(
+                name,
+                request,
+                vec![Act::SettleInsideCall(child), Act::Answer],
+            )
+            .await;
+    }
+
+    let config = Arc::make_mut(&mut session.served.daemon.agent_config);
+    // A model the session has not called holds no warm prefix.
+    config.model_name = "uncached".into();
+    config.compaction = Some(gents_documents::CompactionConfig {
+        compaction_id: "prune".into(),
+        node_did: session.did.clone(),
+        display_name: None,
+        strategy: Default::default(),
+        threshold: None,
+        keep_recent_tokens: Some(0),
+        tool_result_max_chars: None,
+        summary_max_output_tokens: None,
+        summary_file_list_max: None,
+        inference_profile_id: None,
+        prune_mode: gents_loop::compaction::PruningMode::CacheTtl,
+        prune_cache_ttl_seconds: None,
+        tags: Vec::new(),
+    });
+    // The prune stubs earlier results, so this turn extends nothing.
+    session.served.previous = None;
+    session
+        .served
+        .turn("user-3", third.clone(), vec![Act::Answer])
+        .await;
+
+    let stored = session
+        .access
+        .execute(&format!(
+            r#"{{ PruneEntry(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ pruned_through_sequence }} }}"#,
+            escape_graphql_string(session.parent.session_id.as_deref().unwrap()),
+        ))
+        .await
+        .unwrap();
+    let cursor = stored["data"]["PruneEntry"][0]["pruned_through_sequence"]
+        .as_u64()
+        .expect("the turn stored a prune cursor");
+    let history = load_history_past(&session.node, &third, None).await;
+    let mut calls = std::collections::BTreeMap::new();
+    let mut split = Vec::new();
+    for row in &history {
+        let covered = u64::from(row.sequence) <= cursor;
+        match &row.message {
+            Message::Assistant { content, .. } => {
+                for item in content {
+                    if let AssistantContent::ToolCall(call) = item {
+                        calls.insert(call.id.clone(), covered);
+                    }
+                }
+            }
+            Message::User { content } => {
+                for item in content {
+                    if let UserContent::ToolResult(result) = item {
+                        if calls[&result.id] != covered {
+                            split.push(result.id.clone());
+                        }
+                    }
+                }
+            }
+            Message::System { .. } => {}
+        }
+    }
+    assert!(calls.len() >= 2, "both turns called: {calls:?}");
+    assert!(
+        split.is_empty(),
+        "the cursor at {cursor} splits {split:?} from their calls"
     );
     session.shutdown().await;
 }

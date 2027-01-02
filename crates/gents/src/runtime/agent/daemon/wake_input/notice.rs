@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use gents_protocol::{
     background_completion::CompletionNotice,
     message::Message,
-    rendering::{provider_answer, NOTIFICATION_SUMMARY_BYTES},
+    rendering::{provider_answer, xml_escape_text, NOTIFICATION_SUMMARY_BYTES},
     row::{AgentRequest, AgentRequestRow},
     tool_names::AGENT_TOOL_NAME,
 };
@@ -109,7 +109,8 @@ pub(super) async fn status_section(
 ) -> Option<String> {
     let mut lines = Vec::new();
     for notice in notices {
-        lines.push(status(access, request, notice).await.to_string());
+        let evidence = status(access, request, notice).await;
+        lines.push(xml_escape_text(&evidence.to_string()));
     }
     (!lines.is_empty()).then(|| {
         format!(
