@@ -1,6 +1,6 @@
 import type { NodeView } from "@/hooks/fleetStore";
 import { agentReadiness } from "@/ui/lib/agent-readiness";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { ChevronRight, Hand, Timer, Zap } from "lucide-react";
 import type {
   ConfigComponentsApplyRequest,
@@ -759,6 +759,9 @@ export function NewAutomationDialog({
   deployment,
   open,
   onOpenChange,
+  onOpenChangeComplete,
+  popupRef,
+  finalFocus,
   forTask = false,
   task,
   initialKind,
@@ -768,20 +771,22 @@ export function NewAutomationDialog({
   deployment: NodeView;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  popupRef?: Ref<HTMLDivElement>;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   forTask?: boolean;
   task?: string;
   initialKind?: "schedule" | "event";
   onCreated?: (triggerId: string) => void;
   template?: AutomationStart | null;
 }) {
-  const [opened, setOpened] = useState(0);
-  const change = (next: boolean) => {
-    if (next) setOpened((n) => n + 1);
-    onOpenChange(next);
-  };
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
+      <DialogContent ref={popupRef} finalFocus={finalFocus} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {forTask ? "New task" : task ? "When it runs" : "New automation"}
@@ -792,8 +797,6 @@ export function NewAutomationDialog({
         </DialogHeader>
         {open && (
           <AutomationForm
-            /* a fresh form each time it opens */
-            key={opened}
             deployment={deployment}
             forTask={forTask}
             task={task}

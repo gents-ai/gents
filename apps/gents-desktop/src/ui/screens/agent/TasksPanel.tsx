@@ -2,7 +2,7 @@ import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { TaskView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
@@ -42,6 +42,7 @@ import { Badge } from "@gents/ui/components/badge";
 import { Summary } from "./AgentCard";
 import { StateDot } from "@/ui/screens/NodeFacts";
 import { useApp } from "@/ui/app/AppContext";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { tagsInUse } from "./tags";
 
 const when = (iso: string | null | undefined) => (iso ? dateAndTime(iso) : "—");
@@ -141,7 +142,16 @@ export function TaskEditor({
   const [besideTrigger, setBesideTrigger] = useState<string | null>(null);
   const besideTriggerView =
     deployment.triggers.find((x) => x.config.trigger_id === besideTrigger) ?? null;
-  const [adding, setAdding] = useState<"schedule" | "event" | null>(null);
+  const automation = useExclusivePopover();
+  const [adding, setAdding] = useState<{
+    kind: "schedule" | "event";
+    button: HTMLButtonElement;
+  } | null>(null);
+  const createdTrigger = useRef<string | null>(null);
+  const add = (kind: "schedule" | "event", button: HTMLButtonElement) => {
+    setAdding({ kind, button });
+    automation.onOpenChange(true);
+  };
   const [args, setArgs] = useState("{}");
   /* the session the page's last Run started, for the Last run card */
   const [started, setStarted] = useState<string | null>(null);
@@ -411,10 +421,18 @@ export function TaskEditor({
         title="When it runs"
         action={
           <span className="flex gap-1">
-            <Button size="sm" variant="outline" onClick={() => setAdding("schedule")}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => add("schedule", e.currentTarget)}
+            >
               <Plus /> Schedule
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setAdding("event")}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => add("event", e.currentTarget)}
+            >
               <Plus /> Event
             </Button>
           </span>
@@ -462,15 +480,24 @@ export function TaskEditor({
         })}
       </Group>
       <NewAutomationDialog
-        key={adding ?? "closed"}
         deployment={deployment}
-        open={adding !== null}
-        onOpenChange={(open) => {
-          if (!open) setAdding(null);
+        open={automation.open}
+        onOpenChange={automation.onOpenChange}
+        onOpenChangeComplete={(open) => {
+          automation.onOpenChangeComplete(open);
+          if (!open && createdTrigger.current) {
+            setBesideTrigger(createdTrigger.current);
+            createdTrigger.current = null;
+          }
         }}
+        popupRef={automation.popupRef}
+        finalFocus={() => adding?.button}
         task={task.taskId}
-        initialKind={adding ?? "schedule"}
-        onCreated={(triggerId) => setBesideTrigger(triggerId)}
+        initialKind={adding?.kind}
+        onCreated={(triggerId) => {
+          if (automation.popupFocusRef.current) createdTrigger.current = triggerId;
+          else setBesideTrigger(triggerId);
+        }}
       />
       <EditorSheet
         open={besideTriggerView !== null}
