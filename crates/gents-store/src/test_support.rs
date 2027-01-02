@@ -170,12 +170,45 @@ where
     F: AsyncFnMut() -> Result<T, L>,
     L: std::fmt::Display,
 {
-    let mut changes = reader.subscribe_changes(collection).await;
-    observe_until(STALL_CEILING, async || changes.recv().await, read)
-        .await
-        .unwrap_or_else(|last| {
-            panic!("{what}: {collection} showed no new answer for {STALL_CEILING:?}; last: {last}")
-        })
+    read_when_any_changed(reader, &[collection], what, read).await
+}
+
+/// Resolves with the first `Ok` that `read` returns, re-running it after a
+/// change to any collection in `collections` that `reader` observes, and fails
+/// with `what` and the last `Err` once that `Err` has stayed the same for
+/// [`STALL_CEILING`].
+pub async fn read_when_any_changed<R, T, L, F>(
+    reader: &R,
+    collections: &[&str],
+    what: &str,
+    read: F,
+) -> T
+where
+    R: snapshot_reader::SnapshotReader + ?Sized,
+    F: AsyncFnMut() -> Result<T, L>,
+    L: std::fmt::Display,
+{
+    assert!(
+        !collections.is_empty(),
+        "{what}: read_when_any_changed requires at least one collection"
+    );
+    let mut changes = Vec::with_capacity(collections.len());
+    for collection in collections {
+        changes.push(reader.subscribe_changes(collection).await);
+    }
+    let watched = collections.join(", ");
+    observe_until(
+        STALL_CEILING,
+        async || {
+            let _ =
+                futures::future::select_all(changes.iter_mut().map(|c| Box::pin(c.recv()))).await;
+        },
+        read,
+    )
+    .await
+    .unwrap_or_else(|last| {
+        panic!("{what}: {watched} showed no new answer for {STALL_CEILING:?}; last: {last}")
+    })
 }
 
 /// Resolves with the first `Some` that `look` returns, looking again after
@@ -247,7 +280,23 @@ where
     R: snapshot_reader::SnapshotReader + ?Sized,
     F: Fn(&serde_json::Value) -> bool,
 {
-    read_when_changed(reader, collection, "rows_when", async || {
+    rows_when_any(reader, &[collection], query, predicate).await
+}
+
+/// Resolves with the first read of `query` that satisfies `predicate`,
+/// re-reading on a change to any collection in `collections`, through
+/// [`read_when_any_changed`].
+pub async fn rows_when_any<R, F>(
+    reader: &R,
+    collections: &[&str],
+    query: &str,
+    predicate: F,
+) -> serde_json::Value
+where
+    R: snapshot_reader::SnapshotReader + ?Sized,
+    F: Fn(&serde_json::Value) -> bool,
+{
+    read_when_any_changed(reader, collections, "rows_when_any", async || {
         let rows = reader.read_data(query).await;
         if predicate(&rows) {
             Ok(rows)

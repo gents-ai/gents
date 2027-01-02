@@ -224,8 +224,9 @@ pub async fn fetch_runtime_snapshot_as(
     decode_runtime_snapshot(response.get("data")?, node_did)
 }
 
-/// Resolves with the first runtime snapshot satisfying `predicate`, failing
-/// once `NodeRuntime` has not changed for
+/// Resolves with the first runtime snapshot satisfying `predicate`, re-reading
+/// on changes to `NodeRuntime` or `NodeReadiness`, and failing once the
+/// snapshot read has stayed the same for
 /// [`STALL_CEILING`](gents_store::test_support::STALL_CEILING).
 pub async fn wait_for_runtime_snapshot_as<F>(
     access: &gents_store::config_client::ConfigAccess,
@@ -235,9 +236,9 @@ pub async fn wait_for_runtime_snapshot_as<F>(
 where
     F: Fn(&RuntimeSnapshot) -> bool,
 {
-    let data = gents_store::test_support::rows_when(
+    let data = gents_store::test_support::rows_when_any(
         access,
-        "NodeRuntime",
+        &["NodeRuntime", "NodeReadiness"],
         &runtime_snapshot_query(node_did),
         |data| {
             decode_runtime_snapshot(data, node_did)

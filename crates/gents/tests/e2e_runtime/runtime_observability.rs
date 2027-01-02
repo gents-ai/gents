@@ -2,15 +2,13 @@ use std::sync::Arc;
 
 use gents::test_support::observers::RuntimeEventObserver;
 use gents::{DocumentRuntimeOptions, ProcessLifecycleState};
-use gents_store::config_client::ConfigAccess;
 use gents_tools::surface::ToolCeiling;
 use nuclei::sync::watch;
 
 use crate::support::fixtures::bind_managed_agent_backend;
 use crate::support::interrupt::TEST_RUNTIME_READY_TIMEOUT;
-use crate::support::snapshots::{fetch_runtime_snapshot_as, RuntimeSnapshot};
+use crate::support::snapshots::{fetch_runtime_snapshot_as, wait_for_runtime_snapshot_as};
 use crate::support::{managed_agent_fixture, trial_store};
-use gents_store::test_support::snapshot_reader::SnapshotReader;
 
 const UNUSED_BACKEND_ENDPOINT: &str = "http://127.0.0.1:9/v1";
 
@@ -39,40 +37,6 @@ async fn wait_for_observed<T>(
              last observed value: {:?}: {error}",
             receiver.borrow().clone()
         ),
-    }
-}
-
-async fn wait_for_runtime_snapshot<F>(
-    access: &ConfigAccess,
-    node_did: &str,
-    predicate: F,
-) -> RuntimeSnapshot
-where
-    F: Fn(&RuntimeSnapshot) -> bool,
-{
-    let deadline = nuclei::time::Instant::now() + TEST_RUNTIME_READY_TIMEOUT;
-    let mut readiness = access.subscribe_changes("NodeReadiness").await;
-    let mut runtime = access.subscribe_changes("NodeRuntime").await;
-    loop {
-        let last_snapshot = fetch_runtime_snapshot_as(access, node_did).await;
-        if let Some(snapshot) = last_snapshot.as_ref() {
-            if predicate(snapshot) {
-                return snapshot.clone();
-            }
-        }
-        nuclei::time::timeout_at(deadline, async {
-            nuclei::select! {
-                _ = readiness.recv() => {}
-                _ = runtime.recv() => {}
-            }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "timed out after {TEST_RUNTIME_READY_TIMEOUT:?} waiting for runtime snapshot for \
-                {node_did}; last observed snapshot: {last_snapshot:?}"
-            )
-        });
     }
 }
 
@@ -121,7 +85,7 @@ async fn runtime_status_surfaces_startup_reconcile_and_shutdown() {
         |state| *state == ProcessLifecycleState::Ready,
     )
     .await;
-    let startup = wait_for_runtime_snapshot(&fixture.access, &node_did, |snapshot| {
+    let startup = wait_for_runtime_snapshot_as(&fixture.access, &node_did, |snapshot| {
         snapshot.process_state == "ready"
             && snapshot.reconcile_phase == "idle"
             && snapshot.active_generation == 1
@@ -216,7 +180,7 @@ async fn runtime_status_surfaces_startup_reconcile_and_shutdown() {
         *generation >= 2
     })
     .await;
-    let reconciled = wait_for_runtime_snapshot(&fixture.access, &node_did, |snapshot| {
+    let reconciled = wait_for_runtime_snapshot_as(&fixture.access, &node_did, |snapshot| {
         snapshot.process_state == "ready"
             && snapshot.reconcile_phase == "idle"
             && snapshot.active_generation == 2
