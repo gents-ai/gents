@@ -240,6 +240,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check deterministic eval batches, provider relay and evidence
+        run: |
+          printf '%s\0' scripts/evals/test_{ladder_batch,lease_renewal_evidence,watch_web}.py \
+            scripts/evals/container/test_*.py | xargs -0 -n 1 -P 2 python3
+
       - name: Lint workflows
         env:
           ACTIONLINT_VERSION: 1.7.12
@@ -347,14 +352,11 @@ jobs:
         run: |
           bash -n scripts/evals/run-ladder.sh
           python3 scripts/evals/test_suites.py
-          python3 scripts/evals/test_ladder_batch.py
           python3 scripts/evals/test_live_engineer_eval.py
           python3 scripts/evals/test_release_evidence.py
           python3 scripts/evals/test_training_evidence.py
           bash -n scripts/evals/run-container.sh
           shellcheck scripts/evals/run-container.sh
-          python3 scripts/evals/container/test_relay.py
-          python3 scripts/evals/container/test_orchestrate.py
 
       - name: Check compiler-tool download recovery
         run: |
