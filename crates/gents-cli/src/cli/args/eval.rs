@@ -63,7 +63,8 @@ pub(crate) struct EvalHostBashArgs {
 
     /// Optional JSON file describing the `--network none` Docker container
     /// used to isolate each child `gents runtime server` when running host-bash
-    /// trials from a host-driven grader.
+    /// trials from a host-driven grader. Set require_ux_preview to true to
+    /// require a sandboxed Chromium render before each server starts.
     #[arg(long, env = "GENTS_EVAL_CONTAINER_SPEC")]
     pub(crate) container_spec: Option<PathBuf>,
 

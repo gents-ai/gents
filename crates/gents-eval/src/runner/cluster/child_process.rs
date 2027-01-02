@@ -48,8 +48,10 @@ impl ChildBashMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ContainerSpec {
     pub image_id: String,
+    pub require_ux_preview: bool,
     pub relay_dir: PathBuf,
     pub relay_script: PathBuf,
     pub model_port: u16,
@@ -59,6 +61,34 @@ pub struct ContainerSpec {
     pub disk: String,
     pub run_name: String,
     pub slot_id: String,
+}
+
+impl ContainerSpec {
+    fn launch_script(
+        &self,
+        bash_mode: ChildBashMode,
+        p2p_flag: &str,
+        container_port: u16,
+    ) -> String {
+        let mut preview_probe = String::new();
+        let mut preview_args = String::new();
+        if self.require_ux_preview {
+            const ASSETS: &str = "/opt/gents/ux-preview";
+            let probe = include_str!("../../../../../scripts/evals/container/preview-probe.sh");
+            preview_probe = format!("(\nset -- {ASSETS}\n{probe}\n)\n");
+            preview_args = format!(" --ux-preview-assets {ASSETS}");
+        }
+        format!(
+            "{preview_probe}python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
+             python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
+             exec /opt/gents/bin/gents runtime server \
+               --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
+               --report-database-time --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
+               --bash-mode {bash_mode} --store-memory eval {p2p_flag}{preview_args}",
+            model_port = self.model_port,
+            bash_mode = bash_mode.as_cli_arg(),
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -913,16 +943,7 @@ impl ChildProcessNodeControl {
         } else {
             "--p2p-transport none".to_owned()
         };
-        let script = format!(
-            "python3 -B /launcher/relay.py forward --port {model_port} --socket /relay/model.sock & \
-             python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
-             exec /opt/gents/bin/gents runtime server \
-               --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
-               --report-database-time --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
-               --bash-mode {bash_mode} --store-memory eval {p2p_flag}",
-            model_port = container.model_port,
-            bash_mode = self.config.bash_mode.as_cli_arg(),
-        );
+        let script = container.launch_script(self.config.bash_mode, &p2p_flag, container_port);
         let mut cmd = Command::new("docker");
         cmd.args([
             "run",
@@ -1296,6 +1317,39 @@ fn parse_readiness_json(stdout: &str) -> Option<ReadinessInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn container_spec_requires_a_known_preview_choice_and_launches_it_before_the_server() {
+        let mut wire = serde_json::json!({
+            "image_id": "sha256:example",
+            "relay_dir": "/relay",
+            "relay_script": "/launcher/relay.py",
+            "model_port": 18781,
+            "cpus": "4",
+            "memory": "8g",
+            "pids": 4096,
+            "disk": "1g",
+            "run_name": "run",
+            "slot_id": "slot",
+        });
+        assert!(serde_json::from_value::<ContainerSpec>(wire.clone()).is_err());
+        for required in [false, true] {
+            wire["require_ux_preview"] = required.into();
+            let spec: ContainerSpec = serde_json::from_value(wire.clone()).unwrap();
+            let script =
+                spec.launch_script(ChildBashMode::Unrestricted, "--p2p-transport none", 9494);
+            let (startup, server) = script
+                .split_once("exec /opt/gents/bin/gents runtime server")
+                .unwrap();
+            assert_eq!(startup.contains("chromium --headless=new"), required);
+            assert_eq!(server.contains("--ux-preview-assets"), required);
+            if required {
+                assert!(server.contains("--ux-preview-assets /opt/gents/ux-preview"));
+            }
+        }
+        wire["require_ux_preveiw"] = true.into();
+        assert!(serde_json::from_value::<ContainerSpec>(wire).is_err());
+    }
 
     #[test]
     fn database_time_is_read_from_the_shutdown_report() {
