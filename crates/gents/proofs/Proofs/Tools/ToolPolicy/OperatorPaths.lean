@@ -164,8 +164,9 @@ theorem staged_permission_objects_are_rejected_by_native_paths_and_plugin_mounts
       nativePathRefused .ordinary = false ∧ mountRefused .ordinary = false := by
   decide
 
-/-- One name of a path: which name a case-insensitive volume takes it for, and
-which of its spellings this is. -/
+/-- One name of a path: which name the host takes it for, and which of its
+spellings this is. A volume that ignores case takes each case of a name for it,
+and Windows also the name with trailing dots or spaces or a stream suffix. -/
 structure Spelled where
   name : Nat
   spelling : Nat

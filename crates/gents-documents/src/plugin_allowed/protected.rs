@@ -1,6 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::Context as _;
@@ -293,12 +293,12 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
                 })
                 .unwrap_or_else(|| (PathBuf::new(), path));
             let spelled = stored.join(missing);
-            let folded = PathBuf::from(fold_case(missing));
+            let asked = folded(missing, cfg!(windows));
             return Ok(paths.iter().any(|guarded| {
                 spelled.starts_with(guarded)
                     || guarded
                         .strip_prefix(&stored)
-                        .is_ok_and(|rest| folded.starts_with(fold_case(rest)))
+                        .is_ok_and(|rest| asked.starts_with(folded(rest, cfg!(windows))))
             }));
         }
         Err(error) => return Err(error),
@@ -313,8 +313,21 @@ pub fn inspect(paths: &[PathBuf], path: &Path) -> io::Result<bool> {
     Ok(protected_objects(paths)?.contains(&target))
 }
 
-fn fold_case(path: &Path) -> String {
-    path.to_string_lossy().to_uppercase()
+/// `path` as a volume that ignores case takes it and, with `windows`, as Windows opens it.
+///
+/// External premise: Windows drops the dots and spaces a name ends with, and `name:stream`, as
+/// `name::$DATA`, opens a stream of `name`.
+fn folded(path: &Path, windows: bool) -> PathBuf {
+    path.components()
+        .map(|component| {
+            let mut name = component.as_os_str().to_string_lossy();
+            if windows && matches!(component, Component::Normal(_)) {
+                let file = name.split_once(':').map_or(&*name, |(file, _)| file);
+                name = file.trim_end_matches(['.', ' ']).to_owned().into();
+            }
+            name.to_uppercase()
+        })
+        .collect()
 }
 
 fn is_shell_settings(path: &Path) -> bool {
@@ -422,4 +435,37 @@ fn open_regular_file(path: &Path, _no_follow: bool) -> io::Result<fs::File> {
         ));
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_windows_opens_as_a_guarded_one_folds_to_it_only_there() {
+        let guarded = Path::new("gents/shell.json");
+        let same =
+            |asked: &str, windows| folded(Path::new(asked), windows) == folded(guarded, windows);
+        for asked in [
+            "gents/shell.json.",
+            "gents/shell.json ",
+            "gents/SHELL.JSON . .",
+            "gents/shell.json::$DATA",
+            "gents/shell.json:other",
+            "gents/shell.json. ::$DATA",
+            "gents./shell.json",
+        ] {
+            assert!(same(asked, true), "{asked:?}");
+            assert!(!same(asked, false), "{asked:?}");
+        }
+        for asked in [
+            "gents/shell.jsonl",
+            "gents/shell..json",
+            "gents/ shell.json",
+            "gents/.shell.json",
+        ] {
+            assert!(!same(asked, true), "{asked:?}");
+        }
+        assert!(same("gents/Shell.JSON", false));
+    }
 }
