@@ -75,6 +75,8 @@ pub mod agent_session;
 #[cfg(all(test, feature = "embedded-node"))]
 mod client_signed_agent_conformance;
 mod common;
+#[cfg(feature = "http-server")]
+mod configuration_publication;
 pub mod decision_read;
 mod delegation;
 #[cfg(test)]

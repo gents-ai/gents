@@ -274,7 +274,12 @@ impl OwnerStagedRoute {
     /// (`tla/DetachedGrantRevocationFence.tla`).
     #[cfg(feature = "http-server")]
     pub fn wrap_relationship_fence(&self, router: axum::Router) -> axum::Router {
-        super::relationship_fence::wrap_relationship_fence(self.clone(), router)
+        super::relationship_fence::wrap_relationship_fence(self.clone(), router).layer(
+            axum::middleware::from_fn_with_state(
+                self.clone(),
+                super::configuration_publication::check,
+            ),
+        )
     }
 
     #[cfg(feature = "http-server")]

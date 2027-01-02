@@ -1051,6 +1051,7 @@
   "identity_configuration_admission_observation_fault": {"input":{"fields":[["observation_contained","bool"],["backend_contained","bool"]],"struct":"Input"},"output":{"enum":"ObservationFault","values":["fail_load","leave_observation","leave_backend"]}},
   "identity_configuration_client_signed_write_may_retry": {"input":{"fields":[["dispatched","bool"],["confirmed_abort","bool"],["replay_authorized","bool"]],"struct":"Input"},"output":"bool"},
   "identity_configuration_create_gates_creation": {"input":{"fields":[["collection","string"],["actor","string"]],"struct":"Create"},"output":"bool"},
+  "identity_configuration_create_gates_publication": {"input":{"fields":[["collection","string"],["can_create","bool"],["transactional","bool"]],"struct":"PublicationInput"},"output":"bool"},
   "identity_configuration_ordinary_mutation_allowed": {"input":{"fields":[["client_intent","bool"],["mutation","bool"]],"struct":"Input"},"output":"bool"},
   "identity_delegation_native": {"input":{"fields":[["name","string"],["holder","string"],["relation","string"],["delete","bool"]],"struct":"DelegationInput"},"output":"bool"},
   "identity_delegation_tools_authoring": {"input":{"fields":[["name","string"],["holder","string"],["relation","string"],["delete","bool"]],"struct":"DelegationInput"},"output":"bool"},
