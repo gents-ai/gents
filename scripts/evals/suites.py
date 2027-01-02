@@ -90,6 +90,24 @@ def count(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def validate_slot_report(view, run_id, spec):
+    """Check the identity of a single contained trial at grading and retention."""
+    report = view["report"]
+    run = report["run"]
+    for key, required in (("run_id", run_id), ("split", spec["split"]),
+                          ("seed_base", spec["seed_base"]), ("trials_per_case", 1)):
+        if run[key] != required:
+            raise ValueError(f"report {key} does not match the planned slot")
+    if len(report["cells"]) != 1 or report["cells"][0]["cell_id"] != "engineer":
+        raise ValueError("expected one engineer cell in the report")
+    cell = report["cells"][0]
+    if len(cell["slots"]) != 1:
+        raise ValueError("expected one trial in the report")
+    trial = cell["slots"][0]
+    if trial["case_id"] != spec["case_id"] or trial["trial_index"] != 0:
+        raise ValueError("report trial does not match the planned case and index")
+
+
 def total_counts(values):
     counts = [count(value) for value in values]
     return sum(counts) if counts and None not in counts else None

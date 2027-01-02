@@ -119,15 +119,20 @@ def summarize(states):
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
             latest = {"trial_id": "t", "usage": {"database_ms": 82}, "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
-            run = {"seed_base": int((run_dir / "seed-base").read_text()) + index}
-            trial = {"case_id": case_id, "latest": latest, "class": cls, "score_bp": entry["score_bp"]}
+            run = {"seed_base": int((run_dir / "seed-base").read_text()) + index,
+                   "run_id": "run-1", "trials_per_case": 1, "split": split}
+            trial = {"case_id": case_id, "trial_index": 0, "latest": latest, "class": cls, "score_bp": entry["score_bp"]}
             live = {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4,
                     "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40,
                     "tools": {"config": {"calls": 2, "failed": 1}}, "failed_tool_calls": 1}
             if index == 0 and env.get("MISMATCH_GRADE"):
                 trial["class"] = "fail"
+            if index == 0 and env.get("STALE_REPORT"):
+                run["run_id"] = "other-run"
+            if index == 0 and env.get("OTHER_SPLIT"):
+                run["split"] = "other"
             if index != 0 or not env.get("MISSING_REPORT"):
-                report.write_text(json.dumps({"report": {"run": run, "cells": [{"slots": [trial]}]},
+                report.write_text(json.dumps({"report": {"run": run, "cells": [{"cell_id": "engineer", "slots": [trial]}]},
                                               "trials": {"t": {"live": live}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
         if env.get("WRONG_SPLIT"):
@@ -410,7 +415,8 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 self.assertIn("denied control", qualify().stderr)
         control.write_text(original)
         daily = json.loads(path.read_text())
-        for field, value in (("smoke_runs", daily["smoke_runs"][:-1]),
+        for field, value in (("reasoning_effort", "low"), ("command_execution", "off"),
+                             ("isolation", "shared"), ("smoke_runs", daily["smoke_runs"][:-1]),
                              ("smoke_runs", daily["smoke_runs"][:2] + daily["smoke_runs"][:1]),
                              ("smoke_runs", [{**run, "stopped_at_deadline": True} for run in daily["smoke_runs"]]),
                              ("smoke_runs", [{**run, "target_sampling": False} for run in daily["smoke_runs"]]),
@@ -430,6 +436,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 1 / 7)
         self.assertIn("classify each failed run", qualify("--false-failure", "7", "--regression", "7").stderr)
+        self.assertIn("classify each failed run", qualify("--regression", "7", "--regression", "7").stderr)
         failure["smoke_source"]["started_utc"] = "2026-01-08"
         path.write_text(json.dumps(failure))
         self.assertIn("seven consecutive", qualify("--regression", "7").stderr)
@@ -443,7 +450,8 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("denied control", qualify("--regression", "7").stderr)
 
     def test_smoke_requires_retained_grades_for_the_requested_revision(self):
-        for override, evidence in [("MISSING_REPORT", "incomplete"), ("MISMATCH_GRADE", "incomplete"),
+        for override, evidence in [("STALE_REPORT", "incomplete"), ("OTHER_SPLIT", "incomplete"),
+                                   ("MISSING_REPORT", "incomplete"), ("MISMATCH_GRADE", "incomplete"),
                                    ("GITHUB_SHA", "unknown_revision")]:
             with self.subTest(override=override):
                 shutil.rmtree(self.out, ignore_errors=True)
