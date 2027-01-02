@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { EnrollmentLevel } from "@source-inc/gents-desktop-client";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { Button } from "@gents/ui/components/button";
@@ -15,7 +16,14 @@ import { useSharingActions } from "@/ui/hooks/useSharing";
 import { SHARING_SECTION } from "@/ui/lib/sharingSection";
 import { navigate } from "@/ui/lib/router";
 import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
-import { CopyButton, errorMessage, LeaseSelect, partyName, shortDid } from "./parts";
+import {
+  CopyButton,
+  errorMessage,
+  LeaseSelect,
+  LevelSelect,
+  partyName,
+  shortDid,
+} from "./parts";
 import { MonitorSmartphone, TriangleAlert } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
 import { useMinute } from "@/ui/screens/time";
@@ -61,13 +69,25 @@ export const resetJoinRequestReview = () => {
 export function JoinRequestDialog() {
   useTimeFormat();
   const open = useStore(reviewing);
+  return open ? (
+    <Review key={open.request.requestId} open={open} />
+  ) : (
+    <Dialog open={false} />
+  );
+}
+
+function Review({
+  open,
+}: {
+  open: NonNullable<ReturnType<typeof reviewing.getState>>;
+}) {
   const waiting = useStore(waitingNow);
   const sharing = useSharingActions();
+  const [level, setLevel] = useState<EnrollmentLevel | null>(null);
   const [lease, setLease] = useState(String(DEFAULT_LEASE_SECONDS));
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const minute = useMinute();
-  if (!open) return <Dialog open={false} />;
   const { nodeDid, nodeName, request } = open;
   /* named honestly until a request carries its device's own name */
   const who = request.from.name ?? "A device";
@@ -80,7 +100,8 @@ export function JoinRequestDialog() {
     setError(null);
     try {
       if (kind === "approve") {
-        await sharing.approve(nodeDid, request.requestId, Number(lease));
+        if (!level) return;
+        await sharing.approve(nodeDid, request.requestId, Number(lease), level);
         sayApproved(nodeName, Number(lease), () =>
           sharing.revoke(nodeDid, request.requestId),
         );
@@ -89,7 +110,6 @@ export function JoinRequestDialog() {
         sayDenied();
       }
       closeReview();
-      setLease(String(DEFAULT_LEASE_SECONDS));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -163,14 +183,20 @@ export function JoinRequestDialog() {
               <span className="text-foreground/75">{request.profile.name}</span>
             </p>
           )}
-          <p className="grid gap-0.5">
-            <b className="font-semibold text-foreground">They'd be able to</b>
-            <span className="text-foreground/75">{ableTo(request, nodeName)}</span>
-          </p>
-          <p className="grid gap-0.5">
-            <b className="font-semibold text-foreground">They'd see</b>
-            <span className="text-foreground/75">{seeing(request, nodeName)}</span>
-          </p>
+          <LevelSelect
+            value={level}
+            onChange={setLevel}
+            disabled={busy !== null || gone}
+          />
+          {level?.level === "participant" && (
+            <p>
+              They can start and read their own sessions with the selected agent. Leave
+              the field empty to share every eligible agent.
+            </p>
+          )}
+          {level?.level === "peer" && (
+            <p>They can join the network and sync with this node.</p>
+          )}
           <span className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
             For
             <LeaseSelect
@@ -182,7 +208,7 @@ export function JoinRequestDialog() {
           </span>
         </div>
 
-        {request.scope.kind === "node" && !gone && (
+        {level?.level === "operator" && !gone && (
           <p className="flex gap-2 text-sm text-warning">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>
@@ -230,7 +256,10 @@ export function JoinRequestDialog() {
               >
                 {busy === "deny" ? "Denying…" : "Deny"}
               </Button>
-              <Button disabled={busy !== null} onClick={() => void run("approve")}>
+              <Button
+                disabled={busy !== null || !level}
+                onClick={() => void run("approve")}
+              >
                 {busy === "approve" ? "Approving…" : "Approve"}
               </Button>
             </>
@@ -240,12 +269,3 @@ export function JoinRequestDialog() {
     </Dialog>
   );
 }
-
-/* what approving would let them do, in words: the runtime grants only the
-   whole node */
-const ableTo = (_request: JoinRequest, nodeName: string) =>
-  `Use all of ${nodeName}: its agents, settings and sessions, and send requests to any agent.`;
-
-/* what of this node they'd see */
-const seeing = (_request: JoinRequest, nodeName: string) =>
-  `Everything on ${nodeName}, including every session.`;

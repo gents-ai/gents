@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { EnrollmentLevel } from "@source-inc/gents-desktop-client";
+import { Input } from "@gents/ui/components/input";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
 import { Button } from "@gents/ui/components/button";
@@ -50,16 +52,77 @@ export const shortDid = (did: string) =>
 /** a party as lists name it: by the name its node goes by here, else its DID */
 export const partyName = (party: SharingParty) => party.name ?? shortDid(party.did);
 
-/* the runtime grants only the whole node; each narrower scope names itself
-   here when it grants one */
-/** what a share covers, in a few words */
-export const scopeText = (_scope: ShareScope): string => "Whole node";
+export function scopeText({ level }: ShareScope): string {
+  switch (level?.level) {
+    case "peer":
+      return "Peer · Network only";
+    case "participant":
+      return "Participant · Own sessions";
+    case "operator":
+      return "Whole node";
+    default:
+      return "Node membership";
+  }
+}
 
-/** what a share covers, inside a sentence */
-export const scopeInSentence = (_scope: ShareScope): string => "the whole node";
+export function scopeInSentence(scope: ShareScope): string {
+  return scope.level?.level === "operator" ? "the whole node" : "this node";
+}
 
 export const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+const levels = [
+  { value: "peer", label: "Peer · Network only" },
+  { value: "participant", label: "Participant · Own sessions" },
+  { value: "operator", label: "Operator · Full administration" },
+];
+
+export function LevelSelect({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: EnrollmentLevel | null;
+  onChange: (level: EnrollmentLevel) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="grid gap-2">
+      <Select
+        items={levels}
+        value={value?.level ?? null}
+        onValueChange={(level) => {
+          if (level === "participant") onChange({ level, agents: [] });
+          if (level === "peer" || level === "operator") onChange({ level });
+        }}
+      >
+        <SelectTrigger size="sm" aria-label="Access level" disabled={disabled}>
+          <SelectValue placeholder="Choose access level" />
+        </SelectTrigger>
+        <SelectContent>
+          {levels.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {value?.level === "participant" && (
+        <Input
+          aria-label="Agent name or DID"
+          placeholder="All shareable agents"
+          disabled={disabled}
+          value={value.agents[0] ?? ""}
+          onChange={(event) => {
+            const agent = event.target.value;
+            onChange({ level: "participant", agents: agent ? [agent] : [] });
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 /** A lease to choose, in days. */
 export function LeaseSelect({

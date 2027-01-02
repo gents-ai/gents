@@ -1,15 +1,46 @@
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Utc;
 use gents::defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::{
     EnrollmentCandidateRequestCommand, EnrollmentOfferRecord, EnrollmentOperatorDecisionCommand,
-    EnrollmentOperatorQueryCommand, EnrollmentRequestRecord,
+    EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand, EnrollmentRequestRecord,
 };
 use gents_store::identity::NodeIdentity;
 use nuclei::sync::RwLock;
 use serde::Serialize;
+
+use super::{access::failure, router::RuntimeHttpState};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use gents_protocol::operations::p2p::{ParticipantGrantRequest, ParticipantGrantResponse};
+use gents_store::config_client::{client_authentication::ClientAuthorization, ConfigAccess};
+
+pub(super) async fn grant(
+    State(state): State<RuntimeHttpState>,
+    identity: defra_http::ExtractIdentity,
+    headers: HeaderMap,
+    Json(input): Json<ParticipantGrantRequest>,
+) -> Response {
+    let Ok(caller) = ClientAuthorization::from_http(&identity, &headers) else {
+        return failure(StatusCode::UNAUTHORIZED, "Connect this client first.");
+    };
+    let Some(service) = state.enrollment_decisions.read().await.clone() else {
+        return failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Enrollment authority is not ready.",
+        );
+    };
+    match service.grant(caller, &input).await {
+        Ok(response) => super::private_reader::private(Json(response).into_response()),
+        Err(error) => failure(refusal_status(&error), &format!("{error:#}")),
+    }
+}
 
 pub type EnrollmentOfferIssuerHandle =
     Arc<RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentOfferIssuer>>>;
@@ -32,6 +63,45 @@ impl EnrollmentDecisionService {
             identity,
             node,
         }
+    }
+
+    async fn grant(
+        &self,
+        caller: ClientAuthorization,
+        input: &ParticipantGrantRequest,
+    ) -> Result<ParticipantGrantResponse> {
+        gents_store::local::document_acp::ensure_enrollment(
+            &self.node,
+            gents_store::local::document_acp::EnrollmentRequest::Decision,
+        )
+        .await?;
+        let runtime = ConfigAccess::local_runtime(self.node.clone(), self.identity.clone())?;
+        let approver = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
+            .with_client_authorization(caller)?;
+        let projection = self.store.load_projection().await?;
+        let pending = projection.pending_for_decision(&input.request_id)?;
+        let outcome =
+            gents_store::identity::grant_as_approver(&gents_store::identity::EnrollmentApproval {
+                approver: &approver,
+                runtime: &runtime,
+                nac_owner: &runtime,
+                node: self.identity.as_ref(),
+                request: &pending.request,
+                level: &gents_protocol::operations::p2p::EnrollmentLevel::Participant {
+                    agents: input.agents.clone(),
+                },
+                lease_seconds: None,
+                expected: Some((&input.node_did, &input.candidate_did)),
+            })
+            .await?;
+        Ok(ParticipantGrantResponse {
+            recorded: outcome
+                .recorded
+                .iter()
+                .map(|tuple| tuple.name().into_owned())
+                .collect(),
+            reissued: outcome.reissued,
+        })
     }
 
     pub async fn decide(
@@ -67,7 +137,36 @@ impl EnrollmentDecisionService {
         )
         .await?;
         let projection = self.store.load_projection().await?;
-        gents_p2p::p2p_reconcile::operator_query_view(projection, &command.query, now)
+        let mut view =
+            gents_p2p::p2p_reconcile::operator_query_view(projection, &command.query, now)?;
+        let field = match &command.query {
+            EnrollmentOperatorQuery::Pending => return Ok(view),
+            EnrollmentOperatorQuery::Members => "members",
+            EnrollmentOperatorQuery::History => "history",
+        };
+        let entries = view[field]
+            .as_array_mut()
+            .context("invalid enrollment query result")?;
+        let request_ids: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| entry["request_id"].as_str())
+            .collect();
+        let runtime = ConfigAccess::local_runtime(self.node.clone(), self.identity.clone())?;
+        let receipts = gents_store::identity::load_enrollment_grant_receipts_for_requests(
+            &runtime,
+            &request_ids,
+        )
+        .await?;
+        for entry in entries {
+            if let Some(receipt) = entry["request_id"]
+                .as_str()
+                .and_then(|id| receipts.get(id))
+                .filter(|receipt| entry["candidate_did"] == receipt.member_did)
+            {
+                entry["level"] = serde_json::to_value(receipt.level())?;
+            }
+        }
+        Ok(view)
     }
 
     pub async fn submit_request(

@@ -97,6 +97,8 @@ pub enum EnrollmentApprovalError {
         approve: Box<dyn std::error::Error + Send + Sync>,
         compensation: Box<EnrollmentGrantError>,
     },
+    #[error("the runtime could not grant this enrollment")]
+    RemoteGrant(#[source] crate::config_client::RuntimeRouteError),
     #[error("the enrollment decision did not commit")]
     Decide(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -298,6 +300,46 @@ pub async fn grant_as_approver(
 ) -> Result<EnrollmentGrantOutcome, EnrollmentApprovalError> {
     verify_pending_client_request(approval).await?;
     let request = approval.request;
+    if let (
+        ConfigAccess::Graphql(endpoint),
+        ConfigAccess::Graphql(_),
+        EnrollmentLevel::Participant { agents },
+    ) = (approval.approver, approval.runtime, approval.level)
+    {
+        if approval.runtime.actor_did().as_deref() != Some(approval.node.did()) {
+            return Err(EnrollmentApprovalError::Level(
+                EnrollmentLevelError::SnapshotRequired,
+            ));
+        }
+        use gents_protocol::operations::p2p::{
+            ParticipantGrantRequest, ParticipantGrantResponse, PARTICIPANT_GRANT_PATH,
+        };
+        let response: ParticipantGrantResponse = crate::config_client::post_runtime_json(
+            endpoint,
+            PARTICIPANT_GRANT_PATH,
+            &ParticipantGrantRequest {
+                node_did: approval.node.did().to_owned(),
+                request_id: request.request_id.clone(),
+                candidate_did: request.candidate_did.clone(),
+                agents: agents.clone(),
+            },
+            64 * 1024,
+        )
+        .await
+        .map_err(EnrollmentApprovalError::RemoteGrant)?;
+        let recorded = response
+            .recorded
+            .iter()
+            .map(|name| super::EnrollmentGrantTuple::parse(name))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(EnrollmentApprovalError::Unapprovable(
+                "invalid grant response",
+            ))?;
+        return Ok(EnrollmentGrantOutcome {
+            recorded,
+            reissued: response.reissued,
+        });
+    }
     let candidate = identity::Did::new(&request.candidate_did)
         .map_err(|_| EnrollmentApprovalError::Unapprovable("candidate DID is invalid"))?;
     let standing = EnrollmentStanding {

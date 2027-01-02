@@ -48,9 +48,29 @@ pub struct AccountRecoveryReceipt {
     pub cut_block: String,
 }
 
+pub const PARTICIPANT_GRANT_PATH: &str = "/enrollment/grant";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticipantGrantRequest {
+    pub node_did: String,
+    pub request_id: String,
+    pub candidate_did: String,
+    pub agents: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticipantGrantResponse {
+    pub recorded: Vec<String>,
+    pub reissued: bool,
+}
+
 /// What an enrollment approval admits its member as (Lean
 /// `Identity.EnrollmentGrant.Level`). The approver always names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(tag = "level", rename_all = "snake_case"))]
 #[serde(tag = "level", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EnrollmentLevel {
     /// Belong to the Node's network and sync with it, holding no relation on

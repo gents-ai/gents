@@ -75,7 +75,7 @@ const historyLimits = (scenario: SharingScenario): SharingHistoryLimits | null =
     ? { observed: 73, limit: 50, omitsSuperseded: true, conflictsOmitted: true }
     : null;
 
-const NODE: ShareScope = { kind: "node" };
+const NODE: ShareScope = { kind: "node", level: { level: "operator" } };
 /* the one profile the runtime admits, named as it names it */
 const CLIENT: ShareProfile = { id: "client", name: "client", grants: [] };
 /** the approved request behind Bruno's access */
@@ -124,17 +124,17 @@ export function createHarnessSharing(
       listeners.add(onChange);
       return () => listeners.delete(onChange);
     },
-    async approve(_nodeDid, requestId, leaseSeconds) {
+    async approve(_nodeDid, requestId, leaseSeconds, level) {
       const r = request(requestId);
       state.requests = state.requests.filter((x) => x !== r);
       state.members.push({
         requestId,
         party: r.from,
-        scope: r.scope,
+        scope: { kind: "node", level },
         profile: r.profile,
         leaseExpiresAt: at(leaseSeconds * 1000),
       });
-      decide({ kind: "approved", party: r.from, scope: r.scope });
+      decide({ kind: "approved", party: r.from, scope: { kind: "node", level } });
       changed();
     },
     async deny(_nodeDid, requestId) {

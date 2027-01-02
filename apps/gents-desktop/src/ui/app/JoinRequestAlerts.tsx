@@ -12,7 +12,7 @@ import type { JoinRequest } from "@/hooks/sharing";
 import { noteWaiting, reviewJoinRequest } from "@/ui/screens/sharing/JoinRequestDialog";
 import { sayDenied } from "@/ui/screens/sharing/decided";
 import { inNativeShell, windowLabel } from "@/lib/nativeShell";
-import { scopeInSentence, shortDid } from "@/ui/screens/sharing/parts";
+import { shortDid } from "@/ui/screens/sharing/parts";
 
 const MANY = 3;
 const MANY_ID = "join:many";
@@ -154,8 +154,7 @@ function JoinRequestNotice({
           <span className="font-medium">{who}</span> asks to join {nodeName}
         </p>
         <p className="truncate text-xs text-muted-foreground" title={request.from.did}>
-          {error ??
-            `${shortDid(request.from.did)} · wants ${scopeInSentence(request.scope)}`}
+          {error ?? `${shortDid(request.from.did)}`}
         </p>
       </div>
       <Button

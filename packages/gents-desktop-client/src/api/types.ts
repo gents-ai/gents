@@ -46,6 +46,7 @@ import type { NodeReachView } from "../generated/NodeReachView.js";
 import type { AgentWorkspaceRoot } from "../generated/AgentWorkspaceRoot.js";
 import type { JoinHistoryView } from "../generated/JoinHistoryView.js";
 import type { JoinMemberView } from "../generated/JoinMemberView.js";
+import type { EnrollmentLevel } from "../generated/EnrollmentLevel.js";
 import type { JoinRequestDecideRequest } from "../generated/JoinRequestDecideRequest.js";
 import type { JoinRequestDecisionView } from "../generated/JoinRequestDecisionView.js";
 import type { JoinRequestView } from "../generated/JoinRequestView.js";
@@ -700,6 +701,7 @@ export type {
   HomeResetDisposition,
   JoinHistoryView,
   JoinMemberView,
+  EnrollmentLevel,
   JoinRequestDecideRequest,
   JoinRequestDecisionView,
   JoinRequestView,

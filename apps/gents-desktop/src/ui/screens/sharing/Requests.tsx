@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { EnrollmentLevel } from "@source-inc/gents-desktop-client";
 import { ChevronDown, UserPlus } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { FieldRows } from "@gents/ui/components/field";
@@ -11,9 +12,9 @@ import {
   errorMessage,
   ItemRow,
   LeaseSelect,
+  LevelSelect,
   Party,
   partyName,
-  scopeText,
 } from "./parts";
 import { useTimeFormat } from "@/ui/lib/times";
 
@@ -80,17 +81,19 @@ function RequestRow({
 }) {
   useTimeFormat();
   const sharing = useSharingActions();
+  const [level, setLevel] = useState<EnrollmentLevel | null>(null);
   const [lease, setLease] = useState(String(DEFAULT_LEASE_SECONDS));
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { from, profile, scope } = request;
+  const { from, profile } = request;
   const who = partyName(from);
   const run = async (kind: "approve" | "deny") => {
     setBusy(kind);
     setError(null);
     try {
       if (kind === "approve") {
-        await sharing.approve(nodeDid, request.requestId, Number(lease));
+        if (!level) return;
+        await sharing.approve(nodeDid, request.requestId, Number(lease), level);
         sayApproved(nodeName, Number(lease), () =>
           sharing.revoke(nodeDid, request.requestId),
         );
@@ -112,7 +115,6 @@ function RequestRow({
       title={<Party party={from} />}
       description={
         <>
-          <span>{scopeText(scope)}</span>
           {profile.name && <span>{profile.name}</span>}
           {asked && request.requestedAt && (
             <span title={fullTime(request.requestedAt)}>Asked {asked}</span>
@@ -124,6 +126,7 @@ function RequestRow({
       }
       actions={
         <>
+          <LevelSelect value={level} onChange={setLevel} disabled={busy !== null} />
           <LeaseSelect
             value={lease}
             onChange={setLease}
@@ -132,7 +135,7 @@ function RequestRow({
           />
           <Button
             size="sm"
-            disabled={busy !== null}
+            disabled={busy !== null || !level}
             onClick={() => void run("approve")}
           >
             {busy === "approve" ? "Approving…" : "Approve"}

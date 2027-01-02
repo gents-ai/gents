@@ -49,7 +49,7 @@ invoke("desktop_join_request_decide", {
     decision: {
       kind: "approve",
       leaseSeconds: 30 * 24 * 60 * 60,
-      level: "operator",
+      level: { level: "operator" },
     },
   },
 });

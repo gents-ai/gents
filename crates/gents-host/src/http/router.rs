@@ -417,6 +417,10 @@ pub fn runtime_contract_router(
             crate::http::inference_activity::BACKEND_DISCOVERY_PATH,
             post(crate::http::inference_activity::discover_backend),
         )
+        .route(
+            gents_protocol::operations::p2p::PARTICIPANT_GRANT_PATH,
+            post(crate::http::enrollment::grant),
+        )
         .route("/enrollment/decisions", post(enrollment_decision_handler))
         .route("/enrollment/pending", post(enrollment_pending_handler))
         .route("/enrollment/request", post(enrollment_request_handler))

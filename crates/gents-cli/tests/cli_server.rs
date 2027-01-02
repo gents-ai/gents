@@ -3867,7 +3867,7 @@ async fn p2p_status_is_populated_as_soon_as_status_returns_200() -> Result<()> {
 /// administration that revocation still owes is withdrawn, by grant and by
 /// approval alike.
 #[nuclei::test(threads = 2)]
-async fn http_enrollment_admits_a_peer_after_settling_a_revoked_operator() -> Result<()> {
+async fn http_enrollment_admits_peer_and_participant_after_revoking_an_operator() -> Result<()> {
     async fn served(label: &str) -> Result<(CliInitializedMockHome, ServeProcess, String)> {
         let home = CliServedMockHome::builder(label).initialize()?;
         let (mut serve, port, _readiness) = p2p_bind::spawn_observed_server(
@@ -3977,6 +3977,98 @@ async fn http_enrollment_admits_a_peer_after_settling_a_revoked_operator() -> Re
         "{approved}"
     );
     assert!(!administers().await?);
+    enrollment(&approver, &["revoke", &second])?;
+    let worker = run_cli_json(
+        approver.home_dir(),
+        &[
+            "config",
+            "agent",
+            "create",
+            "--display-name",
+            "Worker",
+            "--system-prompt",
+            "Answer questions.",
+            "--preset",
+            "readonly",
+            "--root",
+            approver.init()["tool_root"].as_str().context("root")?,
+            "--profile-id",
+            approver.init()["inference_profile_id"]
+                .as_str()
+                .context("profile")?,
+        ],
+    )?;
+    let worker_did = worker["agent_did"].as_str().context("worker DID")?;
+    let agents =
+        support::graphql::graphql_query(&graphql, "{ Agent { _docID agent_did } }").await?;
+    let worker_doc = agents["data"]["Agent"]
+        .as_array()
+        .context("agents")?
+        .iter()
+        .find(|agent| agent["agent_did"] == worker_did)
+        .and_then(|agent| agent["_docID"].as_str())
+        .context("worker document")?;
+    let third = join()?;
+    let refused = run_cli_failure_stderr(
+        approver.home_dir(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "approve",
+            &third,
+            "--level",
+            "participant",
+            "--agent",
+            "missing-worker",
+        ],
+    )?;
+    assert!(refused.contains("missing-worker"), "{refused}");
+    assert!(!administers().await?);
+    let grant = enrollment(
+        &approver,
+        &[
+            "grant",
+            &third,
+            "--level",
+            "participant",
+            "--agent",
+            worker_did,
+        ],
+    )?;
+    assert_eq!(grant["level"], "participant");
+    assert!(
+        owner
+            .observe_actor_relationship("Agent", worker_doc, "session_writer", &member)
+            .await?
+    );
+    assert!(!administers().await?);
+    let approved = enrollment(
+        &approver,
+        &[
+            "approve",
+            &third,
+            "--level",
+            "participant",
+            "--agent",
+            worker_did,
+        ],
+    )?;
+    assert_eq!(approved["granted"]["reissued"], true);
+    assert_eq!(approved["granted"]["level"], "participant");
+    assert!(!administers().await?);
+    let node_home = support::graphql::served_home(&graphql).context("missing served home")?;
+    let members =
+        gents_service::server_host::managed_enrollment_members(&node_home, &graphql).await?;
+    assert_eq!(members.len(), 1);
+    assert_eq!(
+        members[0].level,
+        Some(
+            gents_protocol::operations::p2p::EnrollmentLevel::Participant {
+                agents: vec![worker_doc.to_owned()]
+            }
+        )
+    );
     let pending = enrollment(&approver, &["pending"])?;
     assert_eq!(pending["pending"], json!([]), "{pending}");
     Ok(())
