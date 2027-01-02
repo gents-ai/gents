@@ -484,6 +484,23 @@ function unnamedEnabledButtons(root: ParentNode = document): HTMLButtonElement[]
 }
 
 describe("new task dialog button accessible names", () => {
+  it("keeps the new task open while choosing its agent", async () => {
+    const app = testApp({
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderIn(app, <TasksPanel deployment={deployment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    await user.click(within(dialog).getByRole("button", { name: "Agent" }));
+    const picker = await screen.findByRole("dialog", { name: "Choose agent" });
+    expect(dialog).toBeInTheDocument();
+    await user.click(within(picker).getByRole("option", { name: /Ops/ }));
+    expect(within(dialog).getByRole("button", { name: "Agent" })).toHaveTextContent(
+      "Ops",
+    );
+  });
+
   it("gives every enabled button an accessible name across all trigger kinds and options", async () => {
     const app = testApp({
       snapshot: { bootstrap, client: { deployments: [deployment] } },
