@@ -84,8 +84,7 @@ def score(record):
     if not calls or len(calls) != transcript["model_turns"]:
         raise ValueError("use --calls all")
 
-    seen_calls = set()
-    search_tools = set()
+    emitted = {}
     versions = set()
     evidence = set()
     first_evidence = None
@@ -97,22 +96,31 @@ def score(record):
     turns = [row for row in evidence_rows if row["kind"] == "inference"]
     for turn, call in enumerate(calls, 1):
         output = call.get("output") or {}
-        tool_calls.append(sum(len(item.get("tool_calls", [])) for item in output.get("wire", [])))
+        tools = [tool for item in output.get("wire", []) for tool in item.get("tool_calls") or []]
+        tool_calls.append(len(tools))
         messages = call["request"]["messages"]
         users.append(any(message["role"] == "user" for message in messages))
-        searches = []
+        results = {}
+        pending = {}
         for message in messages:
             if message["role"] == "assistant":
-                search_tools.update(item["id"] for item in message.get("tool_calls", [])
-                                    if item["function"]["name"] in ("memory", "script"))
-            if message["role"] != "tool" or message["tool_call_id"] not in search_tools:
-                continue
-            if message["tool_call_id"] in seen_calls:
-                continue
-            seen_calls.add(message["tool_call_id"])
-            hits = search_hits(message)
-            if hits is not None:
-                searches.append(hits)
+                pending = {item["id"]: item["function"]["name"]
+                           for item in message.get("tool_calls") or []}
+                for identity in pending:
+                    results.pop(identity, None)
+            elif message["role"] == "tool":
+                identity = message["tool_call_id"]
+                name = pending.pop(identity, None)
+                if name in ("memory", "script") and emitted.get(identity) == name:
+                    hits = search_hits(message)
+                    if isinstance(hits, list) and all(
+                        isinstance(hit, dict) and {"memory_key", "text"} <= hit.keys() for hit in hits
+                    ):
+                        results[identity] = hits
+            else:
+                pending.clear()
+        emitted = {tool["id"]: tool["function"]["name"] for tool in tools}
+        searches = results.values()
         results_per_turn.append(len(searches))
         new_versions = set()
         for hits in searches:
