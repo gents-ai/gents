@@ -280,6 +280,7 @@ class GentsHome:
             raise RuntimeError("Genesis trust belongs to a different Vera chain")
         trust_path = self.root / "trust.json"
         trust_path.write_text(json.dumps(trust))
+        start = monotonic()
         output = self.init(
             self.home, "--vera-cluster-trust", trust_path, "--vera-rpc-url", ",".join(cluster.urls),
         )
@@ -289,13 +290,17 @@ class GentsHome:
                 or anchor["account"] != self.account):
             raise RuntimeError("Gents exported an anchor for a different Vera deployment")
         self.agent = output["default_agent_did"]
+        report("gents_init", validators=sorted(cluster.children),
+               elapsed_ms=round((monotonic() - start) * 1000, 3))
         self.reopen(cluster)
 
     def reopen(self, cluster):
+        start = monotonic()
         agents = self.run("config", "agent", "list", "--home", self.home, "--output", "json")
         if not any(row["agent_did"] == self.agent for row in agents["items"]):
             raise RuntimeError("The external home did not return its default agent")
-        report("gents_home", validators=sorted(cluster.children), agent=self.agent)
+        report("gents_home", validators=sorted(cluster.children), agent=self.agent,
+               elapsed_ms=round((monotonic() - start) * 1000, 3))
 
 
 def qualify(cluster, check_outage_write, home=None):
@@ -359,6 +364,9 @@ def qualify(cluster, check_outage_write, home=None):
         cluster.receipts[outage_write] = receipt
         readers[offline_reader] = True
 
+    if home:
+        cluster.observe_all("revocation_replicated", [0, 2, 3], height)
+        home.reopen(cluster)
     cluster.start(1)
     cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
     if home:
