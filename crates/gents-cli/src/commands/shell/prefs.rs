@@ -165,3 +165,16 @@ pub(super) fn save_prefs(home: &Path, prefs: Prefs) -> std::io::Result<()> {
     gents_service::native_service::atomic_write(&keys_path(home), contents.as_bytes())
         .map_err(|error| std::io::Error::other(format!("{error:#}")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_stored_under_another_spelling_is_not_the_home_s_own() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("Shell.json"), "{}").unwrap();
+
+        assert!(matches!(own_file(home.path()), Err(NotOwn::NotOurs(_))));
+    }
+}
