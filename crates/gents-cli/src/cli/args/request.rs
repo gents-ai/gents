@@ -104,6 +104,13 @@ pub(crate) struct RequestSubmitArgs {
     pub(crate) content_file: Option<PathBuf>,
     #[arg(long)]
     pub(crate) session_id: Option<String>,
+    #[arg(
+        long = "request-id",
+        value_name = "ID",
+        requires = "session_id",
+        help = "An ID you choose for this request. Sending again with the same ID and --session-id returns the first request instead of sending twice, whatever became of it"
+    )]
+    pub(crate) request_id: Option<String>,
     #[arg(long)]
     pub(crate) agent_did: Option<String>,
     /// Canonical request input JSON (skills, cwd, title, and queue settings).

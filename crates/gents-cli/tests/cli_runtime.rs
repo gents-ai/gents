@@ -18,6 +18,8 @@ mod cli_reconciliation;
 mod cli_recovery;
 #[path = "suites/cli_request.rs"]
 mod cli_request;
+#[path = "suites/cli_request_id.rs"]
+mod cli_request_id;
 #[path = "suites/cli_response.rs"]
 mod cli_response;
 #[path = "suites/cli_session.rs"]

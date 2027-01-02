@@ -112,24 +112,34 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
     }
     let access = ConfigAccess::Graphql(graphql);
     let signer = client_signer(&access)?;
-    let receipt = gents::operations::request::send(
+    let (route, body) = MessageSendInput {
+        node_did: node_did.clone(),
+        session_id: args.session_id.clone(),
+        request_id: args.request_id.clone(),
+        agent_did: args.agent_did.clone(),
+        content,
+        input,
+        delivery: DeliveryChoice::steer_when(args.steer),
+        valid_until,
+        ..Default::default()
+    }
+    .into_parts();
+    let mut created = false;
+    let receipt = gents_session::operations::request::send_retaining(
         &access,
         &signer,
-        MessageSendInput {
-            node_did: node_did.clone(),
-            session_id: args.session_id.clone(),
-            agent_did: args.agent_did.clone(),
-            content,
-            input,
-            delivery: DeliveryChoice::steer_when(args.steer),
-            valid_until,
-            ..Default::default()
+        route,
+        |_, _| std::future::ready(Ok(body)),
+        |_| {
+            created = true;
+            std::future::ready(Ok(()))
         },
     )
     .await
     .map_err(OperationFailure::from)?;
     let request_summary = json!({
         "request_id": receipt.request_id,
+        "already_sent": !created,
         "session_id": receipt.session_id,
         "node_did": receipt.node_did,
         "agent_did": receipt.agent_did,
